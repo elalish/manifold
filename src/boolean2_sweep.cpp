@@ -267,8 +267,6 @@ class SweepPass {
  public:
   SweepPass(WindRule rule, SweepMode mode) : rule_(rule), mode_(mode) {}
 
-  void Seed(vec2 a, vec2 b, int64_t m) { PendingAdd(a, b, m); }
-
   // PolySet2 iterates in (a, b) order, so appending keeps each list sorted.
   void SeedFromPolySet(const PolySet2& ps) {
     auto hint = events_.end();
@@ -300,18 +298,7 @@ class SweepPass {
   }
 
   void RunStatic(const PolySet2& arr) {
-    std::vector<vec2> events;
-    events.reserve(2 * arr.size());
-    for (const auto& kv : arr) {
-      events.push_back(kv.first.first);
-      events.push_back(kv.first.second);
-    }
-    manifold::stable_sort(events.begin(), events.end(), kLexLess);
-    events.erase(std::unique(events.begin(), events.end(),
-                             [](const vec2& a, const vec2& b) {
-                               return !kLexLess(a, b);
-                             }),
-                 events.end());
+    const std::vector<vec2> events = CollectEventPoints(arr);
     static_ = &arr;
     staticNext_ = arr.begin();
     for (const vec2& p : events) ProcessEvent(p);
@@ -326,6 +313,24 @@ class SweepPass {
     vec2 r;
     int64_t m;
   };
+
+  // Collect unique endpoints in lex order. The stable sort keeps the first
+  // equal endpoint, preserving the coordinate bits the old map kept.
+  static std::vector<vec2> CollectEventPoints(const PolySet2& arr) {
+    std::vector<vec2> events;
+    events.reserve(2 * arr.size());
+    for (const auto& kv : arr) {
+      events.push_back(kv.first.first);
+      events.push_back(kv.first.second);
+    }
+    manifold::stable_sort(events.begin(), events.end(), kLexLess);
+    events.erase(std::unique(events.begin(), events.end(),
+                             [](const vec2& a, const vec2& b) {
+                               return !kLexLess(a, b);
+                             }),
+                 events.end());
+    return events;
+  }
 
   int64_t LexMultiplicity(const SweepEdge& e) const {
     return kLexLess(e.l, e.r) ? e.m : -e.m;
