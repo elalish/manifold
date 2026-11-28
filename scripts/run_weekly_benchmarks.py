@@ -31,6 +31,7 @@ DEFAULT_GTEST_FILTER = ":".join(
         "CrossSectionComplex.SweepManySeparatedContours",
         "CrossSectionComplex.SweepManySeparatedContoursRotated90",
         "CrossSectionComplex.SweepCrossingContours",
+        "CrossSectionComplex.SweepManyContoursFewCrossings",
         "CrossSectionComplex.OffsetRoundMergingContours",
         "CrossSectionComplex.OffsetMiterWavyRing",
         "CrossSectionComplex.OffsetMiterCleanupChain",
