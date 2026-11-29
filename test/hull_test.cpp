@@ -62,6 +62,22 @@ bool isMeshConvex(Manifold hullManifold, double epsilon = 0.0000001) {
   return true;
 }
 
+// Check that no input point is outside any face of the hull
+bool isEveryPointInside(const Manifold& hull, const std::vector<vec3>& points,
+                        double epsilon = 0.0000001) {
+  const MeshGL64 mesh = hull.GetMeshGL64();
+  for (size_t t = 0; t < mesh.NumTri(); ++t) {
+    const auto tri = mesh.GetTriVerts(t);
+    const vec3 v0 = mesh.GetVertPos(tri[0]);
+    const vec3 normal = la::normalize(
+        la::cross(mesh.GetVertPos(tri[1]) - v0, mesh.GetVertPos(tri[2]) - v0));
+    for (const vec3& point : points) {
+      if (la::dot(normal, point - v0) > epsilon) return false;
+    }
+  }
+  return !hull.IsEmpty();
+}
+
 TEST(Hull, Tictac) {
   const double tictacRad = 100;
   const double tictacHeight = 500;
@@ -258,6 +274,7 @@ TEST(Hull, NearCoplanarFold) {
   auto hull = Manifold::Hull(hullPts);
   if (options.exportModels) WriteTestOBJ("near_coplanar_fold.obj", hull);
   EXPECT_TRUE(isMeshConvex(hull));
+  EXPECT_TRUE(isEveryPointInside(hull, hullPts));
 }
 
 TEST(Hull, NearCoplanarFoldSecondEdge) {
@@ -278,6 +295,7 @@ TEST(Hull, NearCoplanarFoldSecondEdge) {
   auto hull = Manifold::Hull(hullPts);
   if (options.exportModels) WriteTestOBJ("near_coplanar_fold_edge.obj", hull);
   EXPECT_TRUE(isMeshConvex(hull));
+  EXPECT_TRUE(isEveryPointInside(hull, hullPts));
 }
 
 TEST(Hull, DisabledFaceTest) {
