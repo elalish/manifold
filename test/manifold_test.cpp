@@ -22,6 +22,7 @@
 #include <random>
 #include <set>
 #include <stdexcept>
+#include <streambuf>
 #include <string>
 #include <thread>
 #include <tuple>
@@ -1051,6 +1052,62 @@ TEST(Manifold, ObjRoundTrip) {
   EXPECT_EQ(m2.Status(), Manifold::Error::NoError);
   EXPECT_EQ(m2.Volume(), 1);
   EXPECT_EQ(m2.GetPrecision(), kMinRelativePrecision);
+}
+
+namespace {
+class LimitedOutput : public std::streambuf {
+ public:
+  explicit LimitedOutput(std::streamsize capacity, bool failSync = false)
+      : remaining_(capacity), failSync_(failSync) {}
+
+ private:
+  std::streamsize xsputn(const char*, std::streamsize count) override {
+    const auto written = std::min(remaining_, count);
+    remaining_ -= written;
+    return written;
+  }
+
+  int_type overflow(int_type c) override {
+    if (traits_type::eq_int_type(c, traits_type::eof())) {
+      return traits_type::not_eof(c);
+    }
+    if (remaining_ == 0) return traits_type::eof();
+    --remaining_;
+    return c;
+  }
+
+  int sync() override { return failSync_ ? -1 : 0; }
+  std::streamsize remaining_;
+  bool failSync_;
+};
+
+}  // namespace
+
+TEST(Manifold, ObjReportShortWrites) {
+  const Manifold cube = Manifold::Cube();
+  for (const int capacity : {0, 64, 512}) {
+    for (const bool member : {false, true}) {
+      LimitedOutput buffer(capacity);
+      std::ostream output(&buffer);
+      ASSERT_TRUE(output.good());
+      const bool written =
+          member ? cube.WriteOBJ(output) : WriteOBJ(output, cube.GetMeshGL64());
+      EXPECT_FALSE(written);
+      EXPECT_TRUE(output.bad());
+    }
+  }
+}
+
+TEST(Manifold, ObjReportFlushErrors) {
+  const Manifold cube = Manifold::Cube();
+  for (const bool member : {false, true}) {
+    LimitedOutput buffer(10000, true);
+    std::ostream output(&buffer);
+    const bool written =
+        member ? cube.WriteOBJ(output) : WriteOBJ(output, cube.GetMeshGL64());
+    EXPECT_FALSE(written);
+    EXPECT_TRUE(output.bad());
+  }
 }
 
 // A unit tetrahedron, missing its last face line.
