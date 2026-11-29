@@ -1074,6 +1074,51 @@ TEST(Manifold, ObjHugeFaceIndex) {
     EXPECT_EQ(m.Status(), Manifold::Error::VertexOutOfBounds) << index;
   }
 }
+
+class FailingReadBuffer : public std::stringbuf {
+ public:
+  explicit FailingReadBuffer(const std::string& input)
+      : std::stringbuf(input) {}
+
+ private:
+  int_type underflow() override { throw std::ios_base::failure("read failed"); }
+};
+
+TEST(Manifold, ObjReadFailure) {
+  for (const auto& input :
+       {std::string(), std::string(kTetOBJ) + "f 2 3 4\n"}) {
+    for (bool asManifold : {false, true}) {
+      FailingReadBuffer buffer(input);
+      std::istream stream(&buffer);
+      const size_t expectedVerts = input.empty() ? 0 : 4;
+
+      if (asManifold) {
+        const Manifold mesh = Manifold::ReadOBJ(stream);
+        EXPECT_EQ(mesh.NumVert(), expectedVerts);
+      } else {
+        const MeshGL64 mesh = ReadOBJ(stream);
+        EXPECT_EQ(mesh.NumVert(), expectedVerts);
+      }
+
+      EXPECT_TRUE(stream.bad());
+      EXPECT_FALSE(stream.eof());
+    }
+  }
+}
+
+TEST(Manifold, ObjReadFailureExceptionMask) {
+  for (bool asManifold : {false, true}) {
+    FailingReadBuffer buffer("");
+    std::istream stream(&buffer);
+    stream.exceptions(std::ios::badbit);
+
+    if (asManifold) {
+      EXPECT_THROW(Manifold::ReadOBJ(stream), std::ios_base::failure);
+    } else {
+      EXPECT_THROW(ReadOBJ(stream), std::ios_base::failure);
+    }
+  }
+}
 #endif
 
 TEST(Manifold, OppositeFace) {

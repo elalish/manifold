@@ -805,7 +805,7 @@ static MeshGL64 ReadOBJMesh(std::istream& stream) {
   std::array<char, BUFFER_SIZE> buffer;
   std::cmatch m;
 
-  while (!stream.eof()) {
+  while (stream.good()) {
     // extract line, and skip the line if it is longer than BUFFER_SIZE
     // because the lines we care about should not be that long
     // not using std::basic_istream<...>::getline because getline throws when
