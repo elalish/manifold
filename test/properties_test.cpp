@@ -175,6 +175,60 @@ TEST(Properties, CalculateCurvature) {
   }
 }
 
+TEST(Properties, MeanCurvatureObtuseConvexDihedrals) {
+  // A regular tetrahedron has edge length sqrt(8), face area 2*sqrt(3),
+  // vertex degree 3, and an exterior dihedral angle acos(-1/3) > pi/2.
+  // With the existing vertex-area weighting, its mean curvature is
+  // sqrt(6)/4 * acos(-1/3). asin(sin(angle)) incorrectly uses acos(1/3).
+  const double expected = std::sqrt(6.0) / 4 * std::acos(-1.0 / 3);
+  for (const double scale : {0.1, 1.0, 10.0}) {
+    const Manifold tetra = Manifold::Tetrahedron()
+                               .Scale(vec3(scale))
+                               .Rotate(17, 29, 43)
+                               .Translate({scale, -2 * scale, 3 * scale});
+    ASSERT_EQ(tetra.Status(), Manifold::Error::NoError);
+    ASSERT_EQ(tetra.NumTri(), 4);
+    const MeshGL64 mean = tetra.CalculateCurvature(-1, 0).GetMeshGL64();
+    const MeshGL64 both = tetra.CalculateCurvature(1, 0).GetMeshGL64();
+    ASSERT_EQ(mean.NumVert(), 4);
+    for (size_t v = 0; v < mean.NumVert(); ++v) {
+      EXPECT_NEAR(mean.vertProperties[v * mean.numProp + 3], expected / scale,
+                  1e-12 / scale);
+      EXPECT_DOUBLE_EQ(mean.vertProperties[v * mean.numProp + 3],
+                       both.vertProperties[v * both.numProp + 3]);
+    }
+  }
+}
+
+TEST(Properties, MeanCurvatureObtuseConcaveDihedrals) {
+  const Manifold cube = Manifold::Cube(vec3(6), true);
+  const Manifold hollow = cube - Manifold::Tetrahedron();
+  ASSERT_EQ(hollow.Status(), Manifold::Error::NoError);
+  const MeshGL64 mesh = hollow.CalculateCurvature(-1, 0).GetMeshGL64();
+  const MeshGL64 outer = cube.CalculateCurvature(-1, 0).GetMeshGL64();
+  const double expected = -std::sqrt(6.0) / 4 * std::acos(-1.0 / 3);
+  int cavityVerts = 0;
+  int outerVerts = 0;
+  for (size_t v = 0; v < mesh.NumVert(); ++v) {
+    const vec3 p = mesh.GetVertPos(v);
+    const double mean = mesh.vertProperties[v * mesh.numProp + 3];
+    if (std::abs(p.x) < 2) {
+      ++cavityVerts;
+      EXPECT_NEAR(mean, expected, 1e-12);
+    } else {
+      // Right-angle exterior edges retain their existing curvature.
+      for (size_t w = 0; w < outer.NumVert(); ++w) {
+        if (la::all(la::equal(p, outer.GetVertPos(w)))) {
+          ++outerVerts;
+          EXPECT_NEAR(mean, outer.vertProperties[w * outer.numProp + 3], 1e-12);
+        }
+      }
+    }
+  }
+  EXPECT_EQ(cavityVerts, 4);
+  EXPECT_EQ(outerVerts, 8);
+}
+
 TEST(Properties, CurvatureChannels) {
   for (const Manifold& shape :
        {Manifold::Sphere(1, {24}), Manifold::Cube(vec3(1), true),
