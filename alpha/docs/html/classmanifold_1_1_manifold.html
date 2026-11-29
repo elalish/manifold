@@ -267,8 +267,8 @@ I/O</h2></td></tr>
 <div class="line">               &lt;&lt; ToString(obj_m.<a class="code hl_function" href="#a423e2f2a67ccc0662a97e018b2c3886d">Status</a>()) &lt;&lt; <span class="stringliteral">&quot;\n&quot;</span>;</div>
 <div class="line">  }</div>
 <div class="line">}</div>
-<div class="ttc" id="aclassmanifold_1_1_manifold_html_a423e2f2a67ccc0662a97e018b2c3886d"><div class="ttname"><a href="#a423e2f2a67ccc0662a97e018b2c3886d">manifold::Manifold::Status</a></div><div class="ttdeci">Error Status() const</div><div class="ttdef"><b>Definition</b> manifold.cpp:376</div></div>
-<div class="ttc" id="aclassmanifold_1_1_manifold_html_ad5f60691d05e3402630122740cdf3a0b"><div class="ttname"><a href="#ad5f60691d05e3402630122740cdf3a0b">manifold::Manifold::Manifold</a></div><div class="ttdeci">Manifold()</div><div class="ttdef"><b>Definition</b> manifold.cpp:185</div></div>
+<div class="ttc" id="aclassmanifold_1_1_manifold_html_a423e2f2a67ccc0662a97e018b2c3886d"><div class="ttname"><a href="#a423e2f2a67ccc0662a97e018b2c3886d">manifold::Manifold::Status</a></div><div class="ttdeci">Error Status() const</div><div class="ttdef"><b>Definition</b> manifold.cpp:381</div></div>
+<div class="ttc" id="aclassmanifold_1_1_manifold_html_ad5f60691d05e3402630122740cdf3a0b"><div class="ttname"><a href="#ad5f60691d05e3402630122740cdf3a0b">manifold::Manifold::Manifold</a></div><div class="ttdeci">Manifold()</div><div class="ttdef"><b>Definition</b> manifold.cpp:190</div></div>
 </div><!-- fragment --><p>Writing: </p><div class="fragment"><div class="line">std::ofstream ofile;</div>
 <div class="line">ofile.open(filename);</div>
 <div class="line"><span class="keywordflow">if</span> (ofile.is_open()) {</div>
@@ -1303,7 +1303,7 @@ Testing Hooks</h2></td></tr>
         </tr>
       </table>
 </div><div class="memdoc">
-<p>Mirror this <a class="el" href="classmanifold_1_1_manifold.html" title="This library&#39;s internal representation of an oriented, 2-manifold, triangle mesh - a simple boundary-...">Manifold</a> over the plane described by the unit form of the given normal vector. If the length of the normal is zero, an empty <a class="el" href="classmanifold_1_1_manifold.html" title="This library&#39;s internal representation of an oriented, 2-manifold, triangle mesh - a simple boundary-...">Manifold</a> is returned. This operation can be chained. Transforms are combined and applied lazily.</p>
+<p>Mirror this <a class="el" href="classmanifold_1_1_manifold.html" title="This library&#39;s internal representation of an oriented, 2-manifold, triangle mesh - a simple boundary-...">Manifold</a> over the plane described by the unit form of the given normal vector. A zero normal, or one with a non-finite component, gives InvalidConstruction unless this <a class="el" href="classmanifold_1_1_manifold.html" title="This library&#39;s internal representation of an oriented, 2-manifold, triangle mesh - a simple boundary-...">Manifold</a> already has an error. This operation can be chained. Transforms are combined and applied lazily.</p>
 <dl class="params"><dt>Parameters</dt><dd>
   <table class="params">
     <tr><td class="paramname">normal</td><td>The normal vector of the plane to be mirrored over </td></tr>
@@ -1638,7 +1638,7 @@ Testing Hooks</h2></td></tr>
         </tr>
       </table>
 </div><div class="memdoc">
-<p>Convenient version of <a class="el" href="#a60e241b8a56d334b3d2d3dbd2fc808ba">Split()</a> for a half-space.</p>
+<p>Convenient version of <a class="el" href="#a60e241b8a56d334b3d2d3dbd2fc808ba">Split()</a> for a half-space. An error on this <a class="el" href="classmanifold_1_1_manifold.html" title="This library&#39;s internal representation of an oriented, 2-manifold, triangle mesh - a simple boundary-...">Manifold</a> goes to both results. Otherwise a zero normal, a normal with a non-finite component, or a non-finite offset gives InvalidConstruction, even for an empty input.</p>
 <dl class="params"><dt>Parameters</dt><dd>
   <table class="params">
     <tr><td class="paramname">normal</td><td>This vector is normal to the cutting plane and its length does not matter. The first result is in the direction of this vector, the second result is on the opposite side. </td></tr>
@@ -1667,7 +1667,7 @@ Testing Hooks</h2></td></tr>
         </tr>
       </table>
 </div><div class="memdoc">
-<p>Identical to <a class="el" href="#a40c2716b965886e4fb952e5ade866a5a">SplitByPlane()</a>, but calculating and returning only the first result. An empty input gives an empty result with the same status.</p>
+<p>Identical to <a class="el" href="#a40c2716b965886e4fb952e5ade866a5a">SplitByPlane()</a>, but calculating and returning only the first result.</p>
 <dl class="params"><dt>Parameters</dt><dd>
   <table class="params">
     <tr><td class="paramname">normal</td><td>This vector is normal to the cutting plane and its length does not matter. The result is in the direction of this vector from the plane. </td></tr>
