@@ -1075,10 +1075,12 @@ TEST(Manifold, ObjHugeFaceIndex) {
   }
 }
 
-class FailingReadBuffer : public std::stringbuf {
+class FailingReadBuffer : public std::streambuf {
  public:
   FailingReadBuffer(std::istream& stream, const std::string& input)
-      : std::stringbuf(input), stream_(stream) {}
+      : stream_(stream), input_(input) {
+    setg(input_.data(), input_.data(), input_.data() + input_.size());
+  }
 
  private:
   int_type underflow() override {
@@ -1089,6 +1091,7 @@ class FailingReadBuffer : public std::stringbuf {
   }
 
   std::istream& stream_;
+  std::string input_;
   char newline_ = '\n';
 };
 
