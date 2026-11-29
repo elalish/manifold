@@ -15,6 +15,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <optional>
 #include <string_view>
 #include <utility>
 
@@ -32,19 +33,19 @@ using namespace manifold;
 
 ExecutionParams manifoldParams;
 
-// A plane needs a finite, nonzero normal. Scales the normal so its largest
-// component has magnitude one, which keeps its length from overflowing or
+// The unit normal of a plane, or nullopt for a zero or non-finite normal.
+// Dividing by the largest component first keeps the length from overflowing or
 // underflowing.
-bool ValidNormal(vec3& normal) {
-  normal /= la::maxelem(la::abs(normal));
-  return la::all(la::isfinite(normal));
+std::optional<vec3> UnitNormal(vec3 normal) {
+  const vec3 scaled = normal / la::maxelem(la::abs(normal));
+  if (!la::all(la::isfinite(scaled))) return std::nullopt;
+  return la::normalize(scaled);
 }
 
 // Return the side containing the entire box, or zero when the plane is close
-// enough to require the normal Boolean path. The plane must be valid.
+// enough to require the normal Boolean path. The normal must be a unit vector.
 int BoxPlaneSide(Box box, vec3 normal, double originOffset, double epsilon) {
   if (!(epsilon >= 0) || !std::isfinite(epsilon)) return 0;
-  normal = la::normalize(normal);
   double minProjection = 0;
   double maxProjection = 0;
   for (int axis = 0; axis < 3; ++axis) {
@@ -62,9 +63,9 @@ int BoxPlaneSide(Box box, vec3 normal, double originOffset, double epsilon) {
 }
 
 // The cutter carries relPrecision, so cutting keeps the source's precision.
+// The normal must be a unit vector.
 Manifold Halfspace(Box bBox, vec3 normal, double originOffset,
                    double relPrecision) {
-  normal = la::normalize(normal);
   Manifold cutter = Manifold::Cube(vec3(2.0), true)
                         .WithPrecision(relPrecision)
                         .Translate({1.0, 0.0, 0.0});
@@ -680,15 +681,15 @@ Manifold Manifold::Transform(const mat3x4& m) const {
  * @param normal The normal vector of the plane to be mirrored over
  */
 Manifold Manifold::Mirror(vec3 normal) const {
-  if (!ValidNormal(normal)) {
+  const std::optional<vec3> n = UnitNormal(normal);
+  if (!n) {
     // An invalid normal must not hide an existing error. Valid mirrors stay
     // deferred, and Impl::Transform propagates errors.
     const Error status = GetCsgLeafNode().GetImpl()->status_;
     return PropagateStatus(
         status != Error::NoError ? status : Error::InvalidConstruction);
   }
-  auto n = la::normalize(normal);
-  auto m = mat3x4(mat3(la::identity) - 2.0 * la::outerprod(n, n), vec3());
+  auto m = mat3x4(mat3(la::identity) - 2.0 * la::outerprod(*n, *n), vec3());
   return Manifold(LoadPNode()->Transform(m));
 }
 
@@ -1094,7 +1095,8 @@ std::pair<Manifold, Manifold> Manifold::Split(const Manifold& cutter) const {
 std::pair<Manifold, Manifold> Manifold::SplitByPlane(
     vec3 normal, double originOffset) const {
   auto leafImpl = GetCsgLeafNode().GetImpl();
-  if (leafImpl->status_ != Error::NoError || !ValidNormal(normal) ||
+  const std::optional<vec3> unit = UnitNormal(normal);
+  if (leafImpl->status_ != Error::NoError || !unit ||
       !std::isfinite(originOffset)) {
     Manifold err = PropagateStatus(leafImpl->status_ != Error::NoError
                                        ? leafImpl->status_
@@ -1104,7 +1106,7 @@ std::pair<Manifold, Manifold> Manifold::SplitByPlane(
   const Manifold empty = Manifold().WithPrecision(leafImpl->relPrecision_);
   if (IsEmpty()) return {empty, empty};
   const int side =
-      BoxPlaneSide(leafImpl->bBox_, normal, originOffset, leafImpl->epsilon_);
+      BoxPlaneSide(leafImpl->bBox_, *unit, originOffset, leafImpl->epsilon_);
   if (side != 0) {
     // No Boolean work is needed, so retain the source's tangent data too.
     auto resultImpl = std::make_shared<Impl>(*leafImpl);
@@ -1113,7 +1115,7 @@ std::pair<Manifold, Manifold> Manifold::SplitByPlane(
     return side > 0 ? std::make_pair(result, empty)
                     : std::make_pair(empty, result);
   }
-  return Split(Halfspace(BoundingBox(), normal, originOffset, GetPrecision()));
+  return Split(Halfspace(BoundingBox(), *unit, originOffset, GetPrecision()));
 }
 
 /**
@@ -1129,13 +1131,14 @@ Manifold Manifold::TrimByPlane(vec3 normal, double originOffset) const {
   auto leafImpl = GetCsgLeafNode().GetImpl();
   if (leafImpl->status_ != Error::NoError)
     return PropagateStatus(leafImpl->status_);
-  if (!ValidNormal(normal) || !std::isfinite(originOffset))
+  const std::optional<vec3> unit = UnitNormal(normal);
+  if (!unit || !std::isfinite(originOffset))
     return PropagateStatus(Error::InvalidConstruction);
   // An empty input has no bounding box to size the cutter.
   if (leafImpl->IsEmpty())
     return Manifold().WithPrecision(leafImpl->relPrecision_);
   const int side =
-      BoxPlaneSide(leafImpl->bBox_, normal, originOffset, leafImpl->epsilon_);
+      BoxPlaneSide(leafImpl->bBox_, *unit, originOffset, leafImpl->epsilon_);
   if (side < 0) return Manifold().WithPrecision(leafImpl->relPrecision_);
   if (side > 0) {
     // Preserve unchanged geometry and tangents, as with an empty cutter.
@@ -1143,7 +1146,7 @@ Manifold Manifold::TrimByPlane(vec3 normal, double originOffset) const {
     resultImpl->meshRelation_.originalID = -1;
     return Manifold(std::make_shared<CsgLeafNode>(resultImpl));
   }
-  return *this ^ Halfspace(BoundingBox(), normal, originOffset, GetPrecision());
+  return *this ^ Halfspace(BoundingBox(), *unit, originOffset, GetPrecision());
 }
 
 /**
