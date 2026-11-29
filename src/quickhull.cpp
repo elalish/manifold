@@ -376,9 +376,11 @@ void QuickHull::createConvexHalfedgeMesh() {
       const Plane& P = pvf.P;
       const double d = la::dot(P.N, activePoint) + P.D;
       const int entry = faceData.enteredFromHalfedge;
-      // Beyond epsilon, or just above the plane where keeping the face would
-      // fold the new triangle back over it. Other faces the point lies on must
-      // stay: replacing one can build a face from nearly collinear points.
+      // Visible if the point is more than epsilon above the face. Within
+      // epsilon it is normally kept, as replacing it can build a face from
+      // nearly collinear points. But if the point is on the inner side of the
+      // entry edge, the new triangle on that edge would fold back over the kept
+      // face and leave points far outside the hull, so it is visible too.
       const auto isVisible = [&]() {
         return d > 0 && (d * d > epsilonSquared * P.sqrNLength ||
                          foldsOver(entry, P.N, activePoint));
@@ -388,7 +390,9 @@ void QuickHull::createConvexHalfedgeMesh() {
       if (checked && pvf.isVisibleFaceOnCurrentIteration) continue;
       pvf.visibilityCheckedOnIteration = iter;
       if (isVisible()) {
-        // Another edge may already have put this face on the horizon.
+        // The fold test depends on the entry edge, so this face may have been
+        // kept when reached from another edge, which is then on the horizon.
+        // Drop such edges, as they no longer border a kept face.
         if (checked) removeFromHorizon(faceData.faceIndex);
         pvf.isVisibleFaceOnCurrentIteration = 1;
         pvf.horizonEdgesOnCurrentIteration = 0;
