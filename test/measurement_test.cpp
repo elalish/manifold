@@ -433,6 +433,23 @@ TEST(Measurement, MinGapClosestPointOnTriangleFace) {
   EXPECT_FLOAT_EQ(distance, 1);
 }
 
+TEST(Measurement, MinGapFaceDistanceScalesWithUnits) {
+  // The small box is directly above the interior of the large box's top face.
+  // Changing units must not turn this positive clearance into an intersection.
+  for (double scale : {1.0, 1e-3, 1e-4, 1e-6}) {
+    SCOPED_TRACE(scale);
+    const Manifold a = Manifold::Cube(vec3(scale));
+    const Manifold b = Manifold::Cube(vec3(0.1 * scale))
+                           .Translate(scale * vec3(0.2, 0.6, 1.2));
+    ASSERT_EQ(a.Status(), Manifold::Error::NoError);
+    ASSERT_EQ(b.Status(), Manifold::Error::NoError);
+    ASSERT_TRUE((a ^ b).IsEmpty());
+    EXPECT_NEAR(a.MinGap(b, 2 * scale) / scale, 0.2, 1e-12);
+    EXPECT_NEAR(b.MinGap(a, 2 * scale) / scale, 0.2, 1e-12);
+    EXPECT_NEAR(a.MinGap(b, 0.1 * scale) / scale, 0.1, 1e-12);
+  }
+}
+
 TEST(Measurement, MingapAfterTransformations) {
   auto a = Manifold::Sphere(1, {512}).Rotate(30, 30, 30);
   auto b =
@@ -503,6 +520,29 @@ TEST(Measurement, TriangleDistanceClosestPointOnFace) {
   float distance = DistanceTriangleTriangleSquared(p, q);
 
   EXPECT_FLOAT_EQ(distance, 1);
+}
+
+TEST(Measurement, TriangleFaceDistanceScalesWithUnits) {
+  for (double scale : {1.0, 1e-3, 1e-4, 1e-6}) {
+    SCOPED_TRACE(scale);
+    const std::array<vec3, 3> p = {vec3(0.0), scale * vec3(1, 0, 0),
+                                   scale * vec3(0, 1, 0)};
+    const std::array<vec3, 3> q = {scale * vec3(0.2, 0.2, 0.2),
+                                   scale * vec3(0.3, 0.2, 0.2),
+                                   scale * vec3(0.2, 0.3, 0.2)};
+    const double gapSquared = 0.04 * scale * scale;
+    EXPECT_NEAR(DistanceTriangleTriangleSquared(p, q) / gapSquared, 1.0, 1e-12);
+    EXPECT_NEAR(DistanceTriangleTriangleSquared(q, p) / gapSquared, 1.0, 1e-12);
+
+    // Exactly degenerate triangles still use the edge/point fallback.
+    const std::array<vec3, 3> point = {q[0], q[0], q[0]};
+    const std::array<vec3, 3> origin = {p[0], p[0], p[0]};
+    EXPECT_NEAR(
+        DistanceTriangleTriangleSquared(point, origin) / (3 * gapSquared), 1.0,
+        1e-12);
+    EXPECT_NEAR(DistanceTriangleTriangleSquared(p, point) / gapSquared, 1.0,
+                1e-12);
+  }
 }
 
 TEST(Measurement, TriangleDistanceOverlapping) {
