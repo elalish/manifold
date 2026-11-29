@@ -870,6 +870,11 @@ void Manifold::Impl::Hull(VecView<const vec3> vertPos,
     MakeEmpty(Error::Cancelled);
     return;
   }
+  if (!all_of(vertPos.begin(), vertPos.end(),
+              [](vec3 v) { return la::all(la::isfinite(v)); })) {
+    MakeEmpty(Error::NonFiniteVertex);
+    return;
+  }
   QuickHull qh(vertPos);
   Vec<Halfedge> Halfedge;
   std::tie(Halfedge, vertPos_) = qh.buildMesh();
