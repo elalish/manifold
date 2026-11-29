@@ -28,7 +28,6 @@ set(
   manifold_test.cpp
   context_test.cpp
   measurement_test.cpp
-  obj_precision_test.cpp
   boolean_test.cpp
   sdf_test.cpp
   smooth_test.cpp

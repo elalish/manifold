@@ -754,14 +754,14 @@ static std::ostream& WriteOBJWithEpsilon(std::ostream& stream,
       stream << buf;
     } else {
       // Fixed decimal places round small coordinates to zero. Keep enough
-      // significant digits at every scale, then retain the fixed stream state.
-      stream << std::scientific << value << std::fixed;
+      // significant digits at every scale.
+      stream << value;
     }
   };
 
-  stream << std::setprecision(19);  // for double precision
   if (!hexFloat) {
-    stream << std::fixed;  // for uniformity in output numbers
+    // Scientific precision counts digits after the decimal point.
+    stream << std::scientific << std::setprecision(16);
   }
   stream << "# ======= begin mesh ======" << std::endl;
   stream << "# float_format = " << (hexFloat ? "hexfloat" : "scientific")
