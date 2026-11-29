@@ -229,6 +229,41 @@ TEST(Properties, MeanCurvatureObtuseConcaveDihedrals) {
   EXPECT_EQ(outerVerts, 8);
 }
 
+TEST(Properties, MeanCurvatureRotatedCube) {
+  for (const double side : {0.1, 1.0, 10.0}) {
+    for (const vec3 rotation : {vec3(0.0), vec3(17, 29, 43), vec3(30, 60, 0)}) {
+      const MeshGL64 mesh = Manifold::Cube(vec3(side), true)
+                                .Rotate(rotation.x, rotation.y, rotation.z)
+                                .CalculateCurvature(-1, 0)
+                                .GetMeshGL64();
+      ASSERT_EQ(mesh.NumVert(), 8);
+      ASSERT_EQ(mesh.NumTri(), 12);
+      std::vector<double> area(mesh.NumVert(), 0);
+      std::vector<int> degree(mesh.NumVert(), 0);
+      for (size_t t = 0; t < mesh.triVerts.size(); t += 3) {
+        const vec3 a = mesh.GetVertPos(mesh.triVerts[t]);
+        const vec3 b = mesh.GetVertPos(mesh.triVerts[t + 1]);
+        const vec3 c = mesh.GetVertPos(mesh.triVerts[t + 2]);
+        const double thirdArea = la::length(la::cross(b - a, c - a)) / 6;
+        for (int i = 0; i < 3; ++i) {
+          const size_t v = mesh.triVerts[t + i];
+          area[v] += thirdArea;
+          ++degree[v];
+        }
+      }
+      double integrated = 0;
+      for (size_t v = 0; v < mesh.NumVert(); ++v) {
+        const double mean = mesh.vertProperties[v * mesh.numProp + 3];
+        ASSERT_TRUE(std::isfinite(mean));
+        integrated += mean * 6 * area[v] / degree[v];
+      }
+      // Remove the estimator's vertex weights: twelve edges of length side
+      // each contribute an exterior angle of pi/2.
+      EXPECT_NEAR(integrated, 6 * kPi * side, 1e-12 * side);
+    }
+  }
+}
+
 TEST(Properties, CurvatureChannels) {
   for (const Manifold& shape :
        {Manifold::Sphere(1, {24}), Manifold::Cube(vec3(1), true),
