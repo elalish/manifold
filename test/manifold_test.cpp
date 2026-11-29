@@ -1077,19 +1077,28 @@ TEST(Manifold, ObjHugeFaceIndex) {
 
 class FailingReadBuffer : public std::stringbuf {
  public:
-  explicit FailingReadBuffer(const std::string& input)
-      : std::stringbuf(input) {}
+  FailingReadBuffer(std::istream& stream, const std::string& input)
+      : std::stringbuf(input), stream_(stream) {}
 
  private:
-  int_type underflow() override { throw std::ios_base::failure("read failed"); }
+  int_type underflow() override {
+    // Mark the read failure directly: WASM builds disable exception catching.
+    setg(&newline_, &newline_, &newline_ + 1);
+    stream_.setstate(std::ios::badbit);
+    return traits_type::to_int_type(newline_);
+  }
+
+  std::istream& stream_;
+  char newline_ = '\n';
 };
 
 TEST(Manifold, ObjReadFailure) {
   for (const auto& input :
        {std::string(), std::string(kTetOBJ) + "f 2 3 4\n"}) {
     for (bool asManifold : {false, true}) {
-      FailingReadBuffer buffer(input);
-      std::istream stream(&buffer);
+      std::istream stream(nullptr);
+      FailingReadBuffer buffer(stream, input);
+      stream.rdbuf(&buffer);
       const size_t expectedVerts = input.empty() ? 0 : 4;
 
       if (asManifold) {
@@ -1106,10 +1115,13 @@ TEST(Manifold, ObjReadFailure) {
   }
 }
 
+#if (defined(__cpp_exceptions) || defined(_CPPUNWIND)) && \
+    !defined(__EMSCRIPTEN__)
 TEST(Manifold, ObjReadFailureExceptionMask) {
   for (bool asManifold : {false, true}) {
-    FailingReadBuffer buffer("");
-    std::istream stream(&buffer);
+    std::istream stream(nullptr);
+    FailingReadBuffer buffer(stream, "");
+    stream.rdbuf(&buffer);
     stream.exceptions(std::ios::badbit);
 
     if (asManifold) {
@@ -1119,6 +1131,7 @@ TEST(Manifold, ObjReadFailureExceptionMask) {
     }
   }
 }
+#endif
 #endif
 
 TEST(Manifold, OppositeFace) {
