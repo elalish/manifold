@@ -788,7 +788,7 @@ static MeshGL64 ReadOBJMesh(std::istream& stream) {
   static const std::string FLOAT_PATTERN =
       "(-?(?:0[xX][0-9a-fA-F]+(?:\\.[0-9a-fA-F]*)?[pP][+\\-]?\\d+|\\d+(?:\\."
       "\\d*)?(?:[eE][+\\-]?\\d+)?))";
-  static const std::string FACE_ELEMENT = "(\\d+)(?:\\S+)?";
+  static const std::string FACE_ELEMENT = "(-?\\d+)(?:\\S+)?";
   static const std::string TRAILING_SPACES = "(?:\\s*)";
   static const std::string SEPARATOR = "\\s+";
   static const std::regex VERTEX_PATTERN("^v" + SEPARATOR + FLOAT_PATTERN +
@@ -825,10 +825,18 @@ static MeshGL64 ReadOBJMesh(std::istream& stream) {
         // An index that doesn't fit is out of bounds anyway, and stoi would
         // throw on it.
         uint64_t index = 0;
+        const char* first = m[j + 1].first;
+        const bool relative = *first == '-';
         const auto result =
-            std::from_chars(m[j + 1].first, m[j + 1].second, index);
+            std::from_chars(first + relative, m[j + 1].second, index);
         if (result.ec != std::errc()) index = 0;
-        mesh.triVerts.push_back(index - 1);
+        if (relative) {
+          mesh.triVerts.push_back(index > 0 && index <= mesh.NumVert()
+                                      ? mesh.NumVert() - index
+                                      : std::numeric_limits<uint64_t>::max());
+        } else {
+          mesh.triVerts.push_back(index - 1);
+        }
       }
     }
   }

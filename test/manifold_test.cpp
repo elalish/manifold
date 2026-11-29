@@ -1074,6 +1074,42 @@ TEST(Manifold, ObjHugeFaceIndex) {
     EXPECT_EQ(m.Status(), Manifold::Error::VertexOutOfBounds) << index;
   }
 }
+
+TEST(Manifold, ObjRelativeFaceIndices) {
+  std::istringstream stream(
+      "v 0 0 0\nv 1 0 0\nv 0 1 0\n"
+      "f -3 -1 -2\n"
+      "v 0 0 1\n"
+      "f -4 -3 -1\nf -4 -1 -2\nf -3 -2 -1\n");
+  const MeshGL64 mesh = ReadOBJ(stream);
+  EXPECT_EQ(mesh.triVerts,
+            (std::vector<uint64_t>{0, 2, 1, 0, 1, 3, 0, 3, 2, 1, 2, 3}));
+  const Manifold solid(mesh);
+  EXPECT_EQ(solid.Status(), Manifold::Error::NoError);
+  EXPECT_EQ(solid.NumVert(), 4);
+  EXPECT_DOUBLE_EQ(solid.Volume(), 1.0 / 6.0);
+}
+
+TEST(Manifold, ObjRelativeFaceIndicesWithAttributes) {
+  for (const auto& face : {"f -3/1 -2/2 -1/3\n", "f -3//1 -2//1 -1//1\n",
+                           "f 2/1/1 -2/2/1 -1/3/1\n"}) {
+    std::istringstream stream(std::string(kTetOBJ) +
+                              "vt 0 0\nvt 1 0\nvt 0 1\nvn 0 0 1\n" + face);
+    const Manifold solid = Manifold::ReadOBJ(stream);
+    EXPECT_EQ(solid.Status(), Manifold::Error::NoError) << face;
+    EXPECT_EQ(solid.NumTri(), 4) << face;
+    EXPECT_DOUBLE_EQ(solid.Volume(), 1.0 / 6.0) << face;
+  }
+}
+
+TEST(Manifold, ObjInvalidRelativeFaceIndex) {
+  for (const char* index :
+       {"-0", "-5", "-9223372036854775808", "-18446744073709551616"}) {
+    std::istringstream stream(std::string(kTetOBJ) + "f 2 3 " + index + "\n");
+    const Manifold solid = Manifold::ReadOBJ(stream);
+    EXPECT_EQ(solid.Status(), Manifold::Error::VertexOutOfBounds) << index;
+  }
+}
 #endif
 
 TEST(Manifold, OppositeFace) {
