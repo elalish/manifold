@@ -717,7 +717,7 @@ Convex Hull</h2></td></tr>
         </tr>
       </table>
 </div><div class="memdoc">
-<p>Mirror this <a class="el" href="classmanifold_1_1_cross_section.html" title="Two-dimensional cross sections guaranteed to be without self-intersections, or overlaps between polyg...">CrossSection</a> over the arbitrary axis whose normal is described by the unit form of the given vector. If the length of the vector is zero, an empty <a class="el" href="classmanifold_1_1_cross_section.html" title="Two-dimensional cross sections guaranteed to be without self-intersections, or overlaps between polyg...">CrossSection</a> is returned. This operation can be chained. Transforms are combined and applied lazily.</p>
+<p>Mirror this <a class="el" href="classmanifold_1_1_cross_section.html" title="Two-dimensional cross sections guaranteed to be without self-intersections, or overlaps between polyg...">CrossSection</a> over the arbitrary axis whose normal is described by the unit form of the given vector. A zero vector, or one with a non-finite component, gives an empty <a class="el" href="classmanifold_1_1_cross_section.html" title="Two-dimensional cross sections guaranteed to be without self-intersections, or overlaps between polyg...">CrossSection</a>. This operation can be chained. Transforms are combined and applied lazily.</p>
 <dl class="params"><dt>Parameters</dt><dd>
   <table class="params">
     <tr><td class="paramname">normal</td><td>The normal vector of the axis to be mirrored over </td></tr>

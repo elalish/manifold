@@ -211,8 +211,8 @@ export declare class CrossSection {
 
     /**
      * Mirror this CrossSection over the arbitrary axis described by the unit form
-     * of the given vector. If the length of the vector is zero, an empty
-     * CrossSection is returned. This operation can be chained. Transforms are
+     * of the given vector. A zero vector, or one with a non-finite component,
+     * gives an empty CrossSection. This operation can be chained. Transforms are
      * combined and applied lazily.
      *
      * @param ax the axis to be mirrored over
@@ -798,8 +798,8 @@ export declare class Manifold {
      * the positions according to the merge vectors. Throws a ManifoldError, with
      * the error status as its code, if the mesh is invalid or the result is not
      * an oriented 2-manifold. Triangles with a repeated vertex after merging are
-     * dropped. Other degenerate triangles are kept. Use simplify() to collapse
-     * them. For cancellable ingest that reports progress, use
+     * dropped. Other degenerate triangles are kept. Use removeDegenerates() to
+     * collapse them. For cancellable ingest that reports progress, use
      * {@link ExecutionContext.fromMesh}.
      *
      * All fields are read, making this structure suitable for a lossless
@@ -1366,6 +1366,14 @@ export declare class Manifold {
     simplify(tolerance?: number): Manifold;
 
     /**
+     * Returns a copy of the manifold with all degenerate triangles removed, as
+     * well as collapsing coplanar edges that are not important boundaries.
+     *
+     * @group Transformations
+     */
+    removeDegenerates(): Manifold;
+
+    /**
      * The genus is a topological property of the manifold, representing the
      * number of "handles". A sphere is 0, torus 1, etc. It is only meaningful for
      * a single mesh, so it is best to call decompose() first.
@@ -1509,7 +1517,7 @@ export declare class Manifold {
      * meshes and this new Manifold is marked an original. It also recreates faces
      * - these don't get joined at boundaries where originalID changes, so the
      * reset may allow triangles of flat faces to be further collapsed with
-     * simplify().
+     * removeDegenerates().
      *
      * If only some of the input recorded normals, the result keeps two runs
      * with this ID, one for the triangles with normals and one for the rest.
