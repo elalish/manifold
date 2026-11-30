@@ -15,9 +15,11 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <numeric>
 #include <vector>
 
 #include "boolean2.h"
+#include "collider.h"
 #include "manifold/optional_assert.h"
 #include "utils.h"
 
@@ -463,21 +465,74 @@ std::vector<Polygons> DecomposeByContainment(const Polygons& polys) {
   const int n = static_cast<int>(rings.size());
   if (n == 0) return {};
 
-  // For each ring, find its parent: the smallest-area ring (by |area|)
-  // that contains it. O(n^2) bbox/ring-in-poly check; fine for the
-  // hundreds of rings typical of CrossSection inputs.
+  // For each ring, find its smallest-area containing parent. A possible
+  // parent's epsilon-expanded box must contain the child's lower-left corner.
+  // Index that necessary condition for large collections, while retaining the
+  // exact box and ring predicates below as the authority on containment.
   std::vector<int> parent(n, -1);
-  for (int i = 0; i < n; ++i) {
-    double bestParentArea = std::numeric_limits<double>::infinity();
-    for (int j = 0; j < n; ++j) {
-      if (i == j) continue;
-      if (!BoxInside(info[i], info[j])) continue;
-      if (!RingInside(rings[i], rings[j], info[j].eps)) continue;
-      const double aj = std::fabs(info[j].area);
-      if (aj < bestParentArea) {
-        bestParentArea = aj;
-        parent[i] = j;
+  auto consider = [&](int i, int j, double& bestParentArea) {
+    if (i == j || !BoxInside(info[i], info[j])) return;
+    if (!RingInside(rings[i], rings[j], info[j].eps)) return;
+    const double area = std::fabs(info[j].area);
+    // Tree traversal need not follow input order. Preserve the original
+    // lowest-index choice when multiple containing rings have equal area.
+    if (area < bestParentArea || (area == bestParentArea && j < parent[i])) {
+      bestParentArea = area;
+      parent[i] = j;
+    }
+  };
+  bool indexed = false;
+  if (n >= 256) {
+    Vec<Box> boxes(n);
+    Box bounds;
+    vec2 overlapMin(-std::numeric_limits<double>::infinity());
+    vec2 overlapMax(std::numeric_limits<double>::infinity());
+    bool finite = true;
+    for (int i = 0; i < n; ++i) {
+      const vec2 low = info[i].box.min - vec2(info[i].eps);
+      const vec2 high = info[i].box.max + vec2(info[i].eps);
+      boxes[i] = Box(vec3(low, 0), vec3(high, 0));
+      finite &= boxes[i].IsFinite();
+      bounds = bounds.Union(boxes[i]);
+      overlapMin = la::max(overlapMin, low);
+      overlapMax = la::min(overlapMax, high);
+    }
+    // Non-finite expanded bounds or extents cannot be safely Morton-coded.
+    // When all boxes share a point (e.g. deeply nested rings), retain the scan
+    // instead of paying for a tree that offers little spatial separation.
+    if (finite && la::all(la::isfinite(bounds.Size())) &&
+        (overlapMin.x > overlapMax.x || overlapMin.y > overlapMax.y) &&
+        bounds.Size().x > 0 && bounds.Size().y > 0) {
+      bounds.max.z = 1;
+      std::vector<int> order(n);
+      std::iota(order.begin(), order.end(), 0);
+      Vec<uint32_t> codes(n);
+      for (int i = 0; i < n; ++i)
+        codes[i] = Collider::MortonCode(boxes[i].min * 0.5 + boxes[i].max * 0.5,
+                                        bounds);
+      std::stable_sort(order.begin(), order.end(),
+                       [&](int a, int b) { return codes[a] < codes[b]; });
+      Vec<Box> leaves(n);
+      Vec<uint32_t> sortedCodes(n);
+      for (int i = 0; i < n; ++i) {
+        leaves[i] = boxes[order[i]];
+        sortedCodes[i] = codes[order[i]];
       }
+      const Collider tree(leaves, sortedCodes);
+      std::vector<double> bestArea(n, std::numeric_limits<double>::infinity());
+      auto record = [&](int i, int leaf) {
+        consider(i, order[leaf], bestArea[i]);
+      };
+      auto recorder = MakeSimpleRecorder(record);
+      tree.Collisions(
+          recorder, [&](int i) { return vec3(info[i].box.min, 0); }, n, false);
+      indexed = true;
+    }
+  }
+  if (!indexed) {
+    for (int i = 0; i < n; ++i) {
+      double bestArea = std::numeric_limits<double>::infinity();
+      for (int j = 0; j < n; ++j) consider(i, j, bestArea);
     }
   }
   // Every positive ring seeds a component, regardless of its parent's sign.
