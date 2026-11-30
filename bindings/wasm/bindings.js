@@ -354,7 +354,7 @@ Module.setup = function() {
   for (const name
            of ['hull', 'refine', 'refineToLength', 'refineToTolerance',
                'minkowskiSum', 'minkowskiDifference', 'withPrecision',
-               'calculateCurvature', 'asOriginal']) {
+               'calculateCurvature', 'asOriginal', 'removeDegenerates']) {
     const op =
         Module.Manifold.prototype['_' + name[0].toUpperCase() + name.slice(1)];
     Module.Manifold.prototype[name] = function(...args) {

@@ -392,6 +392,10 @@ ManifoldManifold* manifold_simplify(const ManifoldManifold* m,
   return to_c(new Manifold(simplified));
 }
 
+ManifoldManifold* manifold_remove_degenerates(const ManifoldManifold* m) {
+  return to_c(new Manifold(from_c(m)->RemoveDegenerates()));
+}
+
 ManifoldManifold* manifold_empty() { return to_c(new Manifold()); }
 
 ManifoldManifold* manifold_copy(const ManifoldManifold* m) {
