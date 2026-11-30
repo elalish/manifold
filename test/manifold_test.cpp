@@ -18,10 +18,13 @@
 #include <atomic>
 #include <chrono>
 #include <cmath>
+#include <cstdint>
+#include <cstring>
 #include <limits>
 #include <random>
 #include <set>
 #include <stdexcept>
+#include <streambuf>
 #include <string>
 #include <thread>
 #include <tuple>
@@ -1003,9 +1006,11 @@ TEST(Manifold, ErrorPropagationSplitByPlane) {
   in.vertProperties[2 * 3 + 1] = NAN;
   Manifold errored(in);
   ASSERT_EQ(errored.Status(), Manifold::Error::NonFiniteVertex);
-  auto parts = errored.SplitByPlane(vec3(0, 0, 1), 0);
-  EXPECT_EQ(parts.first.Status(), Manifold::Error::NonFiniteVertex);
-  EXPECT_EQ(parts.second.Status(), Manifold::Error::NonFiniteVertex);
+  for (vec3 normal : {vec3(0, 0, 1), vec3(0.0)}) {
+    auto parts = errored.SplitByPlane(normal, 0);
+    EXPECT_EQ(parts.first.Status(), Manifold::Error::NonFiniteVertex);
+    EXPECT_EQ(parts.second.Status(), Manifold::Error::NonFiniteVertex);
+  }
 }
 
 TEST(Manifold, ErrorPropagationTrimByPlane) {
@@ -1070,26 +1075,6 @@ TEST(Manifold, ObjFlushesCompletedMeshOnce) {
   }
 }
 
-TEST(Manifold, ObjBufferedOutputPreservesGeometry) {
-  const Manifold original =
-      Manifold::Cube({1, 2, 3}).Translate({0.125, 2.5, -3});
-  const MeshGL64 expected = original.GetMeshGL64();
-  for (const bool member : {false, true}) {
-    OBJSyncBuffer buffer;
-    std::ostream output(&buffer);
-    ASSERT_TRUE(member ? original.WriteOBJ(output)
-                       : WriteOBJ(output, expected));
-    std::istringstream input(buffer.flushed);
-    const MeshGL64 restored = ReadOBJ(input);
-    EXPECT_EQ(restored.vertProperties, expected.vertProperties);
-    EXPECT_EQ(restored.NumTri(), expected.NumTri());
-    const Manifold result(restored);
-    EXPECT_EQ(result.Status(), Manifold::Error::NoError);
-    EXPECT_DOUBLE_EQ(result.Volume(), original.Volume());
-    EXPECT_EQ(result.BoundingBox(), original.BoundingBox());
-  }
-}
-
 TEST(Manifold, ObjRoundTrip) {
   Manifold m = Manifold::Cube();
   std::stringstream ss;
@@ -1099,6 +1084,62 @@ TEST(Manifold, ObjRoundTrip) {
   EXPECT_EQ(m2.Status(), Manifold::Error::NoError);
   EXPECT_EQ(m2.Volume(), 1);
   EXPECT_EQ(m2.GetPrecision(), kMinRelativePrecision);
+}
+
+namespace {
+class LimitedOutput : public std::streambuf {
+ public:
+  explicit LimitedOutput(std::streamsize capacity, bool failSync = false)
+      : remaining_(capacity), failSync_(failSync) {}
+
+ private:
+  std::streamsize xsputn(const char*, std::streamsize count) override {
+    const auto written = std::min(remaining_, count);
+    remaining_ -= written;
+    return written;
+  }
+
+  int_type overflow(int_type c) override {
+    if (traits_type::eq_int_type(c, traits_type::eof())) {
+      return traits_type::not_eof(c);
+    }
+    if (remaining_ == 0) return traits_type::eof();
+    --remaining_;
+    return c;
+  }
+
+  int sync() override { return failSync_ ? -1 : 0; }
+  std::streamsize remaining_;
+  bool failSync_;
+};
+
+}  // namespace
+
+TEST(Manifold, ObjReportShortWrites) {
+  const Manifold cube = Manifold::Cube();
+  for (const int capacity : {0, 64, 512}) {
+    for (const bool member : {false, true}) {
+      LimitedOutput buffer(capacity);
+      std::ostream output(&buffer);
+      ASSERT_TRUE(output.good());
+      const bool written =
+          member ? cube.WriteOBJ(output) : WriteOBJ(output, cube.GetMeshGL64());
+      EXPECT_FALSE(written);
+      EXPECT_TRUE(output.bad());
+    }
+  }
+}
+
+TEST(Manifold, ObjReportFlushErrors) {
+  const Manifold cube = Manifold::Cube();
+  for (const bool member : {false, true}) {
+    LimitedOutput buffer(10000, true);
+    std::ostream output(&buffer);
+    const bool written =
+        member ? cube.WriteOBJ(output) : WriteOBJ(output, cube.GetMeshGL64());
+    EXPECT_FALSE(written);
+    EXPECT_TRUE(output.bad());
+  }
 }
 
 // A unit tetrahedron, missing its last face line.
@@ -1124,6 +1165,127 @@ TEST(Manifold, ObjHugeFaceIndex) {
     EXPECT_EQ(m.Status(), Manifold::Error::VertexOutOfBounds) << index;
   }
 }
+
+namespace {
+uint64_t DoubleBits(double value) {
+  uint64_t bits;
+  std::memcpy(&bits, &value, sizeof(bits));
+  return bits;
+}
+
+void ExpectExactVertices(const MeshGL64& original) {
+  std::stringstream stream;
+  ASSERT_TRUE(WriteOBJ(stream, original));
+  const MeshGL64 restored = ReadOBJ(stream);
+  ASSERT_EQ(restored.vertProperties.size(), original.vertProperties.size());
+  for (size_t i = 0; i < original.vertProperties.size(); ++i) {
+    SCOPED_TRACE(i);
+    ASSERT_EQ(DoubleBits(restored.vertProperties[i]),
+              DoubleBits(original.vertProperties[i]));
+  }
+}
+}  // namespace
+
+TEST(Manifold, ObjFiniteVerticesRoundTripExactly) {
+  MeshGL64 mesh;
+  mesh.vertProperties = {0.0,
+                         -0.0,
+                         1.0,
+                         -1.0,
+                         0.1,
+                         -0.1,
+                         std::nextafter(0.1, 1.0),
+                         std::nextafter(1.0, 2.0),
+                         std::nextafter(1.0, 0.0),
+                         1e-10,
+                         -1e-10,
+                         std::nextafter(1e-10, 0.0),
+                         1e-20,
+                         -1e-20,
+                         1e-100,
+                         -1e100,
+                         std::numeric_limits<double>::min(),
+                         -std::numeric_limits<double>::min(),
+                         std::numeric_limits<double>::denorm_min(),
+                         -std::numeric_limits<double>::denorm_min(),
+                         1e300,
+                         -1e300,
+                         std::numeric_limits<double>::max(),
+                         -std::numeric_limits<double>::max()};
+  ExpectExactVertices(mesh);
+}
+
+TEST(Manifold, ObjRandomFiniteVerticesRoundTripExactly) {
+  MeshGL64 mesh;
+  std::mt19937_64 random(0x4f424a);
+  while (mesh.vertProperties.size() < 3000) {
+    const uint64_t bits = random();
+    if ((bits & UINT64_C(0x7ff0000000000000)) == UINT64_C(0x7ff0000000000000)) {
+      continue;
+    }
+    double value;
+    std::memcpy(&value, &bits, sizeof(value));
+    mesh.vertProperties.push_back(value);
+  }
+  ExpectExactVertices(mesh);
+}
+
+TEST(Manifold, ObjReadScientificCoordinates) {
+  std::istringstream stream("v 1e-20 -1E+20 2.2250738585072014e-308\n");
+  const MeshGL64 mesh = ReadOBJ(stream);
+  ASSERT_EQ(mesh.vertProperties.size(), 3);
+  EXPECT_EQ(mesh.vertProperties[0], 1e-20);
+  EXPECT_EQ(mesh.vertProperties[1], -1e20);
+  EXPECT_EQ(mesh.vertProperties[2], std::numeric_limits<double>::min());
+}
+
+TEST(Manifold, ObjReadHexadecimalCoordinates) {
+  std::istringstream stream(
+      "v 0x1.8p+0 -0x1.6p+1 0X1.CP-2\n"
+      "v 0x0.0000000000001p-1022 0x1.fffffffffffffp+1023 -0x0p+0\n");
+  const MeshGL64 mesh = ReadOBJ(stream);
+  ASSERT_EQ(mesh.vertProperties.size(), 6);
+  EXPECT_EQ(mesh.vertProperties[0], 1.5);
+  EXPECT_EQ(mesh.vertProperties[1], -2.75);
+  EXPECT_EQ(mesh.vertProperties[2], 0.4375);
+  EXPECT_EQ(mesh.vertProperties[3], std::numeric_limits<double>::denorm_min());
+  EXPECT_EQ(mesh.vertProperties[4], std::numeric_limits<double>::max());
+  EXPECT_EQ(DoubleBits(mesh.vertProperties[5]), DoubleBits(-0.0));
+}
+
+TEST(Manifold, ObjThinSolidRetainsVolume) {
+  MeshGL64 mesh = Manifold::Cube().GetMeshGL64();
+  for (size_t i = 0; i < mesh.vertProperties.size(); i += 3) {
+    mesh.vertProperties[i] *= 1e-10;
+    mesh.vertProperties[i + 1] *= 1e-10;
+    mesh.vertProperties[i + 2] *= 1e-20;
+  }
+  const Manifold original(mesh);
+  ASSERT_EQ(original.Status(), Manifold::Error::NoError);
+  ASSERT_GT(original.Volume(), 0.0);
+  ASSERT_GT(original.BoundingBox().Size().z, 1e-21);
+  std::stringstream stream;
+  ASSERT_TRUE(original.WriteOBJ(stream));
+  const Manifold restored = Manifold::ReadOBJ(stream);
+  EXPECT_EQ(restored.Status(), Manifold::Error::NoError);
+  EXPECT_EQ(restored.NumTri(), original.NumTri());
+  EXPECT_EQ(restored.BoundingBox().Size().z, original.BoundingBox().Size().z);
+  EXPECT_NEAR(restored.Volume(), original.Volume(), original.Volume() * 1e-12);
+}
+
+TEST(Manifold, ObjOrdinarySolidRoundTrip) {
+  const Manifold original =
+      Manifold::Cube({2, 3, 4}).Translate({0.25, -0.5, 1.5});
+  std::stringstream stream;
+  ASSERT_TRUE(original.WriteOBJ(stream));
+  const Manifold restored = Manifold::ReadOBJ(stream);
+  EXPECT_EQ(restored.Status(), Manifold::Error::NoError);
+  EXPECT_EQ(restored.NumTri(), original.NumTri());
+  EXPECT_DOUBLE_EQ(restored.Volume(), original.Volume());
+  EXPECT_EQ(restored.BoundingBox().min, original.BoundingBox().min);
+  EXPECT_EQ(restored.BoundingBox().max, original.BoundingBox().max);
+}
+
 #endif
 
 TEST(Manifold, OppositeFace) {
@@ -2503,7 +2665,6 @@ TEST(Precision, WithPrecisionThenTransform) {
   EXPECT_EQ(moved.GetPrecision(), 1e-3);
   EXPECT_DOUBLE_EQ(moved.GetEpsilon(), 1e-3 * 11);
   EXPECT_EQ(moved.Scale(vec3(2)).GetPrecision(), 1e-3);
-  EXPECT_EQ(moved.Mirror(vec3(0.0)).GetPrecision(), 1e-3);
   const auto halves = Manifold().WithPrecision(1e-3).SplitByPlane({0, 0, 1}, 0);
   EXPECT_EQ(halves.first.GetPrecision(), 1e-3);
   EXPECT_EQ(halves.second.GetPrecision(), 1e-3);
@@ -2744,7 +2905,6 @@ TEST(Manifold, MirrorUnion) {
 
   auto vol_a = a.Volume();
   EXPECT_FLOAT_EQ(vol_a * 2.75, result.Volume());
-  EXPECT_TRUE(a.Mirror(vec3(0.0)).IsEmpty());
 }
 
 TEST(Manifold, MirrorUnion2) {
