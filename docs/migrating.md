@@ -416,7 +416,7 @@ const s = cs.simplify();
 const s = cs.simplify(1e-6);
 ```
 
-The `FillRule` argument is gone, because the 4.0 constructor uses the positive fill rule only, which we think is the right default. Named constructors replace `EvenOdd` and `NonZero`, and `Positive` is the plain constructor. There is no `Negative` constructor. Reverse every contour and use the plain constructor instead, which gives the same area.
+The `FillRule` argument is gone. The 4.0 constructor uses the positive fill rule only. Named constructors replace `EvenOdd` and `NonZero`, and `Positive` is the plain constructor. There is no `Negative` constructor. Reverse every contour and use the plain constructor instead, which gives the same area.
 
 **C++**
 
