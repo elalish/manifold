@@ -3277,6 +3277,31 @@ TEST(CrossSection, HullError) {
   EXPECT_FLOAT_EQ(rr_verts, 40);
 }
 
+TEST(CrossSection, HullRetainsSmallNonzeroTurns) {
+  for (double scale : {1e-90, 1e-6, 1.0, 1e6, 1e90}) {
+    SCOPED_TRACE(scale);
+    const SimplePolygon points = {
+        {scale, scale}, {0, 0},     {scale / 2, scale / 2},
+        {0, scale},     {scale, 0}, {0, 0}};
+    const SimplePolygon original = points;
+    const Polygons expected = {
+        {{0, 0}, {scale, 0}, {scale, scale}, {0, scale}}};
+    const CrossSection hull = CrossSection::Hull(points);
+    EXPECT_EQ(hull.ToPolygons(), expected);
+    EXPECT_EQ(hull.Hull().ToPolygons(), expected);
+    EXPECT_EQ(CrossSection::Hull(Polygons{points}).ToPolygons(), expected);
+    EXPECT_EQ(CrossSection::Hull(std::vector<CrossSection>{hull}).ToPolygons(),
+              expected);
+    EXPECT_EQ(points, original);
+  }
+  for (double value : {std::numeric_limits<double>::infinity(),
+                       -std::numeric_limits<double>::infinity(),
+                       std::numeric_limits<double>::quiet_NaN()}) {
+    EXPECT_TRUE(CrossSection::Hull(SimplePolygon{{0, 0}, {1, 0}, {value, 1}})
+                    .IsEmpty());
+  }
+}
+
 TEST(CrossSection, BatchBoolean) {
   CrossSection square = CrossSection::Square({100, 100});
   CrossSection circle1 = CrossSection::Circle(30, {30}).Translate({-10, 30});
