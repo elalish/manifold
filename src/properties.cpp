@@ -50,10 +50,11 @@ struct CurvatureAngles {
       edge[i] /= edgeLength[i];
       if (!dihedral.empty()) {
         const int neighborTri = halfedge.Pair(edgeIdx) / 3;
-        dihedral[edgeIdx] =
-            0.25 * edgeLength[i] *
-            math::asin(la::dot(
-                la::cross(triNormal[tri], triNormal[neighborTri]), edge[i]));
+        const double sine =
+            la::dot(la::cross(triNormal[tri], triNormal[neighborTri]), edge[i]);
+        const double cosine = la::dot(triNormal[tri], triNormal[neighborTri]);
+        // Retain the signed exterior angle even when it exceeds pi/2.
+        dihedral[edgeIdx] = 0.25 * edgeLength[i] * math::atan2(sine, cosine);
       }
     }
 

@@ -38,18 +38,22 @@ export const isWebWorker = (): boolean =>
 export const isNode = (): boolean =>
     typeof process !== 'undefined' && !!process?.versions?.node;
 
+// Keep only frames located in the function constructor's code. A frame like
+// `at Proxy.<anonymous> (file.ts:1:2)` is an unnamed library function.
 const parseV8StackTrace = (stack: string) =>
-    stack.split('\n').filter(frame => frame.match(/<anonymous>/)).map(frame => {
-      const matches = frame.matchAll(/:([0-9]+):([0-9]+)\)$/g).next().value;
-      const [line, column] = [parseInt(matches![1]), parseInt(matches![2])];
-      const methodName = frame.match(/^\s+at\s([^\s]+)/)![1];
-      return {
-        line,
-        column,
-        // In Node or Chrome, a function constructor shows as 'eval'.
-        methodName: methodName === 'eval' ? null : methodName
-      };
-    });
+    stack.split('\n')
+        .filter(frame => frame.match(/<anonymous>:[0-9]+:[0-9]+\)$/))
+        .map(frame => {
+          const matches = frame.matchAll(/:([0-9]+):([0-9]+)\)$/g).next().value;
+          const [line, column] = [parseInt(matches![1]), parseInt(matches![2])];
+          const methodName = frame.match(/^\s+at\s([^\s]+)/)![1];
+          return {
+            line,
+            column,
+            // In Node or Chrome, a function constructor shows as 'eval'.
+            methodName: methodName === 'eval' ? null : methodName
+          };
+        });
 
 const parseSpiderMonkeyStackTrace = (stack: string) =>
     stack.split('\n')
@@ -124,20 +128,39 @@ export const getSourceMappedStackTrace =
 
 export const findExtension =
     (extension: string, list: Array<{extension: string}>) => {
-      let match = list.find(entry => entry.extension === extension);
-      if (match) return match;
-      match = list.find(entry => `.${entry.extension}` === extension);
+      const matchExtension = (value: string) => list.find(
+          entry => entry.extension.replace(/^\./, '').toLowerCase() ===
+              value.replace(/^\./, '').toLowerCase());
+      const match = matchExtension(extension);
       if (match) return match;
 
-      // Do we have a filename instead of just an extension?
-      const fileExt = extension.match(/(\.[^\.]+)$/);
-      if (!fileExt) return null;
+      const matchPath = (path: string) => {
+        const filename = path.split(/[\\/]/).pop()!;
+        const dot = filename.lastIndexOf('.');
+        return dot < 0 ? null : matchExtension(filename.slice(dot + 1));
+      };
 
-      const [ext] = fileExt;
-      match = list.find(entry => entry.extension === ext);
-      if (match) return match;
-      match = list.find(entry => `.${entry.extension}` === ext);
-      return match;
+      // A bare filename may legally contain '?' or '#'. Preserve a recognized
+      // full suffix unless an explicit URL authority makes the intent clear.
+      const hasAuthority = /^(?:[a-z][a-z\d+.-]*:)?\/\//i.test(extension);
+      if (!hasAuthority) {
+        const match = matchPath(extension);
+        if (match) return match;
+      }
+
+      // URL query strings, fragments and host names do not describe the model.
+      let path: string;
+      try {
+        path = new URL(extension, 'https://model.invalid').pathname;
+      } catch {
+        path = extension.split(/[?#]/, 1)[0];
+      }
+      try {
+        path = decodeURIComponent(path);
+      } catch {
+        // A literal '%' is allowed in local filenames.
+      }
+      return matchPath(path);
     };
 
 export const findMimeType =
