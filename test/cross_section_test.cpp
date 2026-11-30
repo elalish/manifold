@@ -460,6 +460,43 @@ TEST(CrossSection, MirrorNormalScale) {
   EXPECT_TRUE(tri.Mirror({1., nan}).IsEmpty());
 }
 
+TEST(CrossSection, TransformReflectionExponentRange) {
+  // The stored coordinates and the transform can have extreme scales even
+  // when the resulting geometry is a well-conditioned unit square.
+  for (const double size : {1.0, 1e160, 1e200, 1e300}) {
+    const CrossSection square = CrossSection::Square(vec2(size));
+    const CrossSection reflected = square.Scale({-1 / size, 1 / size});
+    EXPECT_NEAR(reflected.Area(), 1.0, 1e-14);
+    EXPECT_NEAR(Manifold::Extrude(reflected.ToPolygons(), 1).Volume(), 1.0,
+                1e-14);
+    EXPECT_EQ(reflected.NumVert(), 4);
+    EXPECT_NEAR(reflected.Bounds().min.x, -1.0, 1e-14);
+  }
+
+  for (const double scale : {1e160, 1e200, 1e300}) {
+    const CrossSection tiny =
+        CrossSection::Square(vec2(1)).Scale(vec2(1 / scale));
+    // Materialize this transform instead of letting the two scales cancel in
+    // the deferred matrix. Both determinant products of the next one overflow.
+    EXPECT_EQ(tiny.ToPolygons().size(), 1);
+    const CrossSection reflected =
+        tiny.Transform(mat2x3({scale, 2 * scale}, {2 * scale, scale}, {0, 0}));
+    EXPECT_NEAR(reflected.Area(), 3.0, 1e-14);
+    EXPECT_NEAR(Manifold::Extrude(reflected.ToPolygons(), 1).Volume(), 3.0,
+                1e-14);
+
+    const CrossSection positive =
+        tiny.Transform(mat2x3({2 * scale, scale}, {scale, 2 * scale}, {0, 0}));
+    EXPECT_NEAR(positive.Area(), 3.0, 1e-14);
+  }
+
+  // Scaling the whole matrix or each column alone would lose its tiny second
+  // row. The products themselves are finite and its reflection must survive.
+  const CrossSection stretched = CrossSection::Square(vec2(1)).Transform(
+      mat2x3({1e300, 1e-300}, {1e300, -1e-300}, {0, 0}));
+  EXPECT_NEAR(stretched.Area(), 2.0, 1e-14);
+}
+
 TEST(CrossSection, RoundOffset) {
   auto a = CrossSection::Square({20., 20.}, true);
   int segments = 20;

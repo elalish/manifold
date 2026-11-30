@@ -46,7 +46,19 @@ bool AllFinite(const mat2x3& m) {
 }
 
 Polygons TransformPolygons(const Polygons& paths, const mat2x3& transform) {
-  const bool invert = la::determinant(mat2(transform)) < 0;
+  // Only the determinant's sign is needed. Compare its two products with a
+  // common exponent so tiny scales cannot underflow to zero and large shears
+  // cannot produce inf - inf. Each mantissa product stays in [-1, 1].
+  int ax, ay, bx, by;
+  const double ad =
+      std::frexp(transform[0].x, &ax) * std::frexp(transform[1].y, &by);
+  const double bc =
+      std::frexp(transform[0].y, &ay) * std::frexp(transform[1].x, &bx);
+  const int exponent = std::max(ax + by, ay + bx);
+  const bool invert = ad == 0.0 || bc == 0.0
+                          ? ad < bc
+                          : std::ldexp(ad, ax + by - exponent) <
+                                std::ldexp(bc, ay + bx - exponent);
   Polygons out;
   out.reserve(paths.size());
   for (const auto& path : paths) {
