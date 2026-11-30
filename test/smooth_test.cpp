@@ -210,6 +210,94 @@ TEST(Smooth, NormalTransform) {
   EXPECT_FLOAT_EQ(out2.SurfaceArea(), 12);
 }
 
+TEST(Smooth, NormalTransformExponentRange) {
+  const Manifold source =
+      Manifold::Cube().Rotate(17, 29, 43).CalculateNormals();
+  const MeshGL64 reference = source.GetMeshGL64();
+  for (const int exponent : {0, -500, -400, 400, 500}) {
+    for (const vec3 ratios : {vec3(1), vec3(2, 3, 4)}) {
+      SCOPED_TRACE(testing::Message() << exponent << ", " << ratios.x << ", "
+                                      << ratios.y << ", " << ratios.z);
+      const vec3 scale = ratios * std::ldexp(1.0, exponent);
+      const Manifold scaled = source.Scale(scale);
+      const MeshGL64 mesh = scaled.GetMeshGL64();
+      ASSERT_EQ(mesh.NumVert(), reference.NumVert());
+      ASSERT_EQ(mesh.numProp, reference.numProp);
+      for (size_t vertex = 0; vertex < mesh.NumVert(); ++vertex) {
+        const size_t start = vertex * mesh.numProp + 3;
+        const vec3 normal(mesh.vertProperties[start],
+                          mesh.vertProperties[start + 1],
+                          mesh.vertProperties[start + 2]);
+        const vec3 original(reference.vertProperties[start],
+                            reference.vertProperties[start + 1],
+                            reference.vertProperties[start + 2]);
+        const vec3 expected = la::normalize(original / ratios);
+        EXPECT_NEAR(la::length(normal - expected), 0, 1e-12);
+      }
+      const Manifold restored = scaled.Scale(vec3(1) / scale);
+      EXPECT_EQ(restored.Status(), Manifold::Error::NoError);
+      EXPECT_NEAR(restored.Volume(), source.Volume(), 1e-12);
+      EXPECT_TRUE(restored.MatchesTriNormals());
+    }
+  }
+}
+
+TEST(Smooth, ComposedNormalTransformExponentRange) {
+  const Manifold source =
+      Manifold::Cube().Rotate(17, 29, 43).CalculateNormals();
+  for (const int exponent : {0, -500, -400, 400, 500}) {
+    SCOPED_TRACE(exponent);
+    const double scale = std::ldexp(1.0, exponent);
+    const Manifold combined = source.Scale(vec3(scale)) +
+                              source.Translate({3, 0, 0}).Scale(vec3(scale));
+    // Realize the disjoint-union path before undoing the scale.
+    EXPECT_EQ(combined.NumTri(), 2 * source.NumTri());
+    const Manifold restored = combined.Scale(vec3(1.0 / scale));
+    EXPECT_EQ(restored.Status(), Manifold::Error::NoError);
+    EXPECT_NEAR(restored.Volume(), 2 * source.Volume(), 1e-12);
+    EXPECT_TRUE(restored.MatchesTriNormals());
+    const MeshGL64 mesh = restored.GetMeshGL64();
+    ASSERT_EQ(mesh.numProp, 6);
+    for (size_t vertex = 0; vertex < mesh.NumVert(); ++vertex) {
+      const size_t start = vertex * mesh.numProp + 3;
+      const vec3 normal(mesh.vertProperties[start],
+                        mesh.vertProperties[start + 1],
+                        mesh.vertProperties[start + 2]);
+      EXPECT_NEAR(la::length(normal), 1, 1e-12);
+    }
+  }
+}
+
+TEST(Smooth, SingularNormalTransform) {
+  const Manifold source = Manifold::Cube().CalculateNormals();
+  for (const mat3x4 transform :
+       {mat3x4(vec3(0.0), vec3(0.0), vec3(0.0), vec3(0.0)),
+        mat3x4({1, 0, 0}, {0, 1, 0}, {0, 0, 0}, {0, 0, 0}),
+        mat3x4({1, -8, -7}, {-5, -7, -12}, {3, 8, 11}, {0, 0, 0})}) {
+    const MeshGL64 mesh = source.Transform(transform).GetMeshGL64();
+    ASSERT_GT(mesh.NumVert(), 0);
+    for (size_t vertex = 0; vertex < mesh.NumVert(); ++vertex) {
+      for (int axis = 0; axis < 3; ++axis)
+        EXPECT_EQ(mesh.vertProperties[vertex * mesh.numProp + 3 + axis], 0);
+    }
+  }
+}
+
+TEST(Smooth, NormalTransformWideAnisotropy) {
+  const Manifold source = Manifold::Cube().CalculateNormals();
+  const MeshGL64 reference = source.GetMeshGL64();
+  for (const double scale : {1e-200, 1e200}) {
+    const MeshGL64 mesh = source.Scale({scale, 1.0 / scale, 1}).GetMeshGL64();
+    ASSERT_EQ(mesh.NumVert(), reference.NumVert());
+    for (size_t vertex = 0; vertex < mesh.NumVert(); ++vertex) {
+      const size_t zNormal = vertex * mesh.numProp + 5;
+      if (std::abs(reference.vertProperties[zNormal]) == 1)
+        EXPECT_EQ(mesh.vertProperties[zNormal],
+                  reference.vertProperties[zNormal]);
+    }
+  }
+}
+
 TEST(Smooth, MissingNormals) {
   Manifold tetNorm = Manifold::Tetrahedron().CalculateNormals();
   Manifold diff = tetNorm - Manifold::Tetrahedron().Translate(vec3(0.5));
