@@ -27,24 +27,24 @@ Tracking:
 - (silent) `RayHit::faceID` is the input mesh's `faceID`, not a triangle index. The new `originalID` says which input was hit.
 
 Precision:
-- (silent) Precision is per Manifold, not 1e-12 of the largest coordinate. MeshGL input and built shapes get float precision, about 1.2e-7, so Booleans can merge more and give fewer triangles. For 1e-12, build from `MeshGL64` (`Mesh64` in Python and JS), or call `WithPrecision(kMinRelativePrecision)` on one input of each Boolean.
-- `SetTolerance`, `GetTolerance` and `MeshGL::tolerance` are gone. To remove detail now, use `Simplify(t)`. For later operations to merge within `t`, use `WithPrecision(t / m.BoundingBox().Scale())`. To merge mesh vertices, use `Merge(t)`. `GetPrecision()` replaces `GetTolerance()`.
+- (silent) Precision is per Manifold, not 1e-12 of the largest coordinate. MeshGL input and built shapes get float precision, about 1.2e-7, so Booleans can merge more and give fewer triangles. For 1e-12, build from `MeshGL64` (`Mesh64` in Python and JS), or call `WithPrecision(kMinRelativePrecision)` on one input of each Boolean. MeshGL doesn't store precision, so a Manifold rebuilt from `GetMeshGL()` gets float precision again.
+- `SetTolerance`, `GetTolerance` and `MeshGL::tolerance` are gone. To remove detail now, use `Simplify(t)`. For later operations to merge within `t`, call `WithPrecision(t / scale)` on every input, where `scale` is the largest absolute bounding box coordinate. To merge mesh vertices, use `Merge(t)`. `GetPrecision()` replaces `GetTolerance()` (`tolerance()` in JS).
 
 Circular quality:
 - `Quality::SetCircularSegments` and the other globals, and `DEFAULT_SEGMENTS`, `DEFAULT_ANGLE` and `DEFAULT_LENGTH`, are gone. Pass a `CircularQuality` to each call instead, such as `Sphere(r, {64})`. In C++ write `{32}` for a segment count and `{}` for the default. Python and JS still take an int.
-- (silent) A segment count on a partial `Revolve` counts per full circle, so `Revolve(polys, 30, 90)` now makes 8 divisions. Use `CircularQuality::ForDivisions(30, 90)` to keep 30.
-- `GetCircularSegments(r)` becomes `quality.SegmentsFor(r)`.
+- (silent) A segment count on a partial `Revolve` counts per full circle, so `Revolve(polys, {30}, 90)` makes 8 divisions where 3.x made 30. Use `CircularQuality::ForDivisions(30, 90)` (`forDivisions` in JS) to keep 30.
+- `GetCircularSegments(r)` becomes `quality.SegmentsFor(r)`, or `segmentsFor(r, quality)` in JS.
 
 Other:
-- (silent) Empty input gives an empty result with no error. This covers `Extrude` and `Revolve` of empty or vanishing profiles, `TrimByPlane` of an empty Manifold and `LevelSet` over an empty box. Check `IsEmpty()` instead of `InvalidConstruction` or `NonFiniteVertex`.
-- (silent) `MeshGL::Merge()` returns a merged copy and leaves the mesh alone. Write `mesh = mesh.Merge()`.
+- (silent) Empty input gives an empty result with no error. This covers `Extrude` and `Revolve` of empty or vanishing profiles, `Revolve` of contours all at negative X, `TrimByPlane` of an empty Manifold and `LevelSet` over an empty box. Check `IsEmpty()` instead of `InvalidConstruction` or `NonFiniteVertex`.
+- (silent) `MeshGL::Merge()` returns a merged copy and leaves the mesh alone. Write `mesh = mesh.Merge()`. In Python and JS `if mesh.merge():` is always true, so compare `mergeFromVert` lengths instead.
 - (silent) `Manifold(mesh)` keeps degenerate triangles. Call `RemoveDegenerates()` to clean them as 3.x did.
 
 #### Removed APIs
 
 - `Compose` becomes `BatchBoolean(parts, OpType::Add)`, or `union(parts)` in JS.
 - `FillRule` is gone. The 4.0 constructor uses the positive fill rule only. Use `CrossSection::EvenOdd(polys)` or `CrossSection::NonZero(polys)` for the others. For `Negative`, reverse every contour.
-- `Smooth(mesh)` and `SmoothOut(a)` become `CalculateNormals(a).SmoothByNormals()`. The `Smoothness` type is gone, and `minSmoothness` above 0 and per-edge sharpness have no replacement. Write `halfedgeTangent` yourself, as `samples/src/scallop.cpp` does.
+- `Smooth(mesh)` becomes `Manifold(mesh).CalculateNormals(180).SmoothByNormals()`, and `SmoothOut(angle)` becomes `CalculateNormals(angle).SmoothByNormals()`. Results can differ where sharp edges meet. The `Smoothness` type is gone, and `minSmoothness` above 0 and per-edge sharpness have no replacement. Write `halfedgeTangent` yourself, as `samples/src/scallop.cpp` does.
 - `ExecutionContext::Smooth` is gone. Use `FromMeshGL`, then the calls above.
 - `ExecutionParams::cleanupTriangles` had no effect. Delete it.
 
@@ -54,11 +54,11 @@ Other:
 - (silent) CrossSection uses Manifold's own 2D engine instead of Clipper2. Areas match, but vertex order and count can differ.
 - (silent) `Decompose()` keeps internal voids with their parent instead of splitting them off.
 - (silent) A sphere's segment count rounds up to a multiple of 4. 3.x rounded the global count down.
-- Error messages use the same text in every language. Match the error code, not the text. `ToString(status)` is in every build and returns `const char*`.
+- (silent) Error messages use the same text in every language. Match the error code, not the text. `ToString(status)` is in every build and returns `const char*`.
 
 ### Python and JS
 
-- Calls raise or throw `ManifoldError` instead of returning an errored Manifold. Booleans, transforms, `TrimByPlane`, `WithContext`, `Status` and most CrossSection methods don't throw. A cancel raises `ManifoldCancelled` in Python and gives `code` `'Cancelled'` in JS.
+- Calls raise or throw `ManifoldError` instead of returning an errored Manifold. Booleans, transforms, `TrimByPlane`, `WithContext`, `Status` and most CrossSection methods don't throw. Queries such as `IsEmpty` and `Volume` check their input, so `(a ^ b).is_empty()` on an errored result raises. A cancel raises `ManifoldCancelled` in Python and gives `code` `'Cancelled'` in JS.
 - (silent) `str(Error.NotManifold)` is `"Not manifold"`. Use `.name` in Python and `e.code` in JS.
 
 Python:
@@ -91,14 +91,14 @@ The C API follows the core changes, plus these:
 
 - Functions no longer take a caller-allocated `void* mem`. Every function that returns `T*` allocates it, and `manifold_delete_<type>` frees it. `manifold_alloc_*`, `manifold_*_size` and `manifold_destruct_*` are gone.
 - **Old compilers can accept some old calls with only a warning, then crash or misbehave. Build with `-Werror=int-conversion`.** `manifold_as_original(mem, m)` becomes `manifold_as_original(m, -1)`. `manifold_sphere(r, 32)` and the other circular factories take a `ManifoldCircularQuality*` or NULL, not a count.
-- MeshGL array getters return `const` pointers that are valid while the mesh lives.
+- MeshGL and triangulation array getters return `const` pointers that are valid while the mesh lives.
 - `manifold_split`, `manifold_split_by_plane`, `manifold_manifold_vec_get`, `manifold_cross_section_vec_get` and `manifold_polygons_get_simple` return new objects. Delete them.
 - Start MeshGL options from `manifold_meshgl_options_init()` or `manifold_meshgl64_options_init()`. A zeroed struct aborts.
 - `ManifoldRayHit::face_id` is 32 bits, and `original_id` and `crossing` are new.
-- Renamed: `manifold_cross_section_warp_context` -> `manifold_cross_section_warp`, `MANIFOLD_VERTEX_INDEX_OUT_OF_BOUNDS` -> `MANIFOLD_VERTEX_OUT_OF_BOUNDS`, `manifold_get_meshgl_w_normals` -> `manifold_get_meshgl`. The fill rule constructors become `manifold_cross_section_even_odd_polygons` and `_non_zero_polygons`.
-- `manifold_meshgl_merge(mem, m)` becomes `manifold_meshgl_merge(m, 0)`.
+- Renamed: `manifold_cross_section_warp_context` -> `manifold_cross_section_warp`, `MANIFOLD_VERTEX_INDEX_OUT_OF_BOUNDS` -> `MANIFOLD_VERTEX_OUT_OF_BOUNDS`, `manifold_get_meshgl_w_normals` -> `manifold_get_meshgl`, and the same for the 64 forms. The fill rule constructors become `manifold_cross_section_even_odd_polygons` and `_non_zero_polygons`, plus their `_simple_polygon` forms.
+- `manifold_meshgl_merge(mem, m)` becomes `manifold_meshgl_merge(m, 0)`, and the same for `manifold_meshgl64_merge`.
 - `manifold_compose` becomes `manifold_batch_boolean` with `MANIFOLD_ADD`, and likewise for CrossSection.
-- `manifold_cross_section_simplify(cs, 0)` uses a tolerance from the coordinates, not 0.
+- (silent) `manifold_cross_section_simplify(cs, 0)` uses a tolerance from the coordinates, not 0.
 - `ManifoldIVec3`, `ManifoldVec4` and `ManifoldProperties` are gone.
 
 ### Build
@@ -108,8 +108,8 @@ The C API follows the core changes, plus these:
 
 ### For automated upgrades
 
-1. On 3.x, save the volume, surface area, triangle count, genus and `Decompose` count of each test model, plus any IDs your code reads.
+1. On 3.x, save the volume, surface area and genus of each test model, plus any IDs your code reads. Triangle counts and vertices change with the new precision and 2D engine, so don't compare them.
 2. Search for every old name above. Note the 4.0 code for each hit, or why it doesn't apply.
 3. Upgrade, build (C with `-Werror=int-conversion`) and fix the errors. Python and JS find some only when the call runs.
 4. Apply the notes from step 2, and handle new `ManifoldError`s.
-5. Compare with step 1. Every difference beyond rounding should match a (silent) item or the release notes.
+5. Compare with step 1, allowing small relative differences in volume and area. Every larger difference should match a (silent) item or the release notes.
