@@ -2870,6 +2870,53 @@ TEST(CrossSection, SimplifyEqualDeviationsKeepDeterministicCorners) {
   }
 }
 
+TEST(CrossSection, SimplifyKeepsResolvedContours) {
+  const CrossSection annulus =
+      CrossSection::Circle(20, {256}) - CrossSection::Circle(5, {128});
+  const CrossSection profile =
+      annulus + CrossSection::Circle(3, {64}).Translate({30, 0});
+  for (const CrossSection& input :
+       {profile, profile.Rotate(23).Mirror({1, 2}).Translate({1e4, -2e4})}) {
+    const Polygons before = input.ToPolygons();
+    for (double tolerance : {0.0, 1e-6}) {
+      SCOPED_TRACE(tolerance);
+      const Polygons actual = input.Simplify(tolerance).ToPolygons();
+      ASSERT_EQ(actual.size(), before.size());
+      for (size_t i = 0; i < before.size(); ++i) {
+        ASSERT_EQ(actual[i].size(), before[i].size());
+        for (size_t j = 0; j < before[i].size(); ++j) {
+          EXPECT_EQ(actual[i][j].x, before[i][j].x);
+          EXPECT_EQ(actual[i][j].y, before[i][j].y);
+        }
+      }
+    }
+    EXPECT_EQ(input.ToPolygons(), before);
+  }
+}
+
+TEST(CrossSection, SimplifyMixedContourDeviations) {
+  // At this tolerance the outer contour is already resolved, while the hole
+  // still needs removals. Returning one ring must not skip the other ring.
+  const CrossSection profile =
+      CrossSection::Circle(100, {128}) - CrossSection::Circle(1, {128});
+  const Polygons before = profile.ToPolygons();
+  const CrossSection simplified = profile.Simplify(0.003);
+  const Polygons actual = simplified.ToPolygons();
+  ASSERT_EQ(before.size(), 2);
+  ASSERT_EQ(actual.size(), 2);
+  for (size_t i = 0; i < before.size(); ++i) {
+    if (RawSignedArea(before[i]) > 0) {
+      EXPECT_EQ(actual[i], before[i]);
+    } else {
+      EXPECT_LT(actual[i].size(), before[i].size());
+      EXPECT_GT(actual[i].size(), 3);
+      EXPECT_LT(RawSignedArea(actual[i]), 0);
+    }
+  }
+  EXPECT_NEAR(simplified.Area(), profile.Area(), 0.01);
+  EXPECT_EQ(profile.ToPolygons(), before);
+}
+
 TEST(CrossSection, Empty) {
   Polygons polys(2);
   auto e = CrossSection(polys);
