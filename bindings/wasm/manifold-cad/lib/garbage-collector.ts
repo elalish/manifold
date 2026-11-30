@@ -57,6 +57,7 @@ const manifoldMemberFunctions = [
   'refineToTolerance',
   'setProperties',
   'simplify',
+  'removeDegenerates',
   'asOriginal',
   'trimByPlane',
   'split',

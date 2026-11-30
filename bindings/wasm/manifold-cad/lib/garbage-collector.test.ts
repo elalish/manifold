@@ -85,7 +85,8 @@ test(
       const cube = remember(module.Manifold.cube());
       const translated = remember(cube.translate([2, 3, 4]));
       const scaled = remember(translated.scale(2));
-      expect(scaled.boundingBox()).toEqual({min: [4, 6, 8], max: [6, 8, 10]});
+      const cleaned = remember(scaled.removeDegenerates());
+      expect(cleaned.boundingBox()).toEqual({min: [4, 6, 8], max: [6, 8, 10]});
       expectCollected();
     });
 

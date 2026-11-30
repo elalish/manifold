@@ -106,6 +106,27 @@ suite('Manifold Bindings', () => {
     expect(manifold.volume()).toBeGreaterThan(0);
   });
 
+  test('removeDegenerates collapses a zero-area triangle', () => {
+    const {Manifold, Mesh} = manifoldModule;
+    // A tetrahedron with its bottom face split at the midpoint of one edge,
+    // plus a zero-area triangle along that edge.
+    const mesh = new Mesh({
+      numProp: 3,
+      vertProperties:
+          new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0.5, 0, 0]),
+      triVerts: new Uint32Array(
+          [0, 1, 3, 0, 3, 2, 1, 2, 3, 1, 0, 4, 4, 0, 2, 1, 4, 2])
+    });
+    const manifold = new Manifold(mesh);
+    expect(manifold.numTri()).toEqual(6);
+    const result = manifold.removeDegenerates();
+    expect(result.numTri()).toBeLessThan(6);
+    expect(result.genus()).toEqual(0);
+    expect(result.volume()).toBeCloseTo(manifold.volume());
+    result.delete();
+    manifold.delete();
+  });
+
   test('merge returns a new mesh', () => {
     const {Manifold, Mesh} = manifoldModule;
     // Normals split the vertices, so the mesh without its merge vectors is

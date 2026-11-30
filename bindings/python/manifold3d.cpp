@@ -537,6 +537,10 @@ NB_MODULE(manifold3d, m) {
           },
           nb::arg("tolerance") = 0, manifold__simplify__tolerance)
       .def(
+          "remove_degenerates",
+          [](const Manifold& self) { return Check(self.RemoveDegenerates()); },
+          manifold__remove_degenerates)
+      .def(
           "as_original",
           [](const Manifold& self, int id) {
             return Check(self.AsOriginal(id));

@@ -138,6 +138,8 @@ const CATEGORIES: Record<string, Entry> = {
   'Manifold.calculateNormals': {cat: 'A', call: () => bad().calculateNormals()},
   'Manifold.smoothByNormals': {cat: 'A', call: () => bad().smoothByNormals()},
   'Manifold.simplify': {cat: 'A', call: () => bad().simplify()},
+  'Manifold.removeDegenerates':
+      {cat: 'A', call: () => bad().removeDegenerates()},
   'Manifold.asOriginal': {cat: 'A', call: () => bad().asOriginal()},
   'Manifold.decompose': {cat: 'A', call: () => bad().decompose()},
   'Manifold.split': {cat: 'A', call: () => good().split(bad())},
