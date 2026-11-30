@@ -534,15 +534,18 @@ CrossSection CrossSection::Scale(const vec2 v) const {
 
 /**
  * Mirror this CrossSection over the arbitrary axis whose normal is described by
- * the unit form of the given vector. If the length of the vector is zero, an
- * empty CrossSection is returned. This operation can be chained. Transforms are
- * combined and applied lazily.
+ * the unit form of the given vector. A zero vector, or one with a non-finite
+ * component, gives an empty CrossSection. This operation can be chained.
+ * Transforms are combined and applied lazily.
  *
  * @param normal The normal vector of the axis to be mirrored over
  */
 CrossSection CrossSection::Mirror(const vec2 normal) const {
-  if (la::length(normal) == 0.0) return CrossSection();
-  const vec2 n = la::normalize(normal);
+  // Dividing by the largest component first keeps the length from overflowing
+  // or underflowing.
+  const vec2 scaled = normal / la::maxelem(la::abs(normal));
+  if (!la::all(la::isfinite(scaled))) return CrossSection();
+  const vec2 n = la::normalize(scaled);
   return Transform(
       mat2x3(mat2(la::identity) - 2.0 * la::outerprod(n, n), vec2(0.0)));
 }

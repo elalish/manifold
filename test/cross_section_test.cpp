@@ -436,6 +436,30 @@ TEST(CrossSection, MirrorCheckAxis) {
   EXPECT_NEAR(b.max.y, b_expected.max.y, 0.001);
 }
 
+TEST(CrossSection, MirrorNormalScale) {
+  const CrossSection tri({{0., 0.}, {5., 5.}, {0., 10.}});
+  const Rect expected = tri.Mirror({1., 2.}).Bounds();
+  // The normal's length must not matter, down to subnormals and up to the
+  // largest finite power of two.
+  for (int k = std::numeric_limits<double>::min_exponent -
+               std::numeric_limits<double>::digits;
+       k < std::numeric_limits<double>::max_exponent - 1; ++k) {
+    const Rect bounds =
+        tri.Mirror({std::ldexp(1., k), std::ldexp(1., k + 1)}).Bounds();
+    EXPECT_EQ(bounds.min, expected.min) << "k = " << k;
+    EXPECT_EQ(bounds.max, expected.max) << "k = " << k;
+  }
+  // A component that scales to zero against the other has no effect.
+  const Rect xAxis = tri.Mirror({1., 0.}).Bounds();
+  EXPECT_EQ(tri.Mirror({1e300, 1e-300}).Bounds().min, xAxis.min);
+  EXPECT_EQ(tri.Mirror({1e300, 1e-300}).Bounds().max, xAxis.max);
+  const double inf = std::numeric_limits<double>::infinity();
+  const double nan = std::numeric_limits<double>::quiet_NaN();
+  EXPECT_TRUE(tri.Mirror({inf, 1.}).IsEmpty());
+  EXPECT_TRUE(tri.Mirror({nan, 1.}).IsEmpty());
+  EXPECT_TRUE(tri.Mirror({1., nan}).IsEmpty());
+}
+
 TEST(CrossSection, RoundOffset) {
   auto a = CrossSection::Square({20., 20.}, true);
   int segments = 20;
