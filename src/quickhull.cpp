@@ -29,6 +29,9 @@ namespace manifold {
 
 double defaultEps() { return 0.0000001; }
 
+// Cosine of the angle between face normals.
+constexpr double kNearlyParallel = 0.9;
+
 inline double getSquaredDistanceBetweenPointAndRay(const vec3& p,
                                                    const Ray& r) {
   const vec3 s = p - r.S;
@@ -376,14 +379,19 @@ void QuickHull::createConvexHalfedgeMesh() {
       const Plane& P = pvf.P;
       const double d = la::dot(P.N, activePoint) + P.D;
       const int entry = faceData.enteredFromHalfedge;
-      // Visible if the point is more than epsilon above the face. Within
-      // epsilon it is normally kept, as replacing it can build a face from
-      // nearly collinear points. But if the point is on the inner side of the
-      // entry edge, the new triangle on that edge would fold back over the kept
-      // face and leave points far outside the hull, so it is visible too.
+      // Visible if the point is more than epsilon above the face. Otherwise it
+      // is normally kept, as replacing it can build a face from nearly
+      // collinear points. But if the point is on the inner side of the entry
+      // edge, the new triangle on that edge could fold back over the kept face
+      // and leave points far outside the hull. That makes the face visible if
+      // the point is above it at all, or if it is nearly parallel to the face
+      // across the edge: a convex hull rules this out below the plane, so the
+      // edge is slightly concave from earlier rounding.
       const auto isVisible = [&]() {
-        return d > 0 && (d * d > epsilonSquared * P.sqrNLength ||
-                         foldsOver(entry, P.N, activePoint));
+        if (d > 0 && d * d > epsilonSquared * P.sqrNLength) return true;
+        if (!foldsOver(entry, P.N, activePoint)) return false;
+        const vec3& entryNormal = mesh.faces[mesh.halfedgeToFace[entry]].P.N;
+        return d > 0 || la::dot(entryNormal, P.N) > kNearlyParallel;
       };
 
       const bool checked = pvf.visibilityCheckedOnIteration == iter;
