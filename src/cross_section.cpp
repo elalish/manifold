@@ -20,6 +20,7 @@
 
 #include "boolean2.h"
 #include "manifold/optional_assert.h"
+#include "parallel.h"
 #include "svd.h"
 #include "utils.h"
 
@@ -43,6 +44,21 @@ bool AllFinite(const mat2x3& m) {
     if (!la::all(la::isfinite(m[c]))) return false;
   }
   return true;
+}
+
+// Signed crossings of the ray from p towards +x.
+int PointWinding(vec2 p, const Polygons& paths) {
+  int winding = 0;
+  for (const auto& path : paths) {
+    if (path.empty()) continue;
+    vec2 a = path.back();
+    for (const vec2& b : path) {
+      if (a.y <= p.y && b.y > p.y && la::cross(b - a, p - a) > 0) ++winding;
+      if (b.y <= p.y && a.y > p.y && la::cross(b - a, p - a) < 0) --winding;
+      a = b;
+    }
+  }
+  return winding;
 }
 
 Polygons TransformPolygons(const Polygons& paths, const mat2x3& transform) {
@@ -749,6 +765,24 @@ CrossSection CrossSection::Hull(const Polygons& polys) {
  */
 double CrossSection::Area() const {
   return TotalSignedArea(GetPaths()->paths_);
+}
+
+/**
+ * Returns the winding number of this CrossSection around each of the given
+ * points: 1 for points inside and 0 for points outside, including in holes. A
+ * point on the boundary may give either value. A non-finite point gives 0.
+ *
+ * @param points The 2D query points.
+ */
+std::vector<int> CrossSection::WindingNumber(
+    const std::vector<vec2>& points) const {
+  const auto paths = GetPaths();
+  std::vector<int> winding(points.size());
+  for_each_n(autoPolicy(points.size(), 1e4), countAt(0_uz), points.size(),
+             [&](const size_t i) {
+               winding[i] = PointWinding(points[i], paths->paths_);
+             });
+  return winding;
 }
 
 /**

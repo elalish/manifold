@@ -10,6 +10,13 @@ beforeAll(async () => {
 });
 
 suite('CrossSection Bindings', () => {
+  test('windingNumber is zero outside and in holes', () => {
+    const {CrossSection} = manifoldModule;
+    const ring =
+        CrossSection.square(4, true).subtract(CrossSection.square(2, true));
+    expect(ring.windingNumber([[1.5, 0], [0, 0], [3, 0]])).toEqual([1, 0, 0]);
+  });
+
   test('ToPolygons return correct shape', () => {
     const polygons = manifoldModule.CrossSection.square().toPolygons();
     expect(polygons).toHaveLength(1);

@@ -1,10 +1,10 @@
-"""Mesh run transforms, project(), remove_degenerates() and version() behave as
-they do in C++."""
+"""Mesh run transforms, project(), remove_degenerates(), winding_number() and
+version() behave as they do in C++."""
 
 import numpy as np
 import pytest
 
-from manifold3d import Manifold, Mesh, Mesh64, version
+from manifold3d import CrossSection, Manifold, Mesh, Mesh64, version
 
 EXPORTS = [(Mesh, "to_mesh"), (Mesh64, "to_mesh64")]
 
@@ -102,6 +102,11 @@ def test_remove_degenerates_collapses_a_zero_area_triangle():
     assert result.num_tri() < 6
     assert result.genus() == 0
     assert result.volume() == pytest.approx(m.volume())
+
+
+def test_cross_section_winding_number():
+    ring = CrossSection.square((4, 4), True) - CrossSection.square((2, 2), True)
+    assert ring.winding_number([(1.5, 0), (0, 0), (3, 0)]) == [1, 0, 0]
 
 
 def test_version_is_three_non_negative_ints():

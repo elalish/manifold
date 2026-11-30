@@ -1094,6 +1094,8 @@ NB_MODULE(manifold3d, m) {
                   nb::overload_cast<const Polygons&>(&CrossSection::NonZero),
                   nb::arg("contours"), cross_section__non_zero__contours)
       .def("area", &CrossSection::Area, cross_section__area)
+      .def("winding_number", &CrossSection::WindingNumber, nb::arg("points"),
+           cross_section__winding_number__points)
       .def("num_vert", &CrossSection::NumVert, cross_section__num_vert)
       .def("num_contour", &CrossSection::NumContour, cross_section__num_contour)
       .def("is_empty", &CrossSection::IsEmpty, cross_section__is_empty)

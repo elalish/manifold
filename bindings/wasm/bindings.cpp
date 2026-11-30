@@ -135,6 +135,7 @@ EMSCRIPTEN_BINDINGS(whatever) {
       .function("_Decompose", &CrossSection::Decompose)
       .function("isEmpty", &CrossSection::IsEmpty)
       .function("area", &CrossSection::Area)
+      .function("_WindingNumber", &CrossSection::WindingNumber)
       .function("numVert", &CrossSection::NumVert)
       .function("numContour", &CrossSection::NumContour)
       .function("_Bounds", &CrossSection::Bounds)

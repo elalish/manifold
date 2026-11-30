@@ -1291,6 +1291,13 @@ TEST(CBIND, cross_section_even_odd) {
   manifold_delete_cross_section(cwEvenOdd);
 }
 
+TEST(CBIND, cross_section_winding_number) {
+  ManifoldCrossSection* square = manifold_cross_section_square(2., 2., 0);
+  EXPECT_EQ(manifold_cross_section_winding_number(square, 1., 1.), 1);
+  EXPECT_EQ(manifold_cross_section_winding_number(square, 3., 1.), 0);
+  manifold_delete_cross_section(square);
+}
+
 TEST(CBIND, execution_context_happy_path) {
   ManifoldExecutionContext* ctx = manifold_execution_context();
   EXPECT_EQ(manifold_execution_context_cancelled(ctx), 0);
