@@ -356,6 +356,20 @@ TEST(Hull, EmptyHull) {
   EXPECT_TRUE(hull.IsEmpty());
 }
 
+TEST(Hull, NonFinite) {
+  for (const vec3 bad :
+       {vec3(NAN), vec3(INFINITY, 0, 0), vec3(0, 0, -INFINITY)}) {
+    for (const int i : {0, 4}) {
+      std::vector<vec3> points{
+          {0, 0, 0}, {1, 0, 0}, {0, 1, 0}, {0, 0, 1}, {1, 1, 1}};
+      points[i] = bad;
+      EXPECT_EQ(Manifold::Hull(points).Status(),
+                Manifold::Error::NonFiniteVertex)
+          << i;
+    }
+  }
+}
+
 TEST(Hull, CoarseDeterministic) {
   // Coarse precision makes RemoveDegenerates collapse edges, which depends on
   // the halfedge order QuickHull produces. The hull needs enough halfedges to
