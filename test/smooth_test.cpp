@@ -270,7 +270,7 @@ TEST(Smooth, ComposedNormalTransformExponentRange) {
 
 TEST(Smooth, SingularNormalTransform) {
   const Manifold source = Manifold::Cube().CalculateNormals();
-  for (const mat3x4 transform :
+  for (const mat3x4& transform :
        {mat3x4(vec3(0.0), vec3(0.0), vec3(0.0), vec3(0.0)),
         mat3x4({1, 0, 0}, {0, 1, 0}, {0, 0, 0}, {0, 0, 0}),
         mat3x4({1, -8, -7}, {-5, -7, -12}, {3, 8, 11}, {0, 0, 0})}) {
@@ -291,9 +291,10 @@ TEST(Smooth, NormalTransformWideAnisotropy) {
     ASSERT_EQ(mesh.NumVert(), reference.NumVert());
     for (size_t vertex = 0; vertex < mesh.NumVert(); ++vertex) {
       const size_t zNormal = vertex * mesh.numProp + 5;
-      if (std::abs(reference.vertProperties[zNormal]) == 1)
+      if (std::abs(reference.vertProperties[zNormal]) == 1) {
         EXPECT_EQ(mesh.vertProperties[zNormal],
                   reference.vertProperties[zNormal]);
+      }
     }
   }
 }
