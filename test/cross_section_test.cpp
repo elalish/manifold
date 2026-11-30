@@ -3333,6 +3333,41 @@ TEST(CrossSection, BatchIntersectionDisjointPrefix) {
   EXPECT_EQ(result.NumVert(), 0);
 }
 
+TEST(CrossSection, IntersectionSeparatedBounds) {
+  const auto circle = CrossSection::Circle(10, {512});
+  const auto original = circle.ToPolygons();
+  for (const vec2 shift :
+       {vec2{21, 0}, vec2{-21, 0}, vec2{0, 21}, vec2{0, -21}}) {
+    const auto other = circle.Scale({-1, 1}).Rotate(23).Translate(shift);
+    const auto otherOriginal = other.ToPolygons();
+    EXPECT_TRUE((circle ^ other).IsEmpty());
+    EXPECT_TRUE((other ^ circle).IsEmpty());
+    EXPECT_TRUE(CrossSection::BatchBoolean({circle, other}, OpType::Intersect)
+                    .IsEmpty());
+    EXPECT_EQ(circle.ToPolygons(), original);
+    EXPECT_EQ(other.ToPolygons(), otherOriginal);
+  }
+}
+
+TEST(CrossSection, IntersectionBoundsRetainOverlaps) {
+  const auto square = CrossSection::Square({2, 2});
+  for (const double overlap : {0.0, 1e-8, 1.0, 2.0}) {
+    const auto other = square.Translate({2 - overlap, 0});
+    EXPECT_NEAR((square ^ other).Area(), 2 * overlap, 1e-13);
+    EXPECT_NEAR((other ^ square).Area(), 2 * overlap, 1e-13);
+  }
+  EXPECT_TRUE((square ^ square.Translate({2, 2})).IsEmpty());
+
+  const auto ring = CrossSection::Square({10, 10}) -
+                    CrossSection::Square({6, 6}).Translate({2, 2});
+  const auto inHole = square.Translate({4, 4});
+  EXPECT_TRUE((ring ^ inHole).IsEmpty());
+  EXPECT_TRUE((inHole ^ ring).IsEmpty());
+  const auto inSolid = CrossSection::Square({1, 1});
+  EXPECT_EQ((ring ^ inSolid).Area(), 1);
+  EXPECT_EQ((inSolid ^ ring).Area(), 1);
+}
+
 TEST(CrossSection, BatchIntersectionNonemptyAndOtherOperations) {
   const std::vector<CrossSection> sections = {
       CrossSection::Square({10, 10}),
