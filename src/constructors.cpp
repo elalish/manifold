@@ -177,6 +177,10 @@ Manifold Manifold::Cylinder(double height, double radiusLow, double radiusHigh,
   const double scale = radiusHigh >= 0.0 ? radiusHigh / radiusLow : 1.0;
   const double radius = fmax(radiusLow, radiusHigh);
   const int n = quality.SegmentsFor(radius);
+  // Halfedges, 12 per segment or 6 for a cone, must fit in int.
+  if (n - 1 > std::numeric_limits<int>::max() / (scale == 0.0 ? 6 : 12)) {
+    return PropagateStatus(Error::ResultTooLarge);
+  }
 
   SimplePolygon circle(n);
   const double dPhi = 360.0 / n;
@@ -268,10 +272,11 @@ Manifold Manifold::Extrude(const Polygons& crossSection, double height,
     polygons.push_back(poly);
   }
   if (polygons.empty()) return Manifold();
-  // Vert indices are int.
   int64_t numVert = 0;
   for (const SimplePolygon& poly : polygons) numVert += poly.size();
-  if (numVert * (nDivisions + int64_t(2)) > std::numeric_limits<int>::max()) {
+  // Halfedge indices are int. Each vert needs under 6 * (nDivisions + 3).
+  if (numVert >
+      std::numeric_limits<int>::max() / 6 / (nDivisions + int64_t(3))) {
     return PropagateStatus(Error::ResultTooLarge);
   }
   return Manifold(

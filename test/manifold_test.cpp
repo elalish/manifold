@@ -1772,6 +1772,23 @@ TEST(Manifold, ExtrudeNegativeDivisions) {
   EXPECT_EQ(extrusion.Status(), Manifold::Error::ResultTooLarge);
 }
 
+TEST(Manifold, ExtrudeTooManyHalfedges) {
+  const int maxInt = std::numeric_limits<int>::max();
+  // Few enough vertices, but too many halfedges.
+  const Polygons square = {{{0, 0}, {1, 0}, {1, 1}, {0, 1}}};
+  EXPECT_EQ(Manifold::Extrude(square, 1, 89478485).Status(),
+            Manifold::Error::ResultTooLarge);
+  // The fewest segments past the limit, for a cylinder and for both cones.
+  EXPECT_EQ(Manifold::Cylinder(1, 1, 1, {178956972}).Status(),
+            Manifold::Error::ResultTooLarge);
+  EXPECT_EQ(Manifold::Cylinder(1, 1, 0, {357913943}).Status(),
+            Manifold::Error::ResultTooLarge);
+  EXPECT_EQ(Manifold::Cylinder(1, 0, 1, {357913943}).Status(),
+            Manifold::Error::ResultTooLarge);
+  EXPECT_EQ(Manifold::Cylinder(1, 1, 1, {maxInt}).Status(),
+            Manifold::Error::ResultTooLarge);
+}
+
 TEST(Manifold, ExtrudeSquare) {
   const Polygons square = {{{0, 0}, {1, 0}, {1, 1}, {0, 1}}};
   const Manifold prism = Manifold::Extrude(square, 10.0);
