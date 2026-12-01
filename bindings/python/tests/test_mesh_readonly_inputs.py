@@ -13,10 +13,21 @@ def test_mesh_accepts_its_own_readonly_exports(mesh_type, export):
     original = getattr(first + second, export)()
     assert not original.vert_properties.flags.writeable
     assert not original.tri_verts.flags.writeable
-    fields = {name: getattr(original, name) for name in (
-        "vert_properties", "tri_verts", "merge_from_vert", "merge_to_vert",
-        "run_index", "run_original_id", "run_transform", "run_flags",
-        "face_id", "halfedge_tangent")}
+    fields = {
+        name: getattr(original, name)
+        for name in (
+            "vert_properties",
+            "tri_verts",
+            "merge_from_vert",
+            "merge_to_vert",
+            "run_index",
+            "run_original_id",
+            "run_transform",
+            "run_flags",
+            "face_id",
+            "halfedge_tangent",
+        )
+    }
     fields["face_id"] = list(range(len(original.tri_verts)))
     mesh = mesh_type(**fields)
 
@@ -24,8 +35,14 @@ def test_mesh_accepts_its_own_readonly_exports(mesh_type, export):
     assert mesh.merge_from_vert == list(fields["merge_from_vert"])
     assert mesh.merge_to_vert == list(fields["merge_to_vert"])
     assert len(set(mesh.run_flags)) > 1
-    for name in ("merge_from_vert", "merge_to_vert", "run_index",
-                 "run_original_id", "run_flags", "face_id"):
+    for name in (
+        "merge_from_vert",
+        "merge_to_vert",
+        "run_index",
+        "run_original_id",
+        "run_flags",
+        "face_id",
+    ):
         assert getattr(mesh, name) == list(fields[name])
 
 
