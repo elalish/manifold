@@ -169,6 +169,13 @@ inline bool Shadows(double p, double q, double movedP, double movedQ,
   return std::abs(p - q) > tol ? p < q : movedP - p < movedQ - q;
 }
 
+// Shadows for the x coordinates of vertex vp of P and vertex vq of Q,
+// computing the moved coordinates only at a tie.
+inline bool ShadowsX(double p, double q, int vp, int vq, const Moved& mP,
+                     const Moved& mQ, double tol) {
+  return std::abs(p - q) > tol ? p < q : mP[vp].x - p < mQ[vq].x - q;
+}
+
 template <bool forward>
 inline std::pair<int, vec2> Shadow01(const int a0, const int b1, const int b1s,
                                      const int b1e, const Manifold::Impl& inA,
@@ -178,11 +185,10 @@ inline std::pair<int, vec2> Shadow01(const int a0, const int b1, const int b1s,
   const double b1sx = inB.vertPos_[b1s].x;
   const double b1ex = inB.vertPos_[b1e].x;
   const double tol = TieTol(inA, inB);
-  const double ma0x = mA[a0].x;
-  int s01 = forward ? Shadows(a0x, b1ex, ma0x, mB[b1e].x, tol) -
-                          Shadows(a0x, b1sx, ma0x, mB[b1s].x, tol)
-                    : Shadows(b1sx, a0x, mB[b1s].x, ma0x, tol) -
-                          Shadows(b1ex, a0x, mB[b1e].x, ma0x, tol);
+  int s01 = forward ? ShadowsX(a0x, b1ex, a0, b1e, mA, mB, tol) -
+                          ShadowsX(a0x, b1sx, a0, b1s, mA, mB, tol)
+                    : ShadowsX(b1sx, a0x, b1s, a0, mB, mA, tol) -
+                          ShadowsX(b1ex, a0x, b1e, a0, mB, mA, tol);
   vec2 yz01(NAN);
 
   if (s01 != 0) {
@@ -190,9 +196,10 @@ inline std::pair<int, vec2> Shadow01(const int a0, const int b1, const int b1s,
     const double ay = inA.vertPos_[a0].y;
     double y = yz01[0], may = ay, myz = yz01[0];
     if (std::abs(ay - yz01[0]) <= tol) {
+      const vec3 ma0 = mA[a0];
       y = InterpolateLine(inB.vertPos_[b1s], inB.vertPos_[b1e], a0x)[0];
-      may = mA[a0].y;
-      myz = InterpolateLine(mB[b1s], mB[b1e], ma0x)[0];
+      may = ma0.y;
+      myz = InterpolateLine(mB[b1s], mB[b1e], ma0.x)[0];
     }
     if (forward ? !Shadows(ay, y, may, myz, tol)
                 : !Shadows(y, ay, myz, may, tol))
