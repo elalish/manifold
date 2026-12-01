@@ -572,7 +572,7 @@ Module.setup = function() {
     }
 
     get numRun() {
-      return this.runOriginalID.length;
+      return this.runOriginalID?.length ?? 0;
     }
 
     verts(tri) {
@@ -589,8 +589,9 @@ Module.setup = function() {
           this.numProp * vert + 3, this.numProp * (vert + 1));
     }
 
+    // Undefined when halfedgeTangent is not set.
     tangent(halfedge) {
-      return this.halfedgeTangent.subarray(4 * halfedge, 4 * (halfedge + 1));
+      return this.halfedgeTangent?.subarray(4 * halfedge, 4 * (halfedge + 1));
     }
 
     // Identity when the run has no transform, as for an original.

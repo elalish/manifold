@@ -697,6 +697,21 @@ suite('Bindings match C++', () => {
     sphere.delete();
   });
 
+  test('a Mesh of only positions and triangles has no runs or tangents', () => {
+    const {Mesh, Mesh64} = manifoldModule;
+    for (const [MeshType, Float] of [
+             [Mesh, Float32Array], [Mesh64, Float64Array]] as const) {
+      const mesh = new MeshType({
+        numProp: 3,
+        triVerts: new Uint32Array([0, 1, 2]),
+        vertProperties: new Float([0, 0, 0, 1, 0, 0, 0, 1, 0])
+      } as any);
+      // As in C++, NumRun counts runOriginalID entries.
+      expect(mesh.numRun).toBe(0);
+      expect(mesh.tangent(0)).toBeUndefined();
+    }
+  });
+
   test('each run transform maps its original onto that run', () => {
     const {Manifold} = manifoldModule;
     const cube = Manifold.cube();
