@@ -276,10 +276,9 @@ class SweepPass {
       const bool haveStatic = staticIdx < staticEvents.size();
       const bool haveDyn = !events_.empty();
       // Merge staticEvents with dynamic crossing events in lex order. On a tie,
-      // take the input point so its coordinate bits match the old map, which
-      // already held that point when the crossing arrived. Erase any dynamic
-      // event before ProcessEvent so a remainder requeued at p creates a new
-      // entry instead of landing in the erased one.
+      // keep the input point so signed-zero coordinate bits follow input order.
+      // Erase any dynamic event before ProcessEvent so a remainder requeued at
+      // p creates a new entry instead of landing in the erased one.
       if (haveStatic && (!haveDyn || !kLexLess(events_.begin()->first,
                                                staticEvents[staticIdx]))) {
         const vec2 p = staticEvents[staticIdx++];
@@ -314,7 +313,7 @@ class SweepPass {
   };
 
   // Collect unique endpoints in lex order. The stable sort keeps the first
-  // equal endpoint, preserving the coordinate bits the old map kept.
+  // occurrence of equal coordinates so signed-zero bits follow input order.
   static std::vector<vec2> CollectEventPoints(const PolySet2& arr) {
     std::vector<vec2> events;
     events.reserve(2 * arr.size());
