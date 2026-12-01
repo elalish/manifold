@@ -16,29 +16,29 @@ These apply in every language.
 
 #### Major changes
 
-Normals:
+Normals: these now always live in the same property channels, so models are easier to merge and their normals update automatically as transforms apply.
 - (silent) `CalculateNormals` and `SmoothByNormals` lost their `normalIdx` argument. `CalculateNormals(0)` now means `minSharpAngle = 0`, so every edge is sharp. Use `CalculateNormals()`.
 - `GetMeshGL(normalIdx)` and `to_mesh(normalIdx)` lost the argument too. Normals are always property channels 3 to 5.
 - (silent) Normals you set yourself, with `SetProperties` or in an input MeshGL, are plain properties and don't follow transforms. Only normals from `CalculateNormals`, or runs with the `runFlags` value 2 bit set, do.
 
-Tracking:
+Tracking: untracked meshes clean up coplanar geometry better, so that is now the default, and tracking is opt-in for those who need it.
 - (silent) Shapes and imported meshes no longer get their own `OriginalID()`. Call `AsOriginal()` on each input you want to trace.
 - (silent) Output `MeshGL::faceID` is empty unless an input set `faceID`. Set `faceID` on your input meshes if you read it.
-- (silent) `RayHit::faceID` is the input mesh's `faceID`, not a triangle index. The new `originalID` says which input was hit.
+- (silent) So a ray hit maps back to your own mesh, `RayHit::faceID` is the input mesh's `faceID`, not a triangle index. The new `originalID` says which input was hit.
 
-Precision:
+Precision: each Manifold now carries a precision that matches its data, so float input isn't held to a precision it doesn't have.
 - (silent) Precision is per Manifold, not 1e-12 of the largest coordinate. MeshGL input and built shapes get float precision, about 1.2e-7, so Booleans can merge more and give fewer triangles. For 1e-12, build from `MeshGL64` (`Mesh64` in Python and JS), or call `WithPrecision(kMinRelativePrecision)` on one input of each Boolean. MeshGL doesn't store precision, so a Manifold rebuilt from `GetMeshGL()` gets float precision again.
 - `SetTolerance`, `GetTolerance` and `MeshGL::tolerance` are gone. To remove detail now, use `Simplify(t)`. For later operations to merge within `t`, call `WithPrecision(t / scale)` on every input, where `scale` is the largest absolute bounding box coordinate. To merge mesh vertices, use `Merge(t)`. `GetPrecision()` replaces `GetTolerance()` (`tolerance()` in JS).
 
-Circular quality:
+Circular quality: global settings could leak between nested Manifold-based libraries, or race when threaded, so quality is now passed to each call.
 - `Quality::SetCircularSegments` and the other globals, and `DEFAULT_SEGMENTS`, `DEFAULT_ANGLE` and `DEFAULT_LENGTH`, are gone. Pass a `CircularQuality` to each call instead, such as `Sphere(r, {64})`. In C++ write `{32}` for a segment count and `{}` for the default. Python and JS still take an int.
-- (silent) A segment count on a partial `Revolve` counts per full circle, so `Revolve(polys, {30}, 90)` makes 8 divisions where 3.x made 30. Use `CircularQuality::ForDivisions(30, 90)` (`forDivisions` in JS) to keep 30.
+- (silent) So a partial revolve matches the same part of a full one, a segment count on a partial `Revolve` counts per full circle, so `Revolve(polys, {30}, 90)` makes 8 divisions where 3.x made 30. Use `CircularQuality::ForDivisions(30, 90)` (`forDivisions` in JS) to keep 30.
 - `GetCircularSegments(r)` becomes `quality.SegmentsFor(r)`, or `segmentsFor(r, quality)` in JS.
 
 Other:
-- (silent) Empty input gives an empty result with no error. This covers `Extrude` and `Revolve` of empty or vanishing profiles, `Revolve` of contours all at negative X, `TrimByPlane` of an empty Manifold and `LevelSet` over an empty box. Check `IsEmpty()` instead of `InvalidConstruction` or `NonFiniteVertex`.
-- (silent) `MeshGL::Merge()` returns a merged copy and leaves the mesh alone. Write `mesh = mesh.Merge()`. In Python and JS `if mesh.merge():` is always true, so compare `mergeFromVert` lengths instead.
-- (silent) `Manifold(mesh)` keeps degenerate triangles. Call `RemoveDegenerates()` to clean them as 3.x did.
+- (silent) So a profile that shrinks to nothing gives an empty part instead of an error, empty input now gives an empty result. This covers `Extrude` and `Revolve` of empty or vanishing profiles, `Revolve` of contours all at negative X, `TrimByPlane` of an empty Manifold and `LevelSet` over an empty box. Check `IsEmpty()` instead of `InvalidConstruction` or `NonFiniteVertex`.
+- (silent) `MeshGL::Merge()` is now const, so it works on a mesh you can't change. It returns a merged copy and leaves the mesh alone. Write `mesh = mesh.Merge()`. In Python and JS `if mesh.merge():` is always true, so compare `mergeFromVert` lengths instead.
+- (silent) For speed, since many inputs have no degenerate triangles, `Manifold(mesh)` keeps them. Call `RemoveDegenerates()` to clean them as 3.x did.
 
 #### Removed APIs
 
