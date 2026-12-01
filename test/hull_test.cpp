@@ -298,6 +298,43 @@ TEST(Hull, NearCoplanarFoldSecondEdge) {
   EXPECT_TRUE(isEveryPointInside(hull, hullPts));
 }
 
+TEST(Hull, NearCoplanarFoldBelowFace) {
+  // The point is just below the kept face, which shares a slightly concave edge
+  // with a visible face.
+  const std::vector<vec3> hullPts = {
+      {0x1.a42eacd4f05fep+0, 0x1.0aff9fc8d7a1ep+1, 0x1.afd4da152e446p+0},
+      {-0x1.65d4d098670e8p-2, 0x1.4a7fb159934ccp+1, 0x1.67b1509a787e9p-1},
+      {0x1.ac3693fff3229p+0, 0x1.0a1dd07130f2fp+1, 0x1.b40322b58debbp+0},
+      {0x1.d886b69e6e07dp+0, 0x1.f8ce9b44af10ep+0, 0x1.c09144a33a2a2p+0},
+      {-0x1.076a2c94a8038p+1, 0x1.43b699575a8eep+1, -0x1.ac71ca70c0dbap-2},
+      {-0x1.0923e1d544db2p+1, 0x1.45361d06d19a7p+1, -0x1.ac487844d34c2p-2},
+      {0x1.260793fd04cfcp+1, 0x1.ac2ad1d9e37d9p+0, 0x1.dfea18b878755p+0},
+      {0x1.9ab4a19675a85p+0, 0x1.0a8f1add3913bp+1, 0x1.b770390bb9701p+0},
+      {0x1.a5aaa680c1b9dp+0, 0x1.0785f5bf892fdp+1, 0x1.bd3674b763666p+0},
+      {-0x1.55660a22d628bp-2, 0x1.450421fe0dba1p+1, 0x1.a4f438af49e85p-1},
+      {0x1.97de1634de3c8p+0, 0x1.06b340f846cf7p+1, 0x1.c56fa635b3ac5p+0},
+      {-0x1.5f8b7c5f3f526p-2, 0x1.452a11b7913dbp+1, 0x1.a3a8ddf467dbcp-1},
+      {0x1.96495849a7163p+0, 0x1.0688286fd0454p+1, 0x1.c68a13593fcd8p+0},
+      {0x1.95c6008ced7c3p+0, 0x1.066f69a103ccbp+1, 0x1.c70564f4890dfp+0},
+      {-0x1.e78679db80ceap+0, -0x1.b568bddee700ep+0, -0x1.490088c106b1p+1},
+      {-0x1.7cfd1d6208ddcp-2, 0x1.4112197d86779p+1, 0x1.b8f6e2e7c590fp-1},
+      {0x1.1a99392dd95d1p+1, 0x1.9e95c40c26ba5p+0, 0x1.00515d981accep+1},
+      {0x1.c436fdbbb7ed7p+0, 0x1.e4f7fdbfc68e8p+0, 0x1.e202316c3a7dcp+0},
+      {-0x1.da108cafb3246p+0, 0x1.2dd63f42e6266p+1, 0x1.bfaa09af55a95p-3},
+      {0x1.5553433ecbb56p+0, 0x1.f2208e7575772p+0, 0x1.022b9b2948192p+1},
+      {-0x1.cb6d8dc5124acp-2, 0x1.30db0513a59ffp+1, 0x1.21f2a5ceed799p+0},
+      {0x1.ef6f2a7bdfe55p+0, -0x1.6236e6d86b5fep+1, 0x1.7e7af89fa83c6p-4},
+      {0x1.b5c3ffaccaa6ap+0, 0x1.6ec7e7444a164p+0, 0x1.31a174f4c8e18p+1},
+      {-0x1.a8415ea76b1bcp+0, -0x1.0a7adcc03d27p+1, -0x1.b2822ca184c61p+0},
+      {-0x1.d71b439495c8ap+0, 0x1.0dbabeb2b4763p+1, 0x1.3b857a16a4b1cp-1},
+      {0x1.89a62ca820d42p+0, 0x1.79a406a92aaecp+0, 0x1.349784725b7a6p+1},
+  };
+  auto hull = Manifold::Hull(hullPts);
+  if (options.exportModels) WriteTestOBJ("near_coplanar_fold_below.obj", hull);
+  EXPECT_TRUE(isMeshConvex(hull, 1e-6));
+  EXPECT_TRUE(isEveryPointInside(hull, hullPts, 1e-6));
+}
+
 TEST(Hull, DisabledFaceTest) {
   // 101213.stl
   const std::vector<vec3> hullPts = {
@@ -354,6 +391,20 @@ TEST(Hull, NotEnoughPoints) {
 TEST(Hull, EmptyHull) {
   Manifold hull = Manifold::Hull(std::vector<vec3>());
   EXPECT_TRUE(hull.IsEmpty());
+}
+
+TEST(Hull, NonFinite) {
+  for (const vec3 bad :
+       {vec3(NAN), vec3(INFINITY, 0, 0), vec3(0, 0, -INFINITY)}) {
+    for (const int i : {0, 4}) {
+      std::vector<vec3> points{
+          {0, 0, 0}, {1, 0, 0}, {0, 1, 0}, {0, 0, 1}, {1, 1, 1}};
+      points[i] = bad;
+      EXPECT_EQ(Manifold::Hull(points).Status(),
+                Manifold::Error::NonFiniteVertex)
+          << i;
+    }
+  }
 }
 
 TEST(Hull, CoarseDeterministic) {

@@ -546,15 +546,18 @@ CrossSection CrossSection::Scale(const vec2 v) const {
 
 /**
  * Mirror this CrossSection over the arbitrary axis whose normal is described by
- * the unit form of the given vector. If the length of the vector is zero, an
- * empty CrossSection is returned. This operation can be chained. Transforms are
- * combined and applied lazily.
+ * the unit form of the given vector. A zero vector, or one with a non-finite
+ * component, gives an empty CrossSection. This operation can be chained.
+ * Transforms are combined and applied lazily.
  *
  * @param normal The normal vector of the axis to be mirrored over
  */
 CrossSection CrossSection::Mirror(const vec2 normal) const {
-  if (la::length(normal) == 0.0) return CrossSection();
-  const vec2 n = la::normalize(normal);
+  // Dividing by the largest component first keeps the length from overflowing
+  // or underflowing.
+  const vec2 scaled = normal / la::maxelem(la::abs(normal));
+  if (!la::all(la::isfinite(scaled))) return CrossSection();
+  const vec2 n = la::normalize(scaled);
   return Transform(
       mat2x3(mat2(la::identity) - 2.0 * la::outerprod(n, n), vec2(0.0)));
 }
@@ -634,16 +637,16 @@ CrossSection CrossSection::WarpBatch(
  * large-coordinate geometry. Pass an explicit value to override.
  */
 CrossSection CrossSection::Simplify(double tolerance) const {
-  // Stored paths are already fill-rule-regularized, so Simplify only decimates:
-  // drop tiny contours, then remove near-collinear verts per ring at
-  // `tolerance` (clipper2 SimplifyPaths style, not Ramer-Douglas-Peucker). Like
-  // clipper2, the result is NOT re-regularized - a coarse tolerance can
-  // self-intersect a ring, so healing is left to a later boolean. Tolerance 0
-  // decimates at the cross-section's own tolerance, matching Manifold.
-  tolerance = std::max(InferEps(GetPaths()->paths_, {}), tolerance);
+  // Drop tiny contours, then remove near-collinear verts per ring at
+  // `tolerance` (clipper2 SimplifyPaths style, not Ramer-Douglas-Peucker).
+  // Tolerance 0 decimates at the cross-section's own tolerance, matching
+  // Manifold.
   const Polygons& paths = GetPaths()->paths_;
+  const double eps = InferEps(paths, {});
+  tolerance = std::max(eps, tolerance);
   Polygons out;
   out.reserve(paths.size());
+  bool changed = false;
   for (const auto& ring : paths) {
     const double area = SignedArea(ring);
     Rect box;
@@ -651,10 +654,19 @@ CrossSection CrossSection::Simplify(double tolerance) const {
     const vec2 size = box.Size();
     if (std::fabs(area) > std::max(size.x, size.y) * tolerance) {
       SimplePolygon simplified = SimplifyRing(ring, tolerance);
+      changed |= simplified.size() != ring.size();
       if (simplified.size() >= 3) out.push_back(std::move(simplified));
+    } else {
+      changed = true;
     }
   }
-  return CrossSection(shared_paths(std::move(out)));
+  // Decimation can fold a ring over itself or across a neighbor, and dropping
+  // a tiny outer ring can orphan its hole. Re-apply the fill rule to keep the
+  // class invariant (no overlaps or self-intersections) that Area, Decompose
+  // and the booleans rely on. If nothing was removed, the stored paths
+  // already hold it.
+  if (!changed) return *this;
+  return CrossSection(shared_paths(ApplyFillRule(out, eps, WindRule::Add)));
 }
 
 /**

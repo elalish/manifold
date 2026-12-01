@@ -197,6 +197,7 @@ EMSCRIPTEN_BINDINGS(whatever) {
       .function("_NumPropVert", &Manifold::NumPropVert)
       .function("_boundingBox", &Manifold::BoundingBox)
       .function("_Simplify", &Manifold::Simplify)
+      .function("_RemoveDegenerates", &Manifold::RemoveDegenerates)
       .function("_Genus", &Manifold::Genus)
       .function("_Volume", &Manifold::Volume)
       .function("_SurfaceArea", &Manifold::SurfaceArea)

@@ -1,4 +1,5 @@
-"""Mesh run transforms, project() and version() behave as they do in C++."""
+"""Mesh run transforms, project(), remove_degenerates() and version() behave as
+they do in C++."""
 
 import numpy as np
 import pytest
@@ -83,6 +84,24 @@ def test_project_keeps_outline_vertices(n):
     section = Manifold.cube().refine(n).project()
     assert section.num_vert() == 4 * n
     assert section.area() == pytest.approx(1)
+
+
+def test_remove_degenerates_collapses_a_zero_area_triangle():
+    # A tetrahedron with its bottom face split at the midpoint of one edge,
+    # plus a zero-area triangle along that edge.
+    verts = np.array(
+        [[0, 0, 0], [1, 0, 0], [0, 1, 0], [0, 0, 1], [0.5, 0, 0]], np.float32
+    )
+    tris = np.array(
+        [[0, 1, 3], [0, 3, 2], [1, 2, 3], [1, 0, 4], [4, 0, 2], [1, 4, 2]],
+        np.uint32,
+    )
+    m = Manifold(Mesh(verts, tris))
+    assert m.num_tri() == 6
+    result = m.remove_degenerates()
+    assert result.num_tri() < 6
+    assert result.genus() == 0
+    assert result.volume() == pytest.approx(m.volume())
 
 
 def test_version_is_three_non_negative_ints():
