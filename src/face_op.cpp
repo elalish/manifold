@@ -32,22 +32,23 @@ namespace {
 using namespace manifold;
 
 /**
- * Returns an assembled set of vertex index loops of the input list of
- * Halfedges, where each vert must be referenced the same number of times as a
- * startVert and endVert. If startHalfedgeIdx is given, instead of putting
- * vertex indices into the returned polygons structure, it will use the halfedge
- * indices instead.
+ * Assembles the input list of Halfedges into loops, where each vert must be
+ * referenced the same number of times as a startVert and endVert. Calls
+ * onLoopStart() at the start of each loop and onEdge(startHalfedgeIdx + i) for
+ * each halfedge i in loop order. Each loop starts at the unused halfedge with
+ * the lowest startVert, and ties go to the lowest index.
  */
-std::vector<std::vector<int>> AssembleHalfedges(VecView<Halfedge>::IterC start,
-                                                VecView<Halfedge>::IterC end,
-                                                const int startHalfedgeIdx) {
+template <typename OnLoopStart, typename OnEdge>
+void AssembleHalfedgeLoops(VecView<Halfedge>::IterC start,
+                           VecView<Halfedge>::IterC end,
+                           const int startHalfedgeIdx,
+                           OnLoopStart&& onLoopStart, OnEdge&& onEdge) {
   std::multimap<int, int> vert_edge;
   for (auto edge = start; edge != end; ++edge) {
     vert_edge.emplace(
         std::make_pair(edge->startVert, static_cast<int>(edge - start)));
   }
 
-  std::vector<std::vector<int>> polys;
   int startEdge = 0;
   int thisEdge = startEdge;
   while (1) {
@@ -55,31 +56,29 @@ std::vector<std::vector<int>> AssembleHalfedges(VecView<Halfedge>::IterC start,
       if (vert_edge.empty()) break;
       startEdge = vert_edge.begin()->second;
       thisEdge = startEdge;
-      polys.push_back({});
+      onLoopStart();
     }
-    polys.back().push_back(startHalfedgeIdx + thisEdge);
+    onEdge(startHalfedgeIdx + thisEdge);
     const auto result = vert_edge.find((start + thisEdge)->endVert);
     DEBUG_ASSERT(result != vert_edge.end(), topologyErr, "non-manifold edge");
     thisEdge = result->second;
     vert_edge.erase(result);
   }
-  return polys;
 }
 
-/**
- * Add the vertex position projection to the indexed polygons.
- */
-PolygonsIdx ProjectPolygons(const std::vector<std::vector<int>>& polys,
-                            const VecView<const Halfedge>& halfedge,
-                            const Vec<vec3>& vertPos, mat2x3 projection) {
+PolygonsIdx AssembleAndProjectPolygons(VecView<Halfedge>::IterC start,
+                                       VecView<Halfedge>::IterC end,
+                                       const int startHalfedgeIdx,
+                                       const VecView<const Halfedge>& halfedge,
+                                       const Vec<vec3>& vertPos,
+                                       mat2x3 projection) {
   PolygonsIdx polygons;
-  for (const auto& poly : polys) {
-    polygons.push_back({});
-    for (const auto& edge : poly) {
-      polygons.back().push_back(
-          {projection * vertPos[halfedge[edge].startVert], edge});
-    }  // for vert
-  }  // for poly
+  AssembleHalfedgeLoops(
+      start, end, startHalfedgeIdx, [&]() { polygons.emplace_back(); },
+      [&](int edge) {
+        polygons.back().push_back(
+            {projection * vertPos[halfedge[edge].startVert], edge});
+      });
   return polygons;
 }
 
@@ -199,10 +198,9 @@ void Manifold::Impl::Face2Tri(const Vec<int>& faceEdge,
   auto generalTriangulation = [&](int face) {
     const vec3 normal = faceNormal_[face];
     const mat2x3 projection = GetAxisAlignedProjection(normal);
-    const PolygonsIdx polys = ProjectPolygons(
-        AssembleHalfedges(faceHalfedge.cbegin() + faceEdge[face],
-                          faceHalfedge.cbegin() + faceEdge[face + 1],
-                          faceEdge[face]),
+    const PolygonsIdx polys = AssembleAndProjectPolygons(
+        faceHalfedge.cbegin() + faceEdge[face],
+        faceHalfedge.cbegin() + faceEdge[face + 1], faceEdge[face],
         faceHalfedge, vertPos_, projection);
     // Tie decisions can assemble a reversed face loop. Cleanup repairs most of
     // these, so Boolean3::Result checks orientation after cleanup instead.
@@ -247,9 +245,16 @@ void Manifold::Impl::Face2Tri(const Vec<int>& faceEdge,
                    epsilon_) >= 0;
       };
 
-      std::vector<int> quad = AssembleHalfedges(
+      int quad[4];
+      int quadLen = 0;
+      int loopCount = 0;
+      AssembleHalfedgeLoops(
           faceHalfedge.cbegin() + faceEdge[face],
-          faceHalfedge.cbegin() + faceEdge[face + 1], faceEdge[face])[0];
+          faceHalfedge.cbegin() + faceEdge[face + 1], faceEdge[face],
+          [&]() { ++loopCount; },
+          [&](int edge) {
+            if (loopCount == 1 && quadLen < 4) quad[quadLen++] = edge;
+          });
 
       const la::mat<int, 3, 2> tris[2] = {
           {{quad[0], quad[1], quad[2]}, {quad[0], quad[2], quad[3]}},
@@ -451,9 +456,8 @@ Polygons Manifold::Impl::Project() const {
       }
     }
   }
-  PolygonsIdx polysIndexed =
-      ProjectPolygons(AssembleHalfedges(cusps.cbegin(), cusps.cend(), 0), cusps,
-                      vertPos_, projection);
+  PolygonsIdx polysIndexed = AssembleAndProjectPolygons(
+      cusps.cbegin(), cusps.cend(), 0, cusps, vertPos_, projection);
 
   Polygons polys;
   for (const auto& poly : polysIndexed) {
