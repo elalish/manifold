@@ -40,16 +40,19 @@ struct la_name {};
 template <>
 struct la_name<vec3> {
   static constexpr char const name[] = "Doublex3";
+  static constexpr char const multi_input_name[] = "DoubleNx3Input";
   static constexpr char const multi_name[] = "DoubleNx3";
 };
 template <>
 struct la_name<vec2> {
   static constexpr char const name[] = "Doublex2";
+  static constexpr char const multi_input_name[] = "DoubleNx2Input";
   static constexpr char const multi_name[] = "DoubleNx2";
 };
 template <>
 struct la_name<ivec3> {
   static constexpr char const name[] = "Intx3";
+  static constexpr char const multi_input_name[] = "IntNx3";
   static constexpr char const multi_name[] = "IntNx3";
 };
 template <>
@@ -136,7 +139,8 @@ struct nb::detail::type_caster<std::vector<la::vec<T, N>>> {
   using la_type = la::vec<T, N>;
   using numpy_type = nb::ndarray<nb::numpy, T, nb::shape<-1, N>>;
   NB_TYPE_CASTER(std::vector<la_type>,
-                 const_name(la_name<la_type>::multi_name));
+                 io_name(la_name<la_type>::multi_input_name,
+                         la_name<la_type>::multi_name));
 
   bool from_python(handle src, uint8_t flags, cleanup_list* cleanup) noexcept {
     make_caster<numpy_type> arr_cast;
@@ -201,6 +205,18 @@ struct nb::detail::type_caster<manifold::VecView<la::vec<T, N>>> {
 template <typename T>
 std::vector<T> toVector(const T* arr, size_t size) {
   return std::vector<T>(arr, arr + size);
+}
+
+template <typename T>
+std::vector<T> toVector(
+    std::variant<nb::ndarray<const T, nb::shape<-1>, nb::c_contig>, nb::list>
+        data) {
+  if (const auto* array = std::get_if<0>(&data))
+    return toVector(array->data(), array->size());
+  std::vector<T> result;
+  if (!nb::try_cast(std::get<1>(data), result))
+    throw nb::type_error("expected a list of non-negative integers in range");
+  return result;
 }
 
 using namespace manifold_docstrings;
@@ -717,67 +733,69 @@ NB_MODULE(manifold3d, m) {
                  vertProp,
              nb::ndarray<const uint32_t, nb::shape<-1, 3>, nb::c_contig>&
                  triVerts,
-             const std::optional<nb::ndarray<const uint32_t, nb::shape<-1>,
-                                             nb::c_contig>>& mergeFromVert,
-             const std::optional<nb::ndarray<const uint32_t, nb::shape<-1>,
-                                             nb::c_contig>>& mergeToVert,
-             const std::optional<nb::ndarray<const uint32_t, nb::shape<-1>,
-                                             nb::c_contig>>& runIndex,
-             const std::optional<nb::ndarray<const uint32_t, nb::shape<-1>,
-                                             nb::c_contig>>& runOriginalID,
+             std::optional<std::variant<
+                 nb::ndarray<const uint32_t, nb::shape<-1>, nb::c_contig>,
+                 nb::list>> mergeFromVert,
+             std::optional<std::variant<
+                 nb::ndarray<const uint32_t, nb::shape<-1>, nb::c_contig>,
+                 nb::list>> mergeToVert,
+             std::optional<std::variant<
+                 nb::ndarray<const uint32_t, nb::shape<-1>, nb::c_contig>,
+                 nb::list>> runIndex,
+             std::optional<std::variant<
+                 nb::ndarray<const uint32_t, nb::shape<-1>, nb::c_contig>,
+                 nb::list>> runOriginalID,
              const std::optional<nb::ndarray<const float, nb::shape<-1, 3, 4>,
                                              nb::c_contig>>& runTransform,
-             const std::optional<nb::ndarray<const uint8_t, nb::shape<-1>,
-                                             nb::c_contig>>& runFlags,
-             const std::optional<nb::ndarray<const uint32_t, nb::shape<-1>,
-                                             nb::c_contig>>& faceID,
+             std::optional<std::variant<
+                 nb::ndarray<const uint8_t, nb::shape<-1>, nb::c_contig>,
+                 nb::list>> runFlags,
+             std::optional<std::variant<
+                 nb::ndarray<const uint32_t, nb::shape<-1>, nb::c_contig>,
+                 nb::list>> faceID,
              const std::optional<nb::ndarray<const float, nb::shape<-1, 3, 4>,
                                              nb::c_contig>>& halfedgeTangent) {
             if (vertProp.shape(1) < 3)
               throw std::runtime_error(
                   "vert_properties must have at least 3 columns");
-            new (self) MeshGL();
-            self->numProp = vertProp.shape(1);
-            self->vertProperties = toVector(vertProp.data(), vertProp.size());
+            MeshGL mesh;
+            mesh.numProp = vertProp.shape(1);
+            mesh.vertProperties = toVector(vertProp.data(), vertProp.size());
 
-            self->triVerts = toVector(triVerts.data(), triVerts.size());
+            mesh.triVerts = toVector(triVerts.data(), triVerts.size());
 
             if (mergeFromVert.has_value())
-              self->mergeFromVert =
-                  toVector(mergeFromVert->data(), mergeFromVert->size());
+              mesh.mergeFromVert = toVector(std::move(*mergeFromVert));
 
             if (mergeToVert.has_value())
-              self->mergeToVert =
-                  toVector(mergeToVert->data(), mergeToVert->size());
+              mesh.mergeToVert = toVector(std::move(*mergeToVert));
 
             if (runIndex.has_value())
-              self->runIndex = toVector(runIndex->data(), runIndex->size());
+              mesh.runIndex = toVector(std::move(*runIndex));
 
             if (runOriginalID.has_value())
-              self->runOriginalID =
-                  toVector(runOriginalID->data(), runOriginalID->size());
+              mesh.runOriginalID = toVector(std::move(*runOriginalID));
 
             if (runTransform.has_value()) {
               // Each run is a 3x4 matrix, stored column-major in C++.
               auto rt = runTransform->view();
-              self->runTransform.reserve(runTransform->size());
+              mesh.runTransform.reserve(runTransform->size());
               for (size_t run = 0; run < rt.shape(0); ++run)
                 for (size_t col = 0; col < 4; ++col)
                   for (size_t row = 0; row < 3; ++row)
-                    self->runTransform.push_back(rt(run, row, col));
+                    mesh.runTransform.push_back(rt(run, row, col));
             }
 
-            if (runFlags.has_value()) {
-              self->runFlags = toVector(runFlags->data(), runFlags->size());
-            }
+            if (runFlags.has_value())
+              mesh.runFlags = toVector(std::move(*runFlags));
 
-            if (faceID.has_value())
-              self->faceID = toVector(faceID->data(), faceID->size());
+            if (faceID.has_value()) mesh.faceID = toVector(std::move(*faceID));
 
             if (halfedgeTangent.has_value()) {
-              self->halfedgeTangent =
+              mesh.halfedgeTangent =
                   toVector(halfedgeTangent->data(), halfedgeTangent->size());
             }
+            new (self) MeshGL(std::move(mesh));
           },
           nb::arg("vert_properties"), nb::arg("tri_verts"),
           nb::arg("merge_from_vert") = nb::none(),
@@ -846,67 +864,69 @@ NB_MODULE(manifold3d, m) {
                  vertProp,
              nb::ndarray<const uint64_t, nb::shape<-1, 3>, nb::c_contig>&
                  triVerts,
-             const std::optional<nb::ndarray<const uint64_t, nb::shape<-1>,
-                                             nb::c_contig>>& mergeFromVert,
-             const std::optional<nb::ndarray<const uint64_t, nb::shape<-1>,
-                                             nb::c_contig>>& mergeToVert,
-             const std::optional<nb::ndarray<const uint64_t, nb::shape<-1>,
-                                             nb::c_contig>>& runIndex,
-             const std::optional<nb::ndarray<const uint32_t, nb::shape<-1>,
-                                             nb::c_contig>>& runOriginalID,
+             std::optional<std::variant<
+                 nb::ndarray<const uint64_t, nb::shape<-1>, nb::c_contig>,
+                 nb::list>> mergeFromVert,
+             std::optional<std::variant<
+                 nb::ndarray<const uint64_t, nb::shape<-1>, nb::c_contig>,
+                 nb::list>> mergeToVert,
+             std::optional<std::variant<
+                 nb::ndarray<const uint64_t, nb::shape<-1>, nb::c_contig>,
+                 nb::list>> runIndex,
+             std::optional<std::variant<
+                 nb::ndarray<const uint32_t, nb::shape<-1>, nb::c_contig>,
+                 nb::list>> runOriginalID,
              const std::optional<nb::ndarray<const double, nb::shape<-1, 3, 4>,
                                              nb::c_contig>>& runTransform,
-             const std::optional<nb::ndarray<const uint8_t, nb::shape<-1>,
-                                             nb::c_contig>>& runFlags,
-             const std::optional<nb::ndarray<const uint64_t, nb::shape<-1>,
-                                             nb::c_contig>>& faceID,
+             std::optional<std::variant<
+                 nb::ndarray<const uint8_t, nb::shape<-1>, nb::c_contig>,
+                 nb::list>> runFlags,
+             std::optional<std::variant<
+                 nb::ndarray<const uint64_t, nb::shape<-1>, nb::c_contig>,
+                 nb::list>> faceID,
              const std::optional<nb::ndarray<const double, nb::shape<-1, 3, 4>,
                                              nb::c_contig>>& halfedgeTangent) {
             if (vertProp.shape(1) < 3)
               throw std::runtime_error(
                   "vert_properties must have at least 3 columns");
-            new (self) MeshGL64();
-            self->numProp = vertProp.shape(1);
-            self->vertProperties = toVector(vertProp.data(), vertProp.size());
+            MeshGL64 mesh;
+            mesh.numProp = vertProp.shape(1);
+            mesh.vertProperties = toVector(vertProp.data(), vertProp.size());
 
-            self->triVerts = toVector(triVerts.data(), triVerts.size());
+            mesh.triVerts = toVector(triVerts.data(), triVerts.size());
 
             if (mergeFromVert.has_value())
-              self->mergeFromVert =
-                  toVector(mergeFromVert->data(), mergeFromVert->size());
+              mesh.mergeFromVert = toVector(std::move(*mergeFromVert));
 
             if (mergeToVert.has_value())
-              self->mergeToVert =
-                  toVector(mergeToVert->data(), mergeToVert->size());
+              mesh.mergeToVert = toVector(std::move(*mergeToVert));
 
             if (runIndex.has_value())
-              self->runIndex = toVector(runIndex->data(), runIndex->size());
+              mesh.runIndex = toVector(std::move(*runIndex));
 
             if (runOriginalID.has_value())
-              self->runOriginalID =
-                  toVector(runOriginalID->data(), runOriginalID->size());
+              mesh.runOriginalID = toVector(std::move(*runOriginalID));
 
             if (runTransform.has_value()) {
               // Each run is a 3x4 matrix, stored column-major in C++.
               auto rt = runTransform->view();
-              self->runTransform.reserve(runTransform->size());
+              mesh.runTransform.reserve(runTransform->size());
               for (size_t run = 0; run < rt.shape(0); ++run)
                 for (size_t col = 0; col < 4; ++col)
                   for (size_t row = 0; row < 3; ++row)
-                    self->runTransform.push_back(rt(run, row, col));
+                    mesh.runTransform.push_back(rt(run, row, col));
             }
 
-            if (runFlags.has_value()) {
-              self->runFlags = toVector(runFlags->data(), runFlags->size());
-            }
+            if (runFlags.has_value())
+              mesh.runFlags = toVector(std::move(*runFlags));
 
-            if (faceID.has_value())
-              self->faceID = toVector(faceID->data(), faceID->size());
+            if (faceID.has_value()) mesh.faceID = toVector(std::move(*faceID));
 
             if (halfedgeTangent.has_value()) {
-              self->halfedgeTangent =
+              mesh.halfedgeTangent =
                   toVector(halfedgeTangent->data(), halfedgeTangent->size());
             }
+            new (self) MeshGL64(std::move(mesh));
           },
           nb::arg("vert_properties"), nb::arg("tri_verts"),
           nb::arg("merge_from_vert") = nb::none(),
@@ -1087,12 +1107,22 @@ NB_MODULE(manifold3d, m) {
       .def(nb::init<>(), cross_section__cross_section)
       .def(nb::init<std::vector<std::vector<vec2>>>(), nb::arg("contours"),
            cross_section__cross_section__contours)
+      .def(nb::init<std::vector<vec2>>(), nb::arg("contour"),
+           cross_section__cross_section__contour)
       .def_static("even_odd",
                   nb::overload_cast<const Polygons&>(&CrossSection::EvenOdd),
                   nb::arg("contours"), cross_section__even_odd__contours)
+      .def_static(
+          "even_odd",
+          nb::overload_cast<const SimplePolygon&>(&CrossSection::EvenOdd),
+          nb::arg("contour"), cross_section__even_odd__contour)
       .def_static("non_zero",
                   nb::overload_cast<const Polygons&>(&CrossSection::NonZero),
                   nb::arg("contours"), cross_section__non_zero__contours)
+      .def_static(
+          "non_zero",
+          nb::overload_cast<const SimplePolygon&>(&CrossSection::NonZero),
+          nb::arg("contour"), cross_section__non_zero__contour)
       .def("area", &CrossSection::Area, cross_section__area)
       .def("num_vert", &CrossSection::NumVert, cross_section__num_vert)
       .def("num_contour", &CrossSection::NumContour, cross_section__num_contour)
