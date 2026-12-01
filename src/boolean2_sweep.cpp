@@ -267,39 +267,54 @@ class SweepPass {
  public:
   SweepPass(WindRule rule, SweepMode mode) : rule_(rule), mode_(mode) {}
 
-  void Seed(vec2 a, vec2 b, int64_t m) { PendingAdd(a, b, m); }
-
-  // PolySet2 iterates in (a, b) order, so appending keeps each list sorted.
-  void SeedFromPolySet(const PolySet2& ps) {
-    auto hint = events_.end();
-    for (const auto& kv : ps) {
-      const vec2& a = kv.first.first;
-      const vec2& b = kv.first.second;
-      const int64_t m = kv.second;
-      if (a == b || m == 0) continue;
-      if (hint == events_.end() || hint->first != a)
-        hint = events_.try_emplace(events_.end(), a);
-      hint->second.push_back({b, m});
-      events_.try_emplace(b);
-    }
-  }
-
-  void Run() {
-    while (!events_.empty()) {
-      // Erase the event before processing it. Processing can requeue a
-      // remainder at p, which needs a new event; if this entry were still
-      // here, the remainder would land in it and be erased unprocessed.
-      auto event = events_.begin();
-      const vec2 p = event->first;
-      auto pending = std::move(event->second);
-      events_.erase(event);
-      ProcessEvent(p, &pending);
+  void Run(const PolySet2& arr) {
+    const std::vector<vec2> staticEvents = CollectEventPoints(arr);
+    static_ = &arr;
+    staticNext_ = arr.begin();
+    size_t staticIdx = 0;
+    while (staticIdx < staticEvents.size() || !events_.empty()) {
+      const bool haveStatic = staticIdx < staticEvents.size();
+      const bool haveDyn = !events_.empty();
+      // Merge staticEvents with dynamic crossing events in lex order. On a tie,
+      // keep the input point so signed-zero coordinate bits follow input order.
+      // Erase any dynamic event before ProcessEvent so a remainder requeued at
+      // p creates a new entry instead of landing in the erased one.
+      if (haveStatic && (!haveDyn || !kLexLess(events_.begin()->first,
+                                               staticEvents[staticIdx]))) {
+        const vec2 p = staticEvents[staticIdx++];
+        if (haveDyn && !kLexLess(p, events_.begin()->first)) {
+          auto event = events_.begin();
+          auto pending = std::move(event->second);
+          events_.erase(event);
+          ProcessEvent(p, &pending);
+        } else {
+          ProcessEvent(p);
+        }
+      } else {
+        auto event = events_.begin();
+        const vec2 p = event->first;
+        auto pending = std::move(event->second);
+        events_.erase(event);
+        ProcessEvent(p, &pending);
+      }
     }
     DEBUG_ASSERT(status_.empty(), logicErr,
                  "Boolean2 sweep left live edges after draining");
   }
 
-  void RunStatic(const PolySet2& arr) {
+  void ReserveOut(size_t n) { out_.reserve(n); }
+
+  PolySet2 SortedOut() { return out_.Sorted(); }
+
+ private:
+  struct PendingEdge {
+    vec2 r;
+    int64_t m;
+  };
+
+  // Collect unique endpoints in lex order. The stable sort keeps the first
+  // occurrence of equal coordinates so signed-zero bits follow input order.
+  static std::vector<vec2> CollectEventPoints(const PolySet2& arr) {
     std::vector<vec2> events;
     events.reserve(2 * arr.size());
     for (const auto& kv : arr) {
@@ -312,20 +327,8 @@ class SweepPass {
                                return !kLexLess(a, b);
                              }),
                  events.end());
-    static_ = &arr;
-    staticNext_ = arr.begin();
-    for (const vec2& p : events) ProcessEvent(p);
+    return events;
   }
-
-  void ReserveOut(size_t n) { out_.reserve(n); }
-
-  PolySet2 SortedOut() { return out_.Sorted(); }
-
- private:
-  struct PendingEdge {
-    vec2 r;
-    int64_t m;
-  };
 
   int64_t LexMultiplicity(const SweepEdge& e) const {
     return kLexLess(e.l, e.r) ? e.m : -e.m;
@@ -597,15 +600,30 @@ class SweepPass {
       }
     }
     const bool removedAny = hi > lo;
-    if (static_) {
-      for (; staticNext_ != static_->end() &&
-             !kLexLess(p, staticNext_->first.first);
-           ++staticNext_)
-        reinsert_.push_back(MakeSweepEdge(p, staticNext_->first.second,
-                                          staticNext_->second, seqCounter_++));
-    } else if (pending) {
-      for (const auto& edge : *pending)
+    // Both streams stay sorted by far endpoint r; merging them in r order
+    // keeps seqCounter_ (and GradientLess tie-breaking) independent of queuing
+    // order.
+    size_t di = 0;
+    const size_t dn = pending ? pending->size() : 0;
+    while (staticNext_ != static_->end() &&
+           !kLexLess(p, staticNext_->first.first)) {
+      const vec2& sr = staticNext_->first.second;
+      if (di < dn && kLexLess((*pending)[di].r, sr)) {
+        const auto& edge = (*pending)[di++];
         reinsert_.push_back(MakeSweepEdge(p, edge.r, edge.m, seqCounter_++));
+      } else if (di < dn && !kLexLess(sr, (*pending)[di].r)) {
+        const int64_t m = staticNext_->second + (*pending)[di++].m;
+        if (m != 0) reinsert_.push_back(MakeSweepEdge(p, sr, m, seqCounter_++));
+        ++staticNext_;
+      } else {
+        reinsert_.push_back(
+            MakeSweepEdge(p, sr, staticNext_->second, seqCounter_++));
+        ++staticNext_;
+      }
+    }
+    while (di < dn) {
+      const auto& edge = (*pending)[di++];
+      reinsert_.push_back(MakeSweepEdge(p, edge.r, edge.m, seqCounter_++));
     }
     const size_t k = reinsert_.size();
     if (k == 2) {
@@ -637,10 +655,9 @@ class SweepPass {
 
   WindRule rule_;
   SweepMode mode_;
-  // Event points, each with the pending edges that start there. Each list stays
-  // sorted by r so that a repeated edge merges with the earlier one, and so
-  // the order, which sets the seq that breaks GradientLess ties, doesn't
-  // depend on the order edges were queued.
+  // Dynamic crossing-remainder events and the pending edges starting at each
+  // point. Each list stays sorted by r so repeated edges merge and the seq
+  // order that breaks GradientLess ties does not depend on queuing order.
   std::map<vec2, std::vector<PendingEdge>, LexLess> events_;
   std::vector<SweepEdge> status_;
   std::vector<StatusBlock> blocks_;
@@ -662,8 +679,7 @@ class SweepPass {
 PolySet2 CollectArrangement(const PolySet2& arr, WindRule rule) {
   SweepPass collect(rule, SweepMode::Arrangement);
   collect.ReserveOut(arr.size());
-  collect.SeedFromPolySet(arr);
-  collect.Run();
+  collect.Run(arr);
   PolySet2 out = collect.SortedOut();
   MergeVerticals1D(out);
   return out;
@@ -673,7 +689,7 @@ PolySet2 CollectArrangement(const PolySet2& arr, WindRule rule) {
 PolySet2 CollectThenMeasure(const PolySet2& arr, WindRule rule) {
   const PolySet2 clean = CollectArrangement(arr, rule);
   SweepPass measure(rule, SweepMode::Winding);
-  measure.RunStatic(clean);
+  measure.Run(clean);
   return measure.SortedOut();
 }
 

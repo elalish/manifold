@@ -1840,6 +1840,52 @@ TEST(CrossSectionComplex, SweepCrossingContours) {
                       128.0 * 64 - 0.5 * 32 * 32);
 }
 
+TEST(CrossSectionComplex, SweepCrossingMeetsStaticEvent) {
+  // Two diagonals cross at (2, 2), queuing a remainder on (2, 2)->(4, 4) at an
+  // existing static vertex. Triangle c starts at (2, 2) with a coincident
+  // same-direction edge; dropping either contribution makes Intersect return
+  // empty instead of area 4.
+  const SimplePolygon a = {{0, 0}, {4, 4}, {0, 4}};
+  const SimplePolygon b = {{0, 4}, {4, 0}, {4, 4}};
+  const SimplePolygon c = {{2, 2}, {4, 4}, {2, 4}};
+
+  auto [verts, edges] = PolygonsToInput({a, b, c});
+  const auto out = SweepWinding(edges, verts, WindRule::Intersect);
+  const auto polys = OutEdgesToPolygons(verts, out);
+  EXPECT_EQ(polys.size(), 1u);
+  EXPECT_NEAR(TotalSignedArea(polys), 4.0, 1e-9);
+}
+
+TEST(CrossSectionComplex, SweepManyContoursFewCrossings) {
+  // 40x40 grid of unit squares crossed by 4 horizontal bars. Most events come
+  // from uncrossed static endpoints, while each bar creates 160 crossings
+  // along its row.
+  constexpr int kSide = 40;
+  constexpr int kBarRows[] = {4, 14, 24, 34};
+  constexpr int kNumBars = 4;
+  Polygons input;
+  input.reserve(kSide * kSide + kNumBars);
+  for (int y = 0; y < kSide; ++y) {
+    for (int x = 0; x < kSide; ++x) {
+      const double x0 = 3 * x;
+      const double y0 = 3 * y;
+      input.push_back({{x0, y0}, {x0 + 1, y0}, {x0 + 1, y0 + 1}, {x0, y0 + 1}});
+    }
+  }
+  const double xMax = 3 * kSide;
+  for (const int row : kBarRows) {
+    const double y0 = 3 * row + 0.25;
+    input.push_back({{-1, y0}, {xMax, y0}, {xMax, y0 + 0.5}, {-1, y0 + 0.5}});
+  }
+  const size_t uncrossed = kSide * (kSide - kNumBars);
+  // Each bar fuses kSide squares into one contour with 2 vertical ends plus
+  // top and bottom chains of (kSide + 1) bar segments and 3*kSide cap edges.
+  const size_t edgesPerBar = 2 + 2 * ((kSide + 1) + 3 * kSide);
+  const double barArea = (xMax + 1) * 0.5 + kSide * 0.5;
+  ExpectRepeatedSweep(input, 16, 4 * uncrossed + kNumBars * edgesPerBar,
+                      uncrossed + kNumBars, uncrossed + kNumBars * barArea);
+}
+
 TEST(CrossSectionComplex, OffsetRoundMergingContours) {
   constexpr int side = 8;
   constexpr int segments = 32;
