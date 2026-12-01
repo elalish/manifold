@@ -12,6 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+#include <algorithm>
 #include <array>
 #include <unordered_set>
 
@@ -43,26 +44,53 @@ void AssembleHalfedgeLoops(VecView<Halfedge>::IterC start,
                            VecView<Halfedge>::IterC end,
                            const int startHalfedgeIdx,
                            OnLoopStart&& onLoopStart, OnEdge&& onEdge) {
-  std::multimap<int, int> vert_edge;
-  for (auto edge = start; edge != end; ++edge) {
-    vert_edge.emplace(
-        std::make_pair(edge->startVert, static_cast<int>(edge - start)));
-  }
+  const size_t n = static_cast<size_t>(end - start);
+  if (n == 0) return;
 
+  // Most faces have few edges, so use stack buffers when they fit.
+  constexpr size_t kStackCap = 32;
+  std::pair<int, int> stackEntries[kStackCap];
+  uint8_t stackUsed[kStackCap];
+  std::vector<std::pair<int, int>> heapEntries;
+  std::vector<uint8_t> heapUsed;
+  std::pair<int, int>* entries = stackEntries;
+  uint8_t* used = stackUsed;
+  if (n > kStackCap) {
+    heapEntries.resize(n);
+    heapUsed.resize(n);
+    entries = heapEntries.data();
+    used = heapUsed.data();
+  }
+  for (size_t i = 0; i < n; ++i) {
+    entries[i] = {(start + i)->startVert, static_cast<int>(i)};
+    used[i] = 0;
+  }
+  std::sort(entries, entries + n);
+
+  size_t remaining = n;
+  size_t firstUnused = 0;
   int startEdge = 0;
   int thisEdge = startEdge;
   while (1) {
     if (thisEdge == startEdge) {
-      if (vert_edge.empty()) break;
-      startEdge = vert_edge.begin()->second;
+      if (remaining == 0) break;
+      while (used[firstUnused]) ++firstUnused;
+      startEdge = entries[firstUnused].second;
       thisEdge = startEdge;
       onLoopStart();
     }
     onEdge(startHalfedgeIdx + thisEdge);
-    const auto result = vert_edge.find((start + thisEdge)->endVert);
-    DEBUG_ASSERT(result != vert_edge.end(), topologyErr, "non-manifold edge");
-    thisEdge = result->second;
-    vert_edge.erase(result);
+    const int targetVert = (start + thisEdge)->endVert;
+    auto it = std::lower_bound(
+        entries, entries + n, targetVert,
+        [](const std::pair<int, int>& a, int v) { return a.first < v; });
+    size_t idx = static_cast<size_t>(it - entries);
+    while (idx < n && entries[idx].first == targetVert && used[idx]) ++idx;
+    DEBUG_ASSERT(idx < n && entries[idx].first == targetVert, topologyErr,
+                 "non-manifold edge");
+    thisEdge = entries[idx].second;
+    used[idx] = 1;
+    --remaining;
   }
 }
 
@@ -317,7 +345,7 @@ void Manifold::Impl::Face2Tri(const Vec<int>& faceEdge,
   group.wait();
   if (IsCancelled(ctx)) return;
 #else
-  std::unordered_map<int, HalfedgeTriangulation> results;
+  std::vector<HalfedgeTriangulation> results;
   for (int face = 0; face < static_cast<int>(faceEdge.size()) - 1; ++face) {
     if (IsCancelled(ctx)) return;
     const int numEdge = faceEdge[face + 1] - faceEdge[face];
@@ -330,7 +358,7 @@ void Manifold::Impl::Face2Tri(const Vec<int>& faceEdge,
     if (numEdge > 4) {
       HalfedgeTriangulation triangulation = generalTriangulation(face);
       triOffset[face] = triangulation.NumTri();
-      results.emplace(face, std::move(triangulation));
+      results.push_back(std::move(triangulation));
     }
   }
 #endif
@@ -351,11 +379,12 @@ void Manifold::Impl::Face2Tri(const Vec<int>& faceEdge,
   for_each(autoPolicy(faceEdge.size(), 1e4), countAt(0_uz),
            countAt(faceEdge.size() - 1), ctx, processFace2);
 #else
+  size_t resultIdx = 0;
   for (size_t face = 0; face < faceEdge.size() - 1; ++face) {
     if (IsCancelled(ctx)) return;
-    const HalfedgeTriangulation* resultPtr = nullptr;
-    auto result = results.find(face);
-    if (result != results.end()) resultPtr = &result->second;
+    const int numEdge = faceEdge[face + 1] - faceEdge[face];
+    const HalfedgeTriangulation* resultPtr =
+        numEdge > 4 ? &results[resultIdx++] : nullptr;
     outputFace(face, triOffset[face], resultPtr);
   }
 #endif
