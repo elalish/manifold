@@ -411,10 +411,17 @@ struct Kernel12 {
                                 k02.mB, k02.mA);
     };
 
+    // Kernel02 and Kernel11 share these: the ends of edge A against the edges
+    // of face B, and the vertices of face B against edge A.
+    std::pair<int, vec2> sA[2][3];
+    for (const int j : {0, 1})
+      for (const int i : {0, 1, 2}) sA[j][i] = shadowA(vertA[j], edgeB[i]);
+    std::pair<int, vec2> sB[3];
+    for (const int i : {0, 1, 2})
+      sB[i] = shadowB(inB.halfedge_.Start(3 * b2 + i));
+
     for (const int j : {0, 1}) {
-      std::pair<int, vec2> syz[3];
-      for (const int i : {0, 1, 2}) syz[i] = shadowA(vertA[j], edgeB[i]);
-      const auto [s, z] = k02(vertA[j], edgeB, syz);
+      const auto [s, z] = k02(vertA[j], edgeB, sA[j]);
       if (std::isfinite(z)) {
         x12 += s * ((j == 0) == forward ? 1 : -1);
         if (k < 2 && (k == 0 || (s != 0) != shadows)) {
@@ -429,10 +436,13 @@ struct Kernel12 {
     }
 
     for (const int i : {0, 1, 2}) {
-      const std::pair<int, vec2> sEdgeA[2] = {shadowA(edgeAStart, edgeB[i]),
-                                              shadowA(edgeAEnd, edgeB[i])};
-      const std::pair<int, vec2> sEdgeB[2] = {shadowB(edgeB[i].start),
-                                              shadowB(edgeB[i].end)};
+      const std::pair<int, vec2> sEdgeA[2] = {sA[0][i], sA[1][i]};
+      // Face vertex i starts edgeB[i]; LoadFaceEdges orders each edge's ends
+      // by vertex index.
+      const int next = Next3(i);
+      const std::pair<int, vec2> sEdgeB[2] = {
+          edgeB[i].isForward ? sB[i] : sB[next],
+          edgeB[i].isForward ? sB[next] : sB[i]};
       const auto [s, xyzz] = forward
                                  ? k11(edgeAStart, edgeAEnd, edgeB[i].start,
                                        edgeB[i].end, sEdgeA, sEdgeB)
