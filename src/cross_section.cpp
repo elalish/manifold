@@ -778,9 +778,11 @@ double CrossSection::Area() const {
 std::vector<int> CrossSection::WindingNumber(
     const std::vector<vec2>& points) const {
   const auto paths = GetPaths();
+  const Rect bounds = Bounds();
   std::vector<int> winding(points.size());
   for_each_n(autoPolicy(points.size(), 1e4), countAt(0_uz), points.size(),
              [&](const size_t i) {
+               if (!bounds.Contains(points[i])) return;
                // Rounding near the boundary can give -1 or 2.
                winding[i] =
                    la::clamp(PointWinding(points[i], paths->paths_), 0, 1);
