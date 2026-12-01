@@ -62,6 +62,20 @@ suite('CrossSection Bindings', () => {
     expect(cs.area()).to.be.greaterThan(0);
   });
 
+  test('transform requires a Mat3', () => {
+    const square = manifoldModule.CrossSection.square();
+    expect(() => square.transform(new Array(8).fill(0))).toThrow(TypeError);
+    expect(() => square.transform([1, 0])).toThrow(TypeError);
+    expect(square.transform([1, 0, 0, 0, 1, 0, 0, 0, 1]).area()).toBeCloseTo(1);
+  });
+
+  test('offset rejects an unknown JoinType', () => {
+    const square = manifoldModule.CrossSection.square();
+    for (const joinType of ['round', 1]) {
+      expect(() => square.offset(1, joinType as any)).toThrow(TypeError);
+    }
+  });
+
   test('extrude scales X and Y by a single scaleTop (issue #1780)', () => {
     const square = manifoldModule.CrossSection.square(10);
     expect(square.extrude(10, 0, 0, 1).volume()).toBeCloseTo(1000);
@@ -104,6 +118,26 @@ suite('Manifold Bindings', () => {
   test('Simplify supports default argument', () => {
     const manifold = manifoldModule.Manifold.sphere(1).simplify();
     expect(manifold.volume()).toBeGreaterThan(0);
+  });
+
+  test('asOriginal assigns distinct IDs by default', () => {
+    const {Manifold} = manifoldModule;
+    const first = Manifold.cube().asOriginal();
+    const second = Manifold.sphere(1).asOriginal();
+    expect(first.originalID()).toBeGreaterThan(0);
+    expect(second.originalID()).toBeGreaterThan(0);
+    expect(first.originalID()).not.toEqual(second.originalID());
+    first.delete();
+    second.delete();
+  });
+
+  test('transform requires a Mat4', () => {
+    const cube = manifoldModule.Manifold.cube();
+    expect(() => cube.transform(new Array(12).fill(0))).toThrow(TypeError);
+    expect(() => cube.transform([1, 0])).toThrow(TypeError);
+    expect(cube.transform([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1])
+               .volume())
+        .toBeCloseTo(1);
   });
 
   test('removeDegenerates collapses a zero-area triangle', () => {
