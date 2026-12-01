@@ -562,14 +562,14 @@ Module.setup = function() {
       numProp = 3,
       triVerts = new Uint32Array(),
       vertProperties = new Float(),
-      mergeFromVert,
-      mergeToVert,
-      runIndex,
-      runOriginalID,
-      faceID,
-      halfedgeTangent,
-      runTransform,
-      runFlags
+      mergeFromVert = new Uint32Array(),
+      mergeToVert = new Uint32Array(),
+      runIndex = new Uint32Array(),
+      runOriginalID = new Uint32Array(),
+      faceID = new Uint32Array(),
+      halfedgeTangent = new Float(),
+      runTransform = new Float(),
+      runFlags = new Uint8Array()
     } = {}) {
       this.numProp = numProp;
       this.triVerts = triVerts;

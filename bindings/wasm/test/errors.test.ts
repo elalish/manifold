@@ -326,8 +326,8 @@ function publicNames(m: any): Set<string> {
   // setup.
   const exempt = new Set([
     'Manifold', 'CrossSection', 'ExecutionContext', 'Mesh', 'Mesh64',
-    'ManifoldError', 'status', 'jointype', 'addFunction', 'removeFunction',
-    'setup', 'initTBB'
+    'ManifoldError', 'status', 'addFunction', 'removeFunction', 'setup',
+    'initTBB'
   ]);
   for (const n of Object.keys(m)) {
     if (typeof m[n] === 'function' && !n.startsWith('_') &&

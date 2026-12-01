@@ -173,7 +173,7 @@ suite('Manifold Bindings', () => {
     });
     const merged = open.merge();
     expect(merged).not.toBe(open);
-    expect(open.mergeFromVert).toBeUndefined();
+    expect(open.mergeFromVert.length).toBe(0);
     expect(merged.mergeFromVert.length).toBeGreaterThan(0);
     expect(new Manifold(merged).volume()).toBeCloseTo(1);
   });
@@ -729,6 +729,21 @@ suite('Bindings match C++', () => {
     }
     cube.delete();
     sphere.delete();
+  });
+
+  test('a Mesh of only positions and triangles has no runs or tangents', () => {
+    const {Mesh, Mesh64} = manifoldModule;
+    for (const [MeshType, Float] of [
+             [Mesh, Float32Array], [Mesh64, Float64Array]] as const) {
+      const mesh = new MeshType({
+        numProp: 3,
+        triVerts: new Uint32Array([0, 1, 2]),
+        vertProperties: new Float([0, 0, 0, 1, 0, 0, 0, 1, 0])
+      } as any);
+      // As in C++, NumRun counts runOriginalID entries.
+      expect(mesh.numRun).toBe(0);
+      expect(mesh.tangent(0).length).toBe(0);
+    }
   });
 
   test('each run transform maps its original onto that run', () => {
