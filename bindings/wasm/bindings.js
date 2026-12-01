@@ -541,14 +541,14 @@ Module.setup = function() {
       numProp = 3,
       triVerts = new Uint32Array(),
       vertProperties = new Float(),
-      mergeFromVert,
-      mergeToVert,
-      runIndex,
-      runOriginalID,
-      faceID,
-      halfedgeTangent,
-      runTransform,
-      runFlags
+      mergeFromVert = new Uint32Array(),
+      mergeToVert = new Uint32Array(),
+      runIndex = new Uint32Array(),
+      runOriginalID = new Uint32Array(),
+      faceID = new Uint32Array(),
+      halfedgeTangent = new Float(),
+      runTransform = new Float(),
+      runFlags = new Uint8Array()
     } = {}) {
       this.numProp = numProp;
       this.triVerts = triVerts;
@@ -572,7 +572,7 @@ Module.setup = function() {
     }
 
     get numRun() {
-      return this.runOriginalID?.length ?? 0;
+      return this.runOriginalID.length;
     }
 
     verts(tri) {
@@ -589,9 +589,8 @@ Module.setup = function() {
           this.numProp * vert + 3, this.numProp * (vert + 1));
     }
 
-    // Undefined when halfedgeTangent is not set.
     tangent(halfedge) {
-      return this.halfedgeTangent?.subarray(4 * halfedge, 4 * (halfedge + 1));
+      return this.halfedgeTangent.subarray(4 * halfedge, 4 * (halfedge + 1));
     }
 
     // Identity when the run has no transform, as for an original.

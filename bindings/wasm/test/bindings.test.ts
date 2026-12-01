@@ -139,7 +139,7 @@ suite('Manifold Bindings', () => {
     });
     const merged = open.merge();
     expect(merged).not.toBe(open);
-    expect(open.mergeFromVert).toBeUndefined();
+    expect(open.mergeFromVert.length).toBe(0);
     expect(merged.mergeFromVert.length).toBeGreaterThan(0);
     expect(new Manifold(merged).volume()).toBeCloseTo(1);
   });
@@ -708,7 +708,7 @@ suite('Bindings match C++', () => {
       } as any);
       // As in C++, NumRun counts runOriginalID entries.
       expect(mesh.numRun).toBe(0);
-      expect(mesh.tangent(0)).toBeUndefined();
+      expect(mesh.tangent(0).length).toBe(0);
     }
   });
 
