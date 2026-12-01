@@ -770,7 +770,8 @@ double CrossSection::Area() const {
 /**
  * Returns the winding number of this CrossSection around each of the given
  * points: 1 for points inside and 0 for points outside, including in holes. A
- * point on the boundary may give either value. A non-finite point gives 0.
+ * point on or within rounding of the boundary may give either value. A
+ * non-finite point gives 0.
  *
  * @param points The 2D query points.
  */
@@ -780,7 +781,9 @@ std::vector<int> CrossSection::WindingNumber(
   std::vector<int> winding(points.size());
   for_each_n(autoPolicy(points.size(), 1e4), countAt(0_uz), points.size(),
              [&](const size_t i) {
-               winding[i] = PointWinding(points[i], paths->paths_);
+               // Rounding near the boundary can give -1 or 2.
+               winding[i] =
+                   la::clamp(PointWinding(points[i], paths->paths_), 0, 1);
              });
   return winding;
 }

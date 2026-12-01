@@ -3551,6 +3551,22 @@ TEST(CrossSection, WindingNumberFillRules) {
             (std::vector<int>{1, 0, 1}));
 }
 
+TEST(CrossSection, WindingNumberRounding) {
+  // One ulp left of v, where the crossings add to 2.
+  const vec2 v{0x1.425ed097b425fp-1, 0x1.471c71c71c71dp+1};
+  const CrossSection top(SimplePolygon{{-4, 0}, {4, 0}, {4, 4}, v, {-1, 5}});
+  EXPECT_EQ(top.WindingNumber({{std::nextafter(v.x, -1.0), v.y}}),
+            (std::vector<int>{1}));
+
+  // Just left of the lowest vertex, where they add to -1. The second contour
+  // keeps the point inside the bounds.
+  const double y = -1.0 / 7;
+  const CrossSection bottom(
+      Polygons{{{0, 1}, {0, y}, {10.0 / 7, 0}}, {{-2, 2}, {-1, 2}, {-1, 3}}});
+  const double x = -std::numeric_limits<double>::denorm_min();
+  EXPECT_EQ(bottom.WindingNumber({{x, y}}), (std::vector<int>{0}));
+}
+
 TEST(CrossSection, WindingNumberEmptyAndNonFinite) {
   const auto square = CrossSection::Square({1, 1});
   EXPECT_TRUE(square.WindingNumber({}).empty());
