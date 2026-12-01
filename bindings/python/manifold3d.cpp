@@ -207,18 +207,6 @@ std::vector<T> toVector(const T* arr, size_t size) {
   return std::vector<T>(arr, arr + size);
 }
 
-template <typename T>
-std::vector<T> toVector(
-    std::variant<nb::ndarray<const T, nb::shape<-1>, nb::c_contig>, nb::list>
-        data) {
-  if (const auto* array = std::get_if<0>(&data))
-    return toVector(array->data(), array->size());
-  std::vector<T> result;
-  if (!nb::try_cast(std::get<1>(data), result))
-    throw nb::type_error("expected a list of non-negative integers in range");
-  return result;
-}
-
 using namespace manifold_docstrings;
 
 // Releases the GIL while the C++ call runs. Used on the calls that observe an
@@ -733,69 +721,67 @@ NB_MODULE(manifold3d, m) {
                  vertProp,
              nb::ndarray<const uint32_t, nb::shape<-1, 3>, nb::c_contig>&
                  triVerts,
-             std::optional<std::variant<
-                 nb::ndarray<const uint32_t, nb::shape<-1>, nb::c_contig>,
-                 nb::list>> mergeFromVert,
-             std::optional<std::variant<
-                 nb::ndarray<const uint32_t, nb::shape<-1>, nb::c_contig>,
-                 nb::list>> mergeToVert,
-             std::optional<std::variant<
-                 nb::ndarray<const uint32_t, nb::shape<-1>, nb::c_contig>,
-                 nb::list>> runIndex,
-             std::optional<std::variant<
-                 nb::ndarray<const uint32_t, nb::shape<-1>, nb::c_contig>,
-                 nb::list>> runOriginalID,
+             const std::optional<nb::ndarray<const uint32_t, nb::shape<-1>,
+                                             nb::c_contig>>& mergeFromVert,
+             const std::optional<nb::ndarray<const uint32_t, nb::shape<-1>,
+                                             nb::c_contig>>& mergeToVert,
+             const std::optional<nb::ndarray<const uint32_t, nb::shape<-1>,
+                                             nb::c_contig>>& runIndex,
+             const std::optional<nb::ndarray<const uint32_t, nb::shape<-1>,
+                                             nb::c_contig>>& runOriginalID,
              const std::optional<nb::ndarray<const float, nb::shape<-1, 3, 4>,
                                              nb::c_contig>>& runTransform,
-             std::optional<std::variant<
-                 nb::ndarray<const uint8_t, nb::shape<-1>, nb::c_contig>,
-                 nb::list>> runFlags,
-             std::optional<std::variant<
-                 nb::ndarray<const uint32_t, nb::shape<-1>, nb::c_contig>,
-                 nb::list>> faceID,
+             const std::optional<nb::ndarray<const uint8_t, nb::shape<-1>,
+                                             nb::c_contig>>& runFlags,
+             const std::optional<nb::ndarray<const uint32_t, nb::shape<-1>,
+                                             nb::c_contig>>& faceID,
              const std::optional<nb::ndarray<const float, nb::shape<-1, 3, 4>,
                                              nb::c_contig>>& halfedgeTangent) {
             if (vertProp.shape(1) < 3)
               throw std::runtime_error(
                   "vert_properties must have at least 3 columns");
-            MeshGL mesh;
-            mesh.numProp = vertProp.shape(1);
-            mesh.vertProperties = toVector(vertProp.data(), vertProp.size());
+            new (self) MeshGL();
+            self->numProp = vertProp.shape(1);
+            self->vertProperties = toVector(vertProp.data(), vertProp.size());
 
-            mesh.triVerts = toVector(triVerts.data(), triVerts.size());
+            self->triVerts = toVector(triVerts.data(), triVerts.size());
 
             if (mergeFromVert.has_value())
-              mesh.mergeFromVert = toVector(std::move(*mergeFromVert));
+              self->mergeFromVert =
+                  toVector(mergeFromVert->data(), mergeFromVert->size());
 
             if (mergeToVert.has_value())
-              mesh.mergeToVert = toVector(std::move(*mergeToVert));
+              self->mergeToVert =
+                  toVector(mergeToVert->data(), mergeToVert->size());
 
             if (runIndex.has_value())
-              mesh.runIndex = toVector(std::move(*runIndex));
+              self->runIndex = toVector(runIndex->data(), runIndex->size());
 
             if (runOriginalID.has_value())
-              mesh.runOriginalID = toVector(std::move(*runOriginalID));
+              self->runOriginalID =
+                  toVector(runOriginalID->data(), runOriginalID->size());
 
             if (runTransform.has_value()) {
               // Each run is a 3x4 matrix, stored column-major in C++.
               auto rt = runTransform->view();
-              mesh.runTransform.reserve(runTransform->size());
+              self->runTransform.reserve(runTransform->size());
               for (size_t run = 0; run < rt.shape(0); ++run)
                 for (size_t col = 0; col < 4; ++col)
                   for (size_t row = 0; row < 3; ++row)
-                    mesh.runTransform.push_back(rt(run, row, col));
+                    self->runTransform.push_back(rt(run, row, col));
             }
 
-            if (runFlags.has_value())
-              mesh.runFlags = toVector(std::move(*runFlags));
+            if (runFlags.has_value()) {
+              self->runFlags = toVector(runFlags->data(), runFlags->size());
+            }
 
-            if (faceID.has_value()) mesh.faceID = toVector(std::move(*faceID));
+            if (faceID.has_value())
+              self->faceID = toVector(faceID->data(), faceID->size());
 
             if (halfedgeTangent.has_value()) {
-              mesh.halfedgeTangent =
+              self->halfedgeTangent =
                   toVector(halfedgeTangent->data(), halfedgeTangent->size());
             }
-            new (self) MeshGL(std::move(mesh));
           },
           nb::arg("vert_properties"), nb::arg("tri_verts"),
           nb::arg("merge_from_vert") = nb::none(),
@@ -842,12 +828,51 @@ NB_MODULE(manifold3d, m) {
                 {self.halfedgeTangent.size() / 12, 3, 4}, nb::handle());
           },
           nb::rv_policy::reference_internal)
-      .def_ro("merge_from_vert", &MeshGL::mergeFromVert)
-      .def_ro("merge_to_vert", &MeshGL::mergeToVert)
-      .def_ro("run_index", &MeshGL::runIndex)
-      .def_ro("run_original_id", &MeshGL::runOriginalID)
-      .def_ro("run_flags", &MeshGL::runFlags)
-      .def_ro("face_id", &MeshGL::faceID)
+      .def_prop_ro(
+          "merge_from_vert",
+          [](const MeshGL& self) {
+            return nb::ndarray<nb::numpy, const uint32_t, nb::c_contig>(
+                self.mergeFromVert.data(), {self.mergeFromVert.size()},
+                nb::handle());
+          },
+          nb::rv_policy::reference_internal)
+      .def_prop_ro(
+          "merge_to_vert",
+          [](const MeshGL& self) {
+            return nb::ndarray<nb::numpy, const uint32_t, nb::c_contig>(
+                self.mergeToVert.data(), {self.mergeToVert.size()},
+                nb::handle());
+          },
+          nb::rv_policy::reference_internal)
+      .def_prop_ro(
+          "run_index",
+          [](const MeshGL& self) {
+            return nb::ndarray<nb::numpy, const uint32_t, nb::c_contig>(
+                self.runIndex.data(), {self.runIndex.size()}, nb::handle());
+          },
+          nb::rv_policy::reference_internal)
+      .def_prop_ro(
+          "run_original_id",
+          [](const MeshGL& self) {
+            return nb::ndarray<nb::numpy, const uint32_t, nb::c_contig>(
+                self.runOriginalID.data(), {self.runOriginalID.size()},
+                nb::handle());
+          },
+          nb::rv_policy::reference_internal)
+      .def_prop_ro(
+          "run_flags",
+          [](const MeshGL& self) {
+            return nb::ndarray<nb::numpy, const uint8_t, nb::c_contig>(
+                self.runFlags.data(), {self.runFlags.size()}, nb::handle());
+          },
+          nb::rv_policy::reference_internal)
+      .def_prop_ro(
+          "face_id",
+          [](const MeshGL& self) {
+            return nb::ndarray<nb::numpy, const uint32_t, nb::c_contig>(
+                self.faceID.data(), {self.faceID.size()}, nb::handle());
+          },
+          nb::rv_policy::reference_internal)
       .def("backside", &MeshGL::Backside, nb::arg("run"))
       .def("has_normals", &MeshGL::HasNormals, nb::arg("run"))
       .def("get_run_transform", &MeshGL::GetRunTransform, nb::arg("run"),
@@ -864,69 +889,67 @@ NB_MODULE(manifold3d, m) {
                  vertProp,
              nb::ndarray<const uint64_t, nb::shape<-1, 3>, nb::c_contig>&
                  triVerts,
-             std::optional<std::variant<
-                 nb::ndarray<const uint64_t, nb::shape<-1>, nb::c_contig>,
-                 nb::list>> mergeFromVert,
-             std::optional<std::variant<
-                 nb::ndarray<const uint64_t, nb::shape<-1>, nb::c_contig>,
-                 nb::list>> mergeToVert,
-             std::optional<std::variant<
-                 nb::ndarray<const uint64_t, nb::shape<-1>, nb::c_contig>,
-                 nb::list>> runIndex,
-             std::optional<std::variant<
-                 nb::ndarray<const uint32_t, nb::shape<-1>, nb::c_contig>,
-                 nb::list>> runOriginalID,
+             const std::optional<nb::ndarray<const uint64_t, nb::shape<-1>,
+                                             nb::c_contig>>& mergeFromVert,
+             const std::optional<nb::ndarray<const uint64_t, nb::shape<-1>,
+                                             nb::c_contig>>& mergeToVert,
+             const std::optional<nb::ndarray<const uint64_t, nb::shape<-1>,
+                                             nb::c_contig>>& runIndex,
+             const std::optional<nb::ndarray<const uint32_t, nb::shape<-1>,
+                                             nb::c_contig>>& runOriginalID,
              const std::optional<nb::ndarray<const double, nb::shape<-1, 3, 4>,
                                              nb::c_contig>>& runTransform,
-             std::optional<std::variant<
-                 nb::ndarray<const uint8_t, nb::shape<-1>, nb::c_contig>,
-                 nb::list>> runFlags,
-             std::optional<std::variant<
-                 nb::ndarray<const uint64_t, nb::shape<-1>, nb::c_contig>,
-                 nb::list>> faceID,
+             const std::optional<nb::ndarray<const uint8_t, nb::shape<-1>,
+                                             nb::c_contig>>& runFlags,
+             const std::optional<nb::ndarray<const uint64_t, nb::shape<-1>,
+                                             nb::c_contig>>& faceID,
              const std::optional<nb::ndarray<const double, nb::shape<-1, 3, 4>,
                                              nb::c_contig>>& halfedgeTangent) {
             if (vertProp.shape(1) < 3)
               throw std::runtime_error(
                   "vert_properties must have at least 3 columns");
-            MeshGL64 mesh;
-            mesh.numProp = vertProp.shape(1);
-            mesh.vertProperties = toVector(vertProp.data(), vertProp.size());
+            new (self) MeshGL64();
+            self->numProp = vertProp.shape(1);
+            self->vertProperties = toVector(vertProp.data(), vertProp.size());
 
-            mesh.triVerts = toVector(triVerts.data(), triVerts.size());
+            self->triVerts = toVector(triVerts.data(), triVerts.size());
 
             if (mergeFromVert.has_value())
-              mesh.mergeFromVert = toVector(std::move(*mergeFromVert));
+              self->mergeFromVert =
+                  toVector(mergeFromVert->data(), mergeFromVert->size());
 
             if (mergeToVert.has_value())
-              mesh.mergeToVert = toVector(std::move(*mergeToVert));
+              self->mergeToVert =
+                  toVector(mergeToVert->data(), mergeToVert->size());
 
             if (runIndex.has_value())
-              mesh.runIndex = toVector(std::move(*runIndex));
+              self->runIndex = toVector(runIndex->data(), runIndex->size());
 
             if (runOriginalID.has_value())
-              mesh.runOriginalID = toVector(std::move(*runOriginalID));
+              self->runOriginalID =
+                  toVector(runOriginalID->data(), runOriginalID->size());
 
             if (runTransform.has_value()) {
               // Each run is a 3x4 matrix, stored column-major in C++.
               auto rt = runTransform->view();
-              mesh.runTransform.reserve(runTransform->size());
+              self->runTransform.reserve(runTransform->size());
               for (size_t run = 0; run < rt.shape(0); ++run)
                 for (size_t col = 0; col < 4; ++col)
                   for (size_t row = 0; row < 3; ++row)
-                    mesh.runTransform.push_back(rt(run, row, col));
+                    self->runTransform.push_back(rt(run, row, col));
             }
 
-            if (runFlags.has_value())
-              mesh.runFlags = toVector(std::move(*runFlags));
+            if (runFlags.has_value()) {
+              self->runFlags = toVector(runFlags->data(), runFlags->size());
+            }
 
-            if (faceID.has_value()) mesh.faceID = toVector(std::move(*faceID));
+            if (faceID.has_value())
+              self->faceID = toVector(faceID->data(), faceID->size());
 
             if (halfedgeTangent.has_value()) {
-              mesh.halfedgeTangent =
+              self->halfedgeTangent =
                   toVector(halfedgeTangent->data(), halfedgeTangent->size());
             }
-            new (self) MeshGL64(std::move(mesh));
           },
           nb::arg("vert_properties"), nb::arg("tri_verts"),
           nb::arg("merge_from_vert") = nb::none(),
@@ -973,12 +996,51 @@ NB_MODULE(manifold3d, m) {
                 {self.halfedgeTangent.size() / 12, 3, 4}, nb::handle());
           },
           nb::rv_policy::reference_internal)
-      .def_ro("merge_from_vert", &MeshGL64::mergeFromVert)
-      .def_ro("merge_to_vert", &MeshGL64::mergeToVert)
-      .def_ro("run_index", &MeshGL64::runIndex)
-      .def_ro("run_original_id", &MeshGL64::runOriginalID)
-      .def_ro("run_flags", &MeshGL64::runFlags)
-      .def_ro("face_id", &MeshGL64::faceID)
+      .def_prop_ro(
+          "merge_from_vert",
+          [](const MeshGL64& self) {
+            return nb::ndarray<nb::numpy, const uint64_t, nb::c_contig>(
+                self.mergeFromVert.data(), {self.mergeFromVert.size()},
+                nb::handle());
+          },
+          nb::rv_policy::reference_internal)
+      .def_prop_ro(
+          "merge_to_vert",
+          [](const MeshGL64& self) {
+            return nb::ndarray<nb::numpy, const uint64_t, nb::c_contig>(
+                self.mergeToVert.data(), {self.mergeToVert.size()},
+                nb::handle());
+          },
+          nb::rv_policy::reference_internal)
+      .def_prop_ro(
+          "run_index",
+          [](const MeshGL64& self) {
+            return nb::ndarray<nb::numpy, const uint64_t, nb::c_contig>(
+                self.runIndex.data(), {self.runIndex.size()}, nb::handle());
+          },
+          nb::rv_policy::reference_internal)
+      .def_prop_ro(
+          "run_original_id",
+          [](const MeshGL64& self) {
+            return nb::ndarray<nb::numpy, const uint32_t, nb::c_contig>(
+                self.runOriginalID.data(), {self.runOriginalID.size()},
+                nb::handle());
+          },
+          nb::rv_policy::reference_internal)
+      .def_prop_ro(
+          "run_flags",
+          [](const MeshGL64& self) {
+            return nb::ndarray<nb::numpy, const uint8_t, nb::c_contig>(
+                self.runFlags.data(), {self.runFlags.size()}, nb::handle());
+          },
+          nb::rv_policy::reference_internal)
+      .def_prop_ro(
+          "face_id",
+          [](const MeshGL64& self) {
+            return nb::ndarray<nb::numpy, const uint64_t, nb::c_contig>(
+                self.faceID.data(), {self.faceID.size()}, nb::handle());
+          },
+          nb::rv_policy::reference_internal)
       .def("backside", &MeshGL64::Backside, nb::arg("run"))
       .def("has_normals", &MeshGL64::HasNormals, nb::arg("run"))
       .def("get_run_transform", &MeshGL64::GetRunTransform, nb::arg("run"),

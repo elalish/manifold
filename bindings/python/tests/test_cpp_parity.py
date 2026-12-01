@@ -53,8 +53,8 @@ def test_run_transform_input_uses_the_output_layout(mesh_type, export):
     copy = mesh_type(
         mesh.vert_properties,
         mesh.tri_verts,
-        run_index=np.array(mesh.run_index, dtype=source.tri_verts.dtype),
-        run_original_id=np.array(mesh.run_original_id, dtype=np.uint32),
+        run_index=mesh.run_index,
+        run_original_id=mesh.run_original_id,
         run_transform=mesh.run_transform,
     )
     np.testing.assert_array_equal(copy.run_transform, transform)

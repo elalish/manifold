@@ -1,5 +1,7 @@
 """Mesh constructors only read their input buffers and own the copied data."""
 
+import gc
+
 import numpy as np
 import pytest
 
@@ -28,12 +30,12 @@ def test_mesh_accepts_its_own_readonly_exports(mesh_type, export):
             "halfedge_tangent",
         )
     }
-    fields["face_id"] = list(range(len(original.tri_verts)))
+    fields["face_id"] = np.arange(
+        len(original.tri_verts), dtype=original.tri_verts.dtype
+    )
     mesh = mesh_type(**fields)
 
     assert Manifold(mesh).volume() == 2
-    assert mesh.merge_from_vert == list(fields["merge_from_vert"])
-    assert mesh.merge_to_vert == list(fields["merge_to_vert"])
     assert len(set(mesh.run_flags)) > 1
     for name in (
         "merge_from_vert",
@@ -43,7 +45,33 @@ def test_mesh_accepts_its_own_readonly_exports(mesh_type, export):
         "run_flags",
         "face_id",
     ):
-        assert getattr(mesh, name) == list(fields[name])
+        field = getattr(mesh, name)
+        assert isinstance(field, np.ndarray)
+        assert field.ndim == 1
+        assert not field.flags.writeable
+        np.testing.assert_array_equal(field, fields[name])
+
+
+@pytest.mark.parametrize("export", ["to_mesh", "to_mesh64"])
+def test_mesh_index_fields_outlive_the_mesh(export):
+    names = (
+        "merge_from_vert",
+        "merge_to_vert",
+        "run_index",
+        "run_original_id",
+        "run_flags",
+        "face_id",
+    )
+    manifold = Manifold.sphere(1, 256) + Manifold.cube().as_original(5)
+    expected = {
+        name: getattr(getattr(manifold, export)(), name).copy() for name in names
+    }
+    views = {name: getattr(getattr(manifold, export)(), name) for name in names}
+    gc.collect()
+    others = [getattr(Manifold.sphere(2, 256), export)() for _ in range(4)]
+    for name in names:
+        np.testing.assert_array_equal(views[name], expected[name])
+    assert others
 
 
 @pytest.mark.parametrize("mesh_type,export", [(Mesh, "to_mesh"), (Mesh64, "to_mesh64")])
