@@ -1281,7 +1281,7 @@ export interface MeshOptions {
  * @internal
  */
 export class Mesh {
-  constructor(options: MeshOptions);
+  constructor(options?: MeshOptions);
 
   /**
    * Number of properties per vertex, always >= 3.
@@ -1496,7 +1496,7 @@ export interface Mesh64Options {
  * @internal
  */
 export class Mesh64 {
-  constructor(options: Mesh64Options);
+  constructor(options?: Mesh64Options);
 
   numProp: number;
   vertProperties: Float64Array;
