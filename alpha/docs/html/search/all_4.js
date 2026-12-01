@@ -1,11 +1,15 @@
 var searchData=
 [
-  ['debug_0',['Debug',['../group___debug.html',1,'']]],
-  ['decompose_1',['Decompose',['../classmanifold_1_1_manifold.html#a7f20b130779680156ce0d28d91e5d106',1,'manifold::Manifold::Decompose()'],['../classmanifold_1_1_cross_section.html#a48f77ce6390caee13a94f681893fb65c',1,'manifold::CrossSection::Decompose()']]],
-  ['degrees_2',['degrees',['../group___scalar.html#ga9fdb4379a097954f1a0b9bee6aadc812',1,'manifold']]],
-  ['dependencies_3',['Dependencies',['../index.html#autotoc_md7',1,'']]],
-  ['distance_4',['distance',['../group___structs.html#a79b8e036dca6911e3295a47d99f21f43',1,'manifold::RayHit::distance'],['../group__vec__algebra.html#gafa2e270a2bd944eef65542243670f65f',1,'linalg::distance(const vec&lt; T, M &gt; &amp;a, const vec&lt; T, M &gt; &amp;b)']]],
-  ['distance2_5',['distance2',['../group__vec__algebra.html#ga27cbd479fb849af7f57ada1e551de768',1,'linalg']]],
-  ['doesoverlap_6',['DoesOverlap',['../structmanifold_1_1_box.html#a75bb41be7ddc6e4b77b3456418245aa8',1,'manifold::Box::DoesOverlap(const Box &amp;box) const'],['../structmanifold_1_1_box.html#a94dbcc8d35d24d54a8de1d1643307582',1,'manifold::Box::DoesOverlap(vec3 p) const'],['../structmanifold_1_1_rect.html#ac2bf0d9c3c91b07fd81499a3cbee4c75',1,'manifold::Rect::DoesOverlap()']]],
-  ['dot_7',['dot',['../group__vec__algebra.html#ga7ac5d3ed262611340e95129e540eaf0a',1,'linalg']]]
+  ['backside_0',['Backside',['../structmanifold_1_1_mesh_g_l_p.html#a17dc7f36c3535a024e5ca4745d772466',1,'manifold::MeshGLP']]],
+  ['batchboolean_1',['BatchBoolean',['../classmanifold_1_1_manifold.html#a1b30c42e224bda7e71a3ed3cf02319c1',1,'manifold::Manifold::BatchBoolean()'],['../classmanifold_1_1_cross_section.html#a8543728360bc7dda5472d5aa8647b36e',1,'manifold::CrossSection::BatchBoolean()']]],
+  ['bevel_2',['Bevel',['../group___structs.html#ggaef400c43b34e3ecc3f7b342aa821395da1b9ae4ca6d43fc984af318046e1e7bb5',1,'manifold']]],
+  ['binary_5fops_3',['Binary_ops',['../group__binary__ops.html',1,'']]],
+  ['binary_5fstl_4',['Binary_STL',['../group__binary___s_t_l.html',1,'']]],
+  ['bindings_20packages_5',['Bindings &amp;amp; Packages',['../index.html#bindings--packages',1,'']]],
+  ['boolean_6',['Boolean',['../classmanifold_1_1_manifold.html#a9aad9d9b9a58ff2b7622de673742d1df',1,'manifold::Manifold::Boolean()'],['../classmanifold_1_1_cross_section.html#a05734d6b0b1fb38d56865b9c73c806f2',1,'manifold::CrossSection::Boolean()']]],
+  ['boundingbox_7',['BoundingBox',['../classmanifold_1_1_manifold.html#a3d711d458596b520edd4cd7948a53e67',1,'manifold::Manifold']]],
+  ['bounds_8',['Bounds',['../classmanifold_1_1_cross_section.html#ae69af2b193a98c4adc6f613a7463482c',1,'manifold::CrossSection']]],
+  ['box_9',['Box',['../structmanifold_1_1_box.html',1,'Box'],['../structmanifold_1_1_box.html#ae0b8dc107e96767f647e50cfd56a4607',1,'manifold::Box::Box()'],['../structmanifold_1_1_box.html#ae097f2469c69daa40641ef61bf077085',1,'manifold::Box::Box(const vec3 p1, const vec3 p2)']]],
+  ['build_10',['Build',['../md_docs_2migrating.html#build',1,'']]],
+  ['building_11',['Building',['../index.html#building',1,'']]]
 ];

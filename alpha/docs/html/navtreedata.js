@@ -26,6 +26,20 @@ var NAVTREE =
 [
   [ "Manifold", "index.html", [
     [ "About Manifold", "index.html", "index" ],
+    [ "Migrating", "md_docs_2migrating.html", [
+      [ "3.x to 4.0", "md_docs_2migrating.html#autotoc_md3x-to-40", [
+        [ "Core API", "md_docs_2migrating.html#core-api", [
+          [ "Major changes", "md_docs_2migrating.html#major-changes", null ],
+          [ "Removed APIs", "md_docs_2migrating.html#removed-apis", null ],
+          [ "Minor changes", "md_docs_2migrating.html#minor-changes", null ]
+        ] ],
+        [ "Python and JS", "md_docs_2migrating.html#python-and-js", null ],
+        [ "ManifoldCAD", "md_docs_2migrating.html#manifoldcad", null ],
+        [ "C API", "md_docs_2migrating.html#c-api", null ],
+        [ "Build", "md_docs_2migrating.html#build", null ],
+        [ "For automated upgrades", "md_docs_2migrating.html#for-automated-upgrades", null ]
+      ] ]
+    ] ],
     [ "Topics", "topics.html", "topics" ],
     [ "Classes", "annotated.html", [
       [ "Class List", "annotated.html", "annotated_dup" ],
@@ -43,7 +57,7 @@ var NAVTREE =
 var NAVTREEINDEX =
 [
 "annotated.html",
-"index.html#autotoc_md13"
+"index.html#building"
 ];
 
 const SYNCONMSG = 'click to disable panel synchronization';

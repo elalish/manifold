@@ -1,5 +1,6 @@
 var searchData=
 [
-  ['wasm_0',['WASM',['../index.html#autotoc_md11',1,'']]],
-  ['windows_20shenanigans_1',['Windows Shenanigans',['../index.html#autotoc_md13',1,'']]]
+  ['sandboxes_0',['Frontend Sandboxes',['../index.html#frontend-sandboxes',1,'']]],
+  ['sanitizer_20ci_20reproduction_1',['Sanitizer CI Reproduction',['../index.html#sanitizer-ci-reproduction',1,'']]],
+  ['shenanigans_2',['Windows Shenanigans',['../index.html#windows-shenanigans',1,'']]]
 ];
