@@ -209,15 +209,14 @@ export class CrossSection {
 
 
   /**
-   * Mirror this CrossSection over the arbitrary axis described by the unit form
-   * of the given vector. A zero vector, or one with a non-finite component,
-   * gives an empty CrossSection. This operation can be chained. Transforms are
-   * combined and applied lazily.
+   * Mirror this CrossSection over the line with the given normal. A zero
+   * vector, or one with a non-finite component, gives an empty CrossSection.
+   * This operation can be chained. Transforms are combined and applied lazily.
    *
-   * @param ax the axis to be mirrored over
+   * @param normal the normal of the mirror line
    * @group Transformations
    */
-  mirror(ax: Readonly<Vec2>): CrossSection;
+  mirror(normal: Readonly<Vec2>): CrossSection;
 
   /**
    * Move the vertices of this CrossSection (creating a new one) according to
