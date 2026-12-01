@@ -308,6 +308,11 @@ Polygons Boolean2D(const Polygons& a, const Polygons& b, OpType op,
   return ApplyFillRule(a, b, bSign, rule, eps);
 }
 
+Polygons Boolean2DOfRegularized(const Polygons& a, const Polygons& b, OpType op,
+                                double eps) {
+  return Boolean2D(a, b, op, eps);
+}
+
 // ===== Vertex merge =====
 // Vertex-merge and edge-collapse passes. MergeVerts buckets verts within eps
 // of each other onto an existing representative vertex; RemapAndCollapse drops

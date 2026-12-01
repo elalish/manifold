@@ -130,6 +130,12 @@ Polygons OutEdgesToPolygons(const std::vector<vec2>& verts,
 Polygons ApplyFillRule(const Polygons& polys, double eps, WindRule rule);
 Polygons Boolean2D(const Polygons& a, const Polygons& b, OpType op,
                    double eps = 0.0);
+// Boolean2D for an `a` that the sweep has regularized at the eps inferred from
+// `a` alone: its contours do not cross each other, each separates winding 0
+// from winding 1, and the sweep at that eps would leave it unchanged. `b` may
+// be any polygons.
+Polygons Boolean2DOfRegularized(const Polygons& a, const Polygons& b, OpType op,
+                                double eps = 0.0);
 
 // Polygon offset backing CrossSection::Offset.
 Polygons Offset(const Polygons& in, double delta, JoinType jt,

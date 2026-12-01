@@ -31,9 +31,14 @@ using namespace manifold;
 
 namespace manifold {
 struct PathImpl {
-  PathImpl(Polygons paths) : paths_(std::move(paths)) {}
+  PathImpl(Polygons paths, bool swept)
+      : paths_(std::move(paths)), swept_(swept) {}
   operator const Polygons&() const { return paths_; }
   const Polygons paths_;
+  // Whether paths_ came out of the sweep at an eps no smaller than the one
+  // inferred from paths_ alone, so that the sweep at that eps would leave them
+  // unchanged. The constructors that apply a fill rule and the booleans set it.
+  const bool swept_;
 };
 }  // namespace manifold
 
@@ -89,8 +94,9 @@ Polygons TransformPolygons(const Polygons& paths, const mat2x3& transform) {
   return out;
 }
 
-std::shared_ptr<const PathImpl> shared_paths(Polygons paths) {
-  return std::make_shared<const PathImpl>(std::move(paths));
+std::shared_ptr<const PathImpl> shared_paths(Polygons paths,
+                                             bool swept = false) {
+  return std::make_shared<const PathImpl>(std::move(paths), swept);
 }
 
 std::shared_ptr<const PathImpl> shared_path(SimplePolygon path) {
@@ -310,7 +316,7 @@ CrossSection::CrossSection(const SimplePolygon& contour)
  */
 CrossSection::CrossSection(const Polygons& contours) {
   const double eps = InferEps(contours, {});
-  paths_ = shared_paths(ApplyFillRule(contours, eps, WindRule::Add));
+  paths_ = shared_paths(ApplyFillRule(contours, eps, WindRule::Add), true);
 }
 
 /**
@@ -346,7 +352,7 @@ CrossSection CrossSection::EvenOdd(const SimplePolygon& contour) {
 CrossSection CrossSection::EvenOdd(const Polygons& contours) {
   const double eps = InferEps(contours, {});
   return CrossSection(
-      shared_paths(ApplyFillRule(contours, eps, WindRule::EvenOdd)));
+      shared_paths(ApplyFillRule(contours, eps, WindRule::EvenOdd), true));
 }
 
 /**
@@ -378,7 +384,7 @@ CrossSection CrossSection::NonZero(const SimplePolygon& contour) {
 CrossSection CrossSection::NonZero(const Polygons& contours) {
   const double eps = InferEps(contours, {});
   return CrossSection(
-      shared_paths(ApplyFillRule(contours, eps, WindRule::NonZero)));
+      shared_paths(ApplyFillRule(contours, eps, WindRule::NonZero), true));
 }
 
 /**
@@ -448,9 +454,12 @@ CrossSection CrossSection::Boolean(const CrossSection& second,
                                    OpType op) const {
   // GetPaths() returns a snapshot aliasing each source's paths_, which stays
   // alive for this call, so bind by reference instead of deep-copying.
-  const Polygons& a = GetPaths()->paths_;
+  const auto pathsA = GetPaths();
+  const Polygons& a = pathsA->paths_;
   const Polygons& b = second.GetPaths()->paths_;
-  return CrossSection(shared_paths(Boolean2D(a, b, op)));
+  return CrossSection(shared_paths(
+      pathsA->swept_ ? Boolean2DOfRegularized(a, b, op) : Boolean2D(a, b, op),
+      true));
 }
 
 /**
@@ -463,12 +472,16 @@ CrossSection CrossSection::BatchBoolean(
   if (crossSections.size() == 1) return crossSections[0];
 
   if (op == OpType::Intersect) {
-    Polygons result = crossSections[0].GetPaths()->paths_;
+    const auto first = crossSections[0].GetPaths();
+    Polygons result = first->paths_;
+    bool swept = first->swept_;
     for (size_t i = 1; i < crossSections.size() && !result.empty(); ++i) {
       const auto& clip = crossSections[i].GetPaths()->paths_;
-      result = Boolean2D(result, clip, OpType::Intersect);
+      result = swept ? Boolean2DOfRegularized(result, clip, OpType::Intersect)
+                     : Boolean2D(result, clip, OpType::Intersect);
+      swept = true;
     }
-    return CrossSection(shared_paths(std::move(result)));
+    return CrossSection(shared_paths(std::move(result), swept));
   }
 
   Polygons clips;
@@ -476,8 +489,12 @@ CrossSection CrossSection::BatchBoolean(
     const auto& paths = crossSections[i].GetPaths()->paths_;
     clips.insert(clips.end(), paths.begin(), paths.end());
   }
-  const auto& subject = crossSections[0].GetPaths()->paths_;
-  return CrossSection(shared_paths(Boolean2D(subject, clips, op)));
+  const auto first = crossSections[0].GetPaths();
+  const Polygons& subject = first->paths_;
+  return CrossSection(
+      shared_paths(first->swept_ ? Boolean2DOfRegularized(subject, clips, op)
+                                 : Boolean2D(subject, clips, op),
+                   true));
 }
 
 /**
