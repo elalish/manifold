@@ -184,6 +184,58 @@ TEST(TriangulatorReuse, ClearsState) {
       largeTriangles);
 }
 
+TEST(TriangulatorReuse, RepeatedCoordinatesWithHole) {
+  // The comb supplies many tied X/Y coordinates, and the hole introduces
+  // duplicated bridge vertices. Enough ears are clipped to rebuild the
+  // vertex collider several times before finishing the triangulation.
+  constexpr int teeth = 512;
+  Polygons polys{{{0, 0}, {teeth, 0}, {teeth, 3}}};
+  for (int i = teeth - 1; i >= 0; --i) {
+    for (const vec2 p : {vec2(i + 0.75, 3), vec2(i + 0.75, 1),
+                         vec2(i + 0.25, 1), vec2(i + 0.25, 3), vec2(i, 3)}) {
+      polys[0].push_back(p);
+    }
+  }
+  polys.push_back({{8, 0.25}, {8, 0.75}, {56, 0.75}, {56, 0.25}});
+
+  const int expectedTriangles = polys[0].size() + polys[1].size();
+  TestPoly(polys, expectedTriangles);
+  const std::vector<ivec3> triangles = Triangulate(polys);
+  for (int repeat = 0; repeat < 4; ++repeat) {
+    EXPECT_EQ(Triangulate(polys), triangles);
+  }
+
+  SimplePolygon vertices = polys[0];
+  vertices.insert(vertices.end(), polys[1].begin(), polys[1].end());
+  double area = 0;
+  std::vector<std::pair<vec2, vec2>> edges;
+  for (const ivec3& tri : triangles) {
+    const vec2 a = vertices[tri.x];
+    const vec2 b = vertices[tri.y];
+    const vec2 c = vertices[tri.z];
+    const double triArea = la::cross(b - a, c - a) / 2;
+    EXPECT_GE(triArea, 0);
+    area += triArea;
+    edges.emplace_back(a, b);
+    edges.emplace_back(b, c);
+    edges.emplace_back(c, a);
+  }
+  EXPECT_DOUBLE_EQ(area, 2 * teeth - 24);
+
+  // Shared edges and endpoint contacts are allowed; transverse crossings
+  // would indicate that an active vertex was lost when rebuilding the tree.
+  for (size_t i = 0; i < edges.size(); ++i) {
+    const auto [a, b] = edges[i];
+    for (size_t j = i + 1; j < edges.size(); ++j) {
+      const auto [c, d] = edges[j];
+      const bool crossing =
+          la::cross(b - a, c - a) * la::cross(b - a, d - a) < 0 &&
+          la::cross(d - c, a - c) * la::cross(d - c, b - c) < 0;
+      ASSERT_FALSE(crossing) << "edges " << i << " and " << j;
+    }
+  }
+}
+
 #if MANIFOLD_PAR == 1 && !defined(__EMSCRIPTEN__)
 TEST(TriangulatorReuse, IsThreadLocal) {
   const Polygons large = StarPolygon(64);

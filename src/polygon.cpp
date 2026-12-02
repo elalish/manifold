@@ -321,6 +321,7 @@ class EarClip {
   struct IdxCollider {
     Vec<PolyVert> points;
     std::vector<VertItr> itr;
+    size_t clipsUntilRebuild = 0;
   };
 
   // The flat list where all the Verts are stored. Not used much for traversal.
@@ -625,7 +626,16 @@ class EarClip {
   // triangle.
   void ClipEar(VertItrC ear) {
     Link(ear->left, ear->right);
-    if (ear->collider_idx >= 0) collider_.points[ear->collider_idx].idx = -1;
+    if (ear->collider_idx >= 0) {
+      collider_.points[ear->collider_idx].idx = -1;
+      // Disabled points still occupy tree nodes and leaves. Rebuild large
+      // colliders after half have been clipped, so later ears search the
+      // remaining polygon. Small colliders have no rebuild scheduled.
+      if (collider_.clipsUntilRebuild > 0 &&
+          --collider_.clipsUntilRebuild == 0) {
+        BuildVertCollider(ear->right);
+      }
+    }
     if (ear->left->mesh_idx != ear->mesh_idx &&
         ear->mesh_idx != ear->right->mesh_idx &&
         ear->right->mesh_idx != ear->left->mesh_idx) {
@@ -886,6 +896,9 @@ class EarClip {
     });
 
     BuildTwoDTree(collider_.points);
+    // Rebuilding small trees costs more than retaining their disabled points.
+    collider_.clipsUntilRebuild =
+        collider_.points.size() > 1024 ? (collider_.points.size() + 1) / 2 : 0;
     for (size_t i = 0; i < collider_.points.size(); ++i)
       collider_.itr[collider_.points[i].idx]->collider_idx =
           static_cast<int>(i);
