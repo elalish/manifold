@@ -56,8 +56,9 @@ class BucketIndex {
     forEach([&](int bucket, int) { ++start_[bucket + 1]; });
     for (int b = 0; b < numBuckets; ++b) start_[b + 1] += start_[b];
     items_.resize(start_[numBuckets]);
-    std::vector<int> next(start_.begin(), start_.end() - 1);
-    forEach([&](int bucket, int item) { items_[next[bucket]++] = item; });
+    forEach([&](int bucket, int item) { items_[start_[bucket]++] = item; });
+    for (int b = numBuckets; b > 0; --b) start_[b] = start_[b - 1];
+    start_[0] = 0;
   }
 
   Range Bucket(int b) const {
@@ -299,7 +300,6 @@ Polygons Boolean2D(const Polygons& a, const Polygons& b, OpType op,
 
 VertexMerge MergeVerts(const std::vector<vec2>& in, double eps) {
   const int n = static_cast<int>(in.size());
-  DisjointSets uf(n);
   const double eps2 = eps * eps;
   // Broad-phase: collect candidate (i, j) pairs whose padded boxes overlap.
   // Small inputs use brute force; larger inputs use an x-sorted sweep. The
@@ -409,6 +409,7 @@ VertexMerge MergeVerts(const std::vector<vec2>& in, double eps) {
     std::iota(inputVert2Merged.begin(), inputVert2Merged.end(), 0);
     return {std::move(inputVert2Merged), in};
   }
+  DisjointSets uf(n);
   // Parallelize the geometric distance gate (read-only on `in`); unite
   // serially in sorted pair order so cluster roots are deterministic
   // regardless of thread scheduling.
@@ -612,8 +613,9 @@ Box2 BoxOf2DEdge(vec2 p0, vec2 p1, double eps) {
   return Box2(b.min - pad, b.max + pad);
 }
 
-// Uniform grid over a set of boxes, sized to about one box per cell. Each box
-// is binned into every cell it touches.
+// Uniform grid over a set of boxes, sized to about two cells per box so 1D
+// polygon boundaries have shorter buckets. Each box is binned into every cell
+// it touches.
 class BoxGrid {
  public:
   // Leaves the grid unbuilt (Built() false) if it can't be sized, or if binning
@@ -626,27 +628,34 @@ class BoxGrid {
     const vec2 size = bounds_.max - bounds_.min;
     // The second term keeps a long, thin layout from getting more than O(n)
     // cells.
-    const double cell = std::max(std::sqrt(size.x * size.y / n),
+    const double cell = std::max(std::sqrt(size.x * size.y / (2.0 * n)),
                                  std::max(size.x, size.y) / (2.0 * n + 1));
     // At the extremes of the double range, the sizing can underflow or
     // overflow; such inputs are left to the tree.
     if (!(cell > 0) || !std::isfinite(cell)) return;
-    nx_ = std::max(1, std::min(n, static_cast<int>(size.x / cell) + 1));
-    ny_ = std::max(1, std::min(n, static_cast<int>(size.y / cell) + 1));
+    nx_ = std::max(1, std::min(2 * n, static_cast<int>(size.x / cell) + 1));
+    ny_ = std::max(1, std::min(2 * n, static_cast<int>(size.y / cell) + 1));
     scale_ = vec2(nx_ / size.x, ny_ / size.y);
     if (!std::isfinite(scale_.x) || !std::isfinite(scale_.y)) return;
+    struct CellSpan {
+      int x0, y0, x1, y1;
+    };
+    std::vector<CellSpan> spans(n);
     size_t entries = 0;
-    for (const auto& b : boxes)
-      entries += static_cast<size_t>(CellX(b.max.x) - CellX(b.min.x) + 1) *
-                 (CellY(b.max.y) - CellY(b.min.y) + 1);
+    for (int i = 0; i < n; ++i) {
+      const Box2& b = boxes[i];
+      const int x0 = CellX(b.min.x), x1 = CellX(b.max.x);
+      const int y0 = CellY(b.min.y), y1 = CellY(b.max.y);
+      spans[i] = {x0, y0, x1, y1};
+      entries += static_cast<size_t>(x1 - x0 + 1) * (y1 - y0 + 1);
+    }
     if (entries > maxEntries) return;
     built_ = true;
     cells_ = BucketIndex(nx_ * ny_, [&](auto&& emit) {
       for (int i = 0; i < n; ++i) {
-        const Box2& b = boxes[i];
-        for (int y = CellY(b.min.y); y <= CellY(b.max.y); ++y)
-          for (int x = CellX(b.min.x); x <= CellX(b.max.x); ++x)
-            emit(y * nx_ + x, i);
+        const auto [x0, y0, x1, y1] = spans[i];
+        for (int y = y0; y <= y1; ++y)
+          for (int x = x0; x <= x1; ++x) emit(y * nx_ + x, i);
       }
     });
   }
@@ -666,8 +675,16 @@ class BoxGrid {
   template <typename F>
   void ForEachOverlap(const Box2& query, F&& f) const {
     if (boxes_.empty() || !query.DoesOverlap(bounds_)) return;
-    for (int y = CellY(query.min.y); y <= CellY(query.max.y); ++y)
-      for (int x = CellX(query.min.x); x <= CellX(query.max.x); ++x)
+    const int y0 = CellY(query.min.y), y1 = CellY(query.max.y);
+    const int x0 = CellX(query.min.x), x1 = CellX(query.max.x);
+    if (x0 == x1 && y0 == y1) {
+      for (const int i : cells_.Bucket(y0 * nx_ + x0)) {
+        if (query.DoesOverlap(boxes_[i])) f(i);
+      }
+      return;
+    }
+    for (int y = y0; y <= y1; ++y)
+      for (int x = x0; x <= x1; ++x)
         for (const int i : cells_.Bucket(y * nx_ + x)) {
           const Box2& b = boxes_[i];
           if (query.DoesOverlap(b) &&
@@ -706,30 +723,28 @@ class BoxTree {
     // follows the boxes' density: a dense cluster next to a far outlier would
     // otherwise share one Morton code and be split only by input order.
     std::vector<vec2> rank(n);
-    std::vector<int> byAxis(n);
+    std::vector<std::pair<double, int>> byAxis(n);
+    auto byKey = [](const auto& a, const auto& b) { return a.first < b.first; };
     for (const int axis : {0, 1}) {
-      std::iota(byAxis.begin(), byAxis.end(), 0);
-      auto center = [&](int i) {
-        return boxes[i].min[axis] + boxes[i].max[axis];
-      };
-      std::stable_sort(byAxis.begin(), byAxis.end(),
-                       [&](int a, int b) { return center(a) < center(b); });
-      for (int k = 0; k < n; ++k) rank[byAxis[k]][axis] = k;
+      for (int i = 0; i < n; ++i)
+        byAxis[i] = {boxes[i].min[axis] + boxes[i].max[axis], i};
+      std::stable_sort(byAxis.begin(), byAxis.end(), byKey);
+      for (int k = 0; k < n; ++k) rank[byAxis[k].second][axis] = k;
     }
     const Box space(vec3(0.0), vec3(n, n, 1));
-    std::vector<uint32_t> morton(n);
+    std::vector<std::pair<uint32_t, int>> byMorton(n);
     for (int i = 0; i < n; ++i)
-      morton[i] = Collider::MortonCode(vec3(rank[i], 0.5), space);
+      byMorton[i] = {Collider::MortonCode(vec3(rank[i], 0.5), space), i};
+    std::stable_sort(byMorton.begin(), byMorton.end(), byKey);
     order_.resize(n);
-    std::iota(order_.begin(), order_.end(), 0);
-    std::stable_sort(order_.begin(), order_.end(),
-                     [&](int a, int b) { return morton[a] < morton[b]; });
     Vec<Box> leaves(n);
     Vec<uint32_t> codes(n);
     for (int k = 0; k < n; ++k) {
-      const Box2& b = boxes[order_[k]];
+      const int idx = byMorton[k].second;
+      order_[k] = idx;
+      const Box2& b = boxes[idx];
       leaves[k] = Box(vec3(b.min, 0), vec3(b.max, 0));
-      codes[k] = morton[order_[k]];
+      codes[k] = byMorton[k].first;
     }
     collider_ = Collider(leaves, codes);
   }
@@ -772,21 +787,20 @@ std::vector<EdgeVertHit> BuildIncidenceHits(const std::vector<EdgeM>& edges,
   const int nE = static_cast<int>(edges.size());
   const int nV = static_cast<int>(verts.size());
   std::vector<Box2> edgeBoxes(nE);
-  for (int e = 0; e < nE; ++e)
-    edgeBoxes[e] = BoxOf2DEdge(verts[edges[e].v0], verts[edges[e].v1], eps);
-  const BucketIndex incident(nV, [&](auto&& emit) {
-    for (int e = 0; e < nE; ++e) {
-      emit(edges[e].v0, e);
-      emit(edges[e].v1, e);
-    }
-  });
+  std::vector<uint8_t> hasIncident(nV, 0);
+  for (int e = 0; e < nE; ++e) {
+    const int v0 = edges[e].v0, v1 = edges[e].v1;
+    edgeBoxes[e] = BoxOf2DEdge(verts[v0], verts[v1], eps);
+    hasIncident[v0] = 1;
+    hasIncident[v1] = 1;
+  }
   const BoxGrid grid(edgeBoxes,
                      kMaxGridEntriesPerBox * static_cast<size_t>(nE));
   bool useTree = !grid.Built();
   if (!useTree) {
     size_t gridLoad = 0;
     for (int v = 0; v < nV; ++v)
-      if (!incident.Bucket(v).empty()) gridLoad += grid.Load(verts[v]);
+      if (hasIncident[v]) gridLoad += grid.Load(verts[v]);
     useTree = gridLoad > kMaxGridLoadPerQuery * static_cast<size_t>(nV);
   }
   std::unique_ptr<BoxTree> tree;
@@ -800,18 +814,10 @@ std::vector<EdgeVertHit> BuildIncidenceHits(const std::vector<EdgeM>& edges,
   const double eps2 = eps * eps;
 
   auto queryVert = [&](int v, std::vector<EdgeVertHit>& hits) {
-    if (incident.Bucket(v).empty()) return;
+    if (!hasIncident[v]) return;
     const Box2 query(verts[v] - vec2(margin), verts[v] + vec2(margin));
     auto record = [&](int e) {
-      const size_t before = hits.size();
       RecordEdgeVertHit(edges, verts, edgeG, eps2, v, e, hits);
-      if (hits.size() == before) return;
-      for (const int i : incident.Bucket(v)) {
-        if (i != e && edgeBoxes[i].DoesOverlap(edgeBoxes[e]) &&
-            !SharedEndpointSafelySkippable(edges[i], edges[e], verts, eps))
-          return;
-      }
-      hits.pop_back();
     };
     if (tree)
       tree->ForEachOverlap(query, record);
@@ -832,6 +838,27 @@ std::vector<EdgeVertHit> BuildIncidenceHits(const std::vector<EdgeM>& edges,
 #endif
   {
     for (int v = 0; v < nV; ++v) queryVert(v, hits);
+  }
+  if (!hits.empty()) {
+    const BucketIndex incident(nV, [&](auto&& emit) {
+      for (int e = 0; e < nE; ++e) {
+        emit(edges[e].v0, e);
+        emit(edges[e].v1, e);
+      }
+    });
+    hits.erase(
+        std::remove_if(hits.begin(), hits.end(),
+                       [&](const EdgeVertHit& h) {
+                         for (const int i : incident.Bucket(h.v)) {
+                           if (i != h.e &&
+                               edgeBoxes[i].DoesOverlap(edgeBoxes[h.e]) &&
+                               !SharedEndpointSafelySkippable(
+                                   edges[i], edges[h.e], verts, eps))
+                             return false;
+                         }
+                         return true;
+                       }),
+        hits.end());
   }
   return hits;
 }
@@ -881,17 +908,31 @@ OverlapResult RemoveOverlaps2D(const std::vector<vec2>& vertsIn,
   // Incidence pre-split: split each edge at the input vertices lying within eps
   // of its interior. The sweep's own crossing tests are exact, so this
   // eps-scale vertex-on-edge quantization is what the sweep cannot reproduce.
-  std::vector<std::vector<int>> incidenceLists;
+  std::vector<EdgeVertHit> incidenceHits;
   {
     ScopedTiming timing(P.incidenceNs);
-    incidenceLists = BuildIncidenceLists(edges, merge.verts, eps);
+    incidenceHits = BuildIncidenceHits(edges, merge.verts, eps);
   }
-  {
+  if (!incidenceHits.empty()) {
+    auto byEdgeParam = [](const EdgeVertHit& a, const EdgeVertHit& b) {
+      if (a.e != b.e) return a.e < b.e;
+      if (a.t != b.t) return a.t < b.t;
+      return a.v < b.v;
+    };
+#if (MANIFOLD_PAR == 1)
+    if (incidenceHits.size() > kSeqThreshold)
+      manifold::stable_sort(incidenceHits.begin(), incidenceHits.end(),
+                            byEdgeParam);
+    else
+#endif
+      std::sort(incidenceHits.begin(), incidenceHits.end(), byEdgeParam);
     std::vector<EdgeM> subEdges;
-    subEdges.reserve(edges.size());
-    for (size_t e = 0; e < edges.size(); ++e) {
+    subEdges.reserve(edges.size() + incidenceHits.size());
+    size_t h = 0;
+    for (int e = 0; e < static_cast<int>(edges.size()); ++e) {
       int prev = edges[e].v0;
-      for (int v : incidenceLists[e]) {
+      while (h < incidenceHits.size() && incidenceHits[h].e == e) {
+        const int v = incidenceHits[h++].v;
         if (v != prev) subEdges.push_back({prev, v, edges[e].mult});
         prev = v;
       }
