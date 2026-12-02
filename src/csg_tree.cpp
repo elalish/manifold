@@ -255,6 +255,7 @@ std::shared_ptr<CsgLeafNode> CsgLeafNode::Compose(
   std::vector<int> triIndices;
   std::vector<int> propVertIndices;
   int numPropOut = 0;
+  bool hasTangents = false;
   for (auto& node : nodes) {
     if (node->pImpl_->status_ != Manifold::Error::NoError) {
       Manifold::Impl impl;
@@ -280,6 +281,7 @@ std::shared_ptr<CsgLeafNode> CsgLeafNode::Compose(
     numPropOut = std::max(numPropOut, numProp);
     numPropVert +=
         numProp == 0 ? 1 : node->pImpl_->properties_.size() / numProp;
+    hasTangents |= !node->pImpl_->halfedgeTangent_.empty();
   }
 
   Manifold::Impl combined;
@@ -312,7 +314,8 @@ std::shared_ptr<CsgLeafNode> CsgLeafNode::Compose(
       nodes.size() > 1 ? ExecutionPolicy::Par : ExecutionPolicy::Seq,
       countAt(0), nodes.size(),
       [&nodes, &vertIndices, &edgeIndices, &triIndices, &propVertIndices,
-       numPropOut, &combined, policy, meshIDCounterSnapshot](int i) {
+       numPropOut, hasTangents, &combined, policy,
+       meshIDCounterSnapshot](int i) {
         auto& node = nodes[i];
         copy(node->pImpl_->halfedgeTangent_.begin(),
              node->pImpl_->halfedgeTangent_.end(),
@@ -401,6 +404,22 @@ std::shared_ptr<CsgLeafNode> CsgLeafNode::Compose(
           if (invert)
             for_each_n(policy, countAt(triIndices[i]), node->pImpl_->NumTri(),
                        FlipTris{combined.halfedge_});
+        }
+        if (hasTangents && node->pImpl_->halfedgeTangent_.empty()) {
+          // Missing tangents describe a faceted input. The combined mesh has
+          // a tangent array, so give these edges the unit-weight cubic control
+          // points of a straight line. Use the final geometry after transforms
+          // and winding reversal have been applied.
+          for_each_n(policy, countAt(0), node->pImpl_->halfedge_.size(),
+                     [&](int edge) {
+                       const int newEdge = nextEdge + edge;
+                       const vec3 start =
+                           combined.vertPos_[combined.halfedge_.Start(newEdge)];
+                       const vec3 end =
+                           combined.vertPos_[combined.halfedge_.End(newEdge)];
+                       combined.halfedgeTangent_[newEdge] =
+                           vec4((end - start) / 3.0, 1.0);
+                     });
         }
         // Since the nodes may be copies containing the same meshIDs, it is
         // important to add an offset so that each node instance gets
