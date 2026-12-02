@@ -173,7 +173,7 @@ inline bool Shadows(double p, double q, double movedP, double movedQ,
 // computing the moved coordinates only at a tie.
 inline bool ShadowsX(double p, double q, int vp, int vq, const Moved& mP,
                      const Moved& mQ, double tol) {
-  return std::abs(p - q) > tol ? p < q : mP[vp].x - p < mQ[vq].x - q;
+  return std::abs(p - q) > tol ? p < q : Shadows(p, q, mP[vp].x, mQ[vq].x, tol);
 }
 
 template <bool forward>
