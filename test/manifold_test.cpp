@@ -1001,6 +1001,133 @@ TEST(Manifold, ErrorPropagationMinkowski) {
             Manifold::Error::NonFiniteVertex);
 }
 
+TEST(Manifold, MinkowskiEmptyIdentityPreservesPayload) {
+  const Manifold sphere = Manifold::Sphere(1, {12})
+                              .AsOriginal()
+                              .CalculateNormals()
+                              .SmoothByNormals();
+  const Manifold hollow =
+      (Manifold::Cube(vec3(4), true).AsOriginal().CalculateNormals() -
+       Manifold::Cube(vec3(2), true).AsOriginal().CalculateNormals())
+          .SmoothByNormals();
+  const Manifold cube = Manifold::Cube();
+  const std::vector<Manifold> empties = {
+      Manifold().SetProperties(7, nullptr).AsOriginal().WithPrecision(1e-12),
+      cube - cube};
+  const auto transform = [](const Manifold& m) {
+    return m.WithPrecision(1e-6)
+        .Scale({-1, 2, 0.5})
+        .Rotate(13, 17, 19)
+        .Translate({3, 4, 5});
+  };
+  for (const Manifold& base : {sphere, hollow}) {
+    const Manifold control = transform(base);
+    const MeshGL64 expected = control.GetMeshGL64();
+    ASSERT_FALSE(expected.halfedgeTangent.empty());
+    ASSERT_EQ(expected.numProp, 6);
+    const auto warp = [](vec3& v) { v.x += 2; };
+    const MeshGL64 warpedExpected = control.Warp(warp).GetMeshGL64();
+    const MeshGL64 propertiesExpected =
+        control.SetProperties(4, nullptr).GetMeshGL64();
+    const MeshGL64 refinedExpected = control.Refine(2).GetMeshGL64();
+    ASSERT_FALSE(SameMeshPayload(warpedExpected, expected));
+    for (const Manifold& empty : empties) {
+      for (const bool evaluate : {false, true}) {
+        for (const int op : {0, 1, 2}) {
+          SCOPED_TRACE(::testing::Message()
+                       << "op " << op << ", evaluated " << evaluate);
+          const Manifold input = transform(base);
+          if (evaluate) {
+            ASSERT_EQ(input.Status(), Manifold::Error::NoError);
+          }
+          const Manifold result = op == 0   ? input.MinkowskiSum(empty)
+                                  : op == 1 ? empty.MinkowskiSum(input)
+                                            : input.MinkowskiDifference(empty);
+          ASSERT_EQ(result.Status(), Manifold::Error::NoError);
+          EXPECT_TRUE(SameMeshPayload(result.GetMeshGL64(), expected));
+          EXPECT_EQ(result.OriginalID(), control.OriginalID());
+          EXPECT_EQ(result.GetPrecision(), control.GetPrecision());
+          EXPECT_EQ(result.GetEpsilon(), control.GetEpsilon());
+
+          // Sharing the identity result must not let derived edits change
+          // either the input or another result retaining the same geometry.
+          const Manifold warped = result.Warp(warp);
+          ASSERT_EQ(warped.Status(), Manifold::Error::NoError);
+          EXPECT_TRUE(SameMeshPayload(warped.GetMeshGL64(), warpedExpected));
+          const Manifold properties = result.SetProperties(4, nullptr);
+          EXPECT_EQ(properties.NumProp(), 4);
+          EXPECT_TRUE(
+              SameMeshPayload(properties.GetMeshGL64(), propertiesExpected));
+          const Manifold refined = result.Refine(2);
+          EXPECT_GT(refined.NumTri(), result.NumTri());
+          EXPECT_TRUE(SameMeshPayload(refined.GetMeshGL64(), refinedExpected));
+          EXPECT_TRUE(SameMeshPayload(input.GetMeshGL64(), expected));
+          EXPECT_TRUE(SameMeshPayload(result.GetMeshGL64(), expected));
+          const Manifold movedInput = input.Translate({0, 2, 0});
+          EXPECT_FALSE(SameMeshPayload(movedInput.GetMeshGL64(), expected));
+          EXPECT_TRUE(SameMeshPayload(result.GetMeshGL64(), expected));
+        }
+      }
+    }
+  }
+}
+
+TEST(Manifold, MinkowskiEmptyIdentityContextsAndErrors) {
+  const Manifold shape = Manifold::Cube().AsOriginal();
+  const Manifold empty;
+  MeshGL64 mesh = shape.GetMeshGL64();
+  mesh.vertProperties[0] = std::numeric_limits<double>::quiet_NaN();
+  const Manifold errored(mesh);
+  ASSERT_EQ(errored.Status(), Manifold::Error::NonFiniteVertex);
+  for (const int op : {0, 1, 2}) {
+    SCOPED_TRACE(op);
+    const Manifold first = op == 1 ? empty : shape;
+    const Manifold second = op == 1 ? shape : empty;
+    const auto apply = [op](const Manifold& a, const Manifold& b) {
+      return op == 2 ? a.MinkowskiDifference(b) : a.MinkowskiSum(b);
+    };
+    ExecutionContext cancelled;
+    cancelled.Cancel();
+    EXPECT_EQ(apply(first.WithContext(cancelled), second).Status(),
+              Manifold::Error::Cancelled);
+    // Only the calling operand's context governs evaluation.
+    EXPECT_EQ(apply(first, second.WithContext(cancelled)).Status(),
+              Manifold::Error::NoError);
+    EXPECT_EQ(apply(errored.WithContext(cancelled), second).Status(),
+              Manifold::Error::NonFiniteVertex);
+    EXPECT_EQ(apply(first.WithContext(cancelled), errored).Status(),
+              Manifold::Error::NonFiniteVertex);
+
+    ExecutionContext ctx;
+    const Manifold caller = first.WithContext(ctx);
+    const Manifold result = apply(caller, second);
+    ASSERT_EQ(result.Status(), Manifold::Error::NoError);
+    ctx.Cancel();
+    EXPECT_EQ(result.MinkowskiSum(empty).Status(), Manifold::Error::NoError);
+    EXPECT_EQ(caller.MinkowskiSum(empty).Status(), Manifold::Error::Cancelled);
+  }
+}
+
+TEST(Manifold, MinkowskiBothEmptyKeepsSourceMetadataAndPrecision) {
+  const Manifold a =
+      Manifold().SetProperties(2, nullptr).AsOriginal().WithPrecision(1e-4);
+  const Manifold b =
+      Manifold().SetProperties(4, nullptr).AsOriginal().WithPrecision(1e-8);
+  for (const auto& operands : {std::make_pair(a, b), std::make_pair(b, a)}) {
+    const Manifold& first = operands.first;
+    const Manifold& second = operands.second;
+    const MeshGL64 expected = first.GetMeshGL64();
+    for (const Manifold& result :
+         {first.MinkowskiSum(second), first.MinkowskiDifference(second)}) {
+      EXPECT_EQ(result.Status(), Manifold::Error::NoError);
+      EXPECT_TRUE(result.IsEmpty());
+      EXPECT_EQ(result.GetPrecision(), 1e-8);
+      EXPECT_EQ(result.OriginalID(), first.OriginalID());
+      EXPECT_TRUE(SameMeshPayload(result.GetMeshGL64(), expected));
+    }
+  }
+}
+
 TEST(Manifold, ErrorPropagationSplitByPlane) {
   MeshGL in = TetGL();
   in.vertProperties[2 * 3 + 1] = NAN;
