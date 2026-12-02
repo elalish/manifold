@@ -467,7 +467,7 @@ TEST(Smooth, DisjointPlainMeshesRefineLinearly) {
 }
 
 TEST(Smooth, ComposeKeepsExplicitZeroTangents) {
-  MeshGL64 mesh = Manifold::Cube().GetMeshGL64();
+  MeshGL64 mesh = Manifold::Cube().AsOriginal().GetMeshGL64();
   mesh.halfedgeTangent.resize(4 * mesh.triVerts.size(), 0.0);
   const Manifold explicitTangents(mesh);
   const auto joined = Manifold::BatchBoolean(
@@ -477,7 +477,18 @@ TEST(Smooth, ComposeKeepsExplicitZeroTangents) {
   ASSERT_EQ(joined.Status(), Manifold::Error::NoError);
   const auto result = joined.GetMeshGL64();
   ASSERT_EQ(result.halfedgeTangent.size(), 4 * result.triVerts.size());
-  for (double value : result.halfedgeTangent) EXPECT_EQ(value, 0.0);
+  ASSERT_EQ(mesh.runOriginalID.size(), 1u);
+  ASSERT_EQ(result.runIndex.size(), result.runOriginalID.size() + 1);
+  size_t checked = 0;
+  for (size_t run = 0; run < result.runOriginalID.size(); ++run) {
+    if (result.runOriginalID[run] != mesh.runOriginalID[0]) continue;
+    for (size_t i = 4 * result.runIndex[run]; i < 4 * result.runIndex[run + 1];
+         ++i) {
+      EXPECT_EQ(result.halfedgeTangent[i], 0.0);
+      ++checked;
+    }
+  }
+  EXPECT_EQ(checked, 2 * mesh.halfedgeTangent.size());
 }
 
 TEST(Smooth, InvalidTangents) {
