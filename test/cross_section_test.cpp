@@ -3156,16 +3156,18 @@ TEST(CrossSection, Decompose) {
   auto decomp = ab.Decompose();
   auto recomp = CrossSection::BatchBoolean(decomp, OpType::Add);
 
-  EXPECT_EQ(decomp.size(), 2);
-  EXPECT_EQ(decomp[0].NumContour(), 2);
-  EXPECT_EQ(decomp[1].NumContour(), 2);
-
-  Identical(Manifold::Extrude(a.ToPolygons(), 1.).GetMeshGL(),
-            Manifold::Extrude(decomp[0].ToPolygons(), 1.).GetMeshGL());
-  Identical(Manifold::Extrude(b.ToPolygons(), 1.).GetMeshGL(),
-            Manifold::Extrude(decomp[1].ToPolygons(), 1.).GetMeshGL());
-  Identical(Manifold::Extrude(ab.ToPolygons(), 1.).GetMeshGL(),
-            Manifold::Extrude(recomp.ToPolygons(), 1.).GetMeshGL());
+  // Decompose does not specify the order of the components, or the order and
+  // starting vertices of their contours, so compare them as sets.
+  ASSERT_EQ(decomp.size(), 2);
+  const Polygons parts[2] = {SortedContours(decomp[0].ToPolygons()),
+                             SortedContours(decomp[1].ToPolygons())};
+  const Polygons pa = SortedContours(a.ToPolygons());
+  const Polygons pb = SortedContours(b.ToPolygons());
+  EXPECT_EQ(pa.size(), 2);
+  EXPECT_TRUE((parts[0] == pa && parts[1] == pb) ||
+              (parts[0] == pb && parts[1] == pa));
+  EXPECT_EQ(SortedContours(recomp.ToPolygons()),
+            SortedContours(ab.ToPolygons()));
 }
 
 TEST(CrossSection, DecomposeNestedHoleAndIsland) {
