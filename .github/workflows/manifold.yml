@@ -147,7 +147,7 @@ jobs:
         cache: 'pip'
     - run: pip install -U trimesh pytest
     - name: Install apt packages
-      uses: awalsh128/cache-apt-pkgs-action@v1
+      uses: awalsh128/cache-apt-pkgs-action@v2
       with:
         packages: libgtest-dev libassimp-dev git libtbb-dev pkg-config cmake
     - *clone-nanobind
@@ -198,7 +198,7 @@ jobs:
     steps:
     - uses: actions/checkout@v7
     - name: Install apt packages
-      uses: awalsh128/cache-apt-pkgs-action@v1
+      uses: awalsh128/cache-apt-pkgs-action@v2
       with:
         packages: cmake clang libgtest-dev
     - name: Configure + build with MANIFOLD_NO_IOSTREAM=ON, MANIFOLD_TEST=ON
@@ -239,7 +239,7 @@ jobs:
     steps:
     - uses: actions/checkout@v7
     - name: Install apt packages
-      uses: awalsh128/cache-apt-pkgs-action@v1
+      uses: awalsh128/cache-apt-pkgs-action@v2
       with:
         # tbb/gtest are built from the cloned sources below under the
         # lane's libc++ flags so they match the test binary's ABI; the distro
@@ -279,7 +279,7 @@ jobs:
     steps:
     - uses: actions/checkout@v7
     - name: Install apt packages
-      uses: awalsh128/cache-apt-pkgs-action@v1
+      uses: awalsh128/cache-apt-pkgs-action@v2
       with:
         packages: libgtest-dev git libtbb-dev pkg-config lcov cmake
     - name: build
@@ -331,7 +331,7 @@ jobs:
         cache: 'npm'
         cache-dependency-path: bindings/**/package-lock.json
     - name: Install apt packages
-      uses: awalsh128/cache-apt-pkgs-action@v1
+      uses: awalsh128/cache-apt-pkgs-action@v2
       with:
         packages: cmake
         version: 1
@@ -430,7 +430,7 @@ jobs:
     - uses: actions/checkout@v7
     - name: Install apt packages
       if: matrix.os == 'ubuntu-24.04'
-      uses: awalsh128/cache-apt-pkgs-action@v1
+      uses: awalsh128/cache-apt-pkgs-action@v2
       with:
         packages: libgtest-dev clang cmake
         version: 1
