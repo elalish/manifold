@@ -9,7 +9,8 @@
     "build:watch": "vite build --watch",
     "clean": "rm -fr ./dist",
     "preview": "vite preview",
-    "public": "cp -rv dist/* ../../public/"
+    "public": "cp -rv dist/* ../../public/",
+    "test:offline": "node ./offline-test.mjs"
   },
   "peerDependencies": {
     "esbuild-wasm": "^0.27.3"
@@ -24,9 +25,10 @@
   },
   "devDependencies": {
     "@types/node": "^25.0.9",
+    "puppeteer-core": "^25.19.0",
     "typescript": "^5.9.3",
     "vite": "7.3.1",
-    "vite-plugin-static-copy": "^3.1.5",
-    "vite-bundle-analyzer": "1.3.8"
+    "vite-bundle-analyzer": "1.3.8",
+    "vite-plugin-static-copy": "^3.1.5"
   }
 }
