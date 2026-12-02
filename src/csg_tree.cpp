@@ -392,7 +392,7 @@ std::shared_ptr<CsgLeafNode> CsgLeafNode::Compose(
           copy_n(faceNormalBegin, node->pImpl_->faceNormal_.size(),
                  combined.faceNormal_.begin() + triIndices[i]);
 
-          const bool invert = la::determinant(mat3(node->transform_)) < 0;
+          const bool invert = IsTransformReflection(node->transform_);
           for_each_n(policy, countAt(0), node->pImpl_->halfedgeTangent_.size(),
                      TransformTangents{combined.halfedgeTangent_,
                                        edgeIndices[i], mat3(node->transform_),

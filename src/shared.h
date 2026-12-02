@@ -35,6 +35,30 @@ inline int PrevHalfedge(int current) {
   return current;
 }
 
+// Recover orientation when the determinant overflows or underflows.
+// Keep the ordinary path unchanged; only retry an indeterminate
+// result after exact, positive power-of-two scaling of each column.
+inline bool IsTransformReflection(const mat3x4& transform) {
+  const mat3 linear(transform);
+  const double determinant = la::determinant(linear);
+  if (std::isfinite(determinant) && determinant != 0.0) return determinant < 0;
+
+  mat3 scaled;
+  for (const int column : {0, 1, 2}) {
+    const double scale = la::maxelem(la::abs(linear[column]));
+    if (scale == 0.0) return false;
+    int exponent;
+    std::frexp(scale, &exponent);
+    for (const int row : {0, 1, 2}) {
+      scaled[column][row] = std::scalbn(linear[column][row], -exponent);
+      // Do not discard a much smaller entry when scaling a column.
+      if (std::scalbn(scaled[column][row], exponent) != linear[column][row])
+        return determinant < 0;
+    }
+  }
+  return la::determinant(scaled) < 0;
+}
+
 /**
 When a transform is applied to the verts of an object, and different transform
 is needed for the normals. Note that applying this transform will stretch their
