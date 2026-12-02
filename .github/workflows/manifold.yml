@@ -150,6 +150,8 @@ jobs:
       uses: awalsh128/cache-apt-pkgs-action@v2
       with:
         packages: libgtest-dev libassimp-dev git libtbb-dev pkg-config cmake
+        # System packages must match the runner's Ubuntu release.
+        version: ${{ matrix.os }}
     - *clone-nanobind
 
     - name: Build
