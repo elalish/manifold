@@ -885,7 +885,7 @@ void Manifold::Impl::Hull(VecView<const vec3> vertPos,
   }
   QuickHull qh(vertPos);
   Vec<Halfedge> Halfedge;
-  std::tie(Halfedge, vertPos_) = qh.buildMesh();
+  std::tie(Halfedge, vertPos_) = qh.buildMesh(relPrecision_);
   halfedge_ = Halfedges(std::move(Halfedge));
   if (IsCancelled(ctx)) {
     MakeEmpty(Error::Cancelled);

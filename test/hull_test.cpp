@@ -12,6 +12,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+#include <utility>
+
 #include "gtest/gtest.h"
 #include "manifold/manifold.h"
 #include "samples.h"
@@ -108,6 +110,58 @@ TEST(Hull, Cube) {
   };
   auto cube = Manifold::Hull(cubePts);
   EXPECT_FLOAT_EQ(cube.Volume(), 1);
+}
+
+TEST(Hull, MemberUsesFinePrecision) {
+  for (const auto& fixture :
+       {std::make_pair(1e-8, vec3(0.0)),
+        std::make_pair(1.0 / 128, vec3(1048576.0, 0, 0))}) {
+    const double thickness = fixture.first;
+    const Manifold box = Manifold::Cube()
+                             .WithPrecision(kMinRelativePrecision)
+                             .Scale({1, 1, thickness})
+                             .Translate(fixture.second);
+    ASSERT_EQ(box.Status(), Manifold::Error::NoError);
+    ASSERT_EQ(box.NumTri(), 12);
+    for (const Manifold& source : {box, Manifold(box.GetMeshGL64())}) {
+      const Manifold hull = source.Hull();
+      EXPECT_EQ(hull.Status(), Manifold::Error::NoError);
+      EXPECT_EQ(hull.GetPrecision(), kMinRelativePrecision);
+      EXPECT_EQ(hull.NumTri(), 12);
+      EXPECT_EQ(hull.NumVert(), 8);
+      EXPECT_NEAR(hull.Translate(-fixture.second).Volume(), thickness,
+                  1e-12 * thickness);
+    }
+  }
+}
+
+TEST(Hull, BatchUsesFinePrecision) {
+  const double thickness = 1e-8;
+  const Manifold fine = Manifold::Cube()
+                            .WithPrecision(kMinRelativePrecision)
+                            .Scale({1, 1, thickness});
+  const Manifold coarse = fine.Translate({2, 0, 0}).WithPrecision(1e-3);
+  for (const auto& operands :
+       {std::vector<Manifold>{fine, coarse},
+        std::vector<Manifold>{coarse, Manifold(), fine}}) {
+    const Manifold hull = Manifold::Hull(operands);
+    EXPECT_EQ(hull.Status(), Manifold::Error::NoError);
+    EXPECT_EQ(hull.GetPrecision(), kMinRelativePrecision);
+    EXPECT_EQ(hull.NumTri(), 12);
+    EXPECT_NEAR(hull.Volume(), 3 * thickness, 1e-12 * thickness);
+  }
+}
+
+TEST(Hull, MinkowskiUsesFinePrecision) {
+  const double thickness = 1e-8;
+  const Manifold box = Manifold::Cube()
+                           .WithPrecision(kMinRelativePrecision)
+                           .Scale({1, 1, thickness});
+  const Manifold sum = box.MinkowskiSum(box);
+  EXPECT_EQ(sum.Status(), Manifold::Error::NoError);
+  EXPECT_EQ(sum.GetPrecision(), kMinRelativePrecision);
+  EXPECT_EQ(sum.NumTri(), 12);
+  EXPECT_NEAR(sum.Volume(), 8 * thickness, 1e-12 * thickness);
 }
 
 TEST(Hull, Empty) {
