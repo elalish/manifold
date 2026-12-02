@@ -436,6 +436,60 @@ TEST(Properties, CalculateNormals) {
   EXPECT_EQ(numBad2, 0);
 }
 
+TEST(Properties, CurvatureReplacesRecordedNormals) {
+  const Manifold tetra = Manifold::Tetrahedron().CalculateNormals(180);
+  const MeshGL64 original = tetra.GetMeshGL64();
+  const double gaussian = kPi / (4 * std::sqrt(3.0));
+  const double mean = std::sqrt(6.0) / 4 * std::acos(-1.0 / 3);
+  for (int channel : {0, 1, 2}) {
+    for (bool useGaussian : {false, true}) {
+      SCOPED_TRACE(testing::Message() << channel << ", " << useGaussian);
+      const double expected = useGaussian ? gaussian : mean;
+      const Manifold curved = tetra.CalculateCurvature(
+          useGaussian ? channel : -1, useGaussian ? -1 : channel);
+      const auto check = [&](const auto& mesh, double tolerance) {
+        ASSERT_EQ(mesh.numProp, 6);
+        ASSERT_GT(mesh.NumRun(), 0u);
+        for (size_t run = 0; run < mesh.NumRun(); ++run)
+          EXPECT_FALSE(mesh.HasNormals(run));
+        for (size_t v = 0; v < mesh.NumVert(); ++v)
+          EXPECT_NEAR(mesh.vertProperties[v * mesh.numProp + 3 + channel],
+                      expected, tolerance);
+      };
+      check(curved.GetMeshGL64(), 1e-12);
+      const Manifold rotated = curved.Rotate(17, 29, 43);
+      check(rotated.GetMeshGL64(), 1e-12);
+      check(rotated.GetMeshGL(), 1e-6);
+      check(Manifold(curved.GetMeshGL64()).Rotate(43, 17, 29).GetMeshGL64(),
+            1e-12);
+    }
+  }
+  EXPECT_EQ(tetra.GetMeshGL64().vertProperties, original.vertProperties);
+  EXPECT_EQ(tetra.GetMeshGL64().runFlags, original.runFlags);
+}
+
+TEST(Properties, CurvaturePreservesSeparateRecordedNormals) {
+  const Manifold tetra = Manifold::Tetrahedron().CalculateNormals(180);
+  const MeshGL64 original = tetra.GetMeshGL64();
+  const MeshGL64 unchanged = tetra.CalculateCurvature(-1, -1).GetMeshGL64();
+  EXPECT_EQ(unchanged.vertProperties, original.vertProperties);
+  EXPECT_EQ(unchanged.runFlags, original.runFlags);
+
+  const MeshGL64 curved =
+      tetra.CalculateCurvature(3, 4).Rotate(17, 29, 43).GetMeshGL64();
+  ASSERT_EQ(curved.numProp, 8);
+  for (size_t run = 0; run < curved.NumRun(); ++run)
+    EXPECT_TRUE(curved.HasNormals(run));
+  for (size_t v = 0; v < curved.NumVert(); ++v) {
+    const double* prop = &curved.vertProperties[v * curved.numProp];
+    const vec3 normal(prop[3], prop[4], prop[5]);
+    EXPECT_NEAR(la::length(normal - la::normalize(curved.GetVertPos(v))), 0,
+                1e-12);
+    EXPECT_NEAR(prop[6], kPi / (4 * std::sqrt(3.0)), 1e-12);
+    EXPECT_NEAR(prop[7], std::sqrt(6.0) / 4 * std::acos(-1.0 / 3), 1e-12);
+  }
+}
+
 TEST(Properties, CalculateNormalsWithPropertySeams) {
   const MeshGL64 cube = Manifold::Cube().GetMeshGL64();
   MeshGL64 mesh = cube;
