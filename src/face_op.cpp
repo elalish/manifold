@@ -13,6 +13,7 @@
 // limitations under the License.
 
 #include <array>
+#include <cstdint>
 #include <unordered_set>
 
 #include "impl.h"
@@ -377,7 +378,9 @@ Polygons Manifold::Impl::Slice(double height) const {
   Vec<Box> query;
   query.push_back(plane);
 
-  std::unordered_set<int> tris;
+  std::vector<int> tris;
+  int firstTri = std::numeric_limits<int>::max();
+  int lastTri = 0;
   auto recordCollision = [&](int, int tri) {
     double min = std::numeric_limits<double>::infinity();
     double max = -std::numeric_limits<double>::infinity();
@@ -388,7 +391,9 @@ Polygons Manifold::Impl::Slice(double height) const {
     }
 
     if (min <= height && max > height) {
-      tris.insert(tri);
+      tris.push_back(tri);
+      firstTri = std::min(firstTri, tri);
+      lastTri = std::max(lastTri, tri);
     }
   };
 
@@ -396,8 +401,26 @@ Polygons Manifold::Impl::Slice(double height) const {
   collider_.Collisions<false>(recorder, query.cview(), false);
 
   Polygons polys;
-  while (!tris.empty()) {
-    const int startTri = *tris.begin();
+  if (tris.empty()) return polys;
+
+  // Dense face ranges need only one visited bit per triangle. Bound the bitmap
+  // by the hit count so a slice through sparse parts does not scan the mesh.
+  const size_t numWords = static_cast<size_t>(lastTri - firstTri) / 64 + 1;
+  const bool dense = numWords <= tris.size();
+  std::vector<uint64_t> visited(dense ? numWords : 0, 0);
+  std::unordered_set<int> remaining;
+  if (!dense) {
+    for (const int tri : tris) remaining.insert(tri);
+    std::vector<int>().swap(tris);
+  }
+
+  size_t nextTri = 0;
+  while (dense ? nextTri < tris.size() : !remaining.empty()) {
+    const int startTri = dense ? tris[nextTri++] : *remaining.begin();
+    if (dense) {
+      const size_t offset = static_cast<size_t>(startTri - firstTri);
+      if (visited[offset / 64] & (uint64_t{1} << (offset % 64))) continue;
+    }
     SimplePolygon poly;
 
     int k = 0;
@@ -411,7 +434,12 @@ Polygons Manifold::Impl::Slice(double height) const {
 
     int tri = startTri;
     do {
-      tris.erase(tris.find(tri));
+      if (dense) {
+        const size_t offset = static_cast<size_t>(tri - firstTri);
+        visited[offset / 64] |= uint64_t{1} << (offset % 64);
+      } else {
+        remaining.erase(remaining.find(tri));
+      }
       const int edge = 3 * tri + k;
       if (vertPos_[halfedge_.End(edge)].z <= height) {
         k = Next3(k);
