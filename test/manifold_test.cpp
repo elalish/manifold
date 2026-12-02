@@ -1045,6 +1045,36 @@ TEST(Manifold, ErrorPropagationSimplify) {
 }
 
 #ifndef MANIFOLD_NO_IOSTREAM
+namespace {
+class OBJSyncBuffer : public std::stringbuf {
+ public:
+  int flushes = 0;
+  std::string flushed;
+
+ private:
+  int sync() override {
+    ++flushes;
+    flushed = str();
+    return std::stringbuf::sync();
+  }
+};
+}  // namespace
+
+TEST(Manifold, ObjFlushesCompletedMeshOnce) {
+  for (const Manifold& mesh : {Manifold(), Manifold::Cube().Refine(4)}) {
+    for (const bool member : {false, true}) {
+      OBJSyncBuffer buffer;
+      std::ostream output(&buffer);
+      ASSERT_TRUE(member ? mesh.WriteOBJ(output)
+                         : WriteOBJ(output, mesh.GetMeshGL64()));
+      EXPECT_EQ(buffer.flushes, 1);
+      EXPECT_EQ(buffer.flushed, buffer.str());
+      EXPECT_NE(buffer.flushed.find("# ======== end mesh =======\n"),
+                std::string::npos);
+    }
+  }
+}
+
 TEST(Manifold, ObjRoundTrip) {
   Manifold m = Manifold::Cube();
   std::stringstream ss;

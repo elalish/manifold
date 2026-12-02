@@ -138,6 +138,8 @@ const CATEGORIES: Record<string, Entry> = {
   'Manifold.calculateNormals': {cat: 'A', call: () => bad().calculateNormals()},
   'Manifold.smoothByNormals': {cat: 'A', call: () => bad().smoothByNormals()},
   'Manifold.simplify': {cat: 'A', call: () => bad().simplify()},
+  'Manifold.removeDegenerates':
+      {cat: 'A', call: () => bad().removeDegenerates()},
   'Manifold.asOriginal': {cat: 'A', call: () => bad().asOriginal()},
   'Manifold.decompose': {cat: 'A', call: () => bad().decompose()},
   'Manifold.split': {cat: 'A', call: () => good().split(bad())},
@@ -324,8 +326,8 @@ function publicNames(m: any): Set<string> {
   // setup.
   const exempt = new Set([
     'Manifold', 'CrossSection', 'ExecutionContext', 'Mesh', 'Mesh64',
-    'ManifoldError', 'status', 'jointype', 'addFunction', 'removeFunction',
-    'setup', 'initTBB'
+    'ManifoldError', 'status', 'addFunction', 'removeFunction', 'setup',
+    'initTBB'
   ]);
   for (const n of Object.keys(m)) {
     if (typeof m[n] === 'function' && !n.startsWith('_') &&

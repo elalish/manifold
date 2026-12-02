@@ -1209,7 +1209,8 @@ ExecutionParams& ManifoldParams() { return manifoldParams; }
 
 /**
  * Compute the convex hull of a set of points. If the given points are fewer
- * than 4, or they are all coplanar, an empty Manifold will be returned.
+ * than 4, or they are all coplanar, an empty Manifold will be returned. A
+ * non-finite point gives NonFiniteVertex.
  *
  * @param points A vector of 3-dimensional points over which to compute a
  * convex hull.

@@ -196,6 +196,7 @@ ManifoldManifold* manifold_refine_to_tolerance(const ManifoldManifold* m,
                                                double tolerance);
 ManifoldManifold* manifold_simplify(const ManifoldManifold* m,
                                     double tolerance);
+ManifoldManifold* manifold_remove_degenerates(const ManifoldManifold* m);
 
 // Manifold Shapes / Constructors
 
