@@ -759,18 +759,16 @@ constexpr size_t kMaxGridLoadPerQuery = 128;
 // area of cells.
 constexpr size_t kMaxGridEntriesPerBox = 64;
 
-}  // namespace
-
-// Vertex v goes on edge e's list iff RecordEdgeVertHit accepts (v, e) and some
+// Vertex v emits a hit on edge e iff RecordEdgeVertHit accepts (v, e) and some
 // other edge i at v makes a qualifying pair with e: their padded boxes overlap
 // and SharedEndpointSafelySkippable does not exempt them. For a hit, the pair
 // condition can fail only through rounding; applying it settles those
 // borderline cases the same way as testing the endpoints of every overlapping
 // edge pair. A hit puts v within eps of e, so inside e's eps-padded box; the
 // query box around v needs only a margin for rounding.
-std::vector<std::vector<int>> BuildIncidenceLists(
-    const std::vector<EdgeM>& edges, const std::vector<vec2>& verts,
-    double eps) {
+std::vector<EdgeVertHit> BuildIncidenceHits(const std::vector<EdgeM>& edges,
+                                            const std::vector<vec2>& verts,
+                                            double eps) {
   const int nE = static_cast<int>(edges.size());
   const int nV = static_cast<int>(verts.size());
   std::vector<Box2> edgeBoxes(nE);
@@ -835,9 +833,18 @@ std::vector<std::vector<int>> BuildIncidenceLists(
   {
     for (int v = 0; v < nV; ++v) queryVert(v, hits);
   }
+  return hits;
+}
+
+}  // namespace
+
+std::vector<std::vector<int>> BuildIncidenceLists(
+    const std::vector<EdgeM>& edges, const std::vector<vec2>& verts,
+    double eps) {
+  std::vector<EdgeVertHit> hits = BuildIncidenceHits(edges, verts, eps);
   // Sorting makes the result independent of the order hits were found in.
   std::vector<std::vector<int>> lists;
-  MaterializeEdgeVertLists(nE, hits, lists);
+  MaterializeEdgeVertLists(static_cast<int>(edges.size()), hits, lists);
   return lists;
 }
 
