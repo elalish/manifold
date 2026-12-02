@@ -790,6 +790,32 @@ TEST(CrossSectionComplex, IncidenceBrickWall) {
   }
 }
 
+TEST(CrossSectionComplex, IncidenceIsolatedVertAndTJunction) {
+  const double eps = 1e-6;
+  // v6=(3, 0) lies on edge 0 but has no incident edges, so it must be ignored;
+  // the last two edges give the grid a 2D extent.
+  const std::vector<vec2> verts = {
+      {0, 0}, {4, 0}, {1, 0}, {1, 1},  {2, 0},  {2, -1},
+      {3, 0}, {0, 4}, {4, 4}, {0, -4}, {4, -4},
+  };
+  const std::vector<EdgeM> edges = {
+      {0, 1, 1}, {2, 3, 1}, {4, 5, 1}, {7, 8, 1}, {9, 10, 1},
+  };
+  const auto lists = BuildIncidenceLists(edges, verts, eps);
+  ASSERT_EQ(lists.size(), edges.size());
+  EXPECT_EQ(lists[0], (std::vector<int>{2, 4}));
+  for (size_t e = 1; e < lists.size(); ++e) EXPECT_TRUE(lists[e].empty());
+
+  const Polygons touchingAndDisjoint = {
+      {{0, 0}, {4, 0}, {4, 2}, {0, 2}},
+      {{1, -1}, {3, -1}, {3, 0}, {1, 0}},
+      {{6, 0}, {7, 0}, {7, 1}, {6, 1}},
+  };
+  const CrossSection result(touchingAndDisjoint);
+  EXPECT_EQ(result.NumContour(), 2);
+  EXPECT_NEAR(result.Area(), 8.0 + 2.0 + 1.0, 1e-9);
+}
+
 TEST(CrossSectionComplex, ValidatorRejectsRetainedVertsWithinEps) {
   const std::vector<vec2> verts = {{0.0, 0.0}, {10.0, 0.0}, {0.0, 10.0},
                                    {0.5, 0.5}, {20.0, 0.0}, {20.0, 10.0}};
