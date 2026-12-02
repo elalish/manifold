@@ -164,6 +164,39 @@ TEST(Hull, MinkowskiUsesFinePrecision) {
   EXPECT_NEAR(sum.Volume(), 8 * thickness, 1e-12 * thickness);
 }
 
+TEST(Hull, NearCoplanarSimplexVerticesAreNotReinserted) {
+  // A thin face can round one of its own vertices above the face plane.
+  // Loading through MeshGL64 keeps the precision needed for this solid.
+  MeshGL64 mesh;
+  mesh.numProp = 3;
+  mesh.vertProperties = {
+      -0.021666086320269905,   -0.0090054322606567087, -0.027177538019944526,
+      -3.5652512359661623e-11, 2.8628529346374267e-10, -6.6439881561969688e-11,
+      -0.021666086355922418,   -0.0090054319743714147, -0.027177538086384408,
+      -0.0012878569114219305,  -0.0059810153077275458, -0.025080740069225657,
+      0.0023605150890784795,   -0.0040952800456180395, -0.018912990227670772};
+  mesh.triVerts = {3, 0, 1, 3, 1, 2, 3, 2, 0, 4, 1, 0, 4, 2, 1, 4, 0, 2};
+  const Manifold input(mesh);
+  ASSERT_EQ(input.Status(), Manifold::Error::NoError);
+  ASSERT_EQ(input.NumVert(), 5);
+  ASSERT_EQ(input.GetPrecision(), kMinRelativePrecision);
+
+  const Manifold hull = input.Hull();
+  EXPECT_EQ(hull.Status(), Manifold::Error::NoError);
+  EXPECT_EQ(hull.GetPrecision(), kMinRelativePrecision);
+  EXPECT_EQ(hull.NumVert(), 5);
+  EXPECT_EQ(hull.NumTri(), 6);
+  EXPECT_EQ(hull.Genus(), 0);
+  EXPECT_EQ(hull.Decompose().size(), 1);
+  EXPECT_NEAR(hull.Volume(), 4.6934392923626526e-14, 1e-20);
+  std::vector<vec3> points;
+  for (size_t i = 0; i < mesh.NumVert(); ++i)
+    points.push_back(mesh.GetVertPos(i));
+  const double tolerance = hull.GetPrecision() * hull.BoundingBox().Scale();
+  EXPECT_TRUE(isEveryPointInside(hull, points, tolerance));
+  EXPECT_TRUE(isMeshConvex(hull, tolerance));
+}
+
 TEST(Hull, Empty) {
   const std::vector<vec3> tooFew{{0, 0, 0}, {1, 0, 0}, {0, 1, 0}};
   EXPECT_TRUE(Manifold::Hull(tooFew).Simplify().IsEmpty());
