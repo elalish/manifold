@@ -545,9 +545,8 @@ void Manifold::Impl::GatherFaces(const Impl& old, const Vec<int>& faceNew2Old,
   gather(faceNew2Old.begin(), faceNew2Old.end(),
          old.meshRelation_.triRef.begin(), meshRelation_.triRef.begin());
 
-  for (const auto& pair : old.meshRelation_.meshIDtransform) {
-    meshRelation_.meshIDtransform[pair.first] = pair.second;
-  }
+  // Copying the whole tree avoids a lookup for every run in every component.
+  meshRelation_.meshIDtransform = old.meshRelation_.meshIDtransform;
 
   if (old.NumProp() > 0) {
     numProp_ = old.numProp_;
