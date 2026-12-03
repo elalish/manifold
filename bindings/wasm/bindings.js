@@ -153,10 +153,17 @@ Module.setup = function() {
   }
 
   function joinTypeToInt(joinType) {
-    return joinType == 'Round' ? 1 :
-        joinType == 'Miter'    ? 2 :
-        joinType == 'Bevel'    ? 3 :
-                                 /* Square */ 0;
+    if (joinType === 'Square') return 0;
+    if (joinType === 'Round') return 1;
+    if (joinType === 'Miter') return 2;
+    if (joinType === 'Bevel') return 3;
+    throw new TypeError('Unknown JoinType');
+  }
+
+  function checkMatrixSize(matrix, size) {
+    if (matrix.length !== size) {
+      throw new TypeError(`Expected matrix with ${size} elements`);
+    }
   }
 
   // CrossSection methods
@@ -185,6 +192,11 @@ Module.setup = function() {
       return this._Scale({x: vec, y: vec});
     }
     return this._Scale(vararg2vec2([vec]));
+  };
+
+  Module.CrossSection.prototype.transform = function(matrix) {
+    checkMatrixSize(matrix, 9);
+    return this._Transform(matrix);
   };
 
   Module.CrossSection.prototype.mirror = function(vec) {
@@ -354,13 +366,17 @@ Module.setup = function() {
   for (const name
            of ['hull', 'refine', 'refineToLength', 'refineToTolerance',
                'minkowskiSum', 'minkowskiDifference', 'withPrecision',
-               'calculateCurvature', 'asOriginal', 'removeDegenerates']) {
+               'calculateCurvature', 'removeDegenerates']) {
     const op =
         Module.Manifold.prototype['_' + name[0].toUpperCase() + name.slice(1)];
     Module.Manifold.prototype[name] = function(...args) {
       return checkedManifold(op.apply(this, args));
     };
   }
+
+  Module.Manifold.prototype.asOriginal = function(id = -1) {
+    return checkedManifold(this._AsOriginal(id));
+  };
 
   // These queries evaluate this Manifold anyway, so checking it first costs
   // nothing extra.
@@ -447,6 +463,11 @@ Module.setup = function() {
       return this._Scale({x: vec, y: vec, z: vec});
     }
     return this._Scale(vararg2vec3([vec]));
+  };
+
+  Module.Manifold.prototype.transform = function(matrix) {
+    checkMatrixSize(matrix, 16);
+    return this._Transform(matrix);
   };
 
   Module.Manifold.prototype.mirror = function(vec) {
@@ -541,14 +562,14 @@ Module.setup = function() {
       numProp = 3,
       triVerts = new Uint32Array(),
       vertProperties = new Float(),
-      mergeFromVert,
-      mergeToVert,
-      runIndex,
-      runOriginalID,
-      faceID,
-      halfedgeTangent,
-      runTransform,
-      runFlags
+      mergeFromVert = new Uint32Array(),
+      mergeToVert = new Uint32Array(),
+      runIndex = new Uint32Array(),
+      runOriginalID = new Uint32Array(),
+      faceID = new Uint32Array(),
+      halfedgeTangent = new Float(),
+      runTransform = new Float(),
+      runFlags = new Uint8Array()
     } = {}) {
       this.numProp = numProp;
       this.triVerts = triVerts;

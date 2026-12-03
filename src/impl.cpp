@@ -615,7 +615,7 @@ Manifold::Impl Manifold::Impl::Transform(const mat3x4& transform_) const {
                               result.properties_, NumPropVert(), numProp_);
   }
 
-  const bool invert = la::determinant(mat3(transform_)) < 0;
+  const bool invert = IsTransformReflection(transform_);
 
   if (halfedgeTangent_.size() > 0) {
     for_each_n(policy, countAt(0), halfedgeTangent_.size(),
@@ -763,13 +763,13 @@ static std::ostream& WriteOBJWithEpsilon(std::ostream& stream,
     // Scientific precision counts digits after the decimal point.
     stream << std::scientific << std::setprecision(16);
   }
-  stream << "# ======= begin mesh ======" << std::endl;
+  stream << "# ======= begin mesh ======" << '\n';
   stream << "# float_format = " << (hexFloat ? "hexfloat" : "scientific")
-         << std::endl;
+         << '\n';
   if (epsilon.has_value()) {
     stream << "# epsilon = ";
     writeValue(epsilon.value());
-    stream << std::endl;
+    stream << '\n';
   }
   for (size_t i = 0; i < mesh.NumVert(); i++) {
     stream << "v";
@@ -778,7 +778,7 @@ static std::ostream& WriteOBJWithEpsilon(std::ostream& stream,
       stream << " ";
       writeValue(mesh.vertProperties[offset + j]);
     }
-    stream << std::endl;
+    stream << '\n';
   }
   std::vector<std::array<uint64_t, 3>> triangles;
   triangles.reserve(mesh.NumTri());
@@ -787,7 +787,8 @@ static std::ostream& WriteOBJWithEpsilon(std::ostream& stream,
                          mesh.triVerts[3 * i + 2] + 1});
   sort(triangles.begin(), triangles.end());
   for (const auto& tri : triangles)
-    stream << "f " << tri[0] << " " << tri[1] << " " << tri[2] << std::endl;
+    stream << "f " << tri[0] << " " << tri[1] << " " << tri[2] << '\n';
+  // Keep the completed mesh visible to callers without flushing every row.
   stream << "# ======== end mesh =======" << std::endl;
   return stream;
 }

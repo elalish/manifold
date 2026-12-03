@@ -12,6 +12,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+#include "../src/utils.h"
+
 #include <atomic>
 #include <cmath>
 #include <cstdint>
@@ -25,6 +27,23 @@
 #include "gtest/gtest.h"
 
 using namespace manifold;
+
+TEST(Utils, TransformReflectionUnscalableColumn) {
+  const double large = std::ldexp(1.0, 900);
+  const double smallEntry = std::ldexp(1.0, -1000);
+  for (const double sign : {-1.0, 1.0}) {
+    for (const int exponent : {-900, 900}) {
+      const double rest = std::ldexp(1.0, exponent);
+      const mat3x4 transform({sign * large, smallEntry, 0}, {0, rest, 0},
+                             {0, 0, rest}, vec3());
+      // Normalizing column 0 would discard its small entry. Retain the old
+      // decision in this region instead of treating the altered matrix as
+      // equivalent; this fallback is not an exact orientation predicate.
+      EXPECT_EQ(IsTransformReflection(transform),
+                la::determinant(mat3(transform)) < 0);
+    }
+  }
+}
 
 TEST(Utils, ColliderLeafCounts) {
   for (const int count : {0, 1, 2}) {
@@ -347,6 +366,26 @@ TEST(Utils, CosdQuadrantBoundaries) {
                              std::numeric_limits<double>::quiet_NaN()}) {
     EXPECT_TRUE(std::isnan(cosd(angle)));
   }
+}
+
+TEST(Utils, CCWZeroTolerance) {
+  for (double scale : {1e-100, 1e-6, 1.0, 1e6, 1e100}) {
+    SCOPED_TRACE(scale);
+    for (double zero : {0.0, -0.0}) {
+      EXPECT_EQ(CCW({zero, zero}, {scale, zero}, {zero, scale}, zero), 1);
+      EXPECT_EQ(CCW({zero, zero}, {zero, scale}, {scale, zero}, zero), -1);
+      EXPECT_EQ(CCW({zero, zero}, {scale, scale}, {2 * scale, 2 * scale}, zero),
+                0);
+      EXPECT_EQ(CCW({zero, zero}, {zero, zero}, {scale, scale}, zero), 0);
+    }
+  }
+  // The points are finite and exactly collinear even though their squared
+  // edge lengths overflow.
+  EXPECT_EQ(CCW({0, 0}, {1e200, 0}, {2e200, 0}, 0), 0);
+  // A positive tolerance must still classify shallow turns as collinear.
+  EXPECT_EQ(CCW({0, 0}, {1, 0}, {1, 1e-4}, 1e-3), 0);
+  EXPECT_EQ(CCW({0, 0}, {1, 0}, {1, 1e-4}, 1e-5), 1);
+  EXPECT_EQ(CCW({0, 0}, {1, 1e-4}, {1, 0}, 1e-5), -1);
 }
 
 TEST(Utils, BarycentricAllWeightsSnappedToZero) {

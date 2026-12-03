@@ -61,12 +61,6 @@ EMSCRIPTEN_BINDINGS(whatever) {
       .field("y", &vec3::y)
       .field("z", &vec3::z);
 
-  value_object<vec4>("vec4")
-      .field("x", &vec4::x)
-      .field("y", &vec4::y)
-      .field("z", &vec4::z)
-      .field("w", &vec4::w);
-
   enum_<Manifold::Error> status("status");
   for (int i = 0; i <= static_cast<int>(Manifold::Error::Cancelled); ++i) {
     const auto error = static_cast<Manifold::Error>(i);
@@ -76,12 +70,6 @@ EMSCRIPTEN_BINDINGS(whatever) {
       "_ErrorMessage", +[](int error) {
         return std::string(ToString(static_cast<Manifold::Error>(error)));
       });
-
-  enum_<CrossSection::JoinType>("jointype")
-      .value("Square", CrossSection::JoinType::Square)
-      .value("Round", CrossSection::JoinType::Round)
-      .value("Miter", CrossSection::JoinType::Miter)
-      .value("Bevel", CrossSection::JoinType::Bevel);
 
   value_object<CircularQuality>("circularQuality")
       .field("segments", &CircularQuality::segments)
@@ -114,11 +102,9 @@ EMSCRIPTEN_BINDINGS(whatever) {
   register_vector<vec3>("Vector_vec3");
   register_vector<vec2>("Vector_vec2");
   register_vector<std::vector<vec2>>("Vector2_vec2");
-  register_vector<double>("Vector_f64");
   register_vector<int>("Vector_i32");
   register_vector<CrossSection>("Vector_crossSection");
   register_vector<Manifold>("Vector_manifold");
-  register_vector<vec4>("Vector_vec4");
 
   class_<CrossSection>("CrossSection")
       .constructor(&cross_js::OfPolygons)
@@ -127,7 +113,7 @@ EMSCRIPTEN_BINDINGS(whatever) {
       .function("_intersect", &cross_js::Intersection)
       .function("_Warp", &cross_js::Warp)
       .function("_WarpBatch", &cross_js::WarpBatch)
-      .function("transform", &cross_js::Transform)
+      .function("_Transform", &cross_js::Transform)
       .function("_Translate", &CrossSection::Translate)
       .function("rotate", &CrossSection::Rotate)
       .function("_Scale", &CrossSection::Scale)
@@ -178,7 +164,7 @@ EMSCRIPTEN_BINDINGS(whatever) {
       .function("_Warp", &man_js::Warp)
       .function("_WarpBatch", &man_js::WarpBatch)
       .function("_SetProperties", &man_js::SetProperties)
-      .function("transform", &man_js::Transform)
+      .function("_Transform", &man_js::Transform)
       .function("_Translate", &Manifold::Translate)
       .function("_Rotate", &Manifold::Rotate)
       .function("_Scale", &Manifold::Scale)

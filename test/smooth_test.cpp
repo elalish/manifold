@@ -210,6 +210,95 @@ TEST(Smooth, NormalTransform) {
   EXPECT_FLOAT_EQ(out2.SurfaceArea(), 12);
 }
 
+TEST(Smooth, NormalTransformExponentRange) {
+  const Manifold source =
+      Manifold::Cube().Rotate(17, 29, 43).CalculateNormals();
+  const MeshGL64 reference = source.GetMeshGL64();
+  for (const int exponent : {0, -500, -400, 400, 500}) {
+    for (const vec3 ratios : {vec3(1), vec3(2, 3, 4)}) {
+      SCOPED_TRACE(testing::Message() << exponent << ", " << ratios.x << ", "
+                                      << ratios.y << ", " << ratios.z);
+      const vec3 scale = ratios * std::ldexp(1.0, exponent);
+      const Manifold scaled = source.Scale(scale);
+      const MeshGL64 mesh = scaled.GetMeshGL64();
+      ASSERT_EQ(mesh.NumVert(), reference.NumVert());
+      ASSERT_EQ(mesh.numProp, reference.numProp);
+      for (size_t vertex = 0; vertex < mesh.NumVert(); ++vertex) {
+        const size_t start = vertex * mesh.numProp + 3;
+        const vec3 normal(mesh.vertProperties[start],
+                          mesh.vertProperties[start + 1],
+                          mesh.vertProperties[start + 2]);
+        const vec3 original(reference.vertProperties[start],
+                            reference.vertProperties[start + 1],
+                            reference.vertProperties[start + 2]);
+        const vec3 expected = la::normalize(original / ratios);
+        EXPECT_NEAR(la::length(normal - expected), 0, 1e-12);
+      }
+      const Manifold restored = scaled.Scale(vec3(1) / scale);
+      EXPECT_EQ(restored.Status(), Manifold::Error::NoError);
+      EXPECT_NEAR(restored.Volume(), source.Volume(), 1e-12);
+      EXPECT_TRUE(restored.MatchesTriNormals());
+    }
+  }
+}
+
+TEST(Smooth, ComposedNormalTransformExponentRange) {
+  const Manifold source =
+      Manifold::Cube().Rotate(17, 29, 43).CalculateNormals();
+  for (const int exponent : {0, -500, -400, 400, 500}) {
+    SCOPED_TRACE(exponent);
+    const double scale = std::ldexp(1.0, exponent);
+    const Manifold combined = source.Scale(vec3(scale)) +
+                              source.Translate({3, 0, 0}).Scale(vec3(scale));
+    // Realize the disjoint-union path before undoing the scale.
+    EXPECT_EQ(combined.NumTri(), 2 * source.NumTri());
+    const Manifold restored = combined.Scale(vec3(1.0 / scale));
+    EXPECT_EQ(restored.Status(), Manifold::Error::NoError);
+    EXPECT_NEAR(restored.Volume(), 2 * source.Volume(), 1e-12);
+    EXPECT_TRUE(restored.MatchesTriNormals());
+    const MeshGL64 mesh = restored.GetMeshGL64();
+    ASSERT_EQ(mesh.numProp, 6);
+    for (size_t vertex = 0; vertex < mesh.NumVert(); ++vertex) {
+      const size_t start = vertex * mesh.numProp + 3;
+      const vec3 normal(mesh.vertProperties[start],
+                        mesh.vertProperties[start + 1],
+                        mesh.vertProperties[start + 2]);
+      EXPECT_NEAR(la::length(normal), 1, 1e-12);
+    }
+  }
+}
+
+TEST(Smooth, SingularNormalTransform) {
+  const Manifold source = Manifold::Cube().CalculateNormals();
+  for (const mat3x4& transform :
+       {mat3x4(vec3(0.0), vec3(0.0), vec3(0.0), vec3(0.0)),
+        mat3x4({1, 0, 0}, {0, 1, 0}, {0, 0, 0}, {0, 0, 0}),
+        mat3x4({1, -8, -7}, {-5, -7, -12}, {3, 8, 11}, {0, 0, 0})}) {
+    const MeshGL64 mesh = source.Transform(transform).GetMeshGL64();
+    ASSERT_GT(mesh.NumVert(), 0);
+    for (size_t vertex = 0; vertex < mesh.NumVert(); ++vertex) {
+      for (int axis = 0; axis < 3; ++axis)
+        EXPECT_EQ(mesh.vertProperties[vertex * mesh.numProp + 3 + axis], 0);
+    }
+  }
+}
+
+TEST(Smooth, NormalTransformWideAnisotropy) {
+  const Manifold source = Manifold::Cube().CalculateNormals();
+  const MeshGL64 reference = source.GetMeshGL64();
+  for (const double scale : {1e-200, 1e200}) {
+    const MeshGL64 mesh = source.Scale({scale, 1.0 / scale, 1}).GetMeshGL64();
+    ASSERT_EQ(mesh.NumVert(), reference.NumVert());
+    for (size_t vertex = 0; vertex < mesh.NumVert(); ++vertex) {
+      const size_t zNormal = vertex * mesh.numProp + 5;
+      if (std::abs(reference.vertProperties[zNormal]) == 1) {
+        EXPECT_EQ(mesh.vertProperties[zNormal],
+                  reference.vertProperties[zNormal]);
+      }
+    }
+  }
+}
+
 TEST(Smooth, MissingNormals) {
   Manifold tetNorm = Manifold::Tetrahedron().CalculateNormals();
   Manifold diff = tetNorm - Manifold::Tetrahedron().Translate(vec3(0.5));
@@ -414,6 +503,81 @@ TEST(Smooth, ExportTangentsFollowTriangleRuns) {
     check(source.GetMeshGL(), 1e-4);
     check(source.GetMeshGL64(), 1e-9);
   }
+}
+
+TEST(Smooth, DisjointPlainMeshesRefineLinearly) {
+  for (const Manifold& shape :
+       {Manifold::Cube(vec3(1, 2, 3)),
+        Manifold::Cube(vec3(1, 2, 3)).Rotate(12, 23, 34).Mirror({1, 0, 0}),
+        Manifold::Tetrahedron()}) {
+    const Manifold source =
+        shape.SetProperties(3, [](double* prop, vec3 pos, const double*) {
+          for (int axis : {0, 1, 2}) prop[axis] = pos[axis];
+        });
+    const auto original = source.GetMeshGL64();
+    ASSERT_TRUE(original.halfedgeTangent.empty());
+    for (bool evaluated : {false, true}) {
+      for (int count : {2, 4}) {
+        SCOPED_TRACE(testing::Message()
+                     << count << " inputs, evaluated=" << evaluated);
+        std::vector<Manifold> parts;
+        for (int i = 0; i < count; ++i) {
+          parts.push_back(source.Translate({10.0 * i, 0, 0}));
+          if (evaluated) parts.back().GetMeshGL64();
+        }
+        parts.push_back(Manifold());
+        const Manifold joined = Manifold::BatchBoolean(parts, OpType::Add);
+        ASSERT_EQ(joined.Status(), Manifold::Error::NoError);
+        EXPECT_TRUE(joined.GetMeshGL64().halfedgeTangent.empty());
+        EXPECT_TRUE(joined.GetMeshGL().halfedgeTangent.empty());
+        for (const Manifold& refined :
+             {joined.Refine(3), joined.RefineToLength(0.3),
+              joined.RefineToTolerance(0.01)}) {
+          ASSERT_EQ(refined.Status(), Manifold::Error::NoError);
+          const auto mesh = refined.GetMeshGL64();
+          ASSERT_EQ(mesh.numProp, 6);
+          double maxError = 0;
+          for (size_t i = 0; i < mesh.NumVert(); ++i) {
+            // The per-part translation changes x only. Linear interpolation
+            // must keep y/z position properties aligned with the geometry.
+            const double* prop = &mesh.vertProperties[i * mesh.numProp];
+            maxError = std::max({maxError, std::abs(prop[1] - prop[4]),
+                                 std::abs(prop[2] - prop[5])});
+          }
+          EXPECT_LT(maxError, 1e-12);
+          EXPECT_NEAR(refined.Volume(), joined.Volume(), 1e-9);
+          EXPECT_NEAR(refined.SurfaceArea(), joined.SurfaceArea(), 1e-9);
+        }
+      }
+    }
+    EXPECT_EQ(source.GetMeshGL64().vertProperties, original.vertProperties);
+    EXPECT_TRUE(source.GetMeshGL64().halfedgeTangent.empty());
+  }
+}
+
+TEST(Smooth, ComposeKeepsExplicitZeroTangents) {
+  MeshGL64 mesh = Manifold::Cube().AsOriginal().GetMeshGL64();
+  mesh.halfedgeTangent.resize(4 * mesh.triVerts.size(), 0.0);
+  const Manifold explicitTangents(mesh);
+  const auto joined = Manifold::BatchBoolean(
+      {Manifold::Cube().Translate({-3, 0, 0}), explicitTangents,
+       explicitTangents.Translate({3, 0, 0})},
+      OpType::Add);
+  ASSERT_EQ(joined.Status(), Manifold::Error::NoError);
+  const auto result = joined.GetMeshGL64();
+  ASSERT_EQ(result.halfedgeTangent.size(), 4 * result.triVerts.size());
+  ASSERT_EQ(mesh.runOriginalID.size(), 1u);
+  ASSERT_EQ(result.runIndex.size(), result.runOriginalID.size() + 1);
+  size_t checked = 0;
+  for (size_t run = 0; run < result.runOriginalID.size(); ++run) {
+    if (result.runOriginalID[run] != mesh.runOriginalID[0]) continue;
+    for (size_t i = 4 * result.runIndex[run]; i < 4 * result.runIndex[run + 1];
+         ++i) {
+      EXPECT_EQ(result.halfedgeTangent[i], 0.0);
+      ++checked;
+    }
+  }
+  EXPECT_EQ(checked, 2 * mesh.halfedgeTangent.size());
 }
 
 TEST(Smooth, InvalidTangents) {
@@ -639,4 +803,163 @@ TEST(Smooth, RefineLongEdges) {
   EXPECT_NEAR(refined.Volume(), 46342, 1e-6);
   EXPECT_EQ(refined.Genus(), 0);
   EXPECT_GT(refined.NumTri(), 1112208);
+}
+
+namespace {
+
+Manifold WithSourceCoordinates(const Manifold& source, double tag) {
+  return source.SetProperties(
+      4, [tag](double* properties, vec3 position, const double*) {
+        for (int i = 0; i < 3; ++i) properties[i] = position[i];
+        properties[3] = tag;
+      });
+}
+
+Manifold RefineJoinInput(const Manifold& source, int method) {
+  if (method == 0) return source.Refine(3);
+  if (method == 1) return source.RefineToLength(0.6);
+  return source.RefineToTolerance(0.01);
+}
+
+// Match by the interpolated source coordinates, since joining can reorder
+// vertices. Check every property vertex exactly once, including property seams.
+void ExpectJoinedComponent(const MeshGL64& joined, const MeshGL64& separate,
+                           double tag, double positionTolerance) {
+  ASSERT_EQ(joined.numProp, 7u);
+  ASSERT_EQ(separate.numProp, joined.numProp);
+  std::vector<bool> matched(separate.NumVert(), false);
+  size_t count = 0;
+  double maxPositionError = 0;
+  for (size_t v = 0; v < joined.NumVert(); ++v) {
+    const double* actual = &joined.vertProperties[v * joined.numProp];
+    if (std::abs(actual[6] - tag) > 1e-12) continue;
+    for (int p = 0; p < 7; ++p) ASSERT_TRUE(std::isfinite(actual[p]));
+    ++count;
+    size_t match = separate.NumVert();
+    double positionError = std::numeric_limits<double>::infinity();
+    for (size_t w = 0; w < separate.NumVert(); ++w) {
+      if (matched[w]) continue;
+      const double* expected = &separate.vertProperties[w * separate.numProp];
+      double propertyError = 0;
+      double error = 0;
+      for (int p = 0; p < 3; ++p)
+        error = std::max(error, std::abs(actual[p] - expected[p]));
+      for (int p = 3; p < 7; ++p)
+        propertyError =
+            std::max(propertyError, std::abs(actual[p] - expected[p]));
+      if (propertyError <= 1e-12 && error < positionError) {
+        match = w;
+        positionError = error;
+      }
+    }
+    ASSERT_LT(match, separate.NumVert());
+    matched[match] = true;
+    maxPositionError = std::max(maxPositionError, positionError);
+  }
+  EXPECT_EQ(count, separate.NumVert());
+  EXPECT_LE(maxPositionError, positionTolerance);
+}
+
+void ExpectJoinedTangents(const MeshGL64& joined, const MeshGL64& source,
+                          double tag) {
+  size_t count = 0;
+  for (size_t edge = 0; edge < joined.triVerts.size(); ++edge) {
+    const auto start = joined.triVerts[edge];
+    const auto end = joined.triVerts[edge / 3 * 3 + (edge + 1) % 3];
+    if (joined.vertProperties[7 * start + 6] != tag) continue;
+    ++count;
+    size_t match = source.triVerts.size();
+    for (size_t other = 0; other < source.triVerts.size(); ++other) {
+      const auto otherStart = source.triVerts[other];
+      const auto otherEnd = source.triVerts[other / 3 * 3 + (other + 1) % 3];
+      bool same = true;
+      for (int p = 3; p < 7; ++p)
+        same &= joined.vertProperties[7 * start + p] ==
+                    source.vertProperties[7 * otherStart + p] &&
+                joined.vertProperties[7 * end + p] ==
+                    source.vertProperties[7 * otherEnd + p];
+      if (same) {
+        match = other;
+        break;
+      }
+    }
+    ASSERT_LT(match, source.triVerts.size());
+    for (int p = 0; p < 4; ++p)
+      EXPECT_EQ(joined.halfedgeTangent[4 * edge + p],
+                source.halfedgeTangent[4 * match + p]);
+  }
+  EXPECT_EQ(count, source.triVerts.size());
+}
+
+}  // namespace
+
+TEST(Smooth, ComposeMixedRefinement) {
+  const Manifold smoothSource =
+      WithSourceCoordinates(Manifold::Cube({1, 2, 3}).SmoothByNormals(), 2);
+  MeshGL64 zeroMesh = Manifold::Cube({1, 2, 3}).GetMeshGL64();
+  zeroMesh.halfedgeTangent.resize(4 * zeroMesh.triVerts.size(), 0);
+  const Manifold zeroSource = WithSourceCoordinates(Manifold(zeroMesh), 3);
+  const mat3x4 shear({1, 0, 0}, {0.3, 1, 0}, {0.1, -0.2, 1}, {0, 0, 0});
+
+  for (const Manifold& shape :
+       {Manifold::Cube({1, 2, 3}), Manifold::Tetrahedron()}) {
+    SCOPED_TRACE(shape.NumTri());
+    const Manifold source = WithSourceCoordinates(shape, 1);
+    for (int transform = 0; transform < 3; ++transform) {
+      SCOPED_TRACE(transform);
+      const auto transformed = [&](const Manifold& input) {
+        if (transform == 1)
+          return input.Scale({-1, 2, 0.5}).Rotate(17, 31, -11);
+        if (transform == 2) return input.Transform(shear);
+        return input;
+      };
+      for (const bool evaluate : {false, true}) {
+        SCOPED_TRACE(evaluate);
+        for (const bool reverse : {false, true}) {
+          SCOPED_TRACE(reverse);
+          const Manifold flat = transformed(source);
+          const Manifold smooth =
+              transformed(smoothSource).Translate({12, 0, 0});
+          const Manifold explicitZero =
+              transformed(zeroSource).Translate({-12, 0, 0});
+          if (evaluate) {
+            ASSERT_EQ(flat.Status(), Manifold::Error::NoError);
+            ASSERT_EQ(smooth.Status(), Manifold::Error::NoError);
+            ASSERT_EQ(explicitZero.Status(), Manifold::Error::NoError);
+          }
+          const Manifold joined = Manifold::BatchBoolean(
+              reverse ? std::vector<Manifold>{explicitZero, smooth, flat,
+                                              Manifold()}
+                      : std::vector<Manifold>{flat, smooth, explicitZero,
+                                              Manifold()},
+              OpType::Add);
+          ASSERT_EQ(joined.Status(), Manifold::Error::NoError);
+          const auto joinedMesh = joined.GetMeshGL64();
+          ExpectJoinedTangents(joinedMesh, smooth.GetMeshGL64(), 2);
+          ExpectJoinedTangents(joinedMesh, explicitZero.GetMeshGL64(), 3);
+          for (int method = 0; method < 3; ++method) {
+            SCOPED_TRACE(method);
+            const Manifold actual = RefineJoinInput(joined, method);
+            const Manifold flatExpected = RefineJoinInput(flat, method);
+            const Manifold smoothExpected = RefineJoinInput(smooth, method);
+            const Manifold zeroExpected = RefineJoinInput(explicitZero, method);
+            ASSERT_EQ(actual.Status(), Manifold::Error::NoError);
+            ASSERT_EQ(flatExpected.Status(), Manifold::Error::NoError);
+            ASSERT_EQ(smoothExpected.Status(), Manifold::Error::NoError);
+            ASSERT_EQ(zeroExpected.Status(), Manifold::Error::NoError);
+            EXPECT_EQ(actual.NumTri(), flatExpected.NumTri() +
+                                           smoothExpected.NumTri() +
+                                           zeroExpected.NumTri());
+            const MeshGL64 mesh = actual.GetMeshGL64();
+            // A straight Bezier patch retains the existing interpolation
+            // roundoff; the authored patches follow the same path as before.
+            ExpectJoinedComponent(mesh, flatExpected.GetMeshGL64(), 1, 1e-8);
+            ExpectJoinedComponent(mesh, smoothExpected.GetMeshGL64(), 2, 1e-12);
+            ExpectJoinedComponent(mesh, zeroExpected.GetMeshGL64(), 3, 1e-12);
+          }
+        }
+      }
+    }
+    EXPECT_TRUE(source.GetMeshGL64().halfedgeTangent.empty());
+  }
 }

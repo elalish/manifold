@@ -819,6 +819,12 @@ void QuickHull::setupInitialTetrahedron() {
   // Finally we assign a face for each vertex outside the tetrahedron (vertices
   // inside the tetrahedron have no role anymore)
   for (size_t i = 0; i < vCount; i++) {
+    // The simplex vertices are already on the hull. Rounding the normal of a
+    // thin face can put one of its own vertices above its plane; inserting it
+    // again would create triangles with repeated vertices.
+    if (i == baseTriangle[0] || i == baseTriangle[1] || i == baseTriangle[2] ||
+        i == maxI)
+      continue;
     for (auto& face : mesh.faces) {
       if (addPointToFace(face, i)) {
         break;
@@ -885,7 +891,7 @@ void Manifold::Impl::Hull(VecView<const vec3> vertPos,
   }
   QuickHull qh(vertPos);
   Vec<Halfedge> Halfedge;
-  std::tie(Halfedge, vertPos_) = qh.buildMesh();
+  std::tie(Halfedge, vertPos_) = qh.buildMesh(relPrecision_);
   halfedge_ = Halfedges(std::move(Halfedge));
   if (IsCancelled(ctx)) {
     MakeEmpty(Error::Cancelled);

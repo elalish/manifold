@@ -62,6 +62,20 @@ suite('CrossSection Bindings', () => {
     expect(cs.area()).to.be.greaterThan(0);
   });
 
+  test('transform requires a Mat3', () => {
+    const square = manifoldModule.CrossSection.square();
+    expect(() => square.transform(new Array(8).fill(0))).toThrow(TypeError);
+    expect(() => square.transform([1, 0])).toThrow(TypeError);
+    expect(square.transform([1, 0, 0, 0, 1, 0, 0, 0, 1]).area()).toBeCloseTo(1);
+  });
+
+  test('offset rejects an unknown JoinType', () => {
+    const square = manifoldModule.CrossSection.square();
+    for (const joinType of ['round', 1]) {
+      expect(() => square.offset(1, joinType as any)).toThrow(TypeError);
+    }
+  });
+
   test('extrude scales X and Y by a single scaleTop (issue #1780)', () => {
     const square = manifoldModule.CrossSection.square(10);
     expect(square.extrude(10, 0, 0, 1).volume()).toBeCloseTo(1000);
@@ -106,6 +120,26 @@ suite('Manifold Bindings', () => {
     expect(manifold.volume()).toBeGreaterThan(0);
   });
 
+  test('asOriginal assigns distinct IDs by default', () => {
+    const {Manifold} = manifoldModule;
+    const first = Manifold.cube().asOriginal();
+    const second = Manifold.sphere(1).asOriginal();
+    expect(first.originalID()).toBeGreaterThan(0);
+    expect(second.originalID()).toBeGreaterThan(0);
+    expect(first.originalID()).not.toEqual(second.originalID());
+    first.delete();
+    second.delete();
+  });
+
+  test('transform requires a Mat4', () => {
+    const cube = manifoldModule.Manifold.cube();
+    expect(() => cube.transform(new Array(12).fill(0))).toThrow(TypeError);
+    expect(() => cube.transform([1, 0])).toThrow(TypeError);
+    expect(cube.transform([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1])
+               .volume())
+        .toBeCloseTo(1);
+  });
+
   test('removeDegenerates collapses a zero-area triangle', () => {
     const {Manifold, Mesh} = manifoldModule;
     // A tetrahedron with its bottom face split at the midpoint of one edge,
@@ -139,7 +173,7 @@ suite('Manifold Bindings', () => {
     });
     const merged = open.merge();
     expect(merged).not.toBe(open);
-    expect(open.mergeFromVert).toBeUndefined();
+    expect(open.mergeFromVert.length).toBe(0);
     expect(merged.mergeFromVert.length).toBeGreaterThan(0);
     expect(new Manifold(merged).volume()).toBeCloseTo(1);
   });
@@ -695,6 +729,21 @@ suite('Bindings match C++', () => {
     }
     cube.delete();
     sphere.delete();
+  });
+
+  test('a Mesh of only positions and triangles has no runs or tangents', () => {
+    const {Mesh, Mesh64} = manifoldModule;
+    for (const [MeshType, Float] of [
+             [Mesh, Float32Array], [Mesh64, Float64Array]] as const) {
+      const mesh = new MeshType({
+        numProp: 3,
+        triVerts: new Uint32Array([0, 1, 2]),
+        vertProperties: new Float([0, 0, 0, 1, 0, 0, 0, 1, 0])
+      } as any);
+      // As in C++, NumRun counts runOriginalID entries.
+      expect(mesh.numRun).toBe(0);
+      expect(mesh.tangent(0).length).toBe(0);
+    }
   });
 
   test('each run transform maps its original onto that run', () => {

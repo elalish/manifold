@@ -1001,6 +1001,133 @@ TEST(Manifold, ErrorPropagationMinkowski) {
             Manifold::Error::NonFiniteVertex);
 }
 
+TEST(Manifold, MinkowskiEmptyIdentityPreservesPayload) {
+  const Manifold sphere = Manifold::Sphere(1, {12})
+                              .AsOriginal()
+                              .CalculateNormals()
+                              .SmoothByNormals();
+  const Manifold hollow =
+      (Manifold::Cube(vec3(4), true).AsOriginal().CalculateNormals() -
+       Manifold::Cube(vec3(2), true).AsOriginal().CalculateNormals())
+          .SmoothByNormals();
+  const Manifold cube = Manifold::Cube();
+  const std::vector<Manifold> empties = {
+      Manifold().SetProperties(7, nullptr).AsOriginal().WithPrecision(1e-12),
+      cube - cube};
+  const auto transform = [](const Manifold& m) {
+    return m.WithPrecision(1e-6)
+        .Scale({-1, 2, 0.5})
+        .Rotate(13, 17, 19)
+        .Translate({3, 4, 5});
+  };
+  for (const Manifold& base : {sphere, hollow}) {
+    const Manifold control = transform(base);
+    const MeshGL64 expected = control.GetMeshGL64();
+    ASSERT_FALSE(expected.halfedgeTangent.empty());
+    ASSERT_EQ(expected.numProp, 6);
+    const auto warp = [](vec3& v) { v.x += 2; };
+    const MeshGL64 warpedExpected = control.Warp(warp).GetMeshGL64();
+    const MeshGL64 propertiesExpected =
+        control.SetProperties(4, nullptr).GetMeshGL64();
+    const MeshGL64 refinedExpected = control.Refine(2).GetMeshGL64();
+    ASSERT_FALSE(SameMeshPayload(warpedExpected, expected));
+    for (const Manifold& empty : empties) {
+      for (const bool evaluate : {false, true}) {
+        for (const int op : {0, 1, 2}) {
+          SCOPED_TRACE(::testing::Message()
+                       << "op " << op << ", evaluated " << evaluate);
+          const Manifold input = transform(base);
+          if (evaluate) {
+            ASSERT_EQ(input.Status(), Manifold::Error::NoError);
+          }
+          const Manifold result = op == 0   ? input.MinkowskiSum(empty)
+                                  : op == 1 ? empty.MinkowskiSum(input)
+                                            : input.MinkowskiDifference(empty);
+          ASSERT_EQ(result.Status(), Manifold::Error::NoError);
+          EXPECT_TRUE(SameMeshPayload(result.GetMeshGL64(), expected));
+          EXPECT_EQ(result.OriginalID(), control.OriginalID());
+          EXPECT_EQ(result.GetPrecision(), control.GetPrecision());
+          EXPECT_EQ(result.GetEpsilon(), control.GetEpsilon());
+
+          // Sharing the identity result must not let derived edits change
+          // either the input or another result retaining the same geometry.
+          const Manifold warped = result.Warp(warp);
+          ASSERT_EQ(warped.Status(), Manifold::Error::NoError);
+          EXPECT_TRUE(SameMeshPayload(warped.GetMeshGL64(), warpedExpected));
+          const Manifold properties = result.SetProperties(4, nullptr);
+          EXPECT_EQ(properties.NumProp(), 4);
+          EXPECT_TRUE(
+              SameMeshPayload(properties.GetMeshGL64(), propertiesExpected));
+          const Manifold refined = result.Refine(2);
+          EXPECT_GT(refined.NumTri(), result.NumTri());
+          EXPECT_TRUE(SameMeshPayload(refined.GetMeshGL64(), refinedExpected));
+          EXPECT_TRUE(SameMeshPayload(input.GetMeshGL64(), expected));
+          EXPECT_TRUE(SameMeshPayload(result.GetMeshGL64(), expected));
+          const Manifold movedInput = input.Translate({0, 2, 0});
+          EXPECT_FALSE(SameMeshPayload(movedInput.GetMeshGL64(), expected));
+          EXPECT_TRUE(SameMeshPayload(result.GetMeshGL64(), expected));
+        }
+      }
+    }
+  }
+}
+
+TEST(Manifold, MinkowskiEmptyIdentityContextsAndErrors) {
+  const Manifold shape = Manifold::Cube().AsOriginal();
+  const Manifold empty;
+  MeshGL64 mesh = shape.GetMeshGL64();
+  mesh.vertProperties[0] = std::numeric_limits<double>::quiet_NaN();
+  const Manifold errored(mesh);
+  ASSERT_EQ(errored.Status(), Manifold::Error::NonFiniteVertex);
+  for (const int op : {0, 1, 2}) {
+    SCOPED_TRACE(op);
+    const Manifold first = op == 1 ? empty : shape;
+    const Manifold second = op == 1 ? shape : empty;
+    const auto apply = [op](const Manifold& a, const Manifold& b) {
+      return op == 2 ? a.MinkowskiDifference(b) : a.MinkowskiSum(b);
+    };
+    ExecutionContext cancelled;
+    cancelled.Cancel();
+    EXPECT_EQ(apply(first.WithContext(cancelled), second).Status(),
+              Manifold::Error::Cancelled);
+    // Only the calling operand's context governs evaluation.
+    EXPECT_EQ(apply(first, second.WithContext(cancelled)).Status(),
+              Manifold::Error::NoError);
+    EXPECT_EQ(apply(errored.WithContext(cancelled), second).Status(),
+              Manifold::Error::NonFiniteVertex);
+    EXPECT_EQ(apply(first.WithContext(cancelled), errored).Status(),
+              Manifold::Error::NonFiniteVertex);
+
+    ExecutionContext ctx;
+    const Manifold caller = first.WithContext(ctx);
+    const Manifold result = apply(caller, second);
+    ASSERT_EQ(result.Status(), Manifold::Error::NoError);
+    ctx.Cancel();
+    EXPECT_EQ(result.MinkowskiSum(empty).Status(), Manifold::Error::NoError);
+    EXPECT_EQ(caller.MinkowskiSum(empty).Status(), Manifold::Error::Cancelled);
+  }
+}
+
+TEST(Manifold, MinkowskiBothEmptyKeepsSourceMetadataAndPrecision) {
+  const Manifold a =
+      Manifold().SetProperties(2, nullptr).AsOriginal().WithPrecision(1e-4);
+  const Manifold b =
+      Manifold().SetProperties(4, nullptr).AsOriginal().WithPrecision(1e-8);
+  for (const auto& operands : {std::make_pair(a, b), std::make_pair(b, a)}) {
+    const Manifold& first = operands.first;
+    const Manifold& second = operands.second;
+    const MeshGL64 expected = first.GetMeshGL64();
+    for (const Manifold& result :
+         {first.MinkowskiSum(second), first.MinkowskiDifference(second)}) {
+      EXPECT_EQ(result.Status(), Manifold::Error::NoError);
+      EXPECT_TRUE(result.IsEmpty());
+      EXPECT_EQ(result.GetPrecision(), 1e-8);
+      EXPECT_EQ(result.OriginalID(), first.OriginalID());
+      EXPECT_TRUE(SameMeshPayload(result.GetMeshGL64(), expected));
+    }
+  }
+}
+
 TEST(Manifold, ErrorPropagationSplitByPlane) {
   MeshGL in = TetGL();
   in.vertProperties[2 * 3 + 1] = NAN;
@@ -1045,6 +1172,36 @@ TEST(Manifold, ErrorPropagationSimplify) {
 }
 
 #ifndef MANIFOLD_NO_IOSTREAM
+namespace {
+class OBJSyncBuffer : public std::stringbuf {
+ public:
+  int flushes = 0;
+  std::string flushed;
+
+ private:
+  int sync() override {
+    ++flushes;
+    flushed = str();
+    return std::stringbuf::sync();
+  }
+};
+}  // namespace
+
+TEST(Manifold, ObjFlushesCompletedMeshOnce) {
+  for (const Manifold& mesh : {Manifold(), Manifold::Cube().Refine(4)}) {
+    for (const bool member : {false, true}) {
+      OBJSyncBuffer buffer;
+      std::ostream output(&buffer);
+      ASSERT_TRUE(member ? mesh.WriteOBJ(output)
+                         : WriteOBJ(output, mesh.GetMeshGL64()));
+      EXPECT_EQ(buffer.flushes, 1);
+      EXPECT_EQ(buffer.flushed, buffer.str());
+      EXPECT_NE(buffer.flushed.find("# ======== end mesh =======\n"),
+                std::string::npos);
+    }
+  }
+}
+
 TEST(Manifold, ObjRoundTrip) {
   Manifold m = Manifold::Cube();
   std::stringstream ss;
@@ -1439,6 +1596,72 @@ TEST(Manifold, DecomposeManyUnequalComponents) {
   }
 }
 
+TEST(Manifold, DecomposePreservesAllRunMetadata) {
+  const Manifold outer = Manifold::Cube(vec3(1), true)
+                             .AsOriginal()
+                             .CalculateNormals()
+                             .Scale({4, 4, 4})
+                             .Translate({2, 3, 4});
+  const Manifold inner = Manifold::Cube(vec3(1), true)
+                             .AsOriginal()
+                             .CalculateNormals()
+                             .Scale({2, 2, 2})
+                             .Translate({2, 3, 4});
+  const Manifold separate =
+      WithPositionColors(Manifold::Cube(vec3(1), true).AsOriginal())
+          .Scale({1, 2, 3})
+          .Rotate(0, 0, 90)
+          .Translate({12, 3, 4});
+  for (const bool cavity : {false, true}) {
+    SCOPED_TRACE(cavity);
+    // Exercise both the initial component extraction and cavity regrouping.
+    const Manifold joined =
+        (cavity ? outer - inner : outer + inner.Translate({0, 10, 0})) +
+        separate;
+    const MeshGL64 input = joined.GetMeshGL64();
+    ASSERT_EQ(input.NumRun(), 3);
+    ASSERT_EQ(input.runTransform.size(), 36);
+    EXPECT_EQ(std::count_if(input.runFlags.begin(), input.runFlags.end(),
+                            [](uint8_t flags) { return flags & 2; }),
+              2);
+    EXPECT_EQ(std::count_if(input.runFlags.begin(), input.runFlags.end(),
+                            [](uint8_t flags) { return flags & 1; }),
+              cavity ? 1 : 0);
+
+    const auto components = joined.Decompose();
+    ASSERT_EQ(components.size(), cavity ? 2 : 3);
+    size_t triangles = 0;
+    double volume = 0;
+    for (const Manifold& component : components) {
+      ASSERT_EQ(component.Status(), Manifold::Error::NoError);
+      const MeshGL64 output = component.GetMeshGL64();
+      ASSERT_EQ(output.NumRun(), input.NumRun());
+      ASSERT_EQ(output.runTransform.size(), input.runTransform.size());
+      ASSERT_EQ(output.runFlags.size(), input.runFlags.size());
+      size_t emptyRuns = 0;
+      for (size_t run = 0; run < input.NumRun(); ++run) {
+        const auto found =
+            std::find(output.runOriginalID.begin(), output.runOriginalID.end(),
+                      input.runOriginalID[run]);
+        ASSERT_NE(found, output.runOriginalID.end());
+        const size_t index = found - output.runOriginalID.begin();
+        EXPECT_EQ(output.runFlags[index], input.runFlags[run]);
+        for (size_t j = 0; j < 12; ++j) {
+          EXPECT_EQ(output.runTransform[12 * index + j],
+                    input.runTransform[12 * run + j]);
+        }
+        emptyRuns += output.runIndex[index] == output.runIndex[index + 1];
+      }
+      // Runs without faces still carry their original's metadata.
+      EXPECT_GT(emptyRuns, 0);
+      triangles += component.NumTri();
+      volume += component.Volume();
+    }
+    EXPECT_EQ(triangles, joined.NumTri());
+    EXPECT_NEAR(volume, cavity ? 62.0 : 78.0, 1e-10);
+  }
+}
+
 /**
  * These tests check the various manifold constructors.
  */
@@ -1770,6 +1993,23 @@ TEST(Manifold, ExtrudeNegativeDivisions) {
   extrusion = Manifold::Extrude({{{0, 0}, {1, 0}, {1, 1}, {0, 1}}}, 1,
                                 std::numeric_limits<int>::max());
   EXPECT_EQ(extrusion.Status(), Manifold::Error::ResultTooLarge);
+}
+
+TEST(Manifold, ExtrudeTooManyHalfedges) {
+  const int maxInt = std::numeric_limits<int>::max();
+  // Few enough vertices, but too many halfedges.
+  const Polygons square = {{{0, 0}, {1, 0}, {1, 1}, {0, 1}}};
+  EXPECT_EQ(Manifold::Extrude(square, 1, 89478485).Status(),
+            Manifold::Error::ResultTooLarge);
+  // The fewest segments past the limit, for a cylinder and for both cones.
+  EXPECT_EQ(Manifold::Cylinder(1, 1, 1, {178956972}).Status(),
+            Manifold::Error::ResultTooLarge);
+  EXPECT_EQ(Manifold::Cylinder(1, 1, 0, {357913943}).Status(),
+            Manifold::Error::ResultTooLarge);
+  EXPECT_EQ(Manifold::Cylinder(1, 0, 1, {357913943}).Status(),
+            Manifold::Error::ResultTooLarge);
+  EXPECT_EQ(Manifold::Cylinder(1, 1, 1, {maxInt}).Status(),
+            Manifold::Error::ResultTooLarge);
 }
 
 TEST(Manifold, ExtrudeSquare) {
@@ -2178,6 +2418,74 @@ TEST(Manifold, Transform) {
   cube2 = cube2.Transform(transform);
 
   Identical(cube.GetMeshGL(), cube2.GetMeshGL());
+}
+
+TEST(Manifold, TransformReflectionExponentRange) {
+  const double delta = std::ldexp(1.0, -20);
+  const std::vector<mat3> matrices = {
+      mat3({-2, 0, 0}, {0, 3, 0}, {0, 0, 4}),
+      mat3({2, 0, 0}, {0, 3, 0}, {0, 0, 4}),
+      mat3({1, 4, 7}, {2, 5, 8}, {3, 6, 10}),
+      mat3({-1, -4, -7}, {2, 5, 8}, {3, 6, 10}),
+      mat3({1, 1, 0}, {1, 1 + delta, 0}, {0, 0, 1}),
+      mat3({-1, -1, 0}, {1, 1 + delta, 0}, {0, 0, 1}),
+      mat3({0, 0, 0}, {0, 1, 0}, {0, 0, 1}),
+      mat3({1, 2, 3}, {2, 4, 6}, {4, 5, 6})};
+  for (const Manifold& primitive :
+       {Manifold::Cube(vec3(2), true), Manifold::Sphere(1, {12})}) {
+    const Manifold source =
+        primitive.AsOriginal()
+            .WithPrecision(kMinRelativePrecision)
+            .CalculateNormals()
+            .SmoothByNormals()
+            .SetProperties(2, [](double* prop, vec3 p, const double*) {
+              prop[0] = p.x + 2 * p.y + 4 * p.z;
+              prop[1] = p.x * p.x + p.z;
+            });
+    const MeshGL64 original = source.GetMeshGL64();
+    ASSERT_FALSE(original.halfedgeTangent.empty());
+    for (size_t index = 0; index < matrices.size(); ++index) {
+      const mat3 matrix = matrices[index];
+      for (const int exponent : {-500, -360, -300, 0, 300, 360, 500}) {
+        const double scale = std::ldexp(1.0, exponent);
+        for (const bool compose : {false, true}) {
+          SCOPED_TRACE(::testing::Message()
+                       << "triangles " << source.NumTri() << ", matrix "
+                       << index << ", exponent " << exponent << ", compose "
+                       << compose);
+          Manifold staged = source.Transform(mat3x4(matrix * scale, vec3()));
+          Manifold control = source.Transform(mat3x4(matrix, vec3()));
+          if (compose) {
+            staged = Manifold::BatchBoolean(
+                {staged, source.Transform(
+                             mat3x4(matrix * scale, vec3(100 * scale, 0, 0)))},
+                OpType::Add);
+            control = Manifold::BatchBoolean(
+                {control, source.Transform(mat3x4(matrix, vec3(100, 0, 0)))},
+                OpType::Add);
+          }
+
+          // Force the extreme transform to run before restoring an ordinary
+          // size. Without this, lazy transform composition hides the error.
+          ASSERT_EQ(staged.Status(), Manifold::Error::NoError);
+          const Manifold restored = staged.Scale(vec3(1 / scale));
+          ASSERT_EQ(restored.Status(), Manifold::Error::NoError);
+          EXPECT_TRUE(
+              SameMeshPayload(restored.GetMeshGL64(), control.GetMeshGL64()));
+          EXPECT_EQ(restored.GetPrecision(), source.GetPrecision());
+          if (la::determinant(matrix) != 0.0) {
+            EXPECT_GT(restored.Volume(), 0);
+            const vec3 inside = matrix * vec3(0.123, 0.234, 0.345);
+            std::vector<vec3> points = {inside};
+            if (compose) points.push_back(inside + vec3(100, 0, 0));
+            EXPECT_EQ(restored.WindingNumber(points),
+                      std::vector<int>(points.size(), 1));
+          }
+          EXPECT_TRUE(SameMeshPayload(source.GetMeshGL64(), original));
+        }
+      }
+    }
+  }
 }
 
 TEST(Manifold, Slice) {

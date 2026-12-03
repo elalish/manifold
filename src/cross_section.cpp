@@ -46,7 +46,19 @@ bool AllFinite(const mat2x3& m) {
 }
 
 Polygons TransformPolygons(const Polygons& paths, const mat2x3& transform) {
-  const bool invert = la::determinant(mat2(transform)) < 0;
+  // Only the determinant's sign is needed. Compare its two products with a
+  // common exponent so tiny scales cannot underflow to zero and large shears
+  // cannot produce inf - inf. Each mantissa product stays in [-1, 1].
+  int ax, ay, bx, by;
+  const double ad =
+      std::frexp(transform[0].x, &ax) * std::frexp(transform[1].y, &by);
+  const double bc =
+      std::frexp(transform[0].y, &ay) * std::frexp(transform[1].x, &bx);
+  const int exponent = std::max(ax + by, ay + bx);
+  const bool invert = ad == 0.0 || bc == 0.0
+                          ? ad < bc
+                          : std::ldexp(ad, ax + by - exponent) <
+                                std::ldexp(bc, ay + bx - exponent);
   Polygons out;
   out.reserve(paths.size());
   for (const auto& path : paths) {
@@ -119,17 +131,31 @@ SimplePolygon HullImpl(SimplePolygon& points) {
 // min-heap over (deviation, index) with stamp-based lazy invalidation makes
 // each removal re-key only the two neighbors, so the pass is O(n log n).
 // Exactly-tied deviations remove the lowest original index first.
-SimplePolygon SimplifyRing(const SimplePolygon& ring, double tol) {
+SimplePolygon SimplifyRing(const SimplePolygon& ring, double tol,
+                           double scale) {
   const int n = static_cast<int>(ring.size());
   if (n <= 3) return ring;
-  const double tol2 = tol * tol;
+  // The squared cross product below has fourth-power units. Work in a safe
+  // exponent range for very small/large contours, scaling the tolerance by
+  // the same exact power of two. Keep ordinary-scale arithmetic unchanged so
+  // tied deviations retain their deterministic vertex-removal order.
+  int exponent;
+  std::frexp(scale, &exponent);
+  const int shift = exponent < -200 || exponent > 200 ? -exponent : 0;
+  const double scaledTol = std::ldexp(tol, shift);
+  const double tol2 = scaledTol * scaledTol;
 
   auto deviation2 = [&](int p, int i, int nx) {
     const vec2 P = ring[p];
     const vec2 N = ring[nx];
-    const vec2 pn = N - P;
+    vec2 pn = N - P;
+    vec2 delta = ring[i] - P;
+    if (shift != 0) {
+      pn = {std::ldexp(pn.x, shift), std::ldexp(pn.y, shift)};
+      delta = {std::ldexp(delta.x, shift), std::ldexp(delta.y, shift)};
+    }
     const double pnLen2 = la::dot(pn, pn);
-    const double cross = la::cross(ring[i] - P, pn);
+    const double cross = la::cross(delta, pn);
     return pnLen2 > 0.0 ? cross * cross / pnLen2 : 0.0;
   };
 
@@ -408,8 +434,7 @@ CrossSection CrossSection::Boolean(const CrossSection& second,
   // alive for this call, so bind by reference instead of deep-copying.
   const Polygons& a = GetPaths()->paths_;
   const Polygons& b = second.GetPaths()->paths_;
-  const double eps = InferEps(a, b);
-  return CrossSection(shared_paths(Boolean2D(a, b, op, eps)));
+  return CrossSection(shared_paths(Boolean2D(a, b, op)));
 }
 
 /**
@@ -425,8 +450,7 @@ CrossSection CrossSection::BatchBoolean(
     Polygons result = crossSections[0].GetPaths()->paths_;
     for (size_t i = 1; i < crossSections.size() && !result.empty(); ++i) {
       const auto& clip = crossSections[i].GetPaths()->paths_;
-      const double eps = InferEps(result, clip);
-      result = Boolean2D(result, clip, OpType::Intersect, eps);
+      result = Boolean2D(result, clip, OpType::Intersect);
     }
     return CrossSection(shared_paths(std::move(result)));
   }
@@ -437,8 +461,7 @@ CrossSection CrossSection::BatchBoolean(
     clips.insert(clips.end(), paths.begin(), paths.end());
   }
   const auto& subject = crossSections[0].GetPaths()->paths_;
-  const double eps = InferEps(subject, clips);
-  return CrossSection(shared_paths(Boolean2D(subject, clips, op, eps)));
+  return CrossSection(shared_paths(Boolean2D(subject, clips, op)));
 }
 
 /**
@@ -653,7 +676,8 @@ CrossSection CrossSection::Simplify(double tolerance) const {
     for (const vec2& v : ring) box.Union(v);
     const vec2 size = box.Size();
     if (std::fabs(area) > std::max(size.x, size.y) * tolerance) {
-      SimplePolygon simplified = SimplifyRing(ring, tolerance);
+      SimplePolygon simplified =
+          SimplifyRing(ring, tolerance, std::max(size.x, size.y));
       changed |= simplified.size() != ring.size();
       if (simplified.size() >= 3) out.push_back(std::move(simplified));
     } else {
