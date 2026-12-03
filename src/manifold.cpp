@@ -1164,6 +1164,11 @@ Manifold Manifold::MinkowskiSum(const Manifold& other) const {
   if (aImpl->status_ != Error::NoError) return PropagateStatus(aImpl->status_);
   auto bImpl = other.GetCsgLeafNode(ctx.get()).GetImpl();
   if (bImpl->status_ != Error::NoError) return PropagateStatus(bImpl->status_);
+  if (aImpl->IsEmpty() != bImpl->IsEmpty()) {
+    if (IsCancelled(ctx.get())) return PropagateStatus(Error::Cancelled);
+    return Manifold(
+        std::make_shared<CsgLeafNode>(aImpl->IsEmpty() ? bImpl : aImpl));
+  }
   return aImpl->Minkowski(*bImpl, false, ctx.get());
 }
 
@@ -1182,6 +1187,10 @@ Manifold Manifold::MinkowskiDifference(const Manifold& other) const {
   if (aImpl->status_ != Error::NoError) return PropagateStatus(aImpl->status_);
   auto bImpl = other.GetCsgLeafNode(ctx.get()).GetImpl();
   if (bImpl->status_ != Error::NoError) return PropagateStatus(bImpl->status_);
+  if (!aImpl->IsEmpty() && bImpl->IsEmpty()) {
+    if (IsCancelled(ctx.get())) return PropagateStatus(Error::Cancelled);
+    return Manifold(std::make_shared<CsgLeafNode>(aImpl));
+  }
   return aImpl->Minkowski(*bImpl, true, ctx.get());
 }
 
