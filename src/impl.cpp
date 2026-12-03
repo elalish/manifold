@@ -615,7 +615,7 @@ Manifold::Impl Manifold::Impl::Transform(const mat3x4& transform_) const {
                               result.properties_, NumPropVert(), numProp_);
   }
 
-  const bool invert = la::determinant(mat3(transform_)) < 0;
+  const bool invert = IsTransformReflection(transform_);
 
   if (halfedgeTangent_.size() > 0) {
     for_each_n(policy, countAt(0), halfedgeTangent_.size(),

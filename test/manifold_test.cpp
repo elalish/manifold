@@ -2420,6 +2420,74 @@ TEST(Manifold, Transform) {
   Identical(cube.GetMeshGL(), cube2.GetMeshGL());
 }
 
+TEST(Manifold, TransformReflectionExponentRange) {
+  const double delta = std::ldexp(1.0, -20);
+  const std::vector<mat3> matrices = {
+      mat3({-2, 0, 0}, {0, 3, 0}, {0, 0, 4}),
+      mat3({2, 0, 0}, {0, 3, 0}, {0, 0, 4}),
+      mat3({1, 4, 7}, {2, 5, 8}, {3, 6, 10}),
+      mat3({-1, -4, -7}, {2, 5, 8}, {3, 6, 10}),
+      mat3({1, 1, 0}, {1, 1 + delta, 0}, {0, 0, 1}),
+      mat3({-1, -1, 0}, {1, 1 + delta, 0}, {0, 0, 1}),
+      mat3({0, 0, 0}, {0, 1, 0}, {0, 0, 1}),
+      mat3({1, 2, 3}, {2, 4, 6}, {4, 5, 6})};
+  for (const Manifold& primitive :
+       {Manifold::Cube(vec3(2), true), Manifold::Sphere(1, {12})}) {
+    const Manifold source =
+        primitive.AsOriginal()
+            .WithPrecision(kMinRelativePrecision)
+            .CalculateNormals()
+            .SmoothByNormals()
+            .SetProperties(2, [](double* prop, vec3 p, const double*) {
+              prop[0] = p.x + 2 * p.y + 4 * p.z;
+              prop[1] = p.x * p.x + p.z;
+            });
+    const MeshGL64 original = source.GetMeshGL64();
+    ASSERT_FALSE(original.halfedgeTangent.empty());
+    for (size_t index = 0; index < matrices.size(); ++index) {
+      const mat3 matrix = matrices[index];
+      for (const int exponent : {-500, -360, -300, 0, 300, 360, 500}) {
+        const double scale = std::ldexp(1.0, exponent);
+        for (const bool compose : {false, true}) {
+          SCOPED_TRACE(::testing::Message()
+                       << "triangles " << source.NumTri() << ", matrix "
+                       << index << ", exponent " << exponent << ", compose "
+                       << compose);
+          Manifold staged = source.Transform(mat3x4(matrix * scale, vec3()));
+          Manifold control = source.Transform(mat3x4(matrix, vec3()));
+          if (compose) {
+            staged = Manifold::BatchBoolean(
+                {staged, source.Transform(
+                             mat3x4(matrix * scale, vec3(100 * scale, 0, 0)))},
+                OpType::Add);
+            control = Manifold::BatchBoolean(
+                {control, source.Transform(mat3x4(matrix, vec3(100, 0, 0)))},
+                OpType::Add);
+          }
+
+          // Force the extreme transform to run before restoring an ordinary
+          // size. Without this, lazy transform composition hides the error.
+          ASSERT_EQ(staged.Status(), Manifold::Error::NoError);
+          const Manifold restored = staged.Scale(vec3(1 / scale));
+          ASSERT_EQ(restored.Status(), Manifold::Error::NoError);
+          EXPECT_TRUE(
+              SameMeshPayload(restored.GetMeshGL64(), control.GetMeshGL64()));
+          EXPECT_EQ(restored.GetPrecision(), source.GetPrecision());
+          if (la::determinant(matrix) != 0.0) {
+            EXPECT_GT(restored.Volume(), 0);
+            const vec3 inside = matrix * vec3(0.123, 0.234, 0.345);
+            std::vector<vec3> points = {inside};
+            if (compose) points.push_back(inside + vec3(100, 0, 0));
+            EXPECT_EQ(restored.WindingNumber(points),
+                      std::vector<int>(points.size(), 1));
+          }
+          EXPECT_TRUE(SameMeshPayload(source.GetMeshGL64(), original));
+        }
+      }
+    }
+  }
+}
+
 TEST(Manifold, Slice) {
   Manifold cube = Manifold::Cube();
   CrossSection bottom = cube.Slice();

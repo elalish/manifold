@@ -28,6 +28,23 @@
 
 using namespace manifold;
 
+TEST(Utils, TransformReflectionUnscalableColumn) {
+  const double large = std::ldexp(1.0, 900);
+  const double smallEntry = std::ldexp(1.0, -1000);
+  for (const double sign : {-1.0, 1.0}) {
+    for (const int exponent : {-900, 900}) {
+      const double rest = std::ldexp(1.0, exponent);
+      const mat3x4 transform({sign * large, smallEntry, 0}, {0, rest, 0},
+                             {0, 0, rest}, vec3());
+      // Normalizing column 0 would discard its small entry. Retain the old
+      // decision in this region instead of treating the altered matrix as
+      // equivalent; this fallback is not an exact orientation predicate.
+      EXPECT_EQ(IsTransformReflection(transform),
+                la::determinant(mat3(transform)) < 0);
+    }
+  }
+}
+
 TEST(Utils, ColliderLeafCounts) {
   for (const int count : {0, 1, 2}) {
     SCOPED_TRACE(count);
