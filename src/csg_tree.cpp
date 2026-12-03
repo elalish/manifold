@@ -357,8 +357,7 @@ std::shared_ptr<CsgLeafNode> CsgLeafNode::Compose(
           // per-meshID so world-frame normals stay in sync. Covers mixed
           // input nodes (some meshIDs with hasNormals, some without).
           if (numProp >= 3 && node->transform_ != mat3x4(la::identity)) {
-            const mat3 normalTransform =
-                la::inverse(la::transpose(mat3(node->transform_)));
+            const mat3 normalTransform = NormalTransform(node->transform_);
             Manifold::Impl::EagerTransformPropNormals(
                 node->pImpl_->halfedge_, node->pImpl_->meshRelation_,
                 normalTransform, newProp, oldProp.size() / numProp, numPropOut,
@@ -383,8 +382,7 @@ std::shared_ptr<CsgLeafNode> CsgLeafNode::Compose(
               node->pImpl_->vertPos_.begin(), [&transform](vec3 position) {
                 return transform * vec4(position, 1.0);
               });
-          mat3 normalTransform =
-              la::inverse(la::transpose(mat3(node->transform_)));
+          mat3 normalTransform = NormalTransform(node->transform_);
           auto vertNormalBegin =
               TransformIterator(node->pImpl_->vertNormal_.begin(),
                                 TransformNormals({normalTransform}));
