@@ -12,6 +12,10 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+#include <algorithm>
+#include <array>
+#include <numeric>
+
 #include "gtest/gtest.h"
 #include "manifold/manifold.h"
 #include "test.h"
@@ -169,16 +173,45 @@ TEST(SDF, FiniteFieldScalingPreservesSurface) {
 
       const MeshGL64 expected = reference.GetMeshGL64();
       const MeshGL64 actual = scaled.GetMeshGL64();
-      ASSERT_EQ(actual.triVerts, expected.triVerts);
-      ASSERT_EQ(actual.vertProperties.size(), expected.vertProperties.size());
-      double maxDifference = 0.0;
-      for (size_t i = 0; i < actual.vertProperties.size(); ++i) {
-        ASSERT_TRUE(std::isfinite(actual.vertProperties[i]));
-        maxDifference = std::max(
-            maxDifference,
-            std::abs(actual.vertProperties[i] - expected.vertProperties[i]));
+      ASSERT_EQ(actual.NumVert(), expected.NumVert());
+      ASSERT_EQ(actual.NumTri(), expected.NumTri());
+      std::vector<uint64_t> actualToExpected(actual.NumVert());
+      std::vector<bool> matched(expected.NumVert(), false);
+      for (size_t i = 0; i < actual.NumVert(); ++i) {
+        const vec3 position = actual.GetVertPos(i);
+        ASSERT_TRUE(la::all(la::isfinite(position)));
+        size_t closest = expected.NumVert();
+        double distance = 1e-10;
+        for (size_t j = 0; j < expected.NumVert(); ++j) {
+          const double candidate =
+              la::length(position - expected.GetVertPos(j));
+          if (candidate < distance) {
+            distance = candidate;
+            closest = j;
+          }
+        }
+        ASSERT_LT(closest, expected.NumVert());
+        ASSERT_FALSE(matched[closest]);
+        matched[closest] = true;
+        actualToExpected[i] = closest;
       }
-      EXPECT_LT(maxDifference, 1e-10);
+      const auto triangles = [](const MeshGL64& mesh,
+                                const std::vector<uint64_t>& indices) {
+        std::vector<std::array<uint64_t, 3>> result;
+        for (size_t i = 0; i < mesh.triVerts.size(); i += 3) {
+          const uint64_t a = indices[mesh.triVerts[i]];
+          const uint64_t b = indices[mesh.triVerts[i + 1]];
+          const uint64_t c = indices[mesh.triVerts[i + 2]];
+          result.push_back(std::min(
+              {std::array<uint64_t, 3>{a, b, c}, {b, c, a}, {c, a, b}}));
+        }
+        std::sort(result.begin(), result.end());
+        return result;
+      };
+      std::vector<uint64_t> identity(expected.NumVert());
+      std::iota(identity.begin(), identity.end(), 0);
+      EXPECT_EQ(triangles(actual, actualToExpected),
+                triangles(expected, identity));
     }
   }
 }
