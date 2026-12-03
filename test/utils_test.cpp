@@ -12,6 +12,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+#include "../src/utils.h"
+
 #include <atomic>
 #include <cmath>
 #include <cstdint>
@@ -347,6 +349,26 @@ TEST(Utils, CosdQuadrantBoundaries) {
                              std::numeric_limits<double>::quiet_NaN()}) {
     EXPECT_TRUE(std::isnan(cosd(angle)));
   }
+}
+
+TEST(Utils, CCWZeroTolerance) {
+  for (double scale : {1e-100, 1e-6, 1.0, 1e6, 1e100}) {
+    SCOPED_TRACE(scale);
+    for (double zero : {0.0, -0.0}) {
+      EXPECT_EQ(CCW({zero, zero}, {scale, zero}, {zero, scale}, zero), 1);
+      EXPECT_EQ(CCW({zero, zero}, {zero, scale}, {scale, zero}, zero), -1);
+      EXPECT_EQ(CCW({zero, zero}, {scale, scale}, {2 * scale, 2 * scale}, zero),
+                0);
+      EXPECT_EQ(CCW({zero, zero}, {zero, zero}, {scale, scale}, zero), 0);
+    }
+  }
+  // The points are finite and exactly collinear even though their squared
+  // edge lengths overflow.
+  EXPECT_EQ(CCW({0, 0}, {1e200, 0}, {2e200, 0}, 0), 0);
+  // A positive tolerance must still classify shallow turns as collinear.
+  EXPECT_EQ(CCW({0, 0}, {1, 0}, {1, 1e-4}, 1e-3), 0);
+  EXPECT_EQ(CCW({0, 0}, {1, 0}, {1, 1e-4}, 1e-5), 1);
+  EXPECT_EQ(CCW({0, 0}, {1, 1e-4}, {1, 0}, 1e-5), -1);
 }
 
 TEST(Utils, BarycentricAllWeightsSnappedToZero) {
