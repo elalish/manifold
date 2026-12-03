@@ -2197,3 +2197,74 @@ TEST(CrossSectionComplex, DifferenceManyContoursFewCrossings) {
     }
   }
 }
+
+namespace {
+
+constexpr int kLocalClipSide = 28;
+
+// An accumulated section and clips that each reach a small part of it: 28x28
+// annuli (1,568 contours, 50,176 vertices) and 16 small circles that each cut
+// one annulus. With `bars`, the clips also include four thin diagonal bars.
+// The bars pass between the annuli without touching them, but they cross the
+// corners of the bounding boxes of the annuli along their path.
+std::vector<CrossSection> LocalClipOperands(bool bars) {
+  constexpr int side = kLocalClipSide;
+  constexpr int segments = 32;
+  Polygons annuli;
+  for (int y = 0; y < side; ++y) {
+    for (int x = 0; x < side; ++x) {
+      const vec2 center(3 * x, 3 * y);
+      SimplePolygon outer, inner;
+      for (int i = 0; i < segments; ++i) {
+        const double degrees = 360.0 * i / segments;
+        const vec2 dir(cosd(degrees), sind(degrees));
+        outer.push_back(center + dir);
+        inner.push_back(center + 0.5 * vec2(dir.x, -dir.y));
+      }
+      annuli.push_back(std::move(outer));
+      annuli.push_back(std::move(inner));
+    }
+  }
+  std::vector<CrossSection> operands = {CrossSection(annuli)};
+  for (int k = 0; k < 16; ++k) {
+    const vec2 center(3 * ((5 * k) % side) + 0.8, 3 * ((11 * k + 3) % side));
+    operands.push_back(CrossSection::Circle(0.4, {16}).Translate(center));
+  }
+  if (!bars) return operands;
+  // The lines y = x + 1.5 + 6m pass at least 1.5 / sqrt(2) from every center.
+  const double x0 = -2, x1 = 3 * side + 1;
+  for (int m = -2; m < 2; ++m) {
+    const double c = 1.5 + 6 * m;
+    operands.push_back(CrossSection(SimplePolygon{{x0, x0 + c - 0.03},
+                                                  {x1, x1 + c - 0.03},
+                                                  {x1, x1 + c + 0.03},
+                                                  {x0, x0 + c + 0.03}}));
+  }
+  return operands;
+}
+
+void BatchSubtractLocalClips(bool bars) {
+  const std::vector<CrossSection> operands = LocalClipOperands(bars);
+  ASSERT_EQ(operands[0].NumContour(), 2 * kLocalClipSide * kLocalClipSide);
+  for (int i = 0; i < 8; ++i) {
+    const CrossSection result =
+        CrossSection::BatchBoolean(operands, OpType::Subtract);
+    // Subtracting each circle cuts an annulus open, joining its outline and
+    // hole into one contour, and the bars remove nothing.
+    ASSERT_EQ(result.NumContour(), 2 * kLocalClipSide * kLocalClipSide - 16);
+    ASSERT_EQ(result.NumVert(), 50208);
+    if (i == 0) {
+      EXPECT_NEAR(result.Area(), 1829.7672076964557, 1e-6);
+    }
+  }
+}
+
+}  // namespace
+
+TEST(CrossSectionComplex, BatchSubtractLocalClips) {
+  BatchSubtractLocalClips(false);
+}
+
+TEST(CrossSectionComplex, BatchSubtractLocalClipsAndBars) {
+  BatchSubtractLocalClips(true);
+}

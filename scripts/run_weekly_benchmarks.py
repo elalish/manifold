@@ -43,6 +43,8 @@ DEFAULT_GTEST_FILTER = ":".join(
         "CrossSectionComplex.DecomposeContainmentManyHoledParts",
         "CrossSectionComplex.DecomposeContainmentPerforatedPlate",
         "CrossSectionComplex.DecomposeContainmentConcentricRings",
+        "CrossSectionComplex.BatchSubtractLocalClips",
+        "CrossSectionComplex.BatchSubtractLocalClipsAndBars",
         "Polygon.Sponge4",
         "Polygon.Zebra1",
         "Polygon.Zebra3",
