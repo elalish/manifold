@@ -145,16 +145,9 @@ SimplePolygon SimplifyRing(const SimplePolygon& ring, double tol,
   const double scaledTol = std::ldexp(tol, shift);
   const double tol2 = scaledTol * scaledTol;
 
-  std::vector<int> prev(n), next(n), stamp(n, 0);
-  std::vector<char> alive(n, 1);
-  for (int i = 0; i < n; ++i) {
-    prev[i] = (i + n - 1) % n;
-    next[i] = (i + 1) % n;
-  }
-
-  auto deviation2 = [&](int i) {
-    const vec2 P = ring[prev[i]];
-    const vec2 N = ring[next[i]];
+  auto deviation2 = [&](int p, int i, int nx) {
+    const vec2 P = ring[p];
+    const vec2 N = ring[nx];
     vec2 pn = N - P;
     vec2 delta = ring[i] - P;
     if (shift != 0) {
@@ -166,6 +159,24 @@ SimplePolygon SimplifyRing(const SimplePolygon& ring, double tol,
     return pnLen2 > 0.0 ? cross * cross / pnLen2 : 0.0;
   };
 
+  // Without an initial removal, no neighbors can change. Avoid constructing
+  // the linked indices and heap when the requested tolerance keeps the ring.
+  bool needsRemoval = false;
+  for (int i = 0; i < n; ++i) {
+    if (!(deviation2((i + n - 1) % n, i, (i + 1) % n) >= tol2)) {
+      needsRemoval = true;
+      break;
+    }
+  }
+  if (!needsRemoval) return ring;
+
+  std::vector<int> prev(n), next(n), stamp(n, 0);
+  std::vector<char> alive(n, 1);
+  for (int i = 0; i < n; ++i) {
+    prev[i] = (i + n - 1) % n;
+    next[i] = (i + 1) % n;
+  }
+
   struct Entry {
     double d2;
     int stamp;
@@ -176,7 +187,8 @@ SimplePolygon SimplifyRing(const SimplePolygon& ring, double tol,
   };
   std::vector<Entry> entries;
   entries.reserve(n);
-  for (int i = 0; i < n; ++i) entries.push_back({deviation2(i), 0, i});
+  for (int i = 0; i < n; ++i)
+    entries.push_back({deviation2(prev[i], i, next[i]), 0, i});
   // Heapify the initial entries in linear time; later removals still update
   // only the two neighboring vertices.
   std::priority_queue<Entry, std::vector<Entry>, decltype(worse)> heap(
@@ -198,7 +210,7 @@ SimplePolygon SimplifyRing(const SimplePolygon& ring, double tol,
     prev[nx] = p;
     for (const int j : {p, nx}) {
       ++stamp[j];
-      heap.push({deviation2(j), stamp[j], j});
+      heap.push({deviation2(prev[j], j, next[j]), stamp[j], j});
     }
   }
 
