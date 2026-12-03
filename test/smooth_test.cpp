@@ -804,3 +804,162 @@ TEST(Smooth, RefineLongEdges) {
   EXPECT_EQ(refined.Genus(), 0);
   EXPECT_GT(refined.NumTri(), 1112208);
 }
+
+namespace {
+
+Manifold WithSourceCoordinates(const Manifold& source, double tag) {
+  return source.SetProperties(
+      4, [tag](double* properties, vec3 position, const double*) {
+        for (int i = 0; i < 3; ++i) properties[i] = position[i];
+        properties[3] = tag;
+      });
+}
+
+Manifold RefineJoinInput(const Manifold& source, int method) {
+  if (method == 0) return source.Refine(3);
+  if (method == 1) return source.RefineToLength(0.6);
+  return source.RefineToTolerance(0.01);
+}
+
+// Match by the interpolated source coordinates, since joining can reorder
+// vertices. Check every property vertex exactly once, including property seams.
+void ExpectJoinedComponent(const MeshGL64& joined, const MeshGL64& separate,
+                           double tag, double positionTolerance) {
+  ASSERT_EQ(joined.numProp, 7u);
+  ASSERT_EQ(separate.numProp, joined.numProp);
+  std::vector<bool> matched(separate.NumVert(), false);
+  size_t count = 0;
+  double maxPositionError = 0;
+  for (size_t v = 0; v < joined.NumVert(); ++v) {
+    const double* actual = &joined.vertProperties[v * joined.numProp];
+    if (std::abs(actual[6] - tag) > 1e-12) continue;
+    for (int p = 0; p < 7; ++p) ASSERT_TRUE(std::isfinite(actual[p]));
+    ++count;
+    size_t match = separate.NumVert();
+    double positionError = std::numeric_limits<double>::infinity();
+    for (size_t w = 0; w < separate.NumVert(); ++w) {
+      if (matched[w]) continue;
+      const double* expected = &separate.vertProperties[w * separate.numProp];
+      double propertyError = 0;
+      double error = 0;
+      for (int p = 0; p < 3; ++p)
+        error = std::max(error, std::abs(actual[p] - expected[p]));
+      for (int p = 3; p < 7; ++p)
+        propertyError =
+            std::max(propertyError, std::abs(actual[p] - expected[p]));
+      if (propertyError <= 1e-12 && error < positionError) {
+        match = w;
+        positionError = error;
+      }
+    }
+    ASSERT_LT(match, separate.NumVert());
+    matched[match] = true;
+    maxPositionError = std::max(maxPositionError, positionError);
+  }
+  EXPECT_EQ(count, separate.NumVert());
+  EXPECT_LE(maxPositionError, positionTolerance);
+}
+
+void ExpectJoinedTangents(const MeshGL64& joined, const MeshGL64& source,
+                          double tag) {
+  size_t count = 0;
+  for (size_t edge = 0; edge < joined.triVerts.size(); ++edge) {
+    const auto start = joined.triVerts[edge];
+    const auto end = joined.triVerts[edge / 3 * 3 + (edge + 1) % 3];
+    if (joined.vertProperties[7 * start + 6] != tag) continue;
+    ++count;
+    size_t match = source.triVerts.size();
+    for (size_t other = 0; other < source.triVerts.size(); ++other) {
+      const auto otherStart = source.triVerts[other];
+      const auto otherEnd = source.triVerts[other / 3 * 3 + (other + 1) % 3];
+      bool same = true;
+      for (int p = 3; p < 7; ++p)
+        same &= joined.vertProperties[7 * start + p] ==
+                    source.vertProperties[7 * otherStart + p] &&
+                joined.vertProperties[7 * end + p] ==
+                    source.vertProperties[7 * otherEnd + p];
+      if (same) {
+        match = other;
+        break;
+      }
+    }
+    ASSERT_LT(match, source.triVerts.size());
+    for (int p = 0; p < 4; ++p)
+      EXPECT_EQ(joined.halfedgeTangent[4 * edge + p],
+                source.halfedgeTangent[4 * match + p]);
+  }
+  EXPECT_EQ(count, source.triVerts.size());
+}
+
+}  // namespace
+
+TEST(Smooth, ComposeMixedRefinement) {
+  const Manifold smoothSource =
+      WithSourceCoordinates(Manifold::Cube({1, 2, 3}).SmoothByNormals(), 2);
+  MeshGL64 zeroMesh = Manifold::Cube({1, 2, 3}).GetMeshGL64();
+  zeroMesh.halfedgeTangent.resize(4 * zeroMesh.triVerts.size(), 0);
+  const Manifold zeroSource = WithSourceCoordinates(Manifold(zeroMesh), 3);
+  const mat3x4 shear({1, 0, 0}, {0.3, 1, 0}, {0.1, -0.2, 1}, {0, 0, 0});
+
+  for (const Manifold& shape :
+       {Manifold::Cube({1, 2, 3}), Manifold::Tetrahedron()}) {
+    SCOPED_TRACE(shape.NumTri());
+    const Manifold source = WithSourceCoordinates(shape, 1);
+    for (int transform = 0; transform < 3; ++transform) {
+      SCOPED_TRACE(transform);
+      const auto transformed = [&](const Manifold& input) {
+        if (transform == 1)
+          return input.Scale({-1, 2, 0.5}).Rotate(17, 31, -11);
+        if (transform == 2) return input.Transform(shear);
+        return input;
+      };
+      for (const bool evaluate : {false, true}) {
+        SCOPED_TRACE(evaluate);
+        for (const bool reverse : {false, true}) {
+          SCOPED_TRACE(reverse);
+          const Manifold flat = transformed(source);
+          const Manifold smooth =
+              transformed(smoothSource).Translate({12, 0, 0});
+          const Manifold explicitZero =
+              transformed(zeroSource).Translate({-12, 0, 0});
+          if (evaluate) {
+            ASSERT_EQ(flat.Status(), Manifold::Error::NoError);
+            ASSERT_EQ(smooth.Status(), Manifold::Error::NoError);
+            ASSERT_EQ(explicitZero.Status(), Manifold::Error::NoError);
+          }
+          const Manifold joined = Manifold::BatchBoolean(
+              reverse ? std::vector<Manifold>{explicitZero, smooth, flat,
+                                              Manifold()}
+                      : std::vector<Manifold>{flat, smooth, explicitZero,
+                                              Manifold()},
+              OpType::Add);
+          ASSERT_EQ(joined.Status(), Manifold::Error::NoError);
+          const auto joinedMesh = joined.GetMeshGL64();
+          ExpectJoinedTangents(joinedMesh, smooth.GetMeshGL64(), 2);
+          ExpectJoinedTangents(joinedMesh, explicitZero.GetMeshGL64(), 3);
+          for (int method = 0; method < 3; ++method) {
+            SCOPED_TRACE(method);
+            const Manifold actual = RefineJoinInput(joined, method);
+            const Manifold flatExpected = RefineJoinInput(flat, method);
+            const Manifold smoothExpected = RefineJoinInput(smooth, method);
+            const Manifold zeroExpected = RefineJoinInput(explicitZero, method);
+            ASSERT_EQ(actual.Status(), Manifold::Error::NoError);
+            ASSERT_EQ(flatExpected.Status(), Manifold::Error::NoError);
+            ASSERT_EQ(smoothExpected.Status(), Manifold::Error::NoError);
+            ASSERT_EQ(zeroExpected.Status(), Manifold::Error::NoError);
+            EXPECT_EQ(actual.NumTri(), flatExpected.NumTri() +
+                                           smoothExpected.NumTri() +
+                                           zeroExpected.NumTri());
+            const MeshGL64 mesh = actual.GetMeshGL64();
+            // A straight Bezier patch retains the existing interpolation
+            // roundoff; the authored patches follow the same path as before.
+            ExpectJoinedComponent(mesh, flatExpected.GetMeshGL64(), 1, 1e-8);
+            ExpectJoinedComponent(mesh, smoothExpected.GetMeshGL64(), 2, 1e-12);
+            ExpectJoinedComponent(mesh, zeroExpected.GetMeshGL64(), 3, 1e-12);
+          }
+        }
+      }
+    }
+    EXPECT_TRUE(source.GetMeshGL64().halfedgeTangent.empty());
+  }
+}
