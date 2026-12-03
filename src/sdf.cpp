@@ -149,6 +149,13 @@ double BoundedSDF(ivec4 gridIndex, vec3 origin, vec3 spacing, ivec3 gridSize,
   return boundDist == 0 ? std::min(d, 0.0) : d;
 }
 
+double CrossingFraction(double d0, double d1) {
+  const double delta = d0 - d1;
+  if (std::isfinite(delta)) return d0 / delta;
+  // Halving the finite endpoints keeps their difference representable.
+  return (d0 / 2) / (d0 / 2 - d1 / 2);
+}
+
 // Simplified ITP root finding algorithm - same worst-case performance as
 // bisection, better average performance.
 inline vec3 FindSurface(vec3 pos0, double d0, vec3 pos1, double d1, double tol,
@@ -166,7 +173,7 @@ inline vec3 FindSurface(vec3 pos0, double d0, vec3 pos1, double d1, double tol,
   double frac = 1;
   double biFrac = 1;
   while (frac > check) {
-    const double t = la::lerp(d0 / (d0 - d1), 0.5, k);
+    const double t = la::lerp(CrossingFraction(d0, d1), 0.5, k);
     const double r = biFrac / frac - 0.5;
     const double x = la::abs(t - 0.5) < r ? t : 0.5 - r * (t < 0.5 ? 1 : -1);
 
@@ -185,7 +192,7 @@ inline vec3 FindSurface(vec3 pos0, double d0, vec3 pos1, double d1, double tol,
     biFrac /= 2;
   }
 
-  return la::lerp(pos0, pos1, d0 / (d0 - d1));
+  return la::lerp(pos0, pos1, CrossingFraction(d0, d1));
 }
 
 /**

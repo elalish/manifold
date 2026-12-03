@@ -149,6 +149,40 @@ TEST(SDF, DegenerateBoundsSampleFiniteCoordinates) {
   }
 }
 
+TEST(SDF, FiniteFieldScalingPreservesSurface) {
+  const Box bounds(vec3(-1.0), vec3(1.0));
+  for (const double tolerance : {-1.0, 1e-3}) {
+    for (const double sign : {-1.0, 1.0}) {
+      SCOPED_TRACE(::testing::Message()
+                   << "tolerance=" << tolerance << ", sign=" << sign);
+      const auto field = [sign](vec3 p) {
+        return sign * std::tanh(20.0 * (0.3 - p.x));
+      };
+      const Manifold reference =
+          Manifold::LevelSet(field, bounds, 0.5, 0.0, tolerance, false);
+      const Manifold scaled =
+          Manifold::LevelSet([field](vec3 p) { return 1e308 * field(p); },
+                             bounds, 0.5, 0.0, tolerance, false);
+      ASSERT_EQ(reference.Status(), Manifold::Error::NoError);
+      ASSERT_EQ(scaled.Status(), Manifold::Error::NoError);
+      EXPECT_NEAR(scaled.Volume(), reference.Volume(), 1e-10);
+
+      const MeshGL64 expected = reference.GetMeshGL64();
+      const MeshGL64 actual = scaled.GetMeshGL64();
+      ASSERT_EQ(actual.triVerts, expected.triVerts);
+      ASSERT_EQ(actual.vertProperties.size(), expected.vertProperties.size());
+      double maxDifference = 0.0;
+      for (size_t i = 0; i < actual.vertProperties.size(); ++i) {
+        ASSERT_TRUE(std::isfinite(actual.vertProperties[i]));
+        maxDifference = std::max(
+            maxDifference,
+            std::abs(actual.vertProperties[i] - expected.vertProperties[i]));
+      }
+      EXPECT_LT(maxDifference, 1e-10);
+    }
+  }
+}
+
 TEST(SDF, SphereShell) {
   Manifold sphere = Manifold::LevelSet(
       [](vec3 pos) {
