@@ -131,10 +131,19 @@ SimplePolygon HullImpl(SimplePolygon& points) {
 // min-heap over (deviation, index) with stamp-based lazy invalidation makes
 // each removal re-key only the two neighbors, so the pass is O(n log n).
 // Exactly-tied deviations remove the lowest original index first.
-SimplePolygon SimplifyRing(const SimplePolygon& ring, double tol) {
+SimplePolygon SimplifyRing(const SimplePolygon& ring, double tol,
+                           double scale) {
   const int n = static_cast<int>(ring.size());
   if (n <= 3) return ring;
-  const double tol2 = tol * tol;
+  // The squared cross product below has fourth-power units. Work in a safe
+  // exponent range for very small/large contours, scaling the tolerance by
+  // the same exact power of two. Keep ordinary-scale arithmetic unchanged so
+  // tied deviations retain their deterministic vertex-removal order.
+  int exponent;
+  std::frexp(scale, &exponent);
+  const int shift = exponent < -200 || exponent > 200 ? -exponent : 0;
+  const double scaledTol = std::ldexp(tol, shift);
+  const double tol2 = scaledTol * scaledTol;
 
   std::vector<int> prev(n), next(n), stamp(n, 0);
   std::vector<char> alive(n, 1);
@@ -146,9 +155,14 @@ SimplePolygon SimplifyRing(const SimplePolygon& ring, double tol) {
   auto deviation2 = [&](int i) {
     const vec2 P = ring[prev[i]];
     const vec2 N = ring[next[i]];
-    const vec2 pn = N - P;
+    vec2 pn = N - P;
+    vec2 delta = ring[i] - P;
+    if (shift != 0) {
+      pn = {std::ldexp(pn.x, shift), std::ldexp(pn.y, shift)};
+      delta = {std::ldexp(delta.x, shift), std::ldexp(delta.y, shift)};
+    }
     const double pnLen2 = la::dot(pn, pn);
-    const double cross = la::cross(ring[i] - P, pn);
+    const double cross = la::cross(delta, pn);
     return pnLen2 > 0.0 ? cross * cross / pnLen2 : 0.0;
   };
 
@@ -650,7 +664,8 @@ CrossSection CrossSection::Simplify(double tolerance) const {
     for (const vec2& v : ring) box.Union(v);
     const vec2 size = box.Size();
     if (std::fabs(area) > std::max(size.x, size.y) * tolerance) {
-      SimplePolygon simplified = SimplifyRing(ring, tolerance);
+      SimplePolygon simplified =
+          SimplifyRing(ring, tolerance, std::max(size.x, size.y));
       changed |= simplified.size() != ring.size();
       if (simplified.size() >= 3) out.push_back(std::move(simplified));
     } else {

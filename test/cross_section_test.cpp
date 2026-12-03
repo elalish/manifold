@@ -2909,6 +2909,25 @@ TEST(CrossSection, SimplifyReducesCurveWithoutCollapsing) {
   EXPECT_GT(simplified.Area(), 0.9 * area0);
 }
 
+TEST(CrossSection, SimplifyDeviationsAcrossScales) {
+  const CrossSection circle = CrossSection::Circle(1.0, {256});
+  const CrossSection annulus = circle - CrossSection::Circle(0.5, {128});
+  for (const double scale : {1.0, 1e-150, 1e-90, 1e90, 1e150}) {
+    SCOPED_TRACE(scale);
+    for (const CrossSection& shape : {circle, annulus}) {
+      const CrossSection input = shape.Scale(vec2(scale));
+      const Polygons before = input.ToPolygons();
+      const CrossSection simplified = input.Simplify(0.001 * scale);
+      EXPECT_EQ(simplified.NumContour(), shape.NumContour());
+      EXPECT_GT(simplified.NumVert(), 40u);
+      EXPECT_LT(simplified.NumVert(), shape.NumVert());
+      const CrossSection normalized = simplified.Scale(vec2(1 / scale));
+      EXPECT_NEAR(normalized.Area(), shape.Area(), 0.01);
+      EXPECT_EQ(input.ToPolygons(), before);
+    }
+  }
+}
+
 TEST(CrossSection, SimplifyEqualDeviationsKeepDeterministicCorners) {
   // Every initial vertex is sqrt(0.4) from the line through its neighbors.
   // Removing tied vertices in their original order leaves these four corners,
