@@ -1469,6 +1469,72 @@ TEST(Manifold, DecomposeManyUnequalComponents) {
   }
 }
 
+TEST(Manifold, DecomposePreservesAllRunMetadata) {
+  const Manifold outer = Manifold::Cube(vec3(1), true)
+                             .AsOriginal()
+                             .CalculateNormals()
+                             .Scale({4, 4, 4})
+                             .Translate({2, 3, 4});
+  const Manifold inner = Manifold::Cube(vec3(1), true)
+                             .AsOriginal()
+                             .CalculateNormals()
+                             .Scale({2, 2, 2})
+                             .Translate({2, 3, 4});
+  const Manifold separate =
+      WithPositionColors(Manifold::Cube(vec3(1), true).AsOriginal())
+          .Scale({1, 2, 3})
+          .Rotate(0, 0, 90)
+          .Translate({12, 3, 4});
+  for (const bool cavity : {false, true}) {
+    SCOPED_TRACE(cavity);
+    // Exercise both the initial component extraction and cavity regrouping.
+    const Manifold joined =
+        (cavity ? outer - inner : outer + inner.Translate({0, 10, 0})) +
+        separate;
+    const MeshGL64 input = joined.GetMeshGL64();
+    ASSERT_EQ(input.NumRun(), 3);
+    ASSERT_EQ(input.runTransform.size(), 36);
+    EXPECT_EQ(std::count_if(input.runFlags.begin(), input.runFlags.end(),
+                            [](uint8_t flags) { return flags & 2; }),
+              2);
+    EXPECT_EQ(std::count_if(input.runFlags.begin(), input.runFlags.end(),
+                            [](uint8_t flags) { return flags & 1; }),
+              cavity ? 1 : 0);
+
+    const auto components = joined.Decompose();
+    ASSERT_EQ(components.size(), cavity ? 2 : 3);
+    size_t triangles = 0;
+    double volume = 0;
+    for (const Manifold& component : components) {
+      ASSERT_EQ(component.Status(), Manifold::Error::NoError);
+      const MeshGL64 output = component.GetMeshGL64();
+      ASSERT_EQ(output.NumRun(), input.NumRun());
+      ASSERT_EQ(output.runTransform.size(), input.runTransform.size());
+      ASSERT_EQ(output.runFlags.size(), input.runFlags.size());
+      size_t emptyRuns = 0;
+      for (size_t run = 0; run < input.NumRun(); ++run) {
+        const auto found =
+            std::find(output.runOriginalID.begin(), output.runOriginalID.end(),
+                      input.runOriginalID[run]);
+        ASSERT_NE(found, output.runOriginalID.end());
+        const size_t index = found - output.runOriginalID.begin();
+        EXPECT_EQ(output.runFlags[index], input.runFlags[run]);
+        for (size_t j = 0; j < 12; ++j) {
+          EXPECT_EQ(output.runTransform[12 * index + j],
+                    input.runTransform[12 * run + j]);
+        }
+        emptyRuns += output.runIndex[index] == output.runIndex[index + 1];
+      }
+      // Runs without faces still carry their original's metadata.
+      EXPECT_GT(emptyRuns, 0);
+      triangles += component.NumTri();
+      volume += component.Volume();
+    }
+    EXPECT_EQ(triangles, joined.NumTri());
+    EXPECT_NEAR(volume, cavity ? 62.0 : 78.0, 1e-10);
+  }
+}
+
 /**
  * These tests check the various manifold constructors.
  */
