@@ -1269,6 +1269,17 @@ TEST(Manifold, ObjReportFlushErrors) {
   }
 }
 
+TEST(Manifold, ObjRejectMissingPositions) {
+  // Fewer than three properties leave no position to write.
+  for (const uint64_t numProp : {0, 1, 2}) {
+    MeshGL64 mesh = Manifold::Cube().GetMeshGL64();
+    mesh.numProp = numProp;
+    std::stringstream stream;
+    EXPECT_FALSE(WriteOBJ(stream, mesh)) << numProp;
+    EXPECT_TRUE(stream.str().empty()) << numProp;
+  }
+}
+
 // A unit tetrahedron, missing its last face line.
 constexpr char kTetOBJ[] =
     "v 0 0 0\nv 1 0 0\nv 0 1 0\nv 0 0 1\nf 1 3 2\nf 1 2 4\nf 1 4 3\n";

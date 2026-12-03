@@ -863,10 +863,11 @@ Manifold Manifold::ReadOBJ(std::istream& stream) {
 
 /**
  * Export the mesh to a Wavefront OBJ file in a way that preserves the full
- * 64-bit precision of the vertex positions.
+ * 64-bit precision of the vertex positions. Returns false without writing if
+ * the mesh has fewer than three properties per vertex.
  */
 bool WriteOBJ(std::ostream& stream, const MeshGL64& mesh) {
-  if (!stream.good()) return false;
+  if (!stream.good() || mesh.numProp < 3) return false;
   WriteOBJWithEpsilon(stream, mesh, {});
   return stream.good();
 }
