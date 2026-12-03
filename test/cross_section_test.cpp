@@ -3712,6 +3712,155 @@ TEST(CrossSection, IntersectionBoundsRetainOverlaps) {
   EXPECT_EQ((inSolid ^ ring).Area(), 1);
 }
 
+// A 3x3 grid of unit squares, each with a centered 0.5 x 0.5 hole, and clips
+// that each come near at most one cell. `corner` covers a quarter of the hole
+// of the cell at the origin, `cover` contains the center cell, and the hole of
+// `frame` contains the cell at (4, 0).
+TEST(CrossSection, BooleanLocalClips) {
+  Polygons cells;
+  for (int y = 0; y < 3; ++y) {
+    for (int x = 0; x < 3; ++x) {
+      const vec2 o(2.0 * x, 2.0 * y);
+      cells.push_back({o, o + vec2(1, 0), o + vec2(1, 1), o + vec2(0, 1)});
+      cells.push_back({o + vec2(0.25, 0.25), o + vec2(0.25, 0.75),
+                       o + vec2(0.75, 0.75), o + vec2(0.75, 0.25)});
+    }
+  }
+  const CrossSection grid(cells);
+  ASSERT_EQ(grid.NumContour(), 18);
+  ASSERT_DOUBLE_EQ(grid.Area(), 6.75);
+  const auto corner = CrossSection::Square({1, 1}).Translate({0.5, 0.5});
+  const double overlap = 0.25 - 0.0625;
+
+  const auto difference = grid - corner;
+  EXPECT_DOUBLE_EQ(difference.Area(), 6.75 - overlap);
+  // The notch reaches the cell's hole, joining them into one contour.
+  EXPECT_EQ(difference.NumContour(), 17);
+  const auto sum = grid + corner;
+  EXPECT_DOUBLE_EQ(sum.Area(), 6.75 + 1 - overlap);
+  EXPECT_EQ(sum.NumContour(), 18);
+  const auto product = grid ^ corner;
+  EXPECT_DOUBLE_EQ(product.Area(), overlap);
+  EXPECT_EQ(product.NumContour(), 1);
+
+  EXPECT_DOUBLE_EQ((corner - grid).Area(), 1 - overlap);
+  EXPECT_EQ((corner - grid).NumContour(), 2);
+  EXPECT_DOUBLE_EQ((corner + grid).Area(), sum.Area());
+  EXPECT_EQ((corner + grid).NumContour(), 18);
+  EXPECT_DOUBLE_EQ((corner ^ grid).Area(), overlap);
+
+  // A clip far from the grid changes nothing, alone or batched with others.
+  const auto far = CrossSection::Square({1, 1}).Translate({10, 10});
+  const auto batchDifference =
+      CrossSection::BatchBoolean({grid, corner, far}, OpType::Subtract);
+  EXPECT_DOUBLE_EQ(batchDifference.Area(), difference.Area());
+  EXPECT_EQ(batchDifference.NumContour(), 17);
+  EXPECT_EQ((grid - far).NumContour(), 18);
+  EXPECT_DOUBLE_EQ((grid - far).Area(), 6.75);
+  EXPECT_TRUE((grid ^ far).IsEmpty());
+  const auto batchSum =
+      CrossSection::BatchBoolean({grid, corner, far}, OpType::Add);
+  EXPECT_DOUBLE_EQ(batchSum.Area(), sum.Area() + 1);
+  EXPECT_EQ(batchSum.NumContour(), 19);
+  EXPECT_DOUBLE_EQ((grid + far).Area(), 7.75);
+  EXPECT_EQ((grid + far).NumContour(), 19);
+
+  // `cover` holds the center cell and its hole with a 0.25 margin.
+  const auto cover = CrossSection::Square({1.5, 1.5}).Translate({1.75, 1.75});
+  EXPECT_NEAR((grid - cover).Area(), 6, 1e-12);
+  EXPECT_EQ((grid - cover).NumContour(), 16);
+  EXPECT_NEAR((grid ^ cover).Area(), 0.75, 1e-12);
+  EXPECT_EQ((grid ^ cover).NumContour(), 2);
+  EXPECT_NEAR((grid + cover).Area(), 8.25, 1e-12);
+  EXPECT_EQ((grid + cover).NumContour(), 17);
+
+  // The hole of `frame` holds the cell at (4, 0) with a 0.2 margin.
+  const auto frame = CrossSection::Square({1.8, 1.8}).Translate({3.6, -0.4}) -
+                     CrossSection::Square({1.4, 1.4}).Translate({3.8, -0.2});
+  EXPECT_NEAR((grid - frame).Area(), 6.75, 1e-12);
+  EXPECT_EQ((grid - frame).NumContour(), 18);
+  EXPECT_TRUE((grid ^ frame).IsEmpty());
+  EXPECT_NEAR((grid + frame).Area(), 6.75 + 1.28, 1e-12);
+  EXPECT_EQ((grid + frame).NumContour(), 20);
+}
+
+// Booleans merge contours that touch a contour of the other operand, or come
+// within eps of it.
+TEST(CrossSection, BooleanContoursWithinEpsMerge) {
+  const auto square = CrossSection::Square({1, 1});
+  const auto ring = CrossSection::Square({3, 3}) -
+                    CrossSection::Square({1, 1}).Translate({1, 1});
+  // eps is about 1e-11 at this scale.
+  for (const double gap : {0.0, 1e-12}) {
+    // Touches the ring's outer right edge.
+    const auto right = square.Translate({3 + gap, 1});
+    EXPECT_NEAR((ring + right).Area(), 9, 1e-9);
+    EXPECT_EQ((ring + right).NumContour(), 2);
+    EXPECT_NEAR((right + ring).Area(), 9, 1e-9);
+    EXPECT_EQ((right + ring).NumContour(), 2);
+    EXPECT_NEAR((ring - right).Area(), 8, 1e-9);
+    EXPECT_EQ((ring - right).NumContour(), 2);
+    EXPECT_TRUE((ring ^ right).IsEmpty());
+  }
+}
+
+// A degenerate transform collapses every contour to zero area, and booleans
+// drop such contours even far from the other operand.
+TEST(CrossSection, BooleanDropsCollapsedContours) {
+  const auto collapsed = CrossSection::Square({1, 1}).Scale({1, 0});
+  const auto far = CrossSection::Square({1, 1}).Translate({5, 5});
+  for (const auto& result :
+       {collapsed + far, far + collapsed, far - collapsed}) {
+    EXPECT_EQ(result.NumContour(), 1);
+    EXPECT_DOUBLE_EQ(result.Area(), 1);
+  }
+  EXPECT_TRUE((collapsed - far).IsEmpty());
+  EXPECT_TRUE((collapsed ^ far).IsEmpty());
+}
+
+// Booleans drop contours and spikes thinner than eps even where the other
+// operand does not reach them: after a near-singular scale, and when they are
+// thinner than the eps of a boolean with a distant operand.
+TEST(CrossSection, BooleanDropsFeaturesThinnerThanEps) {
+  Polygons squares;
+  for (int y = 0; y < 10; ++y) {
+    for (int x = 0; x < 10; ++x) {
+      const vec2 o(2.0 * x, 2.0 * y);
+      squares.push_back({o, o + vec2(1, 0), o + vec2(1, 1), o + vec2(0, 1)});
+    }
+  }
+  const auto clip = CrossSection::Square({0.5, 0.5}).Translate({0.25, 0.25});
+
+  const CrossSection flat = CrossSection(squares).Scale({1, 1e-12});
+  ASSERT_EQ(flat.NumContour(), 100);
+  EXPECT_TRUE((flat - clip).IsEmpty());
+  EXPECT_EQ((flat + clip).NumContour(), 1);
+
+  Polygons withSliver = squares;
+  withSliver.push_back(
+      {{-3, -3}, {-2, -3}, {-2, -3 + 1e-10}, {-3, -3 + 1e-10}});
+  const CrossSection grid(withSliver);
+  ASSERT_EQ(grid.NumContour(), 101);
+  const auto far = CrossSection::Square({1, 1}).Translate({1e4, 0});
+  EXPECT_EQ((grid - far).NumContour(), 100);
+  EXPECT_EQ((grid + far).NumContour(), 101);
+
+  // A spike 5 long and 1e-8 wide on a 10x10 square.
+  const CrossSection spiky(SimplePolygon{{0, 0},
+                                         {10, 0},
+                                         {10, 5},
+                                         {15, 5},
+                                         {15, 5 + 1e-8},
+                                         {10, 5 + 1e-8},
+                                         {10, 10},
+                                         {0, 10}});
+  ASSERT_DOUBLE_EQ(spiky.Bounds().max.x, 15);
+  const auto distant = CrossSection::Square({1, 1}).Translate({1e4, 1e4});
+  EXPECT_DOUBLE_EQ((spiky - distant).Bounds().max.x, 10);
+  const auto box = CrossSection::Square({20, 20});
+  EXPECT_DOUBLE_EQ(((spiky + distant) ^ box).Bounds().max.x, 10);
+}
+
 TEST(CrossSection, BatchIntersectionNonemptyAndOtherOperations) {
   const std::vector<CrossSection> sections = {
       CrossSection::Square({10, 10}),
