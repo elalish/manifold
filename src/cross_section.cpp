@@ -396,8 +396,7 @@ CrossSection CrossSection::Boolean(const CrossSection& second,
   // alive for this call, so bind by reference instead of deep-copying.
   const Polygons& a = GetPaths()->paths_;
   const Polygons& b = second.GetPaths()->paths_;
-  const double eps = InferEps(a, b);
-  return CrossSection(shared_paths(Boolean2D(a, b, op, eps)));
+  return CrossSection(shared_paths(Boolean2D(a, b, op)));
 }
 
 /**
@@ -413,8 +412,7 @@ CrossSection CrossSection::BatchBoolean(
     Polygons result = crossSections[0].GetPaths()->paths_;
     for (size_t i = 1; i < crossSections.size() && !result.empty(); ++i) {
       const auto& clip = crossSections[i].GetPaths()->paths_;
-      const double eps = InferEps(result, clip);
-      result = Boolean2D(result, clip, OpType::Intersect, eps);
+      result = Boolean2D(result, clip, OpType::Intersect);
     }
     return CrossSection(shared_paths(std::move(result)));
   }
@@ -425,8 +423,7 @@ CrossSection CrossSection::BatchBoolean(
     clips.insert(clips.end(), paths.begin(), paths.end());
   }
   const auto& subject = crossSections[0].GetPaths()->paths_;
-  const double eps = InferEps(subject, clips);
-  return CrossSection(shared_paths(Boolean2D(subject, clips, op, eps)));
+  return CrossSection(shared_paths(Boolean2D(subject, clips, op)));
 }
 
 /**
