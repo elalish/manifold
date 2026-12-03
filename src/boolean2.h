@@ -130,10 +130,12 @@ Polygons OutEdgesToPolygons(const std::vector<vec2>& verts,
 Polygons ApplyFillRule(const Polygons& polys, double eps, WindRule rule);
 Polygons Boolean2D(const Polygons& a, const Polygons& b, OpType op,
                    double eps = 0.0);
-// Boolean2D for an `a` that the sweep has regularized at the eps inferred from
-// `a` alone: its contours do not cross each other, each separates winding 0
-// from winding 1, and the sweep at that eps would leave it unchanged. `b` may
-// be any polygons.
+// Computes Boolean2D for an `a` that the sweep has regularized at the eps
+// inferred from `a` alone: its contours do not cross each other, each
+// separates winding 0 from winding 1, and the sweep at that eps would leave it
+// unchanged. `b` can be any polygons. This function keeps or drops each
+// contour of `a` that no edge of `b` comes near without arranging it, so the
+// output can list contours in a different order than Boolean2D does.
 Polygons Boolean2DOfRegularized(const Polygons& a, const Polygons& b, OpType op,
                                 double eps = 0.0);
 
