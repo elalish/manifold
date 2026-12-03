@@ -255,6 +255,7 @@ std::shared_ptr<CsgLeafNode> CsgLeafNode::Compose(
   std::vector<int> triIndices;
   std::vector<int> propVertIndices;
   int numPropOut = 0;
+  bool hasTangents = false;
   for (auto& node : nodes) {
     if (node->pImpl_->status_ != Manifold::Error::NoError) {
       Manifold::Impl impl;
@@ -280,6 +281,7 @@ std::shared_ptr<CsgLeafNode> CsgLeafNode::Compose(
     numPropOut = std::max(numPropOut, numProp);
     numPropVert +=
         numProp == 0 ? 1 : node->pImpl_->properties_.size() / numProp;
+    hasTangents |= !node->pImpl_->halfedgeTangent_.empty();
   }
 
   Manifold::Impl combined;
@@ -291,7 +293,9 @@ std::shared_ptr<CsgLeafNode> CsgLeafNode::Compose(
   combined.vertNormal_.resize_nofill(numVert);
   combined.halfedge_.resize_nofill(2 * numEdge);
   combined.faceNormal_.resize_nofill(numTri);
-  combined.halfedgeTangent_.resize(2 * numEdge);
+  // An absent tangent array selects linear refinement. Do not introduce
+  // zero-weight Bezier control points when none of the inputs are smoothed.
+  if (hasTangents) combined.halfedgeTangent_.resize(2 * numEdge);
   combined.meshRelation_.triRef.resize_nofill(numTri);
   if (numPropOut > 0) {
     combined.numProp_ = numPropOut;
@@ -314,9 +318,11 @@ std::shared_ptr<CsgLeafNode> CsgLeafNode::Compose(
       [&nodes, &vertIndices, &edgeIndices, &triIndices, &propVertIndices,
        numPropOut, &combined, policy, meshIDCounterSnapshot](int i) {
         auto& node = nodes[i];
-        copy(node->pImpl_->halfedgeTangent_.begin(),
-             node->pImpl_->halfedgeTangent_.end(),
-             combined.halfedgeTangent_.begin() + edgeIndices[i]);
+        if (!node->pImpl_->halfedgeTangent_.empty()) {
+          copy(node->pImpl_->halfedgeTangent_.begin(),
+               node->pImpl_->halfedgeTangent_.end(),
+               combined.halfedgeTangent_.begin() + edgeIndices[i]);
+        }
         const int nextVert = vertIndices[i];
         const int nextEdge = edgeIndices[i];
         const int nextProp = propVertIndices[i];

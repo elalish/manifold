@@ -416,6 +416,81 @@ TEST(Smooth, ExportTangentsFollowTriangleRuns) {
   }
 }
 
+TEST(Smooth, DisjointPlainMeshesRefineLinearly) {
+  for (const Manifold& shape :
+       {Manifold::Cube(vec3(1, 2, 3)),
+        Manifold::Cube(vec3(1, 2, 3)).Rotate(12, 23, 34).Mirror({1, 0, 0}),
+        Manifold::Tetrahedron()}) {
+    const Manifold source =
+        shape.SetProperties(3, [](double* prop, vec3 pos, const double*) {
+          for (int axis : {0, 1, 2}) prop[axis] = pos[axis];
+        });
+    const auto original = source.GetMeshGL64();
+    ASSERT_TRUE(original.halfedgeTangent.empty());
+    for (bool evaluated : {false, true}) {
+      for (int count : {2, 4}) {
+        SCOPED_TRACE(testing::Message()
+                     << count << " inputs, evaluated=" << evaluated);
+        std::vector<Manifold> parts;
+        for (int i = 0; i < count; ++i) {
+          parts.push_back(source.Translate({10.0 * i, 0, 0}));
+          if (evaluated) parts.back().GetMeshGL64();
+        }
+        parts.push_back(Manifold());
+        const Manifold joined = Manifold::BatchBoolean(parts, OpType::Add);
+        ASSERT_EQ(joined.Status(), Manifold::Error::NoError);
+        EXPECT_TRUE(joined.GetMeshGL64().halfedgeTangent.empty());
+        EXPECT_TRUE(joined.GetMeshGL().halfedgeTangent.empty());
+        for (const Manifold& refined :
+             {joined.Refine(3), joined.RefineToLength(0.3),
+              joined.RefineToTolerance(0.01)}) {
+          ASSERT_EQ(refined.Status(), Manifold::Error::NoError);
+          const auto mesh = refined.GetMeshGL64();
+          ASSERT_EQ(mesh.numProp, 6);
+          double maxError = 0;
+          for (size_t i = 0; i < mesh.NumVert(); ++i) {
+            // The per-part translation changes x only. Linear interpolation
+            // must keep y/z position properties aligned with the geometry.
+            const double* prop = &mesh.vertProperties[i * mesh.numProp];
+            maxError = std::max({maxError, std::abs(prop[1] - prop[4]),
+                                 std::abs(prop[2] - prop[5])});
+          }
+          EXPECT_LT(maxError, 1e-12);
+          EXPECT_NEAR(refined.Volume(), joined.Volume(), 1e-9);
+          EXPECT_NEAR(refined.SurfaceArea(), joined.SurfaceArea(), 1e-9);
+        }
+      }
+    }
+    EXPECT_EQ(source.GetMeshGL64().vertProperties, original.vertProperties);
+    EXPECT_TRUE(source.GetMeshGL64().halfedgeTangent.empty());
+  }
+}
+
+TEST(Smooth, ComposeKeepsExplicitZeroTangents) {
+  MeshGL64 mesh = Manifold::Cube().AsOriginal().GetMeshGL64();
+  mesh.halfedgeTangent.resize(4 * mesh.triVerts.size(), 0.0);
+  const Manifold explicitTangents(mesh);
+  const auto joined = Manifold::BatchBoolean(
+      {Manifold::Cube().Translate({-3, 0, 0}), explicitTangents,
+       explicitTangents.Translate({3, 0, 0})},
+      OpType::Add);
+  ASSERT_EQ(joined.Status(), Manifold::Error::NoError);
+  const auto result = joined.GetMeshGL64();
+  ASSERT_EQ(result.halfedgeTangent.size(), 4 * result.triVerts.size());
+  ASSERT_EQ(mesh.runOriginalID.size(), 1u);
+  ASSERT_EQ(result.runIndex.size(), result.runOriginalID.size() + 1);
+  size_t checked = 0;
+  for (size_t run = 0; run < result.runOriginalID.size(); ++run) {
+    if (result.runOriginalID[run] != mesh.runOriginalID[0]) continue;
+    for (size_t i = 4 * result.runIndex[run]; i < 4 * result.runIndex[run + 1];
+         ++i) {
+      EXPECT_EQ(result.halfedgeTangent[i], 0.0);
+      ++checked;
+    }
+  }
+  EXPECT_EQ(checked, 2 * mesh.halfedgeTangent.size());
+}
+
 TEST(Smooth, InvalidTangents) {
   Manifold cube = Manifold::Cube().CalculateNormals(180).SmoothByNormals();
   MeshGL withTangents = cube.GetMeshGL();
