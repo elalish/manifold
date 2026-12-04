@@ -414,6 +414,18 @@ export class CrossSection {
   area(): number;
 
   /**
+   * Returns the winding number of this CrossSection around each of the given
+   * points: 1 for points inside and 0 for points outside, including in holes.
+   * A point on or within rounding of the boundary may give either value. A
+   * non-finite point gives 0.
+   *
+   * @param points The 2D query points.
+   *
+   * @group Information
+   */
+  windingNumber(points: Vec2[]): number[];
+
+  /**
    * Does the CrossSection (not) have any contours?
    * @group Information
    */

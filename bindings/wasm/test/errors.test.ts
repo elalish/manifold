@@ -244,6 +244,8 @@ const CATEGORIES: Record<string, Entry> = {
     code: 'InvalidConstruction'
   },
   'CrossSection.area': {cat: 'C', call: () => square().area()},
+  'CrossSection.windingNumber':
+      {cat: 'C', call: () => square().windingNumber([[0.5, 0.5]])},
   'CrossSection.numVert': {cat: 'C', call: () => square().numVert()},
   'CrossSection.numContour': {cat: 'C', call: () => square().numContour()},
   'CrossSection.isEmpty': {cat: 'C', call: () => square().isEmpty()},

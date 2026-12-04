@@ -231,6 +231,7 @@ CATEGORIES = {
     "CrossSection.square": (C, []),
     "CrossSection.circle": (C, []),
     "CrossSection.area": (C, []),
+    "CrossSection.winding_number": (C, []),
     "CrossSection.num_vert": (C, []),
     "CrossSection.num_contour": (C, []),
     "CrossSection.is_empty": (C, []),

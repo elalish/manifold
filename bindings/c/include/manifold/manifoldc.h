@@ -416,6 +416,8 @@ ManifoldCrossSection* manifold_cross_section_offset(
 // CrossSection Info
 
 double manifold_cross_section_area(const ManifoldCrossSection* cs);
+int manifold_cross_section_winding_number(const ManifoldCrossSection* cs,
+                                          double x, double y);
 size_t manifold_cross_section_num_vert(const ManifoldCrossSection* cs);
 size_t manifold_cross_section_num_contour(const ManifoldCrossSection* cs);
 int manifold_cross_section_is_empty(const ManifoldCrossSection* cs);

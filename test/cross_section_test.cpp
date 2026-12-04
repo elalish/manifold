@@ -3792,3 +3792,61 @@ TEST(CrossSection, DecompositionCountsNonemptyConnectedComponents) {
   ASSERT_EQ(two.size(), 2);
   EXPECT_DOUBLE_EQ(two[0].Area() + two[1].Area(), 24);
 }
+
+TEST(CrossSection, WindingNumber) {
+  const auto ring =
+      CrossSection::Square({4, 4}, true) - CrossSection::Square({2, 2}, true);
+  // Inside the ring, in the hole, outside, and level with corners.
+  EXPECT_EQ(ring.WindingNumber(
+                {{1.5, 0}, {0, 0}, {3, 0}, {-3, 2}, {-3, -1}, {-1.5, 1}}),
+            (std::vector<int>{1, 0, 0, 0, 0, 1}));
+
+  // Rays through the vertices of a diamond.
+  const auto diamond = CrossSection::Circle(1, {4});
+  EXPECT_EQ(diamond.WindingNumber({{0, 0}, {-2, 0}, {-2, 1}, {-2, -1}}),
+            (std::vector<int>{1, 0, 0, 0}));
+
+  // Pending transforms apply, and mirroring keeps the winding positive.
+  const auto moved = ring.Translate({10, 0}).Mirror({1, 0});
+  EXPECT_EQ(moved.WindingNumber({{-11.5, 0}, {-10, 0}, {1.5, 0}}),
+            (std::vector<int>{1, 0, 0}));
+}
+
+TEST(CrossSection, WindingNumberFillRules) {
+  const Polygons squares{{{0, 0}, {2, 0}, {2, 2}, {0, 2}},
+                         {{1, 1}, {3, 1}, {3, 3}, {1, 3}}};
+  const std::vector<vec2> points{{0.5, 0.5}, {1.5, 1.5}, {2.5, 2.5}};
+  EXPECT_EQ(CrossSection(squares).WindingNumber(points),
+            (std::vector<int>{1, 1, 1}));
+  EXPECT_EQ(CrossSection::EvenOdd(squares).WindingNumber(points),
+            (std::vector<int>{1, 0, 1}));
+}
+
+TEST(CrossSection, WindingNumberRounding) {
+  // One ulp left of v, where the crossings add to 2.
+  const vec2 v{0x1.425ed097b425fp-1, 0x1.471c71c71c71dp+1};
+  const CrossSection top(SimplePolygon{{-4, 0}, {4, 0}, {4, 4}, v, {-1, 5}});
+  EXPECT_EQ(top.WindingNumber({{std::nextafter(v.x, -1.0), v.y}}),
+            (std::vector<int>{1}));
+
+  // Just left of the lowest vertex, where they add to -1. The second contour
+  // keeps the point inside the bounds.
+  const double y = -1.0 / 7;
+  const CrossSection bottom(
+      Polygons{{{0, 1}, {0, y}, {10.0 / 7, 0}}, {{-2, 2}, {-1, 2}, {-1, 3}}});
+  const double x = -std::numeric_limits<double>::denorm_min();
+  EXPECT_EQ(bottom.WindingNumber({{x, y}}), (std::vector<int>{0}));
+}
+
+TEST(CrossSection, WindingNumberEmptyAndNonFinite) {
+  const auto square = CrossSection::Square({1, 1});
+  EXPECT_TRUE(square.WindingNumber({}).empty());
+  EXPECT_EQ(CrossSection().WindingNumber({{0, 0}}), (std::vector<int>{0}));
+  EXPECT_EQ(square.WindingNumber({{NAN, 0.5},
+                                  {0.5, NAN},
+                                  {INFINITY, 0.5},
+                                  {-INFINITY, 0.5},
+                                  {0.5, INFINITY},
+                                  {0.5, -INFINITY}}),
+            (std::vector<int>(6, 0)));
+}

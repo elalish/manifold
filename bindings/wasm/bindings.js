@@ -258,6 +258,16 @@ Module.setup = function() {
     };
   };
 
+  Module.CrossSection.prototype.windingNumber = function(points) {
+    const inVec = new Module.Vector_vec2();
+    for (const p of points) inVec.push_back(vararg2vec2([p]));
+    const outVec = this._WindingNumber(inVec);
+    inVec.delete();
+    const result = fromVec(outVec);
+    outVec.delete();
+    return result;
+  };
+
   Module.CrossSection.prototype.offset = function(
       delta, joinType = 'Round', miterLimit = 2.0, quality = 0) {
     return this._Offset(
