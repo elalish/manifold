@@ -106,25 +106,36 @@ Module.setup = function() {
   // Polygons is either one contour, whose first element is a point, or a list
   // of contours.
   function packPolygons(polygons) {
-    if (!polygons || polygons.length === 0) {
+    let contours = Array.isArray(polygons) ? polygons : [...polygons];
+    if (contours.length === 0) {
       return {points: new Float64Array(0), offsets: new Uint32Array([0])};
     }
-    if (isPoint(polygons[0])) polygons = [polygons];
-    const nContours = polygons.length;
+    if (isPoint(contours[0])) contours = [contours];
+    const nContours = contours.length;
     let totalVerts = 0;
+    let owned = contours !== polygons;
     for (let i = 0; i < nContours; i++) {
-      totalVerts += polygons[i].length;
+      let poly = contours[i];
+      if (!Array.isArray(poly)) {
+        if (!owned) {
+          contours = contours.slice();
+          owned = true;
+        }
+        poly = [...poly];
+        contours[i] = poly;
+      }
+      totalVerts += poly.length;
     }
     const points = new Float64Array(totalVerts * 2);
     const offsets = new Uint32Array(nContours + 1);
     let k = 0;
     let vertOffset = 0;
     for (let i = 0; i < nContours; i++) {
-      const poly = polygons[i];
+      const poly = contours[i];
       const nPts = poly.length;
       for (let j = 0; j < nPts; j++) {
         const p = poly[j];
-        if (typeof p[0] === 'number') {
+        if (Array.isArray(p)) {
           points[k++] = p[0];
           points[k++] = p[1];
         } else {
