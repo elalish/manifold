@@ -56,6 +56,44 @@ Steps 5 and 6 run as two lexicographic passes of the same sweep, in
 `boolean2_sweep.cpp`. Offset and containment helpers live in
 `boolean2_offset.cpp`, declared alongside the core API in `boolean2.h`.
 
+### Skipping contours the other operand does not reach
+
+`Boolean2DOfRegularized` requires the first operand to be regularized at the eps
+inferred from it alone: its contours do not cross, each separates winding 0
+from winding 1, and the sweep at that eps would leave it unchanged. A
+`CrossSection`'s paths meet that when they come straight from a constructor that
+applies a fill rule or from a boolean, and the stored paths record whether they
+did. `CrossSection` booleans call `Boolean2DOfRegularized` only for such a first
+operand. A transform, for example, can make features smaller than the eps of
+the transformed paths, so a boolean on a transformed section calls `Boolean2D`.
+
+If no edge of the second operand meets a contour's bounding box, padded by 4
+eps, `Boolean2DOfRegularized` does not arrange that contour. The second
+operand's winding number is the same everywhere in the box, so a single
+ray-crossing count is enough to determine whether `Boolean2D` would keep the
+contour unchanged or drop it, for Add, Subtract and Intersect. Removing the
+contour changes the winding number only inside it, where no arranged edge lies.
+
+`Boolean2DOfRegularized` appends the contours it keeps, unchanged, after the
+arranged output. The result has the same boundary edges as `Boolean2D`'s, but
+it can list the contours in a different order or start them at different
+vertices, and it can split contours that share a vertex differently.
+
+`Boolean2DOfRegularized` calls `Boolean2D` on the whole input instead in three
+cases. When the eps inferred from both operands is larger than the one inferred
+from the first operand alone, some of the first operand's features can be
+smaller than eps, and the sweep would merge or remove them. When the second operand reaches every
+contour, there is nothing to skip. And when the second operand has at least as
+many vertices as the first, the search for unreached contours costs about as
+much time as skipping them saves.
+
+In floating point, the result can differ from `Boolean2D`'s in two ways, both
+allowed by Regularization And Epsilon below. `Boolean2D` can fuse a kept
+contour with features within eps of it, and `Boolean2DOfRegularized` does not.
+And a crossing between two arranged edges can round differently: the sweep
+tests two edges for a crossing only once they are adjacent in its status, and
+in `Boolean2D` an edge of a kept contour between them can delay that test.
+
 ## Architecture
 
 The main dataflow is:

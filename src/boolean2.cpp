@@ -858,6 +858,136 @@ std::vector<std::vector<int>> BuildIncidenceLists(
   return lists;
 }
 
+// ===== Skipping contours the other operand does not reach =====
+
+namespace {
+
+// Whether segment pq meets the closed box `b`. A corner whose computed side
+// is zero counts as meeting, so that the test errs toward arranging a contour.
+bool SegmentMeetsBox(vec2 p, vec2 q, const Box2& b) {
+  if (!Box2(p, q).DoesOverlap(b)) return false;
+  const vec2 d = q - p;
+  bool left = false, right = false;
+  for (const vec2 c :
+       {b.min, vec2(b.max.x, b.min.y), b.max, vec2(b.min.x, b.max.y)}) {
+    const double side = la::cross(d, c - p);
+    left |= side >= 0;
+    right |= side <= 0;
+  }
+  return left && right;
+}
+
+}  // namespace
+
+// In exact arithmetic, skipping a contour gives the same result as Boolean2D.
+// If no edge of `b` meets the contour's padded box, `b`'s winding number c is
+// the same everywhere in the box. No contour that this function arranges lies
+// inside the contour either, because an edge of `b` meets that contour's box,
+// which would lie inside this one. So Boolean2D keeps the contour unchanged if
+// its winding-1 side is filled at 1 + c and its winding-0 side is not filled at
+// c (with c negated for Subtract), and drops it otherwise. Removing the contour
+// changes the winding number only inside it, where no arranged edge lies.
+// docs/Boolean2.md describes how rounding can still make the two results
+// differ.
+Polygons Boolean2DOfRegularized(const Polygons& a, const Polygons& b, OpType op,
+                                double eps) {
+  if (!AllFinite(a) || !AllFinite(b)) return {};
+  if (eps <= 0.0) eps = InferEps(a, b);
+  // `a` is regularized at the eps inferred from it alone. With a larger eps,
+  // some of its features can be smaller than eps, and the sweep would merge or
+  // remove them, so arrange the whole input.
+  if (InferEps(a, {}) < eps) return Boolean2D(a, b, op, eps);
+  // Skipping contours can save at most the cost of arranging `a`'s edges, and
+  // it costs a pass over `b`'s edges, so try it only when `a` has more
+  // vertices than `b`.
+  size_t numA = 0, numB = 0;
+  for (const auto& loop : a)
+    if (loop.size() >= 3) numA += loop.size();
+  for (const auto& loop : b)
+    if (loop.size() >= 3) numB += loop.size();
+  if (numB >= numA) return Boolean2D(a, b, op, eps);
+
+  std::vector<vec2> bVerts;
+  std::vector<EdgeM> bEdges;
+  AppendInput(b, 1, bVerts, bEdges);
+  const int nB = static_cast<int>(bEdges.size());
+
+  // `loops` holds the indices of the contours with at least three vertices,
+  // because shorter ones add no edges to the arrangement. aBoxes[k] holds the
+  // padded box of a[loops[k]].
+  const int nA = static_cast<int>(a.size());
+  const vec2 pad(4 * eps);
+  std::vector<int> loops;
+  std::vector<Box2> aBoxes;
+  std::vector<char> reached(nA, 0);
+  int numReached = 0;
+  for (int i = 0; i < nA; ++i) {
+    const SimplePolygon& loop = a[i];
+    if (loop.size() < 3) continue;
+    Box2 box(loop[0], loop[0]);
+    for (const vec2& v : loop) box = box.Union(Box2(v, v));
+    loops.push_back(i);
+    aBoxes.push_back(Box2(box.min - pad, box.max + pad));
+  }
+  const int numLoops = static_cast<int>(loops.size());
+  {
+    const BoxTree aTree(aBoxes);
+    for (int e = 0; e < nB && numReached < numLoops; ++e) {
+      const vec2 p = bVerts[bEdges[e].v0], q = bVerts[bEdges[e].v1];
+      aTree.ForEachOverlap(Box2(p, q), [&](int k) {
+        const int i = loops[k];
+        if (!reached[i] && SegmentMeetsBox(p, q, aBoxes[k])) {
+          reached[i] = 1;
+          ++numReached;
+        }
+      });
+    }
+  }
+  if (numReached == numLoops) return Boolean2D(a, b, op, eps);
+
+  std::vector<Box2> bBoxes(nB);
+  Box2 bBounds;
+  for (int e = 0; e < nB; ++e) {
+    bBoxes[e] = Box2(bVerts[bEdges[e].v0], bVerts[bEdges[e].v1]);
+    bBounds = bBounds.Union(bBoxes[e]);
+  }
+  const BoxTree bTree(bBoxes);
+
+  std::vector<int> kept;
+  const int bSign = op == OpType::Subtract ? -1 : 1;
+  auto filled = [op](int w) { return op == OpType::Intersect ? w > 1 : w > 0; };
+  for (const int i : loops) {
+    if (reached[i]) continue;
+    const SimplePolygon& loop = a[i];
+    // Find `b`'s winding number at the contour's first vertex by counting
+    // signed crossings of the ray toward +x. Every edge the ray crosses lies
+    // outside the padded box, at least 4 eps from the vertex, which is far more
+    // than the rounding error of the side test.
+    const vec2 p = loop[0];
+    int c = 0;
+    bTree.ForEachOverlap(Box2(p, vec2(std::max(p.x, bBounds.max.x), p.y)),
+                         [&](int e) {
+                           const vec2 u = bVerts[bEdges[e].v0];
+                           const vec2 v = bVerts[bEdges[e].v1];
+                           if ((u.y > p.y) == (v.y > p.y)) return;
+                           const double side = la::cross(v - u, p - u);
+                           if (v.y > u.y && side > 0) ++c;
+                           if (v.y < u.y && side < 0) --c;
+                         });
+    c *= bSign;
+    if (filled(1 + c) && !filled(c)) kept.push_back(i);
+  }
+
+  Polygons swept;
+  swept.reserve(numReached);
+  for (const int i : loops)
+    if (reached[i]) swept.push_back(a[i]);
+  Polygons out = Boolean2D(swept, b, op, eps);
+  out.reserve(out.size() + kept.size());
+  for (const int i : kept) out.push_back(a[i]);
+  return out;
+}
+
 // ===== Driver =====
 // End-to-end Boolean2 driver: vertex merge, edge collapse, incidence pre-split,
 // then the Smith sweep-line (arrangement + winding). Returns an OverlapResult

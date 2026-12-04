@@ -14,6 +14,8 @@
 
 #pragma once
 
+#include <algorithm>
+
 #include "manifold/common.h"
 #include "manifold/manifold.h"
 
@@ -51,6 +53,24 @@ inline double RawSignedArea(const manifold::SimplePolygon& ring) {
 
 inline double RawArea(const manifold::SimplePolygon& ring) {
   return std::fabs(RawSignedArea(ring));
+}
+
+// Returns the contours in lexicographic order, each rotated to start at its
+// lexicographically least vertex. Two lists of the same contours give equal
+// results whatever their order and starting vertices.
+inline Polygons SortedContours(Polygons polys) {
+  auto less = [](vec2 p, vec2 q) {
+    return p.x < q.x || (p.x == q.x && p.y < q.y);
+  };
+  for (auto& loop : polys)
+    std::rotate(loop.begin(), std::min_element(loop.begin(), loop.end(), less),
+                loop.end());
+  std::sort(polys.begin(), polys.end(),
+            [&](const SimplePolygon& p, const SimplePolygon& q) {
+              return std::lexicographical_compare(p.begin(), p.end(), q.begin(),
+                                                  q.end(), less);
+            });
+  return polys;
 }
 
 Polygons SquareHole(double xOffset = 0.0);
