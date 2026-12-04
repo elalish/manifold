@@ -12,6 +12,10 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+#include <algorithm>
+#include <array>
+#include <numeric>
+
 #include "gtest/gtest.h"
 #include "manifold/manifold.h"
 #include "test.h"
@@ -146,6 +150,69 @@ TEST(SDF, DegenerateBoundsSampleFiniteCoordinates) {
     EXPECT_TRUE(finite);
     EXPECT_EQ(empty.Status(), Manifold::Error::NoError);
     EXPECT_TRUE(empty.IsEmpty());
+  }
+}
+
+TEST(SDF, FiniteFieldScalingPreservesSurface) {
+  const Box bounds(vec3(-1.0), vec3(1.0));
+  for (const double tolerance : {-1.0, 1e-3}) {
+    for (const double sign : {-1.0, 1.0}) {
+      SCOPED_TRACE(::testing::Message()
+                   << "tolerance=" << tolerance << ", sign=" << sign);
+      const auto field = [sign](vec3 p) {
+        return sign * std::tanh(20.0 * (0.3 - p.x));
+      };
+      const Manifold reference =
+          Manifold::LevelSet(field, bounds, 0.5, 0.0, tolerance, false);
+      const Manifold scaled =
+          Manifold::LevelSet([field](vec3 p) { return 1e308 * field(p); },
+                             bounds, 0.5, 0.0, tolerance, false);
+      ASSERT_EQ(reference.Status(), Manifold::Error::NoError);
+      ASSERT_EQ(scaled.Status(), Manifold::Error::NoError);
+      EXPECT_NEAR(scaled.Volume(), reference.Volume(), 1e-10);
+
+      const MeshGL64 expected = reference.GetMeshGL64();
+      const MeshGL64 actual = scaled.GetMeshGL64();
+      ASSERT_EQ(actual.NumVert(), expected.NumVert());
+      ASSERT_EQ(actual.NumTri(), expected.NumTri());
+      std::vector<uint64_t> actualToExpected(actual.NumVert());
+      std::vector<bool> matched(expected.NumVert(), false);
+      for (size_t i = 0; i < actual.NumVert(); ++i) {
+        const vec3 position = actual.GetVertPos(i);
+        ASSERT_TRUE(la::all(la::isfinite(position)));
+        size_t closest = expected.NumVert();
+        double distance = 1e-10;
+        for (size_t j = 0; j < expected.NumVert(); ++j) {
+          const double candidate =
+              la::length(position - expected.GetVertPos(j));
+          if (candidate < distance) {
+            distance = candidate;
+            closest = j;
+          }
+        }
+        ASSERT_LT(closest, expected.NumVert());
+        ASSERT_FALSE(matched[closest]);
+        matched[closest] = true;
+        actualToExpected[i] = closest;
+      }
+      const auto triangles = [](const MeshGL64& mesh,
+                                const std::vector<uint64_t>& indices) {
+        std::vector<std::array<uint64_t, 3>> result;
+        for (size_t i = 0; i < mesh.triVerts.size(); i += 3) {
+          const uint64_t a = indices[mesh.triVerts[i]];
+          const uint64_t b = indices[mesh.triVerts[i + 1]];
+          const uint64_t c = indices[mesh.triVerts[i + 2]];
+          result.push_back(std::min(
+              {std::array<uint64_t, 3>{a, b, c}, {b, c, a}, {c, a, b}}));
+        }
+        std::sort(result.begin(), result.end());
+        return result;
+      };
+      std::vector<uint64_t> identity(expected.NumVert());
+      std::iota(identity.begin(), identity.end(), 0);
+      EXPECT_EQ(triangles(actual, actualToExpected),
+                triangles(expected, identity));
+    }
   }
 }
 
