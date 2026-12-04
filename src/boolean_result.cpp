@@ -14,38 +14,15 @@
 
 #include <algorithm>
 #include <array>
-#include <map>
 #include <optional>
 
 #include "boolean3.h"
 #include "parallel.h"
 #include "utils.h"
 
-#if (MANIFOLD_PAR == 1) && __has_include(<tbb/concurrent_map.h>)
-#define TBB_PREVIEW_CONCURRENT_ORDERED_CONTAINERS 1
-#include <tbb/concurrent_map.h>
-#include <tbb/parallel_for.h>
-
-template <typename K, typename V>
-using concurrent_map = tbb::concurrent_map<K, V>;
-#else
-template <typename K, typename V>
-// not really concurrent when tbb is disabled
-using concurrent_map = std::map<K, V>;
-#endif
-
 using namespace manifold;
 
-template <>
-struct std::hash<std::pair<int, int>> {
-  size_t operator()(const std::pair<int, int>& p) const {
-    return std::hash<int>()(p.first) ^ std::hash<int>()(p.second);
-  }
-};
-
 namespace {
-
-constexpr int kParallelThreshold = 128;
 
 struct AbsSum {
   int operator()(int a, int b) const { return abs(a) + abs(b); }
@@ -201,27 +178,31 @@ struct EdgePos {
   }
 };
 
-void AddNewEdgeVerts(
-    // we need concurrent_map because we will be adding things concurrently
-    concurrent_map<int, std::vector<EdgePos>>& edgesP,
-    concurrent_map<std::pair<int, int>, std::vector<EdgePos>>& edgesNew,
-    const Vec<std::array<int, 2>>& p1q2, const Vec<int>& i12,
-    const Vec<int>& v12R, const Halfedges& halfedgeP, bool forward,
-    size_t offset, ExecutionContext::Impl* ctx) {
+struct NewEdgeVert {
+  int faceP;
+  int faceQ;
+  EdgePos pos;
+};
+
+void CollectNewEdgeVerts(Vec<NewEdgeVert>& edgesNew,
+                         const Vec<std::array<int, 2>>& p1q2,
+                         const Vec<int>& i12, const Vec<int>& v12R,
+                         const Halfedges& halfedgeP, bool forward,
+                         size_t offset, ExecutionContext::Impl* ctx) {
   ZoneScoped;
-  // Invariant: every ctx-passing parallel op is followed by IsCancelled to
-  // keep partial output from feeding unconditional downstream consumers.
   // For each edge of P that intersects a face of Q (p1q2), add this vertex to
-  // P's corresponding edge vector and to the two new edges, which are
-  // intersections between the face of Q and the two faces of P attached to the
-  // edge. The direction and duplicity are given by i12, while v12R remaps to
-  // the output vert index. When forward is false, all is reversed.
-  auto process = [&](std::function<void(size_t)> lock,
-                     std::function<void(size_t)> unlock, size_t i) {
+  // the two new edges where the face of Q meets the two faces of P that share
+  // the edge. i12 gives the direction and duplicity, and v12R maps to the
+  // output vert index. When forward is false, P and Q swap roles.
+  // Per-iter cancel check; the caller's post-call IsCancelled discards the
+  // partial edgesNew.
+  for (size_t i = 0; i < p1q2.size(); ++i) {
+    if (IsCancelled(ctx)) return;
     const int edgeP = p1q2[i][forward ? 0 : 1];
     const int faceQ = p1q2[i][forward ? 1 : 0];
     const int vert = v12R[i];
     const int inclusion = i12[i];
+    const bool direction = inclusion < 0;
 
     std::pair<int, int> keyRight = {halfedgeP.Pair(edgeP) / 3, faceQ};
     if (!forward) std::swap(keyRight.first, keyRight.second);
@@ -229,55 +210,17 @@ void AddNewEdgeVerts(
     std::pair<int, int> keyLeft = {edgeP / 3, faceQ};
     if (!forward) std::swap(keyLeft.first, keyLeft.second);
 
-    bool direction = inclusion < 0;
-    std::hash<std::pair<int, int>> pairHasher;
-    std::array<std::tuple<bool, size_t, std::vector<EdgePos>*>, 3> edges = {
-        std::make_tuple(direction, std::hash<int>{}(edgeP), &edgesP[edgeP]),
-        std::make_tuple(direction ^ !forward,  // revert if not forward
-                        pairHasher(keyRight), &edgesNew[keyRight]),
-        std::make_tuple(direction ^ forward,  // revert if forward
-                        pairHasher(keyLeft), &edgesNew[keyLeft])};
-    for (const auto& tuple : edges) {
-      lock(std::get<1>(tuple));
-      for (int j = 0; j < std::abs(inclusion); ++j)
-        std::get<2>(tuple)->push_back(
-            {0.0, vert + j, static_cast<int>(i + offset), std::get<0>(tuple)});
-      unlock(std::get<1>(tuple));
-      direction = !direction;
+    const int collisionId = static_cast<int>(i + offset);
+    for (int j = 0; j < std::abs(inclusion); ++j) {
+      edgesNew.push_back({keyRight.first,
+                          keyRight.second,
+                          {0.0, vert + j, collisionId, direction == forward}});
     }
-  };
-#if (MANIFOLD_PAR == 1) && __has_include(<tbb/concurrent_map.h>)
-  // parallelize operations, requires concurrent_map so we can only enable this
-  // with tbb
-  if (p1q2.size() > kParallelThreshold) {
-    // ideally we should have 1 mutex per key, but kParallelThreshold is enough
-    // to avoid contention for most of the cases
-    std::array<std::mutex, kParallelThreshold> mutexes;
-    // thread_local: affinity_partitioner isn't safe for concurrent use
-    // (internal state mutated by parallel_for without synchronization).
-    thread_local tbb::affinity_partitioner ap;
-    auto processFun = std::bind(
-        process, [&](size_t hash) { mutexes[hash % mutexes.size()].lock(); },
-        [&](size_t hash) { mutexes[hash % mutexes.size()].unlock(); },
-        std::placeholders::_1);
-    tbb::parallel_for(
-        tbb::blocked_range<size_t>(0_uz, p1q2.size(), 32),
-        [&](const tbb::blocked_range<size_t>& range) {
-          if (IsCancelled(ctx)) return;
-          for (size_t i = range.begin(); i != range.end(); i++) processFun(i);
-        },
-        ap);
-    return;
-  }
-#endif
-  if (IsCancelled(ctx)) return;
-  auto processFun =
-      std::bind(process, [](size_t) {}, [](size_t) {}, std::placeholders::_1);
-  // Per-iter cancel check; the caller's post-call IsCancelled discards the
-  // partial edgesP/edgesNew.
-  for (size_t i = 0; i < p1q2.size(); ++i) {
-    if (IsCancelled(ctx)) return;
-    processFun(i);
+    for (int j = 0; j < std::abs(inclusion); ++j) {
+      edgesNew.push_back({keyLeft.first,
+                          keyLeft.second,
+                          {0.0, vert + j, collisionId, direction != forward}});
+    }
   }
 }
 
@@ -303,27 +246,41 @@ void PairUp(std::vector<EdgePos>& edgePos, F f) {
 
 void AppendPartialEdges(Manifold::Impl& outR, Vec<Halfedge>& halfedgeR,
                         Vec<char>& wholeHalfedgeP, Vec<int>& facePtrR,
-                        concurrent_map<int, std::vector<EdgePos>>& edgesP,
+                        const Vec<std::array<int, 2>>& p1q2,
+                        const Vec<int>& i12, const Vec<int>& v12R,
                         Vec<TriRef>& halfedgeRef, const Manifold::Impl& inP,
                         const Vec<int>& i03, const Vec<int>& vP2R,
                         const Vec<int>::IterC faceP2R, bool forward,
                         ExecutionContext::Impl* ctx) {
   ZoneScoped;
-  // Each edge in the map is partially retained; for each of these, look up
-  // their original verts and include them based on their winding number (i03),
-  // while remapping them to the output using vP2R. Use the verts position
-  // projected along the edge vector to pair them up, then distribute these
-  // edges to their faces.
+  // Each edge of P in p1q2 is partially retained. Intersect12 sorts p1q2 by
+  // the edge of P, so each edge's intersections form a contiguous run. For
+  // each edge, look up its original verts and include them based on their
+  // winding number (i03), while remapping them to the output using vP2R. Use
+  // the verts' positions projected along the edge vector to pair them up, then
+  // distribute these edges to their faces.
   const Vec<vec3>& vertPosP = inP.vertPos_;
   const Halfedges& halfedgeP = inP.halfedge_;
+  const int col = forward ? 0 : 1;
+  std::vector<EdgePos> edgePosP;
 
   // Per-iter cancel check; the caller's post-call IsCancelled discards the
   // partial outR.
-  for (auto& value : edgesP) {
+  size_t idx = 0;
+  while (idx < p1q2.size()) {
     if (IsCancelled(ctx)) return;
-    const int edgeP = value.first;
-    std::vector<EdgePos> edgePosP = value.second;
-    std::stable_sort(edgePosP.begin(), edgePosP.end());
+    const int edgeP = p1q2[idx][col];
+    edgePosP.clear();
+    while (idx < p1q2.size() && p1q2[idx][col] == edgeP) {
+      const int vert = v12R[idx];
+      const int inclusion = i12[idx];
+      const int count = std::abs(inclusion);
+      const bool isStart = inclusion < 0;
+      for (int j = 0; j < count; ++j) {
+        edgePosP.push_back({0.0, vert + j, static_cast<int>(idx), isStart});
+      }
+      ++idx;
+    }
 
     const int pairP = halfedgeP.Pair(edgeP);
     wholeHalfedgeP[edgeP] = false;
@@ -382,23 +339,28 @@ void AppendPartialEdges(Manifold::Impl& outR, Vec<Halfedge>& halfedgeR,
   }
 }
 
-void AppendNewEdges(
-    Manifold::Impl& outR, Vec<Halfedge>& halfedgeR, Vec<int>& facePtrR,
-    concurrent_map<std::pair<int, int>, std::vector<EdgePos>>& edgesNew,
-    Vec<TriRef>& halfedgeRef, const Vec<int>& facePQ2R, const int numFaceP,
-    ExecutionContext::Impl* ctx) {
+void AppendNewEdges(Manifold::Impl& outR, Vec<Halfedge>& halfedgeR,
+                    Vec<int>& facePtrR, Vec<NewEdgeVert>& edgesNew,
+                    Vec<TriRef>& halfedgeRef, const Vec<int>& facePQ2R,
+                    const int numFaceP, ExecutionContext::Impl* ctx) {
   ZoneScoped;
-  // Pair up each edge's verts and distribute to faces based on indices in key.
+  // Pair up each edge's verts and distribute to faces based on (faceP, faceQ).
   Vec<vec3>& vertPosR = outR.vertPos_;
+  std::vector<EdgePos> edgePos;
 
   // Per-iter cancel check; the caller's post-call IsCancelled discards the
   // partial outR.
-  for (auto& value : edgesNew) {
+  size_t idx = 0;
+  while (idx < edgesNew.size()) {
     if (IsCancelled(ctx)) return;
-    const int faceP = value.first.first;
-    const int faceQ = value.first.second;
-    std::vector<EdgePos>& edgePos = value.second;
-    std::stable_sort(edgePos.begin(), edgePos.end());
+    const int faceP = edgesNew[idx].faceP;
+    const int faceQ = edgesNew[idx].faceQ;
+    edgePos.clear();
+    while (idx < edgesNew.size() && edgesNew[idx].faceP == faceP &&
+           edgesNew[idx].faceQ == faceQ) {
+      edgePos.push_back(edgesNew[idx].pos);
+      ++idx;
+    }
 
     Box bbox;
     for (auto edge : edgePos) {
@@ -856,20 +818,22 @@ Manifold::Impl Boolean3::Result(OpType op) const {
 
   // Level 3
 
-  // This key is the forward halfedge index of P or Q. Only includes intersected
-  // edges.
-  concurrent_map<int, std::vector<EdgePos>> edgesP, edgesQ;
-  // This key is the face index of <P, Q>
-  concurrent_map<std::pair<int, int>, std::vector<EdgePos>> edgesNew;
-
-  AddNewEdgeVerts(edgesP, edgesNew, xv12_.p1q2, i12, v12R, inP_.halfedge_, true,
-                  0, ctx_);
-  AddNewEdgeVerts(edgesQ, edgesNew, xv21_.p1q2, i21, v21R, inQ_.halfedge_,
-                  false, xv12_.p1q2.size(), ctx_);
+  Vec<NewEdgeVert> edgesNew;
+  edgesNew.reserve(2 * static_cast<size_t>(n12 + n21));
+  CollectNewEdgeVerts(edgesNew, xv12_.p1q2, i12, v12R, inP_.halfedge_, true, 0,
+                      ctx_);
+  CollectNewEdgeVerts(edgesNew, xv21_.p1q2, i21, v21R, inQ_.halfedge_, false,
+                      xv12_.p1q2.size(), ctx_);
   if (auto c = phase(__LINE__)) return *c;
 
-  v12R.clear();
-  v21R.clear();
+  // PairUp's output depends on the order of each edge's verts, so keep this
+  // sort stable.
+  stable_sort(edgesNew.begin(), edgesNew.end(),
+              [](const NewEdgeVert& a, const NewEdgeVert& b) {
+                if (a.faceP != b.faceP) return a.faceP < b.faceP;
+                if (a.faceQ != b.faceQ) return a.faceQ < b.faceQ;
+                return a.pos.collisionId < b.pos.collisionId;
+              });
 
   // Level 4
   Vec<int> faceEdge;
@@ -878,9 +842,6 @@ Manifold::Impl Boolean3::Result(OpType op) const {
       SizeOutput(outR, inP_, inQ_, i03, i30, i12, i21, xv12_.p1q2, xv21_.p1q2,
                  invertQ, ctx_);
   if (auto c = phase(__LINE__)) return *c;
-
-  i12.clear();
-  i21.clear();
 
   // This gets incremented for each halfedge that's added to a face so that the
   // next one knows where to slot in.
@@ -896,16 +857,18 @@ Manifold::Impl Boolean3::Result(OpType op) const {
   // triangulator.
   Vec<Halfedge> faceHalfedges(faceEdge.back());
 
-  AppendPartialEdges(outR, faceHalfedges, wholeHalfedgeP, facePtrR, edgesP,
-                     halfedgeRef, inP_, i03, vP2R, facePQ2R.begin(), true,
-                     ctx_);
-  AppendPartialEdges(outR, faceHalfedges, wholeHalfedgeQ, facePtrR, edgesQ,
-                     halfedgeRef, inQ_, i30, vQ2R,
+  AppendPartialEdges(outR, faceHalfedges, wholeHalfedgeP, facePtrR, xv12_.p1q2,
+                     i12, v12R, halfedgeRef, inP_, i03, vP2R, facePQ2R.begin(),
+                     true, ctx_);
+  AppendPartialEdges(outR, faceHalfedges, wholeHalfedgeQ, facePtrR, xv21_.p1q2,
+                     i21, v21R, halfedgeRef, inQ_, i30, vQ2R,
                      facePQ2R.begin() + inP_.NumTri(), false, ctx_);
   if (auto c = phase(__LINE__)) return *c;
 
-  edgesP.clear();
-  edgesQ.clear();
+  i12.clear();
+  i21.clear();
+  v12R.clear();
+  v21R.clear();
 
   AppendNewEdges(outR, faceHalfedges, facePtrR, edgesNew, halfedgeRef, facePQ2R,
                  inP_.NumTri(), ctx_);
