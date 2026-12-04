@@ -252,6 +252,10 @@ void Manifold::Impl::DedupePropVerts() {
   const size_t numProp = NumProp();
   if (numProp == 0) return;
 
+  // Shared property indices within each mesh can only produce self-unions.
+  // Skip allocating and relabeling the duplicate-property graph in that case.
+  if (HasSimpleProps()) return;
+
   halfedge_.MakeUnique();
   Vec<std::pair<int, int>> vert2vert(halfedge_.size(), {-1, -1});
   for_each_n(autoPolicy(halfedge_.size(), 1e4), countAt(0), halfedge_.size(),
