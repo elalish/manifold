@@ -392,6 +392,11 @@ jobs:
         cd bindings/wasm
         npm run ci:editor
         npm run build:editor
+    - name: Test manifoldCAD offline support
+      if: matrix.parallelization == 'OFF' && matrix.debug == 'OFF'
+      run: |
+        cd bindings/wasm/examples/editor
+        npm run test:offline
     - name: Build WASM examples
       if: matrix.parallelization == 'OFF'
       run: |
