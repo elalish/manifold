@@ -67,6 +67,7 @@ Python:
   - `crossSection=` -> `cross_section=`, `level_set(f=, edgeLength=)` -> `sdf=, edge_length=`, `set_properties(new_num_prop=, f=)` -> `num_prop=, prop_func=`
   - `hull_points(pts=)` -> `points=`, `circular_segments=` -> `quality=`, `CrossSection.simplify(epsilon=)` -> `tolerance=`
 - (silent) `Mesh.run_transform` is (n, 3, 4), not (n, 4, 3). Convert old arrays with `np.swapaxes(old, 1, 2)`.
+- On `Mesh` and `Mesh64`, `merge_from_vert`, `merge_to_vert`, `run_index`, `run_original_id`, `run_flags` and `face_id` now return read-only NumPy arrays instead of lists.
 - (silent) `project()` no longer simplifies. Add `.simplify(1e-6)` for the 3.x result.
 - `level_set` no longer sorts its bounds. Pass the minimum corner first.
 - `Mesh(tolerance=)` is gone, as above.

@@ -4,7 +4,7 @@ they do in C++."""
 import numpy as np
 import pytest
 
-from manifold3d import Manifold, Mesh, Mesh64, version
+from manifold3d import CrossSection, Manifold, Mesh, Mesh64, version
 
 EXPORTS = [(Mesh, "to_mesh"), (Mesh64, "to_mesh64")]
 
@@ -53,8 +53,8 @@ def test_run_transform_input_uses_the_output_layout(mesh_type, export):
     copy = mesh_type(
         mesh.vert_properties,
         mesh.tri_verts,
-        run_index=np.array(mesh.run_index, dtype=source.tri_verts.dtype),
-        run_original_id=np.array(mesh.run_original_id, dtype=np.uint32),
+        run_index=mesh.run_index,
+        run_original_id=mesh.run_original_id,
         run_transform=mesh.run_transform,
     )
     np.testing.assert_array_equal(copy.run_transform, transform)
@@ -68,6 +68,17 @@ def test_unmodified_run_has_identity_transform(mesh_type, export):
     np.testing.assert_array_equal(transform, np.eye(3, 4))
     applied = getattr(cube.transform(transform), export)()
     np.testing.assert_array_equal(applied.vert_properties, mesh.vert_properties)
+
+
+@pytest.mark.parametrize(
+    "fill_rule", [CrossSection, CrossSection.even_odd, CrossSection.non_zero]
+)
+def test_cross_section_accepts_single_contours(fill_rule):
+    contour = [(0, 0), (2, 0), (0, 2)]
+
+    assert fill_rule(contour).area() == pytest.approx(2)
+    assert fill_rule([contour]).area() == pytest.approx(2)
+    assert fill_rule([]).is_empty()
 
 
 @pytest.mark.parametrize("mesh_type,export", EXPORTS)
