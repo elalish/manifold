@@ -57,7 +57,7 @@ var NAVTREE =
 var NAVTREEINDEX =
 [
 "annotated.html",
-"index.html#building"
+"index.html#bindings--packages"
 ];
 
 const SYNCONMSG = 'click to disable panel synchronization';

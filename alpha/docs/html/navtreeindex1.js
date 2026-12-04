@@ -1,5 +1,6 @@
 var NAVTREEINDEX1 =
 {
+"index.html#bindings--packages":[0,0,0],
 "index.html#building":[0,3],
 "index.html#contributing":[0,4],
 "index.html#dependencies":[0,2,0],

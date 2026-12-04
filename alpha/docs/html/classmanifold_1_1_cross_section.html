@@ -140,6 +140,7 @@ Information</h2></td></tr>
 <tr class="memitem:a87c531d99cd313aeb513cd8cfee1641c" id="r_a87c531d99cd313aeb513cd8cfee1641c"><td class="memItemLeft">size_t&#160;</td><td class="memItemRight"><a class="el" href="#a87c531d99cd313aeb513cd8cfee1641c">NumContour</a> () const</td></tr>
 <tr class="memitem:ae69af2b193a98c4adc6f613a7463482c" id="r_ae69af2b193a98c4adc6f613a7463482c"><td class="memItemLeft"><a class="el" href="structmanifold_1_1_rect.html">Rect</a>&#160;</td><td class="memItemRight"><a class="el" href="#ae69af2b193a98c4adc6f613a7463482c">Bounds</a> () const</td></tr>
 <tr class="memitem:ac84b151a969c68d662637e8245548666" id="r_ac84b151a969c68d662637e8245548666"><td class="memItemLeft">double&#160;</td><td class="memItemRight"><a class="el" href="#ac84b151a969c68d662637e8245548666">Area</a> () const</td></tr>
+<tr class="memitem:a117b843d29530acfab0ee7e6d8b5112b" id="r_a117b843d29530acfab0ee7e6d8b5112b"><td class="memItemLeft">std::vector&lt; int &gt;&#160;</td><td class="memItemRight"><a class="el" href="#a117b843d29530acfab0ee7e6d8b5112b">WindingNumber</a> (const std::vector&lt; vec2 &gt; &amp;points) const</td></tr>
 </table><table class="memberdecls">
 <tr class="heading"><td colspan="2"><h2 id="header-member-group" class="groupheader"><a id="member-group" name="member-group"></a>
 Transformation</h2></td></tr>
@@ -628,6 +629,30 @@ Convex Hull</h2></td></tr>
       </table>
 </div><div class="memdoc">
 <p>Return the total area covered by complex polygons making up the <a class="el" href="classmanifold_1_1_cross_section.html" title="Two-dimensional cross sections guaranteed to be without self-intersections, or overlaps between polyg...">CrossSection</a>. </p>
+
+</div>
+</div>
+<a id="a117b843d29530acfab0ee7e6d8b5112b" name="a117b843d29530acfab0ee7e6d8b5112b"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a117b843d29530acfab0ee7e6d8b5112b">&#9670;&#160;</a></span>WindingNumber()</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname">std::vector&lt; int &gt; WindingNumber </td>
+          <td>(</td>
+          <td class="paramtype">const std::vector&lt; vec2 &gt; &amp;</td>          <td class="paramname"><span class="paramname"><em>points</em></span></td><td>)</td>
+          <td> const</td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+<p>Returns the winding number of this <a class="el" href="classmanifold_1_1_cross_section.html" title="Two-dimensional cross sections guaranteed to be without self-intersections, or overlaps between polyg...">CrossSection</a> around each of the given points: 1 for points inside and 0 for points outside, including in holes. A point on or within rounding of the boundary may give either value. A non-finite point gives 0.</p>
+<dl class="params"><dt>Parameters</dt><dd>
+  <table class="params">
+    <tr><td class="paramname">points</td><td>The 2D query points. </td></tr>
+  </table>
+  </dd>
+</dl>
 
 </div>
 </div>

@@ -19,6 +19,7 @@ var classmanifold_1_1_cross_section =
     [ "NumContour", "classmanifold_1_1_cross_section.html#a87c531d99cd313aeb513cd8cfee1641c", null ],
     [ "Bounds", "classmanifold_1_1_cross_section.html#ae69af2b193a98c4adc6f613a7463482c", null ],
     [ "Area", "classmanifold_1_1_cross_section.html#ac84b151a969c68d662637e8245548666", null ],
+    [ "WindingNumber", "classmanifold_1_1_cross_section.html#a117b843d29530acfab0ee7e6d8b5112b", null ],
     [ "Translate", "classmanifold_1_1_cross_section.html#a38bcb89b28140acbceca56f0bbda67b9", null ],
     [ "Rotate", "classmanifold_1_1_cross_section.html#a794f36c935736ecf71806fb3ccd46956", null ],
     [ "Scale", "classmanifold_1_1_cross_section.html#a8671be06f6286268b5df477d69d3e2be", null ],
