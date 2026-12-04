@@ -160,6 +160,7 @@ Python and JS</h2>
 </ul>
 </li>
 <li>(silent) <span class="tt">Mesh.run_transform</span> is (n, 3, 4), not (n, 4, 3). Convert old arrays with <span class="tt">np.swapaxes(old, 1, 2)</span>.</li>
+<li>On <span class="tt">Mesh</span> and <span class="tt">Mesh64</span>, <span class="tt">merge_from_vert</span>, <span class="tt">merge_to_vert</span>, <span class="tt">run_index</span>, <span class="tt">run_original_id</span>, <span class="tt">run_flags</span> and <span class="tt">face_id</span> now return read-only NumPy arrays instead of lists.</li>
 <li>(silent) <span class="tt">project()</span> no longer simplifies. Add <span class="tt">.simplify(1e-6)</span> for the 3.x result.</li>
 <li><span class="tt">level_set</span> no longer sorts its bounds. Pass the minimum corner first.</li>
 <li><span class="tt">Mesh(tolerance=)</span> is gone, as above.</li>
