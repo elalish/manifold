@@ -348,6 +348,8 @@ class Collider {
     ZoneScoped;
     DEBUG_ASSERT(leafBB.size() == NumLeaves(), userErr,
                  "must have the same number of updated boxes as original");
+    // The tree topology stays shared with any copies; only the boxes change.
+    nodeBBox_.MakeUnique();
     // copy in leaf node Boxes
     auto leaves = StridedRange(nodeBBox_.begin(), nodeBBox_.end(), 2);
     copy(leafBB.cbegin(), leafBB.cend(), leaves.begin());
@@ -365,6 +367,7 @@ class Collider {
     ZoneScoped;
     DEBUG_ASSERT(IsAxisAligned(transform), userErr,
                  "transform must be axis-aligned");
+    nodeBBox_.MakeUnique();
     for_each(autoPolicy(nodeBBox_.size()), countAt(0_uz),
              countAt(nodeBBox_.size()), [&transform, this](size_t i) {
                nodeBBox_[i] = nodeBBox_[i].Transform(transform);
@@ -423,10 +426,12 @@ class Collider {
   }
 
  private:
-  Vec<Box> nodeBBox_;
-  Vec<int> nodeParent_;
+  // Shared on copy, since Impl copies usually keep or rebuild the collider.
+  // UpdateBoxes and Transform detach nodeBBox_ before writing.
+  SharedVec<Box> nodeBBox_;
+  SharedVec<int> nodeParent_;
   // even nodes are leaves, odd nodes are internal, root is 1
-  Vec<std::pair<int, int>> internalChildren_;
+  SharedVec<std::pair<int, int>> internalChildren_;
 
   size_t NumInternal() const { return internalChildren_.size(); };
   size_t NumLeaves() const {

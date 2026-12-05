@@ -302,7 +302,8 @@ class Vec : public VecView<T> {
   // Note that this does nothing if the vector is already unique.
   void MakeUnique() {
     if constexpr (shared) {
-      if (count_->load() > 1) {
+      // A moved-from SharedVec has no counter and owns nothing to share.
+      if (count_ != nullptr && count_->load() > 1) {
         *this = Vec<T, true>(this->view());
       }
     }
