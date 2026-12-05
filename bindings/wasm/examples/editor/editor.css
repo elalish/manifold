@@ -193,6 +193,22 @@ model-viewer {
   margin: 8px;
 }
 
+/* The installed app draws the window controls over the header, so keep the
+   header's content beside them and let the header drag the window. */
+@media (display-mode: window-controls-overlay) {
+  .header {
+    box-sizing: border-box;
+    padding-left: env(titlebar-area-x, 0px);
+    padding-right: calc(100vw - env(titlebar-area-x, 0px) -
+        env(titlebar-area-width, 100vw));
+    app-region: drag;
+  }
+
+  .header :is(a, button, .dropdown) {
+    app-region: no-drag;
+  }
+}
+
 .dropdown {
   display: none;
   position: absolute;
