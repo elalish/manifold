@@ -274,6 +274,16 @@ TEST(Utils, SharedVecCopyConstructionAndDetach) {
   EXPECT_EQ(sharedMove[0], 7);
 }
 
+TEST(Utils, SharedVecMakeUniqueMovedFrom) {
+  const int values[] = {2, 3, 5};
+  SharedVec<int> source(VecView<const int>(values, 3));
+  const SharedVec<int> owner(std::move(source));
+  source.MakeUnique();
+  EXPECT_TRUE(source.empty());
+  ASSERT_EQ(owner.size(), 3);
+  for (size_t i = 0; i < owner.size(); ++i) EXPECT_EQ(owner[i], values[i]);
+}
+
 TEST(Utils, SharedVecCopyAssignmentFromMovedFrom) {
   const int values[] = {2, 3, 5};
   SharedVec<int> source(VecView<const int>(values, 3));

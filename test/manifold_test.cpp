@@ -149,6 +149,21 @@ TEST(Manifold, SharedTopologyCopyIsolation) {
 
 #if (defined(__cpp_exceptions) || defined(_CPPUNWIND)) && \
     !defined(__EMSCRIPTEN__)
+TEST(Manifold, SharedColliderCopyIsolation) {
+  // Transformed copies share the source's collider until they update its
+  // boxes, which must not move the source's boxes.
+  const Manifold source = Manifold::Sphere(1, {32});
+  const Manifold probe = Manifold::Cube({0.5, 0.5, 0.5}, true);
+  const double expected = (source ^ probe).Volume();
+  ASSERT_GT(expected, 0);
+  for (const Manifold& copy :
+       {source.Translate({3, 0, 0}), source.Scale({2, 2, 2}),
+        source.Rotate(30, 20, 10).Translate({3, 0, 0})}) {
+    EXPECT_GT(copy.NumTri(), 0);
+    EXPECT_EQ((source ^ probe).Volume(), expected);
+  }
+}
+
 TEST(Manifold, SharedTopologyThrowingCallbacks) {
   const Manifold source = Manifold::Cube().CalculateNormals(30);
   const MeshGL64 original = source.GetMeshGL64();
