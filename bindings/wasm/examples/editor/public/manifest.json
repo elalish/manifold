@@ -10,6 +10,18 @@
       "src": "./icons/mengerSponge512.png",
       "type": "image/png",
       "sizes": "512x512"
+    },
+    {
+      "src": "./icons/mengerSpongeMaskable192.png",
+      "type": "image/png",
+      "sizes": "192x192",
+      "purpose": "maskable"
+    },
+    {
+      "src": "./icons/mengerSpongeMaskable512.png",
+      "type": "image/png",
+      "sizes": "512x512",
+      "purpose": "maskable"
     }
   ],
   "id": "./",
