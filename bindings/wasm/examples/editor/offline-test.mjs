@@ -171,6 +171,10 @@ try {
     throw new Error(`not installable: ${
         JSON.stringify([manifest.errors, installabilityErrors])}`);
   }
+  // Each deployment path installs as its own app.
+  if (manifest.manifest.id !== server.origin + prefix) {
+    throw new Error(`app id ${manifest.manifest.id} is not this deployment`);
+  }
 
   await choose(page, 'good');
   await runOnline(page);
