@@ -451,7 +451,9 @@ function addIcon(button) {
 function uniqueName(name) {
   let num = 1;
   let newName = name;
-  while (getScript(newName) != null || exampleFunctions.get(newName) != null) {
+  // 'safe' and 'currentName' share the script storage prefix.
+  while (getScript(newName) != null || exampleFunctions.get(newName) != null ||
+         newName === 'safe' || newName === 'currentName') {
     newName = name + ' ' + num++;
   }
   return newName;
@@ -548,7 +550,7 @@ if (currentEditElement) {
 
 const newButton = document.querySelector('#new');
 function newItem(code, scriptName = undefined) {
-  const name = uniqueName(scriptName ?? 'New Script');
+  const name = uniqueName(scriptName || 'New Script');
   setScript(name, code);
   const nextButton = createDropdownItem(name);
   newButton.insertAdjacentElement('afterend', nextButton.parentElement);
@@ -720,8 +722,21 @@ async function createEditor() {
     }
   }
 
-  if (window.location.hash.length > 0) {
-    const fragment = decodeURIComponent(window.location.hash.substring(1));
+  // A web+manifoldcad:<payload> link arrives as #open=<the link, escaped>,
+  // where <payload> is the same as the #hash of a share link. Chrome escapes
+  // the whole link with uppercase hex, so it starts with this prefix.
+  const hash = window.location.hash.substring(1);
+  const link = 'open=web%2Bmanifoldcad%3A';
+  let fragment = '';
+  try {
+    fragment = hash.startsWith(link) ?
+        decodeURIComponent(decodeURIComponent(hash.substring(link.length))) :
+        decodeURIComponent(hash);
+  } catch {
+    console.log('Could not read the shared model from the URL.');
+  }
+
+  if (fragment.length > 0) {
     const codeIdx = fragment.indexOf(CODE_START);
     if (codeIdx != -1) {
       autoExecute = true;

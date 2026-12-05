@@ -34,7 +34,7 @@
   "protocol_handlers": [
     {
       "protocol": "web+manifoldcad",
-      "url": "./?open=%s"
+      "url": "./#open=%s"
     }
   ],
   "screenshots": [
