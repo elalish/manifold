@@ -15,6 +15,7 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
@@ -33,6 +34,7 @@
 #include "manifold/common.h"
 #include "manifold/cross_section.h"
 #include "manifold/manifold.h"
+#include "test.h"
 
 using namespace manifold;
 
@@ -2049,6 +2051,251 @@ TEST(CrossSectionComplex, DifferenceManyContoursFewCrossings) {
       EXPECT_LE(result.Area(), maxArea + 1e-9);
       EXPECT_GE(result.Area(), maxArea - cut * ringArea);
       EXPECT_GT(cut, 0);
+    }
+  }
+}
+
+namespace {
+
+constexpr int kLocalClipSide = 28;
+
+// An accumulated section and clips that each reach a small part of it: 28x28
+// annuli (1,568 contours, 50,176 vertices) and 16 small circles that each cut
+// one annulus. With `bars`, the clips also include four thin diagonal bars.
+// The bars pass between the annuli without touching them, but they cross the
+// corners of the bounding boxes of the annuli along their path.
+std::vector<CrossSection> LocalClipOperands(bool bars) {
+  constexpr int side = kLocalClipSide;
+  constexpr int segments = 32;
+  Polygons annuli;
+  for (int y = 0; y < side; ++y) {
+    for (int x = 0; x < side; ++x) {
+      const vec2 center(3 * x, 3 * y);
+      SimplePolygon outer, inner;
+      for (int i = 0; i < segments; ++i) {
+        const double degrees = 360.0 * i / segments;
+        const vec2 dir(cosd(degrees), sind(degrees));
+        outer.push_back(center + dir);
+        inner.push_back(center + 0.5 * vec2(dir.x, -dir.y));
+      }
+      annuli.push_back(std::move(outer));
+      annuli.push_back(std::move(inner));
+    }
+  }
+  std::vector<CrossSection> operands = {CrossSection(annuli)};
+  for (int k = 0; k < 16; ++k) {
+    const vec2 center(3 * ((5 * k) % side) + 0.8, 3 * ((11 * k + 3) % side));
+    operands.push_back(CrossSection::Circle(0.4, {16}).Translate(center));
+  }
+  if (!bars) return operands;
+  // The lines y = x + 1.5 + 6m pass at least 1.5 / sqrt(2) from every center.
+  const double x0 = -2, x1 = 3 * side + 1;
+  for (int m = -2; m < 2; ++m) {
+    const double c = 1.5 + 6 * m;
+    operands.push_back(CrossSection(SimplePolygon{{x0, x0 + c - 0.03},
+                                                  {x1, x1 + c - 0.03},
+                                                  {x1, x1 + c + 0.03},
+                                                  {x0, x0 + c + 0.03}}));
+  }
+  return operands;
+}
+
+void BatchSubtractLocalClips(bool bars) {
+  const std::vector<CrossSection> operands = LocalClipOperands(bars);
+  ASSERT_EQ(operands[0].NumContour(), 2 * kLocalClipSide * kLocalClipSide);
+  for (int i = 0; i < 8; ++i) {
+    const CrossSection result =
+        CrossSection::BatchBoolean(operands, OpType::Subtract);
+    // Subtracting each circle cuts an annulus open, joining its outline and
+    // hole into one contour, and the bars remove nothing.
+    ASSERT_EQ(result.NumContour(), 2 * kLocalClipSide * kLocalClipSide - 16);
+    ASSERT_EQ(result.NumVert(), 50208);
+    if (i == 0) {
+      EXPECT_NEAR(result.Area(), 1829.7672076964557, 1e-6);
+    }
+  }
+}
+
+}  // namespace
+
+TEST(CrossSectionComplex, BatchSubtractLocalClips) {
+  BatchSubtractLocalClips(false);
+}
+
+TEST(CrossSectionComplex, BatchSubtractLocalClipsAndBars) {
+  BatchSubtractLocalClips(true);
+}
+
+namespace {
+
+SimplePolygon RegularPolygon(vec2 center, double radius, int n, double phase,
+                             bool ccw) {
+  SimplePolygon loop(n);
+  for (int i = 0; i < n; ++i) {
+    const double degrees = phase + 360.0 * (ccw ? i : n - i) / n;
+    loop[i] = center + radius * vec2(cosd(degrees), sind(degrees));
+  }
+  return loop;
+}
+
+}  // namespace
+
+// Boolean2DOfRegularized gives the same contours as Boolean2D, in any order.
+// The test compares vertices within eps rather than exactly because a crossing
+// between arranged edges can round differently: the sweep tests two edges for
+// a crossing only once they are adjacent, and in Boolean2D an edge of a skipped
+// contour between them can delay that test.
+TEST(CrossSectionComplex, SkipUnreachedMatchesBoolean2D) {
+  std::mt19937_64 rng(7);
+  auto unit = [&rng]() {
+    return static_cast<double>(rng() >> 11) * (1.0 / 9007199254740992.0);
+  };
+  constexpr int side = 6;
+  for (int trial = 0; trial < 256; ++trial) {
+    Polygons raw;
+    for (int y = 0; y < side; ++y) {
+      for (int x = 0; x < side; ++x) {
+        const vec2 c(4 * x, 4 * y);
+        const double phase = 90 * unit();
+        switch (rng() % 4) {
+          case 0:
+            raw.push_back(RegularPolygon(c, 1.5, 12, phase, true));
+            break;
+          case 1:
+            raw.push_back(RegularPolygon(c, 1.5, 12, phase, true));
+            raw.push_back(RegularPolygon(c, 0.8, 8, phase, false));
+            break;
+          case 2:
+            raw.push_back(RegularPolygon(c, 1.6, 4, phase, true));
+            raw.push_back(RegularPolygon(c, 1.0, 4, phase, false));
+            raw.push_back(RegularPolygon(c, 0.4, 4, phase, true));
+            break;
+          default:
+            break;
+        }
+      }
+    }
+    CrossSection subject = CrossSection(raw).Rotate(37.0 * trial);
+    if (trial % 2) subject = subject.Mirror({1, 0});
+    const Polygons a = subject.ToPolygons();
+    Polygons b;
+    const int numClips = static_cast<int>(rng() % 5);
+    for (int k = 0; k < numClips; ++k) {
+      const vec2 p(4 * side * unit() - 2, 4 * side * unit() - 2);
+      switch (rng() % 4) {
+        case 0:  // small, either orientation
+          b.push_back(
+              RegularPolygon(p, 0.2 + unit(), 6, 90 * unit(), rng() % 4 != 0));
+          break;
+        case 1: {  // long thin bar
+          const vec2 q(4 * side * unit() - 2, 4 * side * unit() - 2);
+          const vec2 n = 0.02 * la::normalize(vec2(p.y - q.y, q.x - p.x));
+          b.push_back({p - n, q - n, q + n, p + n});
+          break;
+        }
+        case 2: {  // enclosing a block of cells
+          const vec2 q = p + vec2(4 + 8 * unit(), 4 + 8 * unit());
+          b.push_back({p, {q.x, p.y}, q, {p.x, q.y}});
+          break;
+        }
+        default:  // around one cell, inside its hole, or around its island
+          b.push_back(
+              RegularPolygon(vec2(4 * (rng() % side), 4 * (rng() % side)),
+                             (rng() % 2) ? 1.9 : 0.6, 4, 45, true));
+          break;
+      }
+    }
+    const double eps = InferEps(a, b);
+    // Under Intersect, Boolean2D treats an area that two contours of `b` both
+    // cover as covered by both operands, unless the operands' bounds are
+    // separated. A CrossSection intersection always has one regularized
+    // section as its second operand, so this test uses one too.
+    const Polygons bRegularized = CrossSection(b).ToPolygons();
+    for (const OpType op : {OpType::Add, OpType::Subtract, OpType::Intersect}) {
+      const Polygons& clip = op == OpType::Intersect ? bRegularized : b;
+      const Polygons expected = SortedContours(Boolean2D(a, clip, op));
+      const Polygons result =
+          SortedContours(Boolean2DOfRegularized(a, clip, op));
+      ASSERT_EQ(result.size(), expected.size())
+          << "trial " << trial << " op " << static_cast<int>(op);
+      for (size_t i = 0; i < expected.size(); ++i) {
+        ASSERT_EQ(result[i].size(), expected[i].size())
+            << "trial " << trial << " op " << static_cast<int>(op)
+            << " contour " << i;
+        for (size_t j = 0; j < expected[i].size(); ++j) {
+          ASSERT_LE(la::length(result[i][j] - expected[i][j]), eps)
+              << "trial " << trial << " op " << static_cast<int>(op)
+              << " contour " << i << " vertex " << j;
+        }
+      }
+    }
+  }
+}
+
+// Contours that share a vertex: outlines touching at a corner, touching holes,
+// and an island touching its hole. Boolean2D traces each such group as one
+// walk, so the two functions can split a group into contours differently, but
+// they must give exactly the same boundary edges. Integer coordinates and
+// axis-aligned clips make every crossing exact.
+TEST(CrossSectionComplex, SkipUnreachedPinchedContoursKeepEdges) {
+  std::mt19937_64 rng(11);
+  constexpr int side = 6;
+  auto edges = [](const Polygons& polys) {
+    std::vector<std::array<double, 4>> out;
+    for (const auto& loop : polys)
+      for (size_t i = 0; i < loop.size(); ++i) {
+        const vec2 p = loop[i], q = loop[(i + 1) % loop.size()];
+        out.push_back({p.x, p.y, q.x, q.y});
+      }
+    std::sort(out.begin(), out.end());
+    return out;
+  };
+  for (int trial = 0; trial < 64; ++trial) {
+    Polygons raw;
+    auto square = [&](double x, double y, double s, bool ccw) {
+      SimplePolygon loop = {{x, y}, {x + s, y}, {x + s, y + s}, {x, y + s}};
+      if (!ccw) std::reverse(loop.begin(), loop.end());
+      raw.push_back(loop);
+    };
+    for (int y = 0; y < side; ++y) {
+      for (int x = 0; x < side; ++x) {
+        const double cx = 8 * x, cy = 8 * y;
+        switch (rng() % 4) {
+          case 0:  // two squares touching at a corner
+            square(cx, cy, 2, true);
+            square(cx + 2, cy + 2, 2, true);
+            break;
+          case 1:  // two holes touching at a corner
+            square(cx, cy, 6, true);
+            square(cx + 1, cy + 1, 2, false);
+            square(cx + 3, cy + 3, 2, false);
+            break;
+          case 2:  // an island touching its hole at a corner
+            square(cx, cy, 6, true);
+            square(cx + 1, cy + 1, 4, false);
+            raw.push_back(
+                {{cx + 1, cy + 1}, {cx + 3, cy + 2}, {cx + 2, cy + 3}});
+            break;
+          default:  // a lone square
+            square(cx, cy, 3, true);
+            break;
+        }
+      }
+    }
+    const Polygons a = CrossSection(raw).Translate({-1, 2}).ToPolygons();
+    Polygons b;
+    const int numClips = static_cast<int>(rng() % 4);
+    for (int k = 0; k < numClips; ++k) {
+      const double x = 0.5 * (rng() % (16 * side)) - 1;
+      const double y = 0.5 * (rng() % (16 * side)) + 2;
+      const double w = 0.5 * (1 + rng() % 12), h = 0.5 * (1 + rng() % 12);
+      b.push_back({{x, y}, {x + w, y}, {x + w, y + h}, {x, y + h}});
+    }
+    for (const OpType op : {OpType::Add, OpType::Subtract, OpType::Intersect}) {
+      const Polygons expected = Boolean2D(a, b, op);
+      const Polygons result = Boolean2DOfRegularized(a, b, op);
+      EXPECT_EQ(edges(result), edges(expected))
+          << "trial " << trial << " op " << static_cast<int>(op);
     }
   }
 }

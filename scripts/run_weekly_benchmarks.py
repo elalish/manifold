@@ -38,6 +38,8 @@ DEFAULT_GTEST_FILTER = ":".join(
         "CrossSectionComplex.OffsetMiterWavyRing",
         "CrossSectionComplex.OffsetMiterCleanupChain",
         "CrossSectionComplex.DifferenceManyContoursFewCrossings",
+        "CrossSectionComplex.BatchSubtractLocalClips",
+        "CrossSectionComplex.BatchSubtractLocalClipsAndBars",
         "Polygon.Sponge4",
         "Polygon.Zebra1",
         "Polygon.Zebra3",
