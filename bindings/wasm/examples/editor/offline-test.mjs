@@ -163,6 +163,18 @@ try {
   await choose(page, 'good');
   await runOnline(page);
 
+  // A share link opened in a fresh page runs its model.
+  await page.goto('about:blank');
+  await page.goto(
+      server.origin + prefix + '#' +
+          encodeURIComponent('shared<code>' + scripts.good),
+      {waitUntil: 'domcontentloaded', timeout: 30000});
+  await page.waitForFunction(
+      () => document.querySelector('#current').textContent === 'shared' &&
+          document.querySelector('#viewer').src &&
+          !document.querySelector('#compile').classList.contains('cancel'),
+      {timeout: 60000});
+
   server.goOffline();
   try {
     await page.reload({waitUntil: 'domcontentloaded', timeout: 15000});
@@ -179,7 +191,7 @@ try {
   if (await run(page) !== 'done') {
     throw new Error('offline model did not recover after a runtime error');
   }
-  console.log('PASS offline reload and run-after-error');
+  console.log('PASS shared link, offline reload and run-after-error');
 } finally {
   await browser.close();
   await server.stop();
