@@ -163,6 +163,15 @@ try {
           !sessionStorage.getItem('manifoldcad-sw-controller-refresh'),
       {timeout: 30000});
   await page.reload({waitUntil: 'domcontentloaded', timeout: 30000});
+
+  const cdp = await page.createCDPSession();
+  const manifest = await cdp.send('Page.getAppManifest');
+  const {installabilityErrors} = await cdp.send('Page.getInstallabilityErrors');
+  if (manifest.errors.length || installabilityErrors.length) {
+    throw new Error(`not installable: ${
+        JSON.stringify([manifest.errors, installabilityErrors])}`);
+  }
+
   await choose(page, 'good');
   await runOnline(page);
 
