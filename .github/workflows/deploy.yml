@@ -72,7 +72,8 @@ jobs:
         releases=$(gh release list -R "$GITHUB_REPOSITORY" --limit 1000 \
             --exclude-drafts --exclude-pre-releases --json tagName \
             --jq '.[].tagName' |
-          grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V)
+          grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V) ||
+          { echo "::error::no full vX.Y.Z releases listed"; exit 1; }
         newest_of_major=$(grep "^$major\." <<< "$releases" | tail -1 || true)
         if [ "$GITHUB_REF_NAME" != "$newest_of_major" ]; then
           echo "::error::$GITHUB_REF_NAME is not the newest full vX.Y.Z release of $major ($newest_of_major)"
