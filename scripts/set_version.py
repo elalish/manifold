@@ -124,9 +124,12 @@ def set_version(
 
     # The lockfiles embed the version in their manifold-3d entries. Editing
     # them directly rather than running npm install keeps the release commit
-    # to just the version change, and keeps the workflow fast.
+    # to just the version change, and keeps the workflow fast. Entries
+    # resolved from the registry, such as the editor's released runtimes,
+    # keep their own version.
     lock_pattern = re.compile(
         rf'("name":\s*"manifold-3d",\s*\n\s*"version":\s*"){SEMVER}(")'
+        r'(?!,\s*\n\s*"resolved")'
     )
     # Globbed non-recursively; "**" would descend into node_modules.
     lockfiles = [Path("bindings/wasm/package-lock.json")] + sorted(

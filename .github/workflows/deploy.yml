@@ -92,7 +92,8 @@ jobs:
     # Site deploys run one at a time, and a newer one replaces one still
     # waiting. Only runs that deploy get here, so the newest one wins. A
     # release's docs deploy is never replaced. If it pushes while another
-    # deploy does, git refuses the push and the run fails, to be run again.
+    # deploy does, git refuses the push and the run fails. Re-run all its
+    # jobs, not just the failed one, so the newest-commit check runs again.
     concurrency:
       group: ${{ needs.pick.outputs.site == 'true' && 'gh-pages-site' || github.run_id }}
       cancel-in-progress: false
