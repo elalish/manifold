@@ -1647,6 +1647,29 @@ TEST(Boolean, BatchBoolean) {
   EXPECT_FLOAT_EQ(subtract.SurfaceArea(), 14904.597);
 }
 
+TEST(Boolean, BatchBooleanUnequalMeshSizes) {
+  const Manifold sphere = Manifold::Sphere(1, {64});
+  for (const OpType op : {OpType::Add, OpType::Intersect}) {
+    std::vector<Manifold> inputs{sphere};
+    for (int i = 0; i < 16; ++i) {
+      // Every small cube lies inside the sphere; every large cube contains it.
+      // Both operations must recover the sphere despite very different mesh
+      // sizes and intermediate results in the reduction heap.
+      const double size = op == OpType::Add ? 0.25 : 2.5;
+      inputs.push_back(Manifold::Cube(vec3(size), true)
+                           .Translate({0.003 * i, 0.001 * i, 0}));
+    }
+    for (int order = 0; order < 3; ++order) {
+      const Manifold result = Manifold::BatchBoolean(inputs, op);
+      EXPECT_EQ(result.Status(), Manifold::Error::NoError);
+      EXPECT_EQ(result.NumTri(), sphere.NumTri());
+      EXPECT_NEAR(result.Volume(), sphere.Volume(), 1e-10);
+      EXPECT_NEAR(result.SurfaceArea(), sphere.SurfaceArea(), 1e-10);
+      std::rotate(inputs.begin(), inputs.begin() + 5, inputs.end());
+    }
+  }
+}
+
 TEST(Boolean, NonFiniteTransformInUnion) {
   const Manifold cube = Manifold::Cube();
   const Manifold other = cube.Translate({3, 0, 0});
