@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>ManifoldCAD</title>
+  <link rel="canonical" href="../">
+  <script>
+    // The editor at the site root runs alpha now. A link made here without a
+    // version was made for alpha, so it opens there on alpha.
+    let hash = location.hash.substring(1);
+    const protocolLink = 'open=web%2Bmanifoldcad%3A';
+    if (hash.startsWith(protocolLink)) {
+      try {
+        hash = decodeURIComponent(hash.substring(protocolLink.length));
+      } catch {
+        hash = '';
+      }
+    }
+    if (!hash.startsWith('v=') && hash.toLowerCase().includes('%3ccode%3e')) {
+      hash = 'v=alpha&' + hash;
+    }
+    location.replace('../' + (hash ? '#' + hash : ''));
+  </script>
+</head>
+<body><a href="../">ManifoldCAD has moved to the site root.</a></body>
+</html>

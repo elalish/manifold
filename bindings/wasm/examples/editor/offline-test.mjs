@@ -1,5 +1,6 @@
-// Browser regression test for the editor service worker's stalled-network
-// fallback. The build is served below /alpha/ to match the deployed site.
+// Browser test for the editor: runtimes per version, links, and offline use
+// through the service worker. The build is served below /manifold/, like a
+// project site, so every path the editor uses must be relative.
 import {existsSync} from 'node:fs';
 import {readFile, stat} from 'node:fs/promises';
 import {createServer} from 'node:http';
@@ -7,18 +8,27 @@ import {extname, relative, resolve} from 'node:path';
 import puppeteer from 'puppeteer-core';
 
 const host = 'manifoldcad.test';
-const prefix = '/alpha/';
+const prefix = '/manifold/';
 const dist = resolve('dist');
 const chrome = process.env.CHROME_BIN ?? '/usr/bin/google-chrome';
+// Every runtime runs these: they import the API as manifold-3d/manifoldCAD.
 const scripts = {
-  good: `import {Manifold} from 'manifold-cad/manifoldCAD';
+  good: `import {Manifold} from 'manifold-3d/manifoldCAD';
 export default Manifold.cube(2);
 `,
-  bad: `import {Manifold} from 'manifold-cad/manifoldCAD';
+  legacy: `import {Manifold} from 'manifold-3d/manifoldCAD';
+export default Manifold.cube(4);
+`,
+  bad: `import {Manifold} from 'manifold-3d/manifoldCAD';
 throw new Error('deliberate model error');
 export default Manifold.cube(1);
 `,
-  'open=foo': `import {Manifold} from 'manifold-cad/manifoldCAD';
+  slow: `import {Manifold} from 'manifold-3d/manifoldCAD';
+const start = Date.now();
+while (Date.now() - start < 60000) {}
+export default Manifold.cube(1);
+`,
+  'open=foo': `import {Manifold} from 'manifold-3d/manifoldCAD';
 export default Manifold.cube(3);
 `,
 };
@@ -29,18 +39,32 @@ if (!existsSync(chrome)) {
   process.exit(0);
 }
 
+const contentTypes = {
+  '.css': 'text/css',
+  '.html': 'text/html',
+  '.js': 'application/javascript',
+  '.json': 'application/json',
+  '.wasm': 'application/wasm',
+};
+
+// Offline is 'stall' (requests never answer) or 'drop' (connections close).
 function startServer() {
   const sockets = new Set();
   let offline = false;
   const server = createServer(async (request, response) => {
-    if (offline) return;
+    if (offline === 'stall') return;
+    if (offline === 'drop') {
+      request.socket.destroy();
+      return;
+    }
     const url = new URL(request.url, 'http://unused');
     if (!url.pathname.startsWith(prefix)) {
       response.writeHead(404);
       response.end('not found');
       return;
     }
-    const name = url.pathname.slice(prefix.length) || 'index.html';
+    let name = url.pathname.slice(prefix.length);
+    if (name === '' || name.endsWith('/')) name += 'index.html';
     const file = resolve(dist, name);
     if (relative(dist, file).startsWith('..')) {
       response.writeHead(403);
@@ -69,8 +93,8 @@ function startServer() {
   return new Promise(resolveServer => server.listen(0, '127.0.0.1', () => {
     resolveServer({
       origin: `http://${host}:${server.address().port}`,
-      goOffline: () => {
-        offline = true;
+      setOffline: mode => {
+        offline = mode;
       },
       stop: () => new Promise(resolveStop => {
         for (const socket of sockets) socket.destroy();
@@ -80,13 +104,40 @@ function startServer() {
   }));
 }
 
-const contentTypes = {
-  '.css': 'text/css',
-  '.html': 'text/html',
-  '.js': 'application/javascript',
-  '.json': 'application/json',
-  '.wasm': 'application/wasm',
-};
+function check(ok, what) {
+  if (!ok) throw new Error(what);
+}
+
+// The current runtime, from the Docs link that follows it.
+const runtimeOf = page => page.$eval(
+    '#docs',
+    docs =>
+        /\/docs\/(?:v(\d+)|(alpha))\/jsuser\/$/.exec(docs.href)?.slice(1).find(
+            Boolean));
+const consoleText = page => page.$eval('#console-log', log => log.textContent);
+const current = page => page.$eval('#current', name => name.textContent);
+const viewerSrc = page => page.$eval('#viewer', viewer => viewer.src);
+const storedRuntimes = page => page.evaluate(
+    () => JSON.parse(localStorage.getItem('manifoldcad-script-runtimes')));
+
+async function waitForEditor(page) {
+  await page.waitForFunction(
+      () => !document.querySelector('#version').disabled, {timeout: 60000});
+}
+
+// Wait for the run that is going on or about to start to end, and say how.
+async function settle(page, previous) {
+  const result = await page.waitForFunction(previous => {
+    const button = document.querySelector('#compile');
+    const poster = document.querySelector('#poster').textContent.trim();
+    const viewer = document.querySelector('#viewer').src;
+    if (button.classList.contains('cancel')) return false;
+    if (poster === 'Error') return 'error';
+    if (viewer && viewer !== previous) return 'done';
+    return false;
+  }, {timeout: 60000, polling: 100}, previous);
+  return result.jsonValue();
+}
 
 async function choose(page, name) {
   await page.waitForFunction(
@@ -105,39 +156,118 @@ async function choose(page, name) {
       name);
 }
 
-async function run(page) {
-  await page.waitForFunction(
-      () => !document.querySelector('#compile').disabled, {timeout: 60000});
-  const before = await page.$eval('#viewer', viewer => viewer.src);
+// Choose a script that opens on another runtime, which then runs it.
+async function chooseOn(page, name, version) {
+  const before = await viewerSrc(page);
   await page.$eval('#poster', poster => poster.textContent = '');
-  await page.click('#compile');
-  const result = await page.waitForFunction(previous => {
-    const button = document.querySelector('#compile');
-    const poster = document.querySelector('#poster').textContent.trim();
-    const viewer = document.querySelector('#viewer').src;
-    if (!button.classList.contains('cancel') && poster === 'Error')
-      return 'error';
-    if (!button.classList.contains('cancel') && viewer && viewer !== previous)
-      return 'done';
-    return false;
-  }, {timeout: 60000, polling: 100}, before);
-  return result.jsonValue();
+  await choose(page, name);
+  await waitForRuntime(page, version);
+  return settle(page, before);
 }
 
-async function runOnline(page) {
-  let error;
-  for (let attempt = 0; attempt < 2; ++attempt) {
-    try {
-      if (await run(page) === 'done') return;
-      error = new Error('online good model did not run');
-    } catch (caught) {
-      error = caught;
+async function waitForRuntime(page, version) {
+  await page.waitForFunction(
+      version => document.querySelector('#docs').href.endsWith(
+          `/docs/${version === 'alpha' ? version : 'v' + version}/jsuser/`),
+      {timeout: 60000}, version);
+}
+
+async function run(page) {
+  await page.waitForFunction(
+      () => !document.querySelector('#compile').disabled &&
+          !document.querySelector('#compile').classList.contains('cancel'),
+      {timeout: 60000});
+  const before = await viewerSrc(page);
+  await page.$eval('#poster', poster => poster.textContent = '');
+  await page.click('#compile');
+  return settle(page, before);
+}
+
+// Pick a runtime with the version picker, which runs the script there.
+async function pick(page, version) {
+  const before = await viewerSrc(page);
+  await page.$eval('#poster', poster => poster.textContent = '');
+  await page.select('#version', version);
+  await waitForRuntime(page, version);
+  return settle(page, before);
+}
+
+async function open(page, url) {
+  await page.goto('about:blank');
+  await page.goto(url, {waitUntil: 'domcontentloaded', timeout: 30000});
+}
+
+// The first bytes of the current GLB and 3MF exports.
+async function exportMagic(page) {
+  await page.waitForFunction(
+      () => !document.querySelector('#threemf').disabled, {timeout: 30000});
+  await page.$eval('#threemf', button => button.click());
+  return page.evaluate(async () => {
+    const magic = async url => String.fromCharCode(
+        ...new Uint8Array(await (await fetch(url)).arrayBuffer()).slice(0, 4));
+    return {
+      glb: await magic(document.querySelector('#viewer').src),
+      threeMF: await magic(window.downloads.at(-1).href),
+    };
+  });
+}
+
+const shownText = page => page.$eval(
+    '#editor .view-lines', lines => lines.textContent.replace(/\s/g, ' '));
+
+// Shown if the test fails.
+const pageLog = [];
+
+async function newPage(context) {
+  const page = await context.newPage();
+  // Tall enough that the editor shows each Intro's import line.
+  await page.setViewport({width: 1280, height: 1000});
+  page.on('pageerror', error => pageLog.push(String(error)));
+  page.on('console', message => pageLog.push(message.text()));
+  await page.evaluateOnNewDocument(seed => {
+    if (!localStorage.getItem('test-seeded')) {
+      localStorage.setItem('test-seeded', '1');
+      // Saved before runtimes had names, so these run on v3.
+      for (const [name, code] of Object.entries(seed)) {
+        localStorage.setItem('ManifoldCAD' + name, code);
+      }
     }
-  }
-  throw error;
+    window.copied = [];
+    Object.defineProperty(navigator, 'clipboard', {
+      value: {writeText: async text => window.copied.push(text)},
+    });
+    window.downloads = [];
+    const click = HTMLAnchorElement.prototype.click;
+    HTMLAnchorElement.prototype.click = function() {
+      if (!this.download) return click.call(this);
+      window.downloads.push({name: this.download, href: this.href});
+    };
+  }, scripts);
+  return page;
+}
+
+// Open the site in a new profile and reload it under its service worker. The
+// editor reloads itself once to get there, which can cut its first run short
+// and leave auto-run off, so this turns auto-run back on for the reload.
+async function firstVisit(page) {
+  await page.goto(site, {waitUntil: 'domcontentloaded', timeout: 30000});
+  await page.waitForFunction(
+      () => navigator.serviceWorker.controller &&
+          !sessionStorage.getItem('manifoldcad-sw-controller-refresh'),
+      {timeout: 30000});
+  await waitForEditor(page);
+  await page.waitForFunction(
+      () => !document.querySelector('#compile').classList.contains('cancel') &&
+          (document.querySelector('#viewer').src ||
+           document.querySelector('#poster').textContent.includes('Auto-run')),
+      {timeout: 60000});
+  await page.evaluate(() => localStorage.setItem('ManifoldCADsafe', 'true'));
+  await page.reload({waitUntil: 'domcontentloaded', timeout: 30000});
+  await waitForEditor(page);
 }
 
 const server = await startServer();
+const site = server.origin + prefix;
 const browser = await puppeteer.launch({
   executablePath: chrome,
   headless: true,
@@ -149,47 +279,158 @@ const browser = await puppeteer.launch({
 });
 
 try {
-  const page = await browser.newPage();
-  await page.evaluateOnNewDocument(seed => {
-    for (const [name, code] of Object.entries(seed)) {
-      localStorage.setItem('ManifoldCAD' + name, code);
-    }
-    localStorage.setItem('ManifoldCADsafe', 'false');
-  }, scripts);
-  await page.goto(
-      server.origin + prefix, {waitUntil: 'domcontentloaded', timeout: 30000});
-  await page.waitForFunction(
-      () => navigator.serviceWorker.controller &&
-          !sessionStorage.getItem('manifoldcad-sw-controller-refresh'),
-      {timeout: 30000});
-  await page.reload({waitUntil: 'domcontentloaded', timeout: 30000});
+  const page = await newPage(browser.defaultBrowserContext());
+  await firstVisit(page);
 
   const cdp = await page.createCDPSession();
   const manifest = await cdp.send('Page.getAppManifest');
   const {installabilityErrors} = await cdp.send('Page.getInstallabilityErrors');
-  if (manifest.errors.length || installabilityErrors.length) {
-    throw new Error(`not installable: ${
-        JSON.stringify([manifest.errors, installabilityErrors])}`);
-  }
-  // Each deployment path installs as its own app.
-  if (manifest.manifest.id !== server.origin + prefix) {
-    throw new Error(`app id ${manifest.manifest.id} is not this deployment`);
+  check(
+      !manifest.errors.length && !installabilityErrors.length,
+      `not installable: ${
+          JSON.stringify([manifest.errors, installabilityErrors])}`);
+  check(
+      manifest.manifest.id === site,
+      `app id ${manifest.manifest.id} is not this site`);
+
+  // A first visit opens Intro on the newest release, and runs it.
+  const versions = await page.$$eval(
+      '#version option', options => options.map(o => o.value));
+  const newest = versions.filter(version => version !== 'alpha').at(-1);
+  check(
+      versions.includes('3') && versions.at(-1) === 'alpha',
+      `picker lists ${versions}`);
+  check(
+      await runtimeOf(page) === newest && await current(page) === 'Intro',
+      `first visit opened ${await current(page)} on ${await runtimeOf(page)}`);
+  check(await settle(page, '') === 'done', 'Intro did not run');
+
+  // Each runtime has its own examples, and every one exports.
+  for (const version of ['3', 'alpha']) {
+    if (await runtimeOf(page) !== version) {
+      check(
+          await pick(page, version) === 'done',
+          `Intro did not run on ${version}`);
+    }
+    const api = version === '3' ? 'manifold-3d/manifoldCAD' :
+                                  'manifold-cad/manifoldCAD';
+    await page.waitForFunction(
+        api => document.querySelector('#editor .view-lines')
+                   .textContent.includes(api),
+        {timeout: 10000}, api);
+    const magic = await exportMagic(page);
+    check(
+        magic.glb === 'glTF' && magic.threeMF.startsWith('PK'),
+        `exports on ${version}: ${JSON.stringify(magic)}`);
+    check(
+        page.url().startsWith(site) && !page.url().includes('alpha/'),
+        `picking ${version} left the page: ${page.url()}`);
   }
 
-  await choose(page, 'good');
-  await runOnline(page);
+  // A script saved before runtimes had names opens on v3, and remembers the
+  // runtime it last ran on.
+  check(
+      await chooseOn(page, 'good', '3') === 'done',
+      'an old script did not run on v3');
+  check(await pick(page, 'alpha') === 'done', 'good did not run on alpha');
+  check(
+      (await storedRuntimes(page))?.good === 'alpha',
+      `good is stored as ${JSON.stringify(await storedRuntimes(page))}`);
+  check(
+      await chooseOn(page, 'legacy', '3') === 'done',
+      'legacy did not switch back to v3');
+  check(
+      await chooseOn(page, 'good', 'alpha') === 'done',
+      'good did not reopen on alpha');
 
-  // A share link opened in a fresh page runs its model.
-  await page.goto('about:blank');
-  await page.goto(
-      server.origin + prefix + '#' +
-          encodeURIComponent('shared<code>' + scripts.good),
-      {waitUntil: 'domcontentloaded', timeout: 30000});
+  // Share names the runtime and the site root.
+  await chooseOn(page, 'legacy', '3');
+  await page.click('#share');
+  const shared = await page.evaluate(() => window.copied.at(-1));
+  const legacyLink =
+      site + '#v=3&' + encodeURIComponent('legacy<code>' + scripts.legacy);
+  check(shared === legacyLink, `Share wrote ${shared}`);
+
+  // Errors show their message, and cancel stops a run.
+  await choose(page, 'bad');
+  check(await run(page) === 'error', 'bad did not fail');
+  check(
+      (await consoleText(page)).includes('deliberate model error'),
+      'the error message is missing');
+  await choose(page, 'slow');
   await page.waitForFunction(
-      () => document.querySelector('#current').textContent === 'shared' &&
-          document.querySelector('#viewer').src &&
-          !document.querySelector('#compile').classList.contains('cancel'),
-      {timeout: 60000});
+      () => !document.querySelector('#compile').disabled, {timeout: 30000});
+  await page.click('#compile');
+  await page.waitForFunction(
+      () => document.querySelector('#compile').classList.contains('cancel'),
+      {timeout: 10000});
+  await new Promise(done => setTimeout(done, 2000));
+  await page.click('#compile');
+  await page.waitForFunction(
+      () => document.querySelector('#console-log')
+                .textContent.includes('Run canceled'),
+      {timeout: 10000});
+  await choose(page, 'legacy');
+  check(await run(page) === 'done', 'nothing ran after cancel');
+
+  // A v= link runs on its runtime in place, and is saved with it.
+  await open(
+      page,
+      site + '#v=alpha&' + encodeURIComponent('linked<code>' + scripts.good));
+  await waitForEditor(page);
+  check(await settle(page, '') === 'done', 'the alpha link did not run');
+  check(
+      await runtimeOf(page) === 'alpha' && await current(page) === 'linked' &&
+          (await storedRuntimes(page))?.linked === 'alpha',
+      `the alpha link opened ${await current(page)} on ${
+          await runtimeOf(page)}`);
+
+  // A link without a version runs on v3, with a notice that offers the
+  // versioned link.
+  const oldPayload = encodeURIComponent('old link<code>' + scripts.legacy);
+  await open(page, site + '#' + oldPayload);
+  await waitForEditor(page);
+  check(await settle(page, '') === 'done', 'the old link did not run');
+  check(await runtimeOf(page) === '3', 'the old link is not on v3');
+  check(
+      await page.$eval('#notice', notice => !notice.hidden) &&
+          await page.$eval('#notice-link', link => link.value) ===
+              site + '#v=3&' + oldPayload,
+      'the notice does not offer the v=3 link');
+  await page.click('#notice-copy');
+  check(
+      await page.evaluate(() => window.copied.at(-1)) ===
+          site + '#v=3&' + oldPayload,
+      'the notice did not copy its link');
+  await page.click('#notice-close');
+  check(
+      await page.$eval('#notice', notice => notice.hidden),
+      'the notice did not close');
+
+  // A version this editor does not have is named, not saved and not run.
+  await open(
+      page, site + '#v=9&' + encodeURIComponent('nine<code>' + scripts.good));
+  await page.waitForFunction(
+      () => document.querySelector('#poster').textContent.includes(
+          '"9", which is not available here'),
+      {timeout: 30000});
+  await new Promise(done => setTimeout(done, 2000));
+  check(
+      await page.evaluate(() => localStorage.getItem('ManifoldCADnine')) ===
+              null &&
+          !await viewerSrc(page),
+      'the v=9 link was saved or run');
+
+  // The old alpha/ address forwards its links to alpha here.
+  await open(
+      page,
+      site + 'alpha/#' + encodeURIComponent('from alpha<code>' + scripts.good));
+  await waitForEditor(page);
+  check(page.url().startsWith(site + '#'), `alpha/ went to ${page.url()}`);
+  check(await settle(page, '') === 'done', 'the alpha/ link did not run');
+  check(
+      await runtimeOf(page) === 'alpha' && await current(page) === 'from alpha',
+      'the alpha/ link is not on alpha');
 
   // The page Chrome opens for a web+manifoldcad: link, per the manifest.
   const handler =
@@ -197,39 +438,44 @@ try {
           .manifest.protocolHandlers.find(
               ({protocol}) => protocol === 'web+manifoldcad');
 
-  server.goOffline();
+  // Offline, every runtime used online still runs.
+  await open(page, site);
+  await waitForEditor(page);
+  await settle(page, '');
+  server.setOffline('stall');
   try {
     await page.reload({waitUntil: 'domcontentloaded', timeout: 15000});
   } catch {
     throw new Error('offline reload did not complete');
   }
+  await waitForEditor(page);
+  check(await runtimeOf(page) === 'alpha', 'offline reload left alpha');
+  check(await settle(page, '') === 'done', 'offline reload did not run');
   await choose(page, 'good');
-  if (await run(page) !== 'done')
-    throw new Error('offline reload did not run a cached model');
-  await choose(page, 'bad');
-  if (await run(page) !== 'error')
-    throw new Error('offline bad model did not report an error');
-  await choose(page, 'good');
-  if (await run(page) !== 'done') {
-    throw new Error('offline model did not recover after a runtime error');
-  }
+  check(await run(page) === 'done', 'offline good did not run on alpha');
+  check(
+      await chooseOn(page, 'bad', '3') === 'error',
+      'offline bad model did not fail on v3');
+  check(
+      await chooseOn(page, 'good', 'alpha') === 'done',
+      'offline run after an error failed');
+  check(
+      await chooseOn(page, 'legacy', '3') === 'done',
+      'offline legacy did not run on v3');
 
   // Chrome escapes the link like encodeURIComponent into the handler's %s.
-  const link =
-      'web+manifoldcad:' + encodeURIComponent('opened<code>' + scripts.good);
-  await page.goto('about:blank');
+  const link = 'web+manifoldcad:v=alpha&' +
+      encodeURIComponent('opened<code>' + scripts.good);
   try {
-    await page.goto(
-        handler.url.replace('%s', encodeURIComponent(link)),
-        {waitUntil: 'domcontentloaded', timeout: 15000});
+    await open(page, handler.url.replace('%s', encodeURIComponent(link)));
   } catch {
     throw new Error('offline web+manifoldcad: link did not load');
   }
-  await page.waitForFunction(
-      () => document.querySelector('#current').textContent === 'opened' &&
-          document.querySelector('#viewer').src &&
-          !document.querySelector('#compile').classList.contains('cancel'),
-      {timeout: 60000});
+  await waitForEditor(page);
+  check(
+      await settle(page, '') === 'done' && await current(page) === 'opened' &&
+          await runtimeOf(page) === 'alpha',
+      'the offline web+manifoldcad: link did not run on alpha');
 
   // A script whose name looks like a protocol link reloads as itself.
   await choose(page, 'open=foo');
@@ -237,8 +483,48 @@ try {
   await page.waitForFunction(
       () => document.querySelector('#current').textContent === 'open=foo',
       {timeout: 30000});
-  console.log(
-      'PASS shared link, offline reload, run-after-error and web+manifoldcad: link');
+  server.setOffline(false);
+
+  // Offline, a runtime never used says so and the editor stays put.
+  const context = await browser.createBrowserContext();
+  const visitor = await newPage(context);
+  await firstVisit(visitor);
+  check(await settle(visitor, '') === 'done', 'a new visitor ran nothing');
+  const before = await runtimeOf(visitor);
+  const other = before === 'alpha' ? '3' : 'alpha';
+  server.setOffline('drop');
+  await visitor.select('#version', other);
+  await visitor.waitForFunction(
+      label => document.querySelector('#console-log')
+                   .textContent.includes(`Could not load the ${label} runtime`),
+      {timeout: 30000}, other === 'alpha' ? other : 'v' + other);
+  check(
+      await runtimeOf(visitor) === before &&
+          await visitor.$eval('#version', picker => picker.value) === before,
+      'a failed switch changed the runtime');
+  await choose(visitor, 'legacy');
+  check(await run(visitor) === 'done', 'nothing ran after a failed switch');
+  server.setOffline(false);
+  await context.close();
+
+  console.log('PASS runtimes, links, exports, cancel and offline use');
+} catch (error) {
+  console.log(pageLog.slice(-40).join('\n'));
+  for (const page of await browser.pages()) {
+    console.log(
+        page.url(),
+        await page
+            .evaluate(
+                () => ({
+                  run: document.querySelector('#compile')?.className,
+                  disabled: document.querySelector('#compile')?.disabled,
+                  poster: document.querySelector('#poster')?.textContent,
+                  console: document.querySelector('#console-log')?.textContent,
+                  docs: document.querySelector('#docs')?.href,
+                }))
+            .catch(() => null));
+  }
+  throw error;
 } finally {
   await browser.close();
   await server.stop();

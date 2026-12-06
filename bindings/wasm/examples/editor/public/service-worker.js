@@ -106,9 +106,10 @@ self.addEventListener('fetch', e => {
         return cachedResponse;
       }
 
-      // Only cache successful basic and opaque responses.
+      // Only cache successful basic and opaque responses. A failed write, as
+      // when storage is full, still returns the response.
       if (response.ok || response.type === 'opaque') {
-        await cache.put(e.request, response.clone());
+        await cache.put(e.request, response.clone()).catch(() => {});
       }
 
       return response;
