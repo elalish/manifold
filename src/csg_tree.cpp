@@ -255,6 +255,7 @@ std::shared_ptr<CsgLeafNode> CsgLeafNode::Compose(
   std::vector<int> triIndices;
   std::vector<int> propVertIndices;
   int numPropOut = 0;
+  bool hasTangents = false;
   for (auto& node : nodes) {
     if (node->pImpl_->status_ != Manifold::Error::NoError) {
       Manifold::Impl impl;
@@ -280,6 +281,7 @@ std::shared_ptr<CsgLeafNode> CsgLeafNode::Compose(
     numPropOut = std::max(numPropOut, numProp);
     numPropVert +=
         numProp == 0 ? 1 : node->pImpl_->properties_.size() / numProp;
+    hasTangents |= !node->pImpl_->halfedgeTangent_.empty();
   }
 
   Manifold::Impl combined;
@@ -291,7 +293,9 @@ std::shared_ptr<CsgLeafNode> CsgLeafNode::Compose(
   combined.vertNormal_.resize_nofill(numVert);
   combined.halfedge_.resize_nofill(2 * numEdge);
   combined.faceNormal_.resize_nofill(numTri);
-  combined.halfedgeTangent_.resize(2 * numEdge);
+  // An absent tangent array selects linear refinement. Do not introduce
+  // zero-weight Bezier control points when none of the inputs are smoothed.
+  if (hasTangents) combined.halfedgeTangent_.resize(2 * numEdge);
   combined.meshRelation_.triRef.resize_nofill(numTri);
   if (numPropOut > 0) {
     combined.numProp_ = numPropOut;
@@ -312,11 +316,14 @@ std::shared_ptr<CsgLeafNode> CsgLeafNode::Compose(
       nodes.size() > 1 ? ExecutionPolicy::Par : ExecutionPolicy::Seq,
       countAt(0), nodes.size(),
       [&nodes, &vertIndices, &edgeIndices, &triIndices, &propVertIndices,
-       numPropOut, &combined, policy, meshIDCounterSnapshot](int i) {
+       numPropOut, hasTangents, &combined, policy,
+       meshIDCounterSnapshot](int i) {
         auto& node = nodes[i];
-        copy(node->pImpl_->halfedgeTangent_.begin(),
-             node->pImpl_->halfedgeTangent_.end(),
-             combined.halfedgeTangent_.begin() + edgeIndices[i]);
+        if (!node->pImpl_->halfedgeTangent_.empty()) {
+          copy(node->pImpl_->halfedgeTangent_.begin(),
+               node->pImpl_->halfedgeTangent_.end(),
+               combined.halfedgeTangent_.begin() + edgeIndices[i]);
+        }
         const int nextVert = vertIndices[i];
         const int nextEdge = edgeIndices[i];
         const int nextProp = propVertIndices[i];
@@ -351,8 +358,7 @@ std::shared_ptr<CsgLeafNode> CsgLeafNode::Compose(
           // per-meshID so world-frame normals stay in sync. Covers mixed
           // input nodes (some meshIDs with hasNormals, some without).
           if (numProp >= 3 && node->transform_ != mat3x4(la::identity)) {
-            const mat3 normalTransform =
-                la::inverse(la::transpose(mat3(node->transform_)));
+            const mat3 normalTransform = NormalTransform(node->transform_);
             Manifold::Impl::EagerTransformPropNormals(
                 node->pImpl_->halfedge_, node->pImpl_->meshRelation_,
                 normalTransform, newProp, oldProp.size() / numProp, numPropOut,
@@ -377,8 +383,7 @@ std::shared_ptr<CsgLeafNode> CsgLeafNode::Compose(
               node->pImpl_->vertPos_.begin(), [&transform](vec3 position) {
                 return transform * vec4(position, 1.0);
               });
-          mat3 normalTransform =
-              la::inverse(la::transpose(mat3(node->transform_)));
+          mat3 normalTransform = NormalTransform(node->transform_);
           auto vertNormalBegin =
               TransformIterator(node->pImpl_->vertNormal_.begin(),
                                 TransformNormals({normalTransform}));
@@ -392,7 +397,7 @@ std::shared_ptr<CsgLeafNode> CsgLeafNode::Compose(
           copy_n(faceNormalBegin, node->pImpl_->faceNormal_.size(),
                  combined.faceNormal_.begin() + triIndices[i]);
 
-          const bool invert = la::determinant(mat3(node->transform_)) < 0;
+          const bool invert = IsTransformReflection(node->transform_);
           for_each_n(policy, countAt(0), node->pImpl_->halfedgeTangent_.size(),
                      TransformTangents{combined.halfedgeTangent_,
                                        edgeIndices[i], mat3(node->transform_),
@@ -401,6 +406,22 @@ std::shared_ptr<CsgLeafNode> CsgLeafNode::Compose(
           if (invert)
             for_each_n(policy, countAt(triIndices[i]), node->pImpl_->NumTri(),
                        FlipTris{combined.halfedge_});
+        }
+        if (hasTangents && node->pImpl_->halfedgeTangent_.empty()) {
+          // Missing tangents describe a faceted input. The combined mesh has
+          // a tangent array, so give these edges the unit-weight cubic control
+          // points of a straight line. Use the final geometry after transforms
+          // and winding reversal have been applied.
+          for_each_n(policy, countAt(0), node->pImpl_->halfedge_.size(),
+                     [&](int edge) {
+                       const int newEdge = nextEdge + edge;
+                       const vec3 start =
+                           combined.vertPos_[combined.halfedge_.Start(newEdge)];
+                       const vec3 end =
+                           combined.vertPos_[combined.halfedge_.End(newEdge)];
+                       combined.halfedgeTangent_[newEdge] =
+                           vec4((end - start) / 3.0, 1.0);
+                     });
         }
         // Since the nodes may be copies containing the same meshIDs, it is
         // important to add an offset so that each node instance gets

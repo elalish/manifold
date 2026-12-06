@@ -27,6 +27,7 @@
 #include <atomic>
 #include <iostream>
 #include <limits>
+#include <random>
 #include <thread>
 #include <vector>
 
@@ -434,6 +435,67 @@ TEST(CrossSection, MirrorCheckAxis) {
   EXPECT_NEAR(b.min.y, b_expected.min.y, 0.001);
   EXPECT_NEAR(b.max.x, b_expected.max.x, 0.001);
   EXPECT_NEAR(b.max.y, b_expected.max.y, 0.001);
+}
+
+TEST(CrossSection, MirrorNormalScale) {
+  const CrossSection tri({{0., 0.}, {5., 5.}, {0., 10.}});
+  const Rect expected = tri.Mirror({1., 2.}).Bounds();
+  // The normal's length must not matter, down to subnormals and up to the
+  // largest finite power of two.
+  for (int k = std::numeric_limits<double>::min_exponent -
+               std::numeric_limits<double>::digits;
+       k < std::numeric_limits<double>::max_exponent - 1; ++k) {
+    const Rect bounds =
+        tri.Mirror({std::ldexp(1., k), std::ldexp(1., k + 1)}).Bounds();
+    EXPECT_EQ(bounds.min, expected.min) << "k = " << k;
+    EXPECT_EQ(bounds.max, expected.max) << "k = " << k;
+  }
+  // A component that scales to zero against the other has no effect.
+  const Rect xAxis = tri.Mirror({1., 0.}).Bounds();
+  EXPECT_EQ(tri.Mirror({1e300, 1e-300}).Bounds().min, xAxis.min);
+  EXPECT_EQ(tri.Mirror({1e300, 1e-300}).Bounds().max, xAxis.max);
+  const double inf = std::numeric_limits<double>::infinity();
+  const double nan = std::numeric_limits<double>::quiet_NaN();
+  EXPECT_TRUE(tri.Mirror({inf, 1.}).IsEmpty());
+  EXPECT_TRUE(tri.Mirror({nan, 1.}).IsEmpty());
+  EXPECT_TRUE(tri.Mirror({1., nan}).IsEmpty());
+}
+
+TEST(CrossSection, TransformReflectionExponentRange) {
+  // The stored coordinates and the transform can have extreme scales even
+  // when the resulting geometry is a well-conditioned unit square.
+  for (const double size : {1.0, 1e160, 1e200, 1e300}) {
+    const CrossSection square = CrossSection::Square(vec2(size));
+    const CrossSection reflected = square.Scale({-1 / size, 1 / size});
+    EXPECT_NEAR(reflected.Area(), 1.0, 1e-14);
+    EXPECT_NEAR(Manifold::Extrude(reflected.ToPolygons(), 1).Volume(), 1.0,
+                1e-14);
+    EXPECT_EQ(reflected.NumVert(), 4);
+    EXPECT_NEAR(reflected.Bounds().min.x, -1.0, 1e-14);
+  }
+
+  for (const double scale : {1e160, 1e200, 1e300}) {
+    const CrossSection tiny =
+        CrossSection::Square(vec2(1)).Scale(vec2(1 / scale));
+    // Materialize this transform instead of letting the two scales cancel in
+    // the deferred matrix. Both determinant products of the next one overflow.
+    EXPECT_EQ(tiny.ToPolygons().size(), 1);
+    const CrossSection reflected =
+        tiny.Transform(mat2x3({scale, 2 * scale}, {2 * scale, scale}, {0, 0}));
+    EXPECT_NEAR(reflected.Area(), 3.0, 1e-14);
+    EXPECT_NEAR(Manifold::Extrude(reflected.ToPolygons(), 1).Volume(), 3.0,
+                1e-14);
+
+    const CrossSection positive =
+        tiny.Transform(mat2x3({2 * scale, scale}, {scale, 2 * scale}, {0, 0}));
+    EXPECT_NEAR(positive.Area(), 3.0, 1e-14);
+  }
+
+  // Scaling the whole matrix or each column alone would lose its tiny second
+  // row. The products themselves are finite and its reflection must survive.
+  const CrossSection stretched = CrossSection::Square(vec2(1)).Transform(
+      mat2x3({1e300, 1e-300}, {1e300, -1e-300}, {0, 0}));
+  EXPECT_NEAR(stretched.Area(), 2.0, 1e-14);
 }
 
 TEST(CrossSection, RoundOffset) {
@@ -2847,9 +2909,29 @@ TEST(CrossSection, SimplifyReducesCurveWithoutCollapsing) {
   EXPECT_GT(simplified.Area(), 0.9 * area0);
 }
 
+TEST(CrossSection, SimplifyDeviationsAcrossScales) {
+  const CrossSection circle = CrossSection::Circle(1.0, {256});
+  const CrossSection annulus = circle - CrossSection::Circle(0.5, {128});
+  for (const double scale : {1.0, 1e-150, 1e-90, 1e90, 1e150}) {
+    SCOPED_TRACE(scale);
+    for (const CrossSection& shape : {circle, annulus}) {
+      const CrossSection input = shape.Scale(vec2(scale));
+      const Polygons before = input.ToPolygons();
+      const CrossSection simplified = input.Simplify(0.001 * scale);
+      EXPECT_EQ(simplified.NumContour(), shape.NumContour());
+      EXPECT_GT(simplified.NumVert(), 40u);
+      EXPECT_LT(simplified.NumVert(), shape.NumVert());
+      const CrossSection normalized = simplified.Scale(vec2(1 / scale));
+      EXPECT_NEAR(normalized.Area(), shape.Area(), 0.01);
+      EXPECT_EQ(input.ToPolygons(), before);
+    }
+  }
+}
+
 TEST(CrossSection, SimplifyEqualDeviationsKeepDeterministicCorners) {
   // Every initial vertex is sqrt(0.4) from the line through its neighbors.
-  // Removing tied vertices in their original order leaves these four corners.
+  // Removing tied vertices in their original order leaves these four corners,
+  // in this cyclic order (the fill rule pass picks the ring's start).
   const CrossSection input(SimplePolygon{
       {0, 0}, {2, 0}, {3, 1}, {3, 3}, {2, 4}, {0, 4}, {-1, 3}, {-1, 1}});
   const Polygons before = input.ToPolygons();
@@ -2858,9 +2940,14 @@ TEST(CrossSection, SimplifyEqualDeviationsKeepDeterministicCorners) {
 
   ASSERT_EQ(actual.size(), 1);
   ASSERT_EQ(actual[0].size(), expected.size());
+  const size_t start =
+      std::find(actual[0].begin(), actual[0].end(), expected[0]) -
+      actual[0].begin();
+  ASSERT_LT(start, actual[0].size());
   for (size_t i = 0; i < expected.size(); ++i) {
-    EXPECT_EQ(actual[0][i].x, expected[i].x);
-    EXPECT_EQ(actual[0][i].y, expected[i].y);
+    const vec2 v = actual[0][(start + i) % actual[0].size()];
+    EXPECT_EQ(v.x, expected[i].x);
+    EXPECT_EQ(v.y, expected[i].y);
   }
   const Polygons after = input.ToPolygons();
   ASSERT_EQ(after[0].size(), before[0].size());
@@ -2868,6 +2955,154 @@ TEST(CrossSection, SimplifyEqualDeviationsKeepDeterministicCorners) {
     EXPECT_EQ(after[0][i].x, before[0][i].x);
     EXPECT_EQ(after[0][i].y, before[0][i].y);
   }
+}
+
+TEST(CrossSection, SimplifyKeepsResolvedContours) {
+  const CrossSection annulus =
+      CrossSection::Circle(20, {256}) - CrossSection::Circle(5, {128});
+  const CrossSection profile =
+      annulus + CrossSection::Circle(3, {64}).Translate({30, 0});
+  for (const CrossSection& input :
+       {profile, profile.Rotate(23).Mirror({1, 2}).Translate({1e4, -2e4})}) {
+    const Polygons before = input.ToPolygons();
+    for (double tolerance : {0.0, 1e-6}) {
+      SCOPED_TRACE(tolerance);
+      const Polygons actual = input.Simplify(tolerance).ToPolygons();
+      ASSERT_EQ(actual.size(), before.size());
+      for (size_t i = 0; i < before.size(); ++i) {
+        ASSERT_EQ(actual[i].size(), before[i].size());
+        for (size_t j = 0; j < before[i].size(); ++j) {
+          EXPECT_EQ(actual[i][j].x, before[i][j].x);
+          EXPECT_EQ(actual[i][j].y, before[i][j].y);
+        }
+      }
+    }
+    EXPECT_EQ(input.ToPolygons(), before);
+  }
+}
+
+TEST(CrossSection, SimplifyMixedContourDeviations) {
+  // At this tolerance the outer contour is already resolved, while the hole
+  // still needs removals. Returning one ring must not skip the other ring.
+  const CrossSection profile =
+      CrossSection::Circle(100, {128}) - CrossSection::Circle(1, {128});
+  const Polygons before = profile.ToPolygons();
+  const CrossSection simplified = profile.Simplify(0.003);
+  const Polygons actual = simplified.ToPolygons();
+  ASSERT_EQ(before.size(), 2);
+  ASSERT_EQ(actual.size(), 2);
+  for (size_t i = 0; i < before.size(); ++i) {
+    if (RawSignedArea(before[i]) > 0) {
+      EXPECT_EQ(actual[i], before[i]);
+    } else {
+      EXPECT_LT(actual[i].size(), before[i].size());
+      EXPECT_GT(actual[i].size(), 3);
+      EXPECT_LT(RawSignedArea(actual[i]), 0);
+    }
+  }
+  EXPECT_NEAR(simplified.Area(), profile.Area(), 0.01);
+  EXPECT_EQ(profile.ToPolygons(), before);
+}
+
+// Simplify(0.1) removes the dent vertex at (0, 0.05), so A's bottom edge cuts
+// through the top of B. If the overlap survives as winding 2, Intersect (which
+// keeps winding > 1 over both operands) returns it even against an empty
+// operand.
+TEST(CrossSection, SimplifyKeepsContoursDisjoint) {
+  const CrossSection c =
+      CrossSection(
+          Polygons{{{-10, 0}, {0, 0.05}, {10, 0}, {10, 5}, {-10, 5}},
+                   {{-0.2, -1}, {0.2, -1}, {0.2, 0.025}, {-0.2, 0.025}}})
+          .Simplify(0.1);
+  const CrossSection sq = CrossSection::Square({1, 1});
+  const CrossSection far = sq.Translate({50, 50});
+
+  EXPECT_NEAR(c.Area(), 100.4, 1e-9);
+  EXPECT_TRUE((CrossSection() ^ c).IsEmpty());
+  EXPECT_TRUE((far ^ c).IsEmpty());
+  EXPECT_TRUE(
+      CrossSection::BatchBoolean({c, far, sq}, OpType::Intersect).IsEmpty());
+  EXPECT_NEAR((c - CrossSection::Square({1, 1}, true)).Area(), 99.7, 1e-9);
+}
+
+// The outer ring's long spike gives it a 100-wide box but area ~1, so the area
+// filter drops it at tolerance 0.02 and keeps its 0.8 x 0.8 hole. A lone hole
+// must not survive as negative area.
+TEST(CrossSection, SimplifyDropsOrphanedHole) {
+  const CrossSection s =
+      CrossSection(Polygons{{{0, 0},
+                             {1, 0},
+                             {1, 0.5},
+                             {100, 0.5},
+                             {100, 0.5001},
+                             {1, 0.5001},
+                             {1, 1},
+                             {0, 1}},
+                            {{0.1, 0.1}, {0.1, 0.9}, {0.9, 0.9}, {0.9, 0.1}}})
+          .Simplify(0.02);
+  EXPECT_TRUE(s.IsEmpty());
+  EXPECT_TRUE((CrossSection() - s).IsEmpty());
+}
+
+// Simplify can fold a ring over itself or across a neighbor. Over generated
+// rings and tolerances, its output must still behave as a regularized
+// CrossSection in every boolean.
+TEST(CrossSection, SimplifyOutputIsRegularized) {
+  std::mt19937_64 rng(2056);
+  auto unit = [&rng]() {
+    return static_cast<double>(rng() >> 11) * (1.0 / 9007199254740992.0);
+  };
+  int changed = 0;
+  for (int seed = 0; seed < 300; ++seed) {
+    Polygons rings;
+    if (seed % 3 == 0) {
+      // A shallow dent in a wide ring, with a post poking into it: removing
+      // the dent vertex makes the two contours overlap.
+      const double w = 5 + 15 * unit(), d = 0.02 + 0.06 * unit(),
+                   p = 0.12 + 0.4 * unit(), h = 0.5 + 2.5 * unit();
+      rings = {{{-w, 0}, {0, d}, {w, 0}, {w, 5}, {-w, 5}},
+               {{-p, -h}, {p, -h}, {p, d / 2}, {-p, d / 2}}};
+    } else {
+      const int numRings = 1 + static_cast<int>(rng() % 8);
+      for (int r = 0; r < numRings; ++r) {
+        std::vector<double> radii(8 + rng() % 56);
+        for (double& radius : radii) radius = unit();
+        const vec2 center(5 * unit() - 2.5, 5 * unit() - 2.5);
+        for (vec2& v : rings.emplace_back(StarRing(radii))) v += center;
+      }
+    }
+    const CrossSection in = CrossSection(rings).Rotate(360 * unit());
+    const CrossSection s = in.Simplify(0.02 + 0.5 * unit());
+    const CrossSection self(s.ToPolygons());
+    const Rect box = s.Bounds();
+    const CrossSection cover(Rect(box.min - vec2(1), box.max + vec2(1)));
+    const CrossSection other = CrossSection(StarRing({1, 2, 1, 2, 1, 2}))
+                                   .Translate({6 * unit() - 3, 6 * unit() - 3});
+    const double tol = 1e-9 * (1 + cover.Area());
+    if (std::fabs(s.Area() - in.Area()) > tol) ++changed;
+
+    EXPECT_NEAR(s.Area(), self.Area(), tol) << "seed " << seed;
+    for (const OpType op : {OpType::Add, OpType::Subtract, OpType::Intersect}) {
+      EXPECT_NEAR(CrossSection().Boolean(s, op).Area(),
+                  CrossSection().Boolean(self, op).Area(), tol)
+          << "seed " << seed << " op " << static_cast<int>(op);
+      EXPECT_NEAR(s.Boolean(CrossSection(), op).Area(),
+                  self.Boolean(CrossSection(), op).Area(), tol)
+          << "seed " << seed << " op " << static_cast<int>(op);
+      EXPECT_NEAR(s.Boolean(other, op).Area(), self.Boolean(other, op).Area(),
+                  tol)
+          << "seed " << seed << " op " << static_cast<int>(op);
+      EXPECT_NEAR(other.Boolean(s, op).Area(), other.Boolean(self, op).Area(),
+                  tol)
+          << "seed " << seed << " op " << static_cast<int>(op);
+    }
+    EXPECT_NEAR((cover + s).Area(), cover.Area(), tol) << "seed " << seed;
+    EXPECT_NEAR((s - cover).Area(), 0, tol) << "seed " << seed;
+    EXPECT_LE((s ^ other).Area(), std::min(s.Area(), other.Area()) + tol)
+        << "seed " << seed;
+  }
+  // The tolerances must actually move vertices for this to test anything.
+  EXPECT_GT(changed, 150);
 }
 
 TEST(CrossSection, Empty) {
@@ -3030,8 +3265,17 @@ TEST(CrossSection, DecomposeCurvedHolesAndContainmentBoundaries) {
       concave - hole.Translate({-12, 0}) + CrossSection::Circle(2, {32});
   const CrossSection touching = CrossSection::Square({20, 20}, true) -
                                 CrossSection::Circle(5, {64}).Translate({5, 0});
-  const std::vector<std::pair<CrossSection, size_t>> cases = {
+  std::vector<std::pair<CrossSection, size_t>> cases = {
       {nested, 2}, {closeRing, 1}, {separate, 2}, {touching, 1}};
+  // More than 256 rings exercise the spatial index with convex containment.
+  std::vector<CrossSection> grid;
+  const CrossSection annulus =
+      CrossSection::Circle(4, {16}) - CrossSection::Circle(1, {8});
+  for (int y = 0; y < 12; ++y)
+    for (int x = 0; x < 12; ++x)
+      grid.push_back(annulus.Translate({10.0 * x, 10.0 * y}));
+  cases.emplace_back(CrossSection::BatchBoolean(grid, OpType::Add),
+                     grid.size());
   for (const auto& [shape, count] : cases) {
     for (double scale : {1.0, 1e-5}) {
       const CrossSection input = shape.Rotate(23)
@@ -3329,6 +3573,31 @@ TEST(CrossSection, HullError) {
   EXPECT_FLOAT_EQ(rr_verts, 40);
 }
 
+TEST(CrossSection, HullRetainsSmallNonzeroTurns) {
+  for (double scale : {1e-90, 1e-6, 1.0, 1e6, 1e90}) {
+    SCOPED_TRACE(scale);
+    const SimplePolygon points = {
+        {scale, scale}, {0, 0},     {scale / 2, scale / 2},
+        {0, scale},     {scale, 0}, {0, 0}};
+    const SimplePolygon original = points;
+    const Polygons expected = {
+        {{0, 0}, {scale, 0}, {scale, scale}, {0, scale}}};
+    const CrossSection hull = CrossSection::Hull(points);
+    EXPECT_EQ(hull.ToPolygons(), expected);
+    EXPECT_EQ(hull.Hull().ToPolygons(), expected);
+    EXPECT_EQ(CrossSection::Hull(Polygons{points}).ToPolygons(), expected);
+    EXPECT_EQ(CrossSection::Hull(std::vector<CrossSection>{hull}).ToPolygons(),
+              expected);
+    EXPECT_EQ(points, original);
+  }
+  for (double value : {std::numeric_limits<double>::infinity(),
+                       -std::numeric_limits<double>::infinity(),
+                       std::numeric_limits<double>::quiet_NaN()}) {
+    EXPECT_TRUE(CrossSection::Hull(SimplePolygon{{0, 0}, {1, 0}, {value, 1}})
+                    .IsEmpty());
+  }
+}
+
 TEST(CrossSection, BatchBoolean) {
   CrossSection square = CrossSection::Square({100, 100});
   CrossSection circle1 = CrossSection::Circle(30, {30}).Translate({-10, 30});
@@ -3383,6 +3652,41 @@ TEST(CrossSection, BatchIntersectionDisjointPrefix) {
   EXPECT_TRUE(result.IsEmpty());
   EXPECT_EQ(result.Area(), 0);
   EXPECT_EQ(result.NumVert(), 0);
+}
+
+TEST(CrossSection, IntersectionSeparatedBounds) {
+  const auto circle = CrossSection::Circle(10, {512});
+  const auto original = circle.ToPolygons();
+  for (const vec2 shift :
+       {vec2{21, 0}, vec2{-21, 0}, vec2{0, 21}, vec2{0, -21}}) {
+    const auto other = circle.Scale({-1, 1}).Rotate(23).Translate(shift);
+    const auto otherOriginal = other.ToPolygons();
+    EXPECT_TRUE((circle ^ other).IsEmpty());
+    EXPECT_TRUE((other ^ circle).IsEmpty());
+    EXPECT_TRUE(CrossSection::BatchBoolean({circle, other}, OpType::Intersect)
+                    .IsEmpty());
+    EXPECT_EQ(circle.ToPolygons(), original);
+    EXPECT_EQ(other.ToPolygons(), otherOriginal);
+  }
+}
+
+TEST(CrossSection, IntersectionBoundsRetainOverlaps) {
+  const auto square = CrossSection::Square({2, 2});
+  for (const double overlap : {0.0, 1e-8, 1.0, 2.0}) {
+    const auto other = square.Translate({2 - overlap, 0});
+    EXPECT_NEAR((square ^ other).Area(), 2 * overlap, 1e-13);
+    EXPECT_NEAR((other ^ square).Area(), 2 * overlap, 1e-13);
+  }
+  EXPECT_TRUE((square ^ square.Translate({2, 2})).IsEmpty());
+
+  const auto ring = CrossSection::Square({10, 10}) -
+                    CrossSection::Square({6, 6}).Translate({2, 2});
+  const auto inHole = square.Translate({4, 4});
+  EXPECT_TRUE((ring ^ inHole).IsEmpty());
+  EXPECT_TRUE((inHole ^ ring).IsEmpty());
+  const auto inSolid = CrossSection::Square({1, 1});
+  EXPECT_EQ((ring ^ inSolid).Area(), 1);
+  EXPECT_EQ((inSolid ^ ring).Area(), 1);
 }
 
 TEST(CrossSection, BatchIntersectionNonemptyAndOtherOperations) {
@@ -3548,4 +3852,62 @@ TEST(CrossSection, DecompositionCountsNonemptyConnectedComponents) {
   const auto two = (ring + ring.Translate({10, 0})).Decompose();
   ASSERT_EQ(two.size(), 2);
   EXPECT_DOUBLE_EQ(two[0].Area() + two[1].Area(), 24);
+}
+
+TEST(CrossSection, WindingNumber) {
+  const auto ring =
+      CrossSection::Square({4, 4}, true) - CrossSection::Square({2, 2}, true);
+  // Inside the ring, in the hole, outside, and level with corners.
+  EXPECT_EQ(ring.WindingNumber(
+                {{1.5, 0}, {0, 0}, {3, 0}, {-3, 2}, {-3, -1}, {-1.5, 1}}),
+            (std::vector<int>{1, 0, 0, 0, 0, 1}));
+
+  // Rays through the vertices of a diamond.
+  const auto diamond = CrossSection::Circle(1, {4});
+  EXPECT_EQ(diamond.WindingNumber({{0, 0}, {-2, 0}, {-2, 1}, {-2, -1}}),
+            (std::vector<int>{1, 0, 0, 0}));
+
+  // Pending transforms apply, and mirroring keeps the winding positive.
+  const auto moved = ring.Translate({10, 0}).Mirror({1, 0});
+  EXPECT_EQ(moved.WindingNumber({{-11.5, 0}, {-10, 0}, {1.5, 0}}),
+            (std::vector<int>{1, 0, 0}));
+}
+
+TEST(CrossSection, WindingNumberFillRules) {
+  const Polygons squares{{{0, 0}, {2, 0}, {2, 2}, {0, 2}},
+                         {{1, 1}, {3, 1}, {3, 3}, {1, 3}}};
+  const std::vector<vec2> points{{0.5, 0.5}, {1.5, 1.5}, {2.5, 2.5}};
+  EXPECT_EQ(CrossSection(squares).WindingNumber(points),
+            (std::vector<int>{1, 1, 1}));
+  EXPECT_EQ(CrossSection::EvenOdd(squares).WindingNumber(points),
+            (std::vector<int>{1, 0, 1}));
+}
+
+TEST(CrossSection, WindingNumberRounding) {
+  // One ulp left of v, where the crossings add to 2.
+  const vec2 v{0x1.425ed097b425fp-1, 0x1.471c71c71c71dp+1};
+  const CrossSection top(SimplePolygon{{-4, 0}, {4, 0}, {4, 4}, v, {-1, 5}});
+  EXPECT_EQ(top.WindingNumber({{std::nextafter(v.x, -1.0), v.y}}),
+            (std::vector<int>{1}));
+
+  // Just left of the lowest vertex, where they add to -1. The second contour
+  // keeps the point inside the bounds.
+  const double y = -1.0 / 7;
+  const CrossSection bottom(
+      Polygons{{{0, 1}, {0, y}, {10.0 / 7, 0}}, {{-2, 2}, {-1, 2}, {-1, 3}}});
+  const double x = -std::numeric_limits<double>::denorm_min();
+  EXPECT_EQ(bottom.WindingNumber({{x, y}}), (std::vector<int>{0}));
+}
+
+TEST(CrossSection, WindingNumberEmptyAndNonFinite) {
+  const auto square = CrossSection::Square({1, 1});
+  EXPECT_TRUE(square.WindingNumber({}).empty());
+  EXPECT_EQ(CrossSection().WindingNumber({{0, 0}}), (std::vector<int>{0}));
+  EXPECT_EQ(square.WindingNumber({{NAN, 0.5},
+                                  {0.5, NAN},
+                                  {INFINITY, 0.5},
+                                  {-INFINITY, 0.5},
+                                  {0.5, INFINITY},
+                                  {0.5, -INFINITY}}),
+            (std::vector<int>(6, 0)));
 }

@@ -1,10 +1,30 @@
 // vite.config.js
+import {execSync} from 'child_process'
+import {readFileSync} from 'fs'
 import {resolve} from 'path'
 import {defineConfig} from 'vite'
 import viteBundleAnalyzer from 'vite-bundle-analyzer';
 import {viteStaticCopy} from 'vite-plugin-static-copy'
 
+// The editor shows the library version and the commit it was built from.
+const {version} =
+    JSON.parse(readFileSync(resolve(__dirname, '../../package.json'), 'utf8'));
+let commit = '';
+try {
+  commit = execSync(
+               'git rev-parse HEAD',
+               {cwd: __dirname, stdio: ['ignore', 'pipe', 'ignore']})
+               .toString()
+               .trim();
+} catch {
+  // Not built from a git checkout.
+}
+
 export default defineConfig({
+  define: {
+    __MANIFOLD_VERSION__: JSON.stringify(version),
+    __MANIFOLD_COMMIT__: JSON.stringify(commit),
+  },
   worker: {format: 'es'},
   // Relative so a build works from any path.
   base: './',

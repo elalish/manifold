@@ -77,11 +77,12 @@ jobs:
     - uses: actions/checkout@v7
       with:
         ref: ${{ inputs.tag || github.sha }}
-    - name: Check the tag is an already-published release
-      if: github.event_name == 'workflow_dispatch'
+    # On a release too, so a tag on a commit still at an -alpha version
+    # cannot publish it to PyPI.
+    - name: Check the tag is a published release matching pyproject.toml
       env:
         GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        TAG: ${{ inputs.tag }}
+        TAG: ${{ inputs.tag || github.ref_name }}
       run: |
         if [ -z "$TAG" ]; then
           echo "Set the tag input to the release being backfilled, e.g. v3.5.3"

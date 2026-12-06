@@ -138,6 +138,8 @@ const CATEGORIES: Record<string, Entry> = {
   'Manifold.calculateNormals': {cat: 'A', call: () => bad().calculateNormals()},
   'Manifold.smoothByNormals': {cat: 'A', call: () => bad().smoothByNormals()},
   'Manifold.simplify': {cat: 'A', call: () => bad().simplify()},
+  'Manifold.removeDegenerates':
+      {cat: 'A', call: () => bad().removeDegenerates()},
   'Manifold.asOriginal': {cat: 'A', call: () => bad().asOriginal()},
   'Manifold.decompose': {cat: 'A', call: () => bad().decompose()},
   'Manifold.split': {cat: 'A', call: () => good().split(bad())},
@@ -242,6 +244,8 @@ const CATEGORIES: Record<string, Entry> = {
     code: 'InvalidConstruction'
   },
   'CrossSection.area': {cat: 'C', call: () => square().area()},
+  'CrossSection.windingNumber':
+      {cat: 'C', call: () => square().windingNumber([[0.5, 0.5]])},
   'CrossSection.numVert': {cat: 'C', call: () => square().numVert()},
   'CrossSection.numContour': {cat: 'C', call: () => square().numContour()},
   'CrossSection.isEmpty': {cat: 'C', call: () => square().isEmpty()},
@@ -324,8 +328,8 @@ function publicNames(m: any): Set<string> {
   // setup.
   const exempt = new Set([
     'Manifold', 'CrossSection', 'ExecutionContext', 'Mesh', 'Mesh64',
-    'ManifoldError', 'status', 'jointype', 'addFunction', 'removeFunction',
-    'setup', 'initTBB'
+    'ManifoldError', 'status', 'addFunction', 'removeFunction', 'setup',
+    'initTBB'
   ]);
   for (const n of Object.keys(m)) {
     if (typeof m[n] === 'function' && !n.startsWith('_') &&

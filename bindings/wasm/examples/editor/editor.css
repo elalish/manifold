@@ -109,6 +109,12 @@ model-viewer {
   padding: 8px;
 }
 
+#build-info {
+  opacity: 0.6;
+  color: inherit;
+  text-decoration: none;
+}
+
 .page {
   /* draggable pane dividers */
   --left-pane: 50%;
@@ -119,6 +125,10 @@ model-viewer {
   height: 100vh;
   display: flex;
   flex-direction: column;
+  /* Keep content clear of a phone's notch and home indicator. */
+  box-sizing: border-box;
+  padding: 0 env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px)
+      env(safe-area-inset-left, 0px);
 }
 
 
@@ -186,6 +196,8 @@ model-viewer {
 
 .header {
   background-color: #A288B3;
+  /* The header runs under a phone's status bar. */
+  padding-top: env(safe-area-inset-top, 0px);
 }
 
 .header .margin {
@@ -193,12 +205,29 @@ model-viewer {
   margin: 8px;
 }
 
+/* The installed app draws the window controls over the header, so keep the
+   header's content beside them and let the header drag the window. */
+@media (display-mode: window-controls-overlay) {
+  .header {
+    box-sizing: border-box;
+    padding-left: env(titlebar-area-x, 0px);
+    padding-right: calc(100vw - env(titlebar-area-x, 0px) -
+        env(titlebar-area-width, 100vw));
+    app-region: drag;
+  }
+
+  .header :is(a, button, .dropdown) {
+    app-region: no-drag;
+  }
+}
+
 .dropdown {
   display: none;
   position: absolute;
   z-index: 1;
   width: 100%;
-  max-height: 85dvh;
+  max-height: calc(85dvh - env(safe-area-inset-top, 0px) -
+      env(safe-area-inset-bottom, 0px));
   overflow: auto;
     /* Scrollbar styles for Firefox */
   scrollbar-width: thin;

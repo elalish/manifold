@@ -671,6 +671,56 @@ TEST(Boolean, ConvexExtrusionCrossing) {
   EXPECT_NEAR(result.Volume(), 80, 1);
 }
 
+// Benchmark: subtract a rotated, shifted copy of a smooth extrusion from the
+// original. All walls are vertical, but the triangulated caps have long
+// chords, and each chord's bounding box overlaps many wall faces of the other
+// solid, so Kernel12 tests many (edge, face) pairs.
+TEST(Boolean, OverlappingZExtrusions) {
+  const int numVert = 20000;
+  const Polygons blob = SmoothBlob(numVert);
+  const Manifold base = Manifold::Extrude(blob, 2.0);
+  const Manifold cutter = base.Rotate(0, 0, 15).Translate({1.5, 1.0, 0.5});
+  const Manifold result = base - cutter;
+
+  EXPECT_EQ(result.Status(), Manifold::Error::NoError);
+  EXPECT_EQ(result.Genus(), 0);
+  EXPECT_GT(result.Volume(), 0.2 * base.Volume());
+  EXPECT_LT(result.Volume(), 0.6 * base.Volume());
+}
+
+// Benchmark: union two perpendicular sets of 60 parallel V-grooves. The 3,600
+// crossings cut tens of thousands of edges and leave many polygonal faces, so
+// edge assembly in Boolean3::Result and loop assembly in Face2Tri take a large
+// share of the time.
+TEST(Boolean, IntersectingVGrooves) {
+  const int numGrooves = 60;
+  const int divisions = 80;
+  const double span = 18.0;
+  const double spacing = span / numGrooves;
+  const double halfWidth = 0.35 * spacing;
+  const double depth = 0.8;
+  const Polygons vProfile = {
+      {{-halfWidth, depth}, {0.0, 0.0}, {halfWidth, depth}}};
+  // Run the groove along X with its tip down at z = 0.
+  const Manifold groove = Manifold::Extrude(vProfile, span, divisions)
+                              .Translate({0, 0, -span / 2})
+                              .Rotate(90, 0, 90);
+  std::vector<Manifold> groovesX;
+  groovesX.reserve(numGrooves);
+  for (int i = 0; i < numGrooves; ++i) {
+    const double y = -span / 2 + (i + 0.5) * spacing;
+    groovesX.push_back(groove.Translate({0, y, 0.0}));
+  }
+  const Manifold passX = Manifold::BatchBoolean(groovesX, OpType::Add);
+  const Manifold passY = passX.Rotate(0, 0, 90).Translate({0, 0, -0.05});
+  const Manifold result = passX + passY;
+
+  EXPECT_EQ(result.Status(), Manifold::Error::NoError);
+  EXPECT_EQ(result.Genus(), (numGrooves - 1) * (numGrooves - 1));
+  EXPECT_GT(result.Volume(), 1.2 * passX.Volume());
+  EXPECT_LT(result.Volume(), 2.0 * passX.Volume());
+}
+
 TEST(Boolean, Coplanar) {
   Manifold cylinder =
       WithPositionColors(Manifold::Cylinder(1.0, 1.0).AsOriginal());

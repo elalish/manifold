@@ -234,6 +234,11 @@ double manifold_cross_section_area(const ManifoldCrossSection* cs) {
   return from_c(cs)->Area();
 }
 
+int manifold_cross_section_winding_number(const ManifoldCrossSection* cs,
+                                          double x, double y) {
+  return from_c(cs)->WindingNumber({{x, y}})[0];
+}
+
 size_t manifold_cross_section_num_vert(const ManifoldCrossSection* cs) {
   return from_c(cs)->NumVert();
 }

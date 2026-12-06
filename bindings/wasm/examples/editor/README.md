@@ -24,3 +24,6 @@ On Linux/macOS:
 
 This will include the analyzer in the build and output a report.
 
+## Links to models
+
+A shareable link carries a model in its hash: `#<name><code><source>`, URI-encoded as a whole. The installed app also handles `web+manifoldcad:<payload>` links, where `<payload>` is the same as that hash, so `web+manifoldcad:Box%3Ccode%3E...` opens the same model as `https://manifoldcad.org/#Box%3Ccode%3E...`. A payload without `<code>` names an existing script or example, such as `web+manifoldcad:Intro`.

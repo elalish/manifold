@@ -615,7 +615,7 @@ Manifold::Impl Manifold::Impl::Transform(const mat3x4& transform_) const {
                               result.properties_, NumPropVert(), numProp_);
   }
 
-  const bool invert = la::determinant(mat3(transform_)) < 0;
+  const bool invert = IsTransformReflection(transform_);
 
   if (halfedgeTangent_.size() > 0) {
     for_each_n(policy, countAt(0), halfedgeTangent_.size(),
@@ -660,21 +660,26 @@ void Manifold::Impl::CalculateVertNormals() {
 
   std::vector<std::atomic<int>> vertHalfedgeMap(NumVert());
   for_each_n(policy, countAt(0), NumVert(), [&](const size_t vert) {
-    vertHalfedgeMap[vert] = std::numeric_limits<int>::max();
+    vertHalfedgeMap[vert].store(std::numeric_limits<int>::max(),
+                                std::memory_order_relaxed);
   });
 
+  // Each pass joins before the next uses its results. Relaxed atomics suffice,
+  // and only a smaller edge ID needs a read-modify-write on the minimum.
   auto atomicMin = [&vertHalfedgeMap](int value, int vert) {
     if (vert < 0) return;
-    int old = std::numeric_limits<int>::max();
-    while (!vertHalfedgeMap[vert].compare_exchange_strong(old, value))
-      if (old < value) break;
+    auto& minimum = vertHalfedgeMap[vert];
+    int old = minimum.load(std::memory_order_relaxed);
+    while (value < old && !minimum.compare_exchange_weak(
+                              old, value, std::memory_order_relaxed)) {
+    }
   };
 
   for_each_n(policy, countAt(0), halfedge_.size(),
              [&](const int i) { atomicMin(i, halfedge_.Start(i)); });
 
   for_each_n(policy, countAt(0), NumVert(), [&](const size_t vert) {
-    int firstEdge = vertHalfedgeMap[vert].load();
+    int firstEdge = vertHalfedgeMap[vert].load(std::memory_order_relaxed);
     // not referenced
     if (firstEdge == std::numeric_limits<int>::max()) {
       vertNormal_[vert] = vec3(0.0);
@@ -763,13 +768,13 @@ static std::ostream& WriteOBJWithEpsilon(std::ostream& stream,
     // Scientific precision counts digits after the decimal point.
     stream << std::scientific << std::setprecision(16);
   }
-  stream << "# ======= begin mesh ======" << std::endl;
+  stream << "# ======= begin mesh ======" << '\n';
   stream << "# float_format = " << (hexFloat ? "hexfloat" : "scientific")
-         << std::endl;
+         << '\n';
   if (epsilon.has_value()) {
     stream << "# epsilon = ";
     writeValue(epsilon.value());
-    stream << std::endl;
+    stream << '\n';
   }
   for (size_t i = 0; i < mesh.NumVert(); i++) {
     stream << "v";
@@ -778,7 +783,7 @@ static std::ostream& WriteOBJWithEpsilon(std::ostream& stream,
       stream << " ";
       writeValue(mesh.vertProperties[offset + j]);
     }
-    stream << std::endl;
+    stream << '\n';
   }
   std::vector<std::array<uint64_t, 3>> triangles;
   triangles.reserve(mesh.NumTri());
@@ -787,7 +792,8 @@ static std::ostream& WriteOBJWithEpsilon(std::ostream& stream,
                          mesh.triVerts[3 * i + 2] + 1});
   sort(triangles.begin(), triangles.end());
   for (const auto& tri : triangles)
-    stream << "f " << tri[0] << " " << tri[1] << " " << tri[2] << std::endl;
+    stream << "f " << tri[0] << " " << tri[1] << " " << tri[2] << '\n';
+  // Keep the completed mesh visible to callers without flushing every row.
   stream << "# ======== end mesh =======" << std::endl;
   return stream;
 }
@@ -813,7 +819,7 @@ static MeshGL64 ReadOBJMesh(std::istream& stream) {
   std::array<char, BUFFER_SIZE> buffer;
   std::cmatch m;
 
-  while (!stream.eof()) {
+  while (stream.good()) {
     // extract line, and skip the line if it is longer than BUFFER_SIZE
     // because the lines we care about should not be that long
     // not using std::basic_istream<...>::getline because getline throws when
@@ -862,10 +868,11 @@ Manifold Manifold::ReadOBJ(std::istream& stream) {
 
 /**
  * Export the mesh to a Wavefront OBJ file in a way that preserves the full
- * 64-bit precision of the vertex positions.
+ * 64-bit precision of the vertex positions. Returns false without writing if
+ * the mesh has fewer than three properties per vertex.
  */
 bool WriteOBJ(std::ostream& stream, const MeshGL64& mesh) {
-  if (!stream.good()) return false;
+  if (!stream.good() || mesh.numProp < 3) return false;
   WriteOBJWithEpsilon(stream, mesh, {});
   return stream.good();
 }

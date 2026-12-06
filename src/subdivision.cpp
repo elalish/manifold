@@ -33,21 +33,32 @@ using namespace manifold;
 constexpr int kMaxEdgeAdded = std::numeric_limits<int>::max() / 4;
 
 class Partition {
+  struct Data {
+    ivec4 sortedDivisions;
+    Vec<vec4> vertBary;
+    Vec<ivec3> triVert;
+  };
+
  public:
   // The cached partitions don't have idx - it's added to the copy returned
   // from GetPartition that contains the mapping of the input divisions into the
   // sorted divisions that are uniquely cached.
   ivec4 idx;
-  ivec4 sortedDivisions;
-  Vec<vec4> vertBary;
-  Vec<ivec3> triVert;
 
   int InteriorOffset() const {
+    if (!data_) return 0;
+    const ivec4 sortedDivisions = data_->sortedDivisions;
     return sortedDivisions[0] + sortedDivisions[1] + sortedDivisions[2] +
            sortedDivisions[3];
   }
 
-  int NumInterior() const { return vertBary.size() - InteriorOffset(); }
+  int NumInterior() const { return VertBary().size() - InteriorOffset(); }
+
+  int NumTri() const { return data_ ? data_->triVert.size() : 0; }
+
+  VecView<const vec4> VertBary() const {
+    return data_ ? data_->vertBary.cview() : VecView<const vec4>();
+  }
 
   // An upper bound on the triangles GetPartition(divisions) emits, found
   // without building it. Interior verts are bounded by the product of the two
@@ -105,7 +116,8 @@ class Partition {
       }
     }
 
-    Partition partition = GetCachedPartition(sortedDiv);
+    Partition partition;
+    partition.data_ = GetCachedPartition(sortedDiv);
     partition.idx = triIdx;
 
     return partition;
@@ -113,6 +125,9 @@ class Partition {
 
   Vec<ivec3> Reindex(ivec4 triVerts, ivec4 edgeOffsets, bvec4 edgeFwd,
                      int interiorOffset) const {
+    const auto& vertBary = data_->vertBary;
+    const auto& triVert = data_->triVert;
+    const ivec4 sortedDivisions = data_->sortedDivisions;
     Vec<int> newVerts;
     newVerts.reserve(vertBary.size());
     ivec4 triIdx = idx;
@@ -141,7 +156,7 @@ class Partition {
     const int numTri = triVert.size();
     Vec<ivec3> newTriVert(numTri);
     for_each_n(autoPolicy(numTri), countAt(0), numTri,
-               [&newTriVert, &outTri, &newVerts, this](const int tri) {
+               [&newTriVert, &outTri, &newVerts, &triVert](const int tri) {
                  for (const int j : {0, 1, 2}) {
                    newTriVert[tri][outTri[j]] = newVerts[triVert[tri][j]];
                  }
@@ -150,24 +165,27 @@ class Partition {
   }
 
  private:
+  // Geometry is immutable after publication; only idx varies between faces.
+  std::shared_ptr<const Data> data_;
   static inline auto cacheLock = std::mutex();
   static inline auto cache =
-      std::unordered_map<ivec4, std::unique_ptr<Partition>>();
+      std::unordered_map<ivec4, std::shared_ptr<const Data>>();
 
   // This triangulation is purely topological - it depends only on the number of
   // divisions of the three sides of the triangle. This allows them to be cached
   // and reused for similar triangles. The shape of the final surface is defined
   // by the tangents and the barycentric coordinates of the new verts. For
   // triangles, the input must be sorted: n[0] >= n[1] >= n[2] > 0.
-  static Partition GetCachedPartition(ivec4 n) {
+  static std::shared_ptr<const Data> GetCachedPartition(ivec4 n) {
     {
       auto lockGuard = std::lock_guard<std::mutex>(cacheLock);
       auto cached = cache.find(n);
       if (cached != cache.end()) {
-        return *cached->second;
+        return cached->second;
       }
     }
-    Partition partition;
+    auto data = std::make_shared<Data>();
+    auto& partition = *data;
     partition.sortedDivisions = n;
     if (n[3] > 0) {  // quad
       partition.vertBary.push_back({1, 0, 0, 0});
@@ -256,9 +274,10 @@ class Partition {
       }
     }
 
+    partition.vertBary.shrink_to_fit();
+    partition.triVert.shrink_to_fit();
     auto lockGuard = std::lock_guard<std::mutex>(cacheLock);
-    cache.insert({n, std::make_unique<Partition>(partition)});
-    return partition;
+    return cache.emplace(n, std::move(data)).first->second;
   }
 
   // For a sorted triangle that is split into two acute ones, returns the
@@ -658,10 +677,8 @@ Vec<Barycentric> Manifold::Impl::Subdivide(
              });
 
   Vec<int> triOffset(numTri);
-  auto numSubTris =
-      TransformIterator(subTris.begin(), [](const Partition& part) {
-        return static_cast<int>(part.triVert.size());
-      });
+  auto numSubTris = TransformIterator(
+      subTris.begin(), [](const Partition& part) { return part.NumTri(); });
   manifold::exclusive_scan(numSubTris, numSubTris + numTri, triOffset.begin(),
                            0);
 
@@ -674,7 +691,7 @@ Vec<Barycentric> Manifold::Impl::Subdivide(
                            interiorOffset.begin(),
                            static_cast<int>(vertBary.size()));
 
-  Vec<ivec3> triVerts(triOffset.back() + subTris.back().triVert.size());
+  Vec<ivec3> triVerts(triOffset.back() + subTris.back().NumTri());
   vertBary.resize(interiorOffset.back() + subTris.back().NumInterior());
   Vec<TriRef> triRef(triVerts.size());
   Vec<vec3> faceNormal(triVerts.size());
@@ -714,7 +731,7 @@ Vec<Barycentric> Manifold::Impl::Subdivide(
           rIdx[vIdx[i]] = i;
         }
 
-        const auto& subBary = subTris[tri].vertBary;
+        const auto subBary = subTris[tri].VertBary();
         transform(subBary.begin() + subTris[tri].InteriorOffset(),
                   subBary.end(), vertBary.begin() + interiorOffset[tri],
                   [tri, rIdx](vec4 bary) {

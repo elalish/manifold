@@ -209,15 +209,14 @@ export class CrossSection {
 
 
   /**
-   * Mirror this CrossSection over the arbitrary axis described by the unit form
-   * of the given vector. If the length of the vector is zero, an empty
-   * CrossSection is returned. This operation can be chained. Transforms are
-   * combined and applied lazily.
+   * Mirror this CrossSection over the line with the given normal. A zero
+   * vector, or one with a non-finite component, gives an empty CrossSection.
+   * This operation can be chained. Transforms are combined and applied lazily.
    *
-   * @param ax the axis to be mirrored over
+   * @param normal the normal of the mirror line
    * @group Transformations
    */
-  mirror(ax: Readonly<Vec2>): CrossSection;
+  mirror(normal: Readonly<Vec2>): CrossSection;
 
   /**
    * Move the vertices of this CrossSection (creating a new one) according to
@@ -415,6 +414,18 @@ export class CrossSection {
   area(): number;
 
   /**
+   * Returns the winding number of this CrossSection around each of the given
+   * points: 1 for points inside and 0 for points outside, including in holes.
+   * A point on or within rounding of the boundary may give either value. A
+   * non-finite point gives 0.
+   *
+   * @param points The 2D query points.
+   *
+   * @group Information
+   */
+  windingNumber(points: Vec2[]): number[];
+
+  /**
    * Does the CrossSection (not) have any contours?
    * @group Information
    */
@@ -491,8 +502,8 @@ export class Manifold {
    * the positions according to the merge vectors. Throws a ManifoldError, with
    * the error status as its code, if the mesh is invalid or the result is not
    * an oriented 2-manifold. Triangles with a repeated vertex after merging are
-   * dropped. Other degenerate triangles are kept. Use simplify() to collapse
-   * them. For cancellable ingest that reports progress, use
+   * dropped. Other degenerate triangles are kept. Use removeDegenerates() to
+   * collapse them. For cancellable ingest that reports progress, use
    * {@link ExecutionContext.fromMesh}.
    *
    * All fields are read, making this structure suitable for a lossless
@@ -1059,6 +1070,14 @@ export class Manifold {
   simplify(tolerance?: number): Manifold;
 
   /**
+   * Returns a copy of the manifold with all degenerate triangles removed, as
+   * well as collapsing coplanar edges that are not important boundaries.
+   *
+   * @group Transformations
+   */
+  removeDegenerates(): Manifold;
+
+  /**
    * The genus is a topological property of the manifold, representing the
    * number of "handles". A sphere is 0, torus 1, etc. It is only meaningful for
    * a single mesh, so it is best to call decompose() first.
@@ -1202,7 +1221,7 @@ export class Manifold {
    * meshes and this new Manifold is marked an original. It also recreates faces
    * - these don't get joined at boundaries where originalID changes, so the
    * reset may allow triangles of flat faces to be further collapsed with
-   * simplify().
+   * removeDegenerates().
    *
    * If only some of the input recorded normals, the result keeps two runs
    * with this ID, one for the triangles with normals and one for the rest.
@@ -1273,7 +1292,7 @@ export interface MeshOptions {
  * @internal
  */
 export class Mesh {
-  constructor(options: MeshOptions);
+  constructor(options?: MeshOptions);
 
   /**
    * Number of properties per vertex, always >= 3.
@@ -1488,7 +1507,7 @@ export interface Mesh64Options {
  * @internal
  */
 export class Mesh64 {
-  constructor(options: Mesh64Options);
+  constructor(options?: Mesh64Options);
 
   numProp: number;
   vertProperties: Float64Array;

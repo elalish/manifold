@@ -1041,6 +1041,27 @@ TEST(CBIND, simplify_smoke) {
   manifold_delete_manifold(simplified);
 }
 
+TEST(CBIND, remove_degenerates) {
+  // A tetrahedron with its bottom face split at the midpoint of one edge,
+  // plus a zero-area triangle along that edge.
+  float verts[] = {0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0.5, 0, 0};
+  uint32_t tris[] = {0, 1, 3, 0, 3, 2, 1, 2, 3, 1, 0, 4, 4, 0, 2, 1, 4, 2};
+  ManifoldMeshGL* mesh = manifold_meshgl(verts, 5, 3, tris, 6);
+  ManifoldManifold* m = manifold_of_meshgl(mesh);
+  ASSERT_EQ(manifold_status(m), MANIFOLD_NO_ERROR);
+  ASSERT_EQ(manifold_num_tri(m), 6);
+
+  ManifoldManifold* result = manifold_remove_degenerates(m);
+  EXPECT_EQ(manifold_status(result), MANIFOLD_NO_ERROR);
+  EXPECT_LT(manifold_num_tri(result), 6);
+  EXPECT_EQ(manifold_genus(result), 0);
+  EXPECT_NEAR(manifold_volume(result), manifold_volume(m), 1e-6);
+
+  manifold_delete_manifold(result);
+  manifold_delete_manifold(m);
+  manifold_delete_meshgl(mesh);
+}
+
 TEST(CBIND, num_prop_vert) {
   ManifoldManifold* cube = manifold_cube(1.0, 1.0, 1.0, 0);
 
@@ -1268,6 +1289,13 @@ TEST(CBIND, cross_section_even_odd) {
   manifold_delete_cross_section(evenOdd);
   manifold_delete_cross_section(cwPositive);
   manifold_delete_cross_section(cwEvenOdd);
+}
+
+TEST(CBIND, cross_section_winding_number) {
+  ManifoldCrossSection* square = manifold_cross_section_square(2., 2., 0);
+  EXPECT_EQ(manifold_cross_section_winding_number(square, 1., 1.), 1);
+  EXPECT_EQ(manifold_cross_section_winding_number(square, 3., 1.), 0);
+  manifold_delete_cross_section(square);
 }
 
 TEST(CBIND, execution_context_happy_path) {

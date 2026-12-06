@@ -61,12 +61,6 @@ EMSCRIPTEN_BINDINGS(whatever) {
       .field("y", &vec3::y)
       .field("z", &vec3::z);
 
-  value_object<vec4>("vec4")
-      .field("x", &vec4::x)
-      .field("y", &vec4::y)
-      .field("z", &vec4::z)
-      .field("w", &vec4::w);
-
   enum_<Manifold::Error> status("status");
   for (int i = 0; i <= static_cast<int>(Manifold::Error::Cancelled); ++i) {
     const auto error = static_cast<Manifold::Error>(i);
@@ -76,12 +70,6 @@ EMSCRIPTEN_BINDINGS(whatever) {
       "_ErrorMessage", +[](int error) {
         return std::string(ToString(static_cast<Manifold::Error>(error)));
       });
-
-  enum_<CrossSection::JoinType>("jointype")
-      .value("Square", CrossSection::JoinType::Square)
-      .value("Round", CrossSection::JoinType::Round)
-      .value("Miter", CrossSection::JoinType::Miter)
-      .value("Bevel", CrossSection::JoinType::Bevel);
 
   value_object<CircularQuality>("circularQuality")
       .field("segments", &CircularQuality::segments)
@@ -110,15 +98,12 @@ EMSCRIPTEN_BINDINGS(whatever) {
       .function("_LevelSet", &man_js::ExecutionContextLevelSet);
 
   register_vector<RayHit>("Vector_rayHit");
-  register_vector<ivec3>("Vector_ivec3");
   register_vector<vec3>("Vector_vec3");
   register_vector<vec2>("Vector_vec2");
   register_vector<std::vector<vec2>>("Vector2_vec2");
-  register_vector<double>("Vector_f64");
   register_vector<int>("Vector_i32");
   register_vector<CrossSection>("Vector_crossSection");
   register_vector<Manifold>("Vector_manifold");
-  register_vector<vec4>("Vector_vec4");
 
   class_<CrossSection>("CrossSection")
       .constructor(&cross_js::OfPolygons)
@@ -127,7 +112,7 @@ EMSCRIPTEN_BINDINGS(whatever) {
       .function("_intersect", &cross_js::Intersection)
       .function("_Warp", &cross_js::Warp)
       .function("_WarpBatch", &cross_js::WarpBatch)
-      .function("transform", &cross_js::Transform)
+      .function("_Transform", &cross_js::Transform)
       .function("_Translate", &CrossSection::Translate)
       .function("rotate", &CrossSection::Rotate)
       .function("_Scale", &CrossSection::Scale)
@@ -135,16 +120,19 @@ EMSCRIPTEN_BINDINGS(whatever) {
       .function("_Decompose", &CrossSection::Decompose)
       .function("isEmpty", &CrossSection::IsEmpty)
       .function("area", &CrossSection::Area)
+      .function("_WindingNumber", &CrossSection::WindingNumber)
       .function("numVert", &CrossSection::NumVert)
       .function("numContour", &CrossSection::NumContour)
       .function("_Bounds", &CrossSection::Bounds)
       .function("_Simplify", &CrossSection::Simplify)
       .function("_Offset", &cross_js::Offset)
       .function("_ToPolygons", &CrossSection::ToPolygons)
+      .function("_ToPolygonsPacked", &js::PolygonsToPacked)
       .function("hull",
                 select_overload<CrossSection() const>(&CrossSection::Hull));
 
   // CrossSection Static Methods
+  function("_OfPolygonsPacked", &cross_js::OfPolygonsPacked);
   function("_EvenOdd", &cross_js::EvenOdd);
   function("_NonZero", &cross_js::NonZero);
   function("_Square", &CrossSection::Square);
@@ -178,7 +166,7 @@ EMSCRIPTEN_BINDINGS(whatever) {
       .function("_Warp", &man_js::Warp)
       .function("_WarpBatch", &man_js::WarpBatch)
       .function("_SetProperties", &man_js::SetProperties)
-      .function("transform", &man_js::Transform)
+      .function("_Transform", &man_js::Transform)
       .function("_Translate", &Manifold::Translate)
       .function("_Rotate", &Manifold::Rotate)
       .function("_Scale", &Manifold::Scale)
@@ -197,6 +185,7 @@ EMSCRIPTEN_BINDINGS(whatever) {
       .function("_NumPropVert", &Manifold::NumPropVert)
       .function("_boundingBox", &Manifold::BoundingBox)
       .function("_Simplify", &Manifold::Simplify)
+      .function("_RemoveDegenerates", &Manifold::RemoveDegenerates)
       .function("_Genus", &Manifold::Genus)
       .function("_Volume", &Manifold::Volume)
       .function("_SurfaceArea", &Manifold::SurfaceArea)
@@ -214,7 +203,7 @@ EMSCRIPTEN_BINDINGS(whatever) {
   function("_Sphere", &Manifold::Sphere);
   function("_Tetrahedron", &Manifold::Tetrahedron);
   function("_Extrude", &Manifold::Extrude);
-  function("_Triangulate", &Triangulate);
+  function("_Triangulate", &js::TriangulatePacked);
   function("_Revolve", &Manifold::Revolve);
   function("_LevelSet", &man_js::LevelSet);
   function("_Merge", &js::Merge<float, uint32_t>);

@@ -1164,6 +1164,11 @@ Manifold Manifold::MinkowskiSum(const Manifold& other) const {
   if (aImpl->status_ != Error::NoError) return PropagateStatus(aImpl->status_);
   auto bImpl = other.GetCsgLeafNode(ctx.get()).GetImpl();
   if (bImpl->status_ != Error::NoError) return PropagateStatus(bImpl->status_);
+  if (aImpl->IsEmpty() != bImpl->IsEmpty()) {
+    if (IsCancelled(ctx.get())) return PropagateStatus(Error::Cancelled);
+    return Manifold(
+        std::make_shared<CsgLeafNode>(aImpl->IsEmpty() ? bImpl : aImpl));
+  }
   return aImpl->Minkowski(*bImpl, false, ctx.get());
 }
 
@@ -1182,6 +1187,10 @@ Manifold Manifold::MinkowskiDifference(const Manifold& other) const {
   if (aImpl->status_ != Error::NoError) return PropagateStatus(aImpl->status_);
   auto bImpl = other.GetCsgLeafNode(ctx.get()).GetImpl();
   if (bImpl->status_ != Error::NoError) return PropagateStatus(bImpl->status_);
+  if (!aImpl->IsEmpty() && bImpl->IsEmpty()) {
+    if (IsCancelled(ctx.get())) return PropagateStatus(Error::Cancelled);
+    return Manifold(std::make_shared<CsgLeafNode>(aImpl));
+  }
   return aImpl->Minkowski(*bImpl, true, ctx.get());
 }
 
@@ -1209,7 +1218,8 @@ ExecutionParams& ManifoldParams() { return manifoldParams; }
 
 /**
  * Compute the convex hull of a set of points. If the given points are fewer
- * than 4, or they are all coplanar, an empty Manifold will be returned.
+ * than 4, or they are all coplanar, an empty Manifold will be returned. A
+ * non-finite point gives NonFiniteVertex.
  *
  * @param points A vector of 3-dimensional points over which to compute a
  * convex hull.

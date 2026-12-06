@@ -960,6 +960,59 @@ TEST(CrossSectionComplex, DecomposeContainmentDropsDegenerateRings) {
   EXPECT_EQ(components[0][0].size(), outer.size());
 }
 
+TEST(CrossSectionComplex, DecomposeContainmentManyComponentsWithHoles) {
+  Polygons input;
+  std::vector<Polygons> expected;
+  for (int i = 0; i < 160; ++i) {
+    const double x = 4.0 * i;
+    SimplePolygon outer = {{x, 0}, {x + 3, 0}, {x + 3, 3}, {x, 3}};
+    SimplePolygon hole = {{x + 1, 1}, {x + 1, 2}, {x + 2, 2}, {x + 2, 1}};
+    // The hole precedes its parent in the input.
+    input.push_back(hole);
+    input.push_back(outer);
+    expected.push_back({outer, hole});
+  }
+  const Polygons original = input;
+  EXPECT_EQ(DecomposeByContainment(input), expected);
+  EXPECT_EQ(input, original);
+}
+
+TEST(CrossSectionComplex, DecomposeContainmentManyRingsRetainsTolerance) {
+  const double eps = EpsilonFromScale(0.5);
+  for (const double multiple : {0.25, 4.0}) {
+    const double d = multiple * eps;
+    const SimplePolygon outer = {{0, 0}, {1, 0}, {1, 1}, {0, 1}};
+    const SimplePolygon hole = {
+        {-d, 0.25}, {-d, 0.75}, {0.75, 0.75}, {0.75, 0.25}};
+    Polygons input = {outer, hole};
+    for (int i = 0; i < 256; ++i) {
+      const double x = 10.0 + 2.0 * i;
+      input.push_back({{x, 0}, {x + 1, 0}, {x + 1, 1}, {x, 1}});
+    }
+    const auto components = DecomposeByContainment(input);
+    ASSERT_EQ(components.size(), 257);
+    EXPECT_EQ(components[0].size(), multiple < 1 ? 2 : 1);
+    if (multiple < 1) {
+      EXPECT_EQ(components[0][1], hole);
+    }
+  }
+}
+
+TEST(CrossSectionComplex, DecomposeContainmentEqualAreaParentsKeepInputOrder) {
+  const SimplePolygon outer = {{0, 0}, {4, 0}, {4, 4}, {0, 4}};
+  const SimplePolygon hole = {{1, 1}, {1, 2}, {2, 2}, {2, 1}};
+  // The raw utility deliberately preserves overlapping positive components.
+  Polygons input = {outer, outer, hole};
+  for (int i = 0; i < 256; ++i) {
+    const double x = 10.0 + 2.0 * i;
+    input.push_back({{x, 0}, {x + 1, 0}, {x + 1, 1}, {x, 1}});
+  }
+  const auto components = DecomposeByContainment(input);
+  ASSERT_EQ(components.size(), 258);
+  EXPECT_EQ(components[0], (Polygons{outer, hole}));
+  EXPECT_EQ(components[1], (Polygons{outer}));
+}
+
 TEST(CrossSectionComplex, OffsetSquareInsetCapStaysOnSolidSide) {
   // L-shape: 2x2 square minus the top-right [1,2]x[1,2] quadrant (CCW). The
   // reflex corner at (1,1) routes through the square join when inset.
@@ -1838,6 +1891,52 @@ TEST(CrossSectionComplex, SweepCrossingContours) {
   // the connected union surrounds 31x31 holes.
   ExpectRepeatedSweep(bands, 8, 4 * 64 + 4 * 32 * 32, 1 + 31 * 31,
                       128.0 * 64 - 0.5 * 32 * 32);
+}
+
+TEST(CrossSectionComplex, SweepCrossingMeetsStaticEvent) {
+  // Two diagonals cross at (2, 2), queuing a remainder on (2, 2)->(4, 4) at an
+  // existing static vertex. Triangle c starts at (2, 2) with a coincident
+  // same-direction edge; dropping either contribution makes Intersect return
+  // empty instead of area 4.
+  const SimplePolygon a = {{0, 0}, {4, 4}, {0, 4}};
+  const SimplePolygon b = {{0, 4}, {4, 0}, {4, 4}};
+  const SimplePolygon c = {{2, 2}, {4, 4}, {2, 4}};
+
+  auto [verts, edges] = PolygonsToInput({a, b, c});
+  const auto out = SweepWinding(edges, verts, WindRule::Intersect);
+  const auto polys = OutEdgesToPolygons(verts, out);
+  EXPECT_EQ(polys.size(), 1u);
+  EXPECT_NEAR(TotalSignedArea(polys), 4.0, 1e-9);
+}
+
+TEST(CrossSectionComplex, SweepManyContoursFewCrossings) {
+  // 40x40 grid of unit squares crossed by 4 horizontal bars. Most events come
+  // from uncrossed static endpoints, while each bar creates 160 crossings
+  // along its row.
+  constexpr int kSide = 40;
+  constexpr int kBarRows[] = {4, 14, 24, 34};
+  constexpr int kNumBars = 4;
+  Polygons input;
+  input.reserve(kSide * kSide + kNumBars);
+  for (int y = 0; y < kSide; ++y) {
+    for (int x = 0; x < kSide; ++x) {
+      const double x0 = 3 * x;
+      const double y0 = 3 * y;
+      input.push_back({{x0, y0}, {x0 + 1, y0}, {x0 + 1, y0 + 1}, {x0, y0 + 1}});
+    }
+  }
+  const double xMax = 3 * kSide;
+  for (const int row : kBarRows) {
+    const double y0 = 3 * row + 0.25;
+    input.push_back({{-1, y0}, {xMax, y0}, {xMax, y0 + 0.5}, {-1, y0 + 0.5}});
+  }
+  const size_t uncrossed = kSide * (kSide - kNumBars);
+  // Each bar fuses kSide squares into one contour with 2 vertical ends plus
+  // top and bottom chains of (kSide + 1) bar segments and 3*kSide cap edges.
+  const size_t edgesPerBar = 2 + 2 * ((kSide + 1) + 3 * kSide);
+  const double barArea = (xMax + 1) * 0.5 + kSide * 0.5;
+  ExpectRepeatedSweep(input, 16, 4 * uncrossed + kNumBars * edgesPerBar,
+                      uncrossed + kNumBars, uncrossed + kNumBars * barArea);
 }
 
 TEST(CrossSectionComplex, OffsetRoundMergingContours) {

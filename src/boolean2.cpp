@@ -285,6 +285,23 @@ double InferEps(const Polygons& a, const Polygons& b) {
 // Binary boolean over one combined edge set; Subtract flips B's multiplicity.
 Polygons Boolean2D(const Polygons& a, const Polygons& b, OpType op,
                    double eps) {
+  if (op == OpType::Intersect) {
+    Rect boundsA, boundsB;
+    AccumulateBounds(a, boundsA);
+    AccumulateBounds(b, boundsB);
+    if (boundsA.IsFinite() && boundsB.IsFinite()) {
+      if (eps <= 0.0)
+        eps = EpsilonFromScale(std::max(boundsA.Scale(), boundsB.Scale()));
+      // Retain the arrangement path when epsilon-sized vertex/edge merges
+      // could join the inputs. Strict comparisons also keep touching bounds.
+      const double padding = 2 * eps;
+      if (boundsA.max.x + padding < boundsB.min.x ||
+          boundsB.max.x + padding < boundsA.min.x ||
+          boundsA.max.y + padding < boundsB.min.y ||
+          boundsB.max.y + padding < boundsA.min.y)
+        return {};
+    }
+  }
   const int bSign = op == OpType::Subtract ? -1 : 1;
   const WindRule rule =
       op == OpType::Intersect ? WindRule::Intersect : WindRule::Add;

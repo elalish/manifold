@@ -83,11 +83,6 @@ Manifold Manifold::Impl::Minkowski(const Impl& other, bool inset,
     if (aImpl->IsEmpty()) result->relPrecision_ = relPrecision;
     return Manifold(result);
   }
-  if (aImpl->IsEmpty()) {
-    std::shared_ptr<Impl> result = std::make_shared<Impl>(*bImpl);
-    return Manifold(result);
-  }
-
   // The hulls use the finer precision, so the Booleans that combine them do
   // too.
   auto hull = [relPrecision](const std::vector<vec3>& pts) {

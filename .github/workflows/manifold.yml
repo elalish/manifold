@@ -147,9 +147,11 @@ jobs:
         cache: 'pip'
     - run: pip install -U trimesh pytest
     - name: Install apt packages
-      uses: awalsh128/cache-apt-pkgs-action@v1
+      uses: awalsh128/cache-apt-pkgs-action@v2
       with:
         packages: libgtest-dev libassimp-dev git libtbb-dev pkg-config cmake
+        # System packages must match the runner's Ubuntu release.
+        version: ${{ matrix.os }}
     - *clone-nanobind
 
     - name: Build
@@ -198,7 +200,7 @@ jobs:
     steps:
     - uses: actions/checkout@v7
     - name: Install apt packages
-      uses: awalsh128/cache-apt-pkgs-action@v1
+      uses: awalsh128/cache-apt-pkgs-action@v2
       with:
         packages: cmake clang libgtest-dev
     - name: Configure + build with MANIFOLD_NO_IOSTREAM=ON, MANIFOLD_TEST=ON
@@ -239,7 +241,7 @@ jobs:
     steps:
     - uses: actions/checkout@v7
     - name: Install apt packages
-      uses: awalsh128/cache-apt-pkgs-action@v1
+      uses: awalsh128/cache-apt-pkgs-action@v2
       with:
         # tbb/gtest are built from the cloned sources below under the
         # lane's libc++ flags so they match the test binary's ABI; the distro
@@ -279,7 +281,7 @@ jobs:
     steps:
     - uses: actions/checkout@v7
     - name: Install apt packages
-      uses: awalsh128/cache-apt-pkgs-action@v1
+      uses: awalsh128/cache-apt-pkgs-action@v2
       with:
         packages: libgtest-dev git libtbb-dev pkg-config lcov cmake
     - name: build
@@ -331,7 +333,7 @@ jobs:
         cache: 'npm'
         cache-dependency-path: bindings/**/package-lock.json
     - name: Install apt packages
-      uses: awalsh128/cache-apt-pkgs-action@v1
+      uses: awalsh128/cache-apt-pkgs-action@v2
       with:
         packages: cmake
         version: 1
@@ -390,6 +392,11 @@ jobs:
         cd bindings/wasm
         npm run ci:editor
         npm run build:editor
+    - name: Test manifoldCAD offline support
+      if: matrix.parallelization == 'OFF' && matrix.debug == 'OFF'
+      run: |
+        cd bindings/wasm/examples/editor
+        npm run test:offline
     - name: Build WASM examples
       if: matrix.parallelization == 'OFF'
       run: |
@@ -430,7 +437,7 @@ jobs:
     - uses: actions/checkout@v7
     - name: Install apt packages
       if: matrix.os == 'ubuntu-24.04'
-      uses: awalsh128/cache-apt-pkgs-action@v1
+      uses: awalsh128/cache-apt-pkgs-action@v2
       with:
         packages: libgtest-dev clang cmake
         version: 1

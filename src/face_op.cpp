@@ -12,7 +12,9 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+#include <algorithm>
 #include <array>
+#include <cstdint>
 #include <unordered_set>
 
 #include "impl.h"
@@ -32,54 +34,80 @@ namespace {
 using namespace manifold;
 
 /**
- * Returns an assembled set of vertex index loops of the input list of
- * Halfedges, where each vert must be referenced the same number of times as a
- * startVert and endVert. If startHalfedgeIdx is given, instead of putting
- * vertex indices into the returned polygons structure, it will use the halfedge
- * indices instead.
+ * Assembles the input list of Halfedges into loops, where each vert must be
+ * referenced the same number of times as a startVert and endVert. Calls
+ * onLoopStart() at the start of each loop and onEdge(startHalfedgeIdx + i) for
+ * each halfedge i in loop order. Each loop starts at the unused halfedge with
+ * the lowest startVert, and ties go to the lowest index.
  */
-std::vector<std::vector<int>> AssembleHalfedges(VecView<Halfedge>::IterC start,
-                                                VecView<Halfedge>::IterC end,
-                                                const int startHalfedgeIdx) {
-  std::multimap<int, int> vert_edge;
-  for (auto edge = start; edge != end; ++edge) {
-    vert_edge.emplace(
-        std::make_pair(edge->startVert, static_cast<int>(edge - start)));
-  }
+template <typename OnLoopStart, typename OnEdge>
+void AssembleHalfedgeLoops(VecView<Halfedge>::IterC start,
+                           VecView<Halfedge>::IterC end,
+                           const int startHalfedgeIdx,
+                           OnLoopStart&& onLoopStart, OnEdge&& onEdge) {
+  const size_t n = static_cast<size_t>(end - start);
+  if (n == 0) return;
 
-  std::vector<std::vector<int>> polys;
+  // Most faces have few edges, so use stack buffers when they fit.
+  constexpr size_t kStackCap = 32;
+  std::pair<int, int> stackEntries[kStackCap];
+  uint8_t stackUsed[kStackCap];
+  std::vector<std::pair<int, int>> heapEntries;
+  std::vector<uint8_t> heapUsed;
+  std::pair<int, int>* entries = stackEntries;
+  uint8_t* used = stackUsed;
+  if (n > kStackCap) {
+    heapEntries.resize(n);
+    heapUsed.resize(n);
+    entries = heapEntries.data();
+    used = heapUsed.data();
+  }
+  for (size_t i = 0; i < n; ++i) {
+    entries[i] = {(start + i)->startVert, static_cast<int>(i)};
+    used[i] = 0;
+  }
+  std::sort(entries, entries + n);
+
+  size_t remaining = n;
+  size_t firstUnused = 0;
   int startEdge = 0;
   int thisEdge = startEdge;
   while (1) {
     if (thisEdge == startEdge) {
-      if (vert_edge.empty()) break;
-      startEdge = vert_edge.begin()->second;
+      if (remaining == 0) break;
+      while (used[firstUnused]) ++firstUnused;
+      startEdge = entries[firstUnused].second;
       thisEdge = startEdge;
-      polys.push_back({});
+      onLoopStart();
     }
-    polys.back().push_back(startHalfedgeIdx + thisEdge);
-    const auto result = vert_edge.find((start + thisEdge)->endVert);
-    DEBUG_ASSERT(result != vert_edge.end(), topologyErr, "non-manifold edge");
-    thisEdge = result->second;
-    vert_edge.erase(result);
+    onEdge(startHalfedgeIdx + thisEdge);
+    const int targetVert = (start + thisEdge)->endVert;
+    auto it = std::lower_bound(
+        entries, entries + n, targetVert,
+        [](const std::pair<int, int>& a, int v) { return a.first < v; });
+    size_t idx = static_cast<size_t>(it - entries);
+    while (idx < n && entries[idx].first == targetVert && used[idx]) ++idx;
+    DEBUG_ASSERT(idx < n && entries[idx].first == targetVert, topologyErr,
+                 "non-manifold edge");
+    thisEdge = entries[idx].second;
+    used[idx] = 1;
+    --remaining;
   }
-  return polys;
 }
 
-/**
- * Add the vertex position projection to the indexed polygons.
- */
-PolygonsIdx ProjectPolygons(const std::vector<std::vector<int>>& polys,
-                            const VecView<const Halfedge>& halfedge,
-                            const Vec<vec3>& vertPos, mat2x3 projection) {
+PolygonsIdx AssembleAndProjectPolygons(VecView<Halfedge>::IterC start,
+                                       VecView<Halfedge>::IterC end,
+                                       const int startHalfedgeIdx,
+                                       const VecView<const Halfedge>& halfedge,
+                                       const Vec<vec3>& vertPos,
+                                       mat2x3 projection) {
   PolygonsIdx polygons;
-  for (const auto& poly : polys) {
-    polygons.push_back({});
-    for (const auto& edge : poly) {
-      polygons.back().push_back(
-          {projection * vertPos[halfedge[edge].startVert], edge});
-    }  // for vert
-  }  // for poly
+  AssembleHalfedgeLoops(
+      start, end, startHalfedgeIdx, [&]() { polygons.emplace_back(); },
+      [&](int edge) {
+        polygons.back().push_back(
+            {projection * vertPos[halfedge[edge].startVert], edge});
+      });
   return polygons;
 }
 
@@ -199,10 +227,9 @@ void Manifold::Impl::Face2Tri(const Vec<int>& faceEdge,
   auto generalTriangulation = [&](int face) {
     const vec3 normal = faceNormal_[face];
     const mat2x3 projection = GetAxisAlignedProjection(normal);
-    const PolygonsIdx polys = ProjectPolygons(
-        AssembleHalfedges(faceHalfedge.cbegin() + faceEdge[face],
-                          faceHalfedge.cbegin() + faceEdge[face + 1],
-                          faceEdge[face]),
+    const PolygonsIdx polys = AssembleAndProjectPolygons(
+        faceHalfedge.cbegin() + faceEdge[face],
+        faceHalfedge.cbegin() + faceEdge[face + 1], faceEdge[face],
         faceHalfedge, vertPos_, projection);
     // Tie decisions can assemble a reversed face loop. Cleanup repairs most of
     // these, so Boolean3::Result checks orientation after cleanup instead.
@@ -247,9 +274,16 @@ void Manifold::Impl::Face2Tri(const Vec<int>& faceEdge,
                    epsilon_) >= 0;
       };
 
-      std::vector<int> quad = AssembleHalfedges(
+      int quad[4];
+      int quadLen = 0;
+      int loopCount = 0;
+      AssembleHalfedgeLoops(
           faceHalfedge.cbegin() + faceEdge[face],
-          faceHalfedge.cbegin() + faceEdge[face + 1], faceEdge[face])[0];
+          faceHalfedge.cbegin() + faceEdge[face + 1], faceEdge[face],
+          [&]() { ++loopCount; },
+          [&](int edge) {
+            if (loopCount == 1 && quadLen < 4) quad[quadLen++] = edge;
+          });
 
       const la::mat<int, 3, 2> tris[2] = {
           {{quad[0], quad[1], quad[2]}, {quad[0], quad[2], quad[3]}},
@@ -312,7 +346,7 @@ void Manifold::Impl::Face2Tri(const Vec<int>& faceEdge,
   group.wait();
   if (IsCancelled(ctx)) return;
 #else
-  std::unordered_map<int, HalfedgeTriangulation> results;
+  std::vector<HalfedgeTriangulation> results;
   for (int face = 0; face < static_cast<int>(faceEdge.size()) - 1; ++face) {
     if (IsCancelled(ctx)) return;
     const int numEdge = faceEdge[face + 1] - faceEdge[face];
@@ -325,7 +359,7 @@ void Manifold::Impl::Face2Tri(const Vec<int>& faceEdge,
     if (numEdge > 4) {
       HalfedgeTriangulation triangulation = generalTriangulation(face);
       triOffset[face] = triangulation.NumTri();
-      results.emplace(face, std::move(triangulation));
+      results.push_back(std::move(triangulation));
     }
   }
 #endif
@@ -346,11 +380,12 @@ void Manifold::Impl::Face2Tri(const Vec<int>& faceEdge,
   for_each(autoPolicy(faceEdge.size(), 1e4), countAt(0_uz),
            countAt(faceEdge.size() - 1), ctx, processFace2);
 #else
+  size_t resultIdx = 0;
   for (size_t face = 0; face < faceEdge.size() - 1; ++face) {
     if (IsCancelled(ctx)) return;
-    const HalfedgeTriangulation* resultPtr = nullptr;
-    auto result = results.find(face);
-    if (result != results.end()) resultPtr = &result->second;
+    const int numEdge = faceEdge[face + 1] - faceEdge[face];
+    const HalfedgeTriangulation* resultPtr =
+        numEdge > 4 ? &results[resultIdx++] : nullptr;
     outputFace(face, triOffset[face], resultPtr);
   }
 #endif
@@ -377,7 +412,9 @@ Polygons Manifold::Impl::Slice(double height) const {
   Vec<Box> query;
   query.push_back(plane);
 
-  std::unordered_set<int> tris;
+  std::vector<int> tris;
+  int firstTri = std::numeric_limits<int>::max();
+  int lastTri = 0;
   auto recordCollision = [&](int, int tri) {
     double min = std::numeric_limits<double>::infinity();
     double max = -std::numeric_limits<double>::infinity();
@@ -388,7 +425,9 @@ Polygons Manifold::Impl::Slice(double height) const {
     }
 
     if (min <= height && max > height) {
-      tris.insert(tri);
+      tris.push_back(tri);
+      firstTri = std::min(firstTri, tri);
+      lastTri = std::max(lastTri, tri);
     }
   };
 
@@ -396,8 +435,26 @@ Polygons Manifold::Impl::Slice(double height) const {
   collider_.Collisions<false>(recorder, query.cview(), false);
 
   Polygons polys;
-  while (!tris.empty()) {
-    const int startTri = *tris.begin();
+  if (tris.empty()) return polys;
+
+  // Dense face ranges need only one visited bit per triangle. Bound the bitmap
+  // by the hit count so a slice through sparse parts does not scan the mesh.
+  const size_t numWords = static_cast<size_t>(lastTri - firstTri) / 64 + 1;
+  const bool dense = numWords <= tris.size();
+  std::vector<uint64_t> visited(dense ? numWords : 0, 0);
+  std::unordered_set<int> remaining;
+  if (!dense) {
+    for (const int tri : tris) remaining.insert(tri);
+    std::vector<int>().swap(tris);
+  }
+
+  size_t nextTri = 0;
+  while (dense ? nextTri < tris.size() : !remaining.empty()) {
+    const int startTri = dense ? tris[nextTri++] : *remaining.begin();
+    if (dense) {
+      const size_t offset = static_cast<size_t>(startTri - firstTri);
+      if (visited[offset / 64] & (uint64_t{1} << (offset % 64))) continue;
+    }
     SimplePolygon poly;
 
     int k = 0;
@@ -411,7 +468,12 @@ Polygons Manifold::Impl::Slice(double height) const {
 
     int tri = startTri;
     do {
-      tris.erase(tris.find(tri));
+      if (dense) {
+        const size_t offset = static_cast<size_t>(tri - firstTri);
+        visited[offset / 64] |= uint64_t{1} << (offset % 64);
+      } else {
+        remaining.erase(remaining.find(tri));
+      }
       const int edge = 3 * tri + k;
       if (vertPos_[halfedge_.End(edge)].z <= height) {
         k = Next3(k);
@@ -451,9 +513,8 @@ Polygons Manifold::Impl::Project() const {
       }
     }
   }
-  PolygonsIdx polysIndexed =
-      ProjectPolygons(AssembleHalfedges(cusps.cbegin(), cusps.cend(), 0), cusps,
-                      vertPos_, projection);
+  PolygonsIdx polysIndexed = AssembleAndProjectPolygons(
+      cusps.cbegin(), cusps.cend(), 0, cusps, vertPos_, projection);
 
   Polygons polys;
   for (const auto& poly : polysIndexed) {

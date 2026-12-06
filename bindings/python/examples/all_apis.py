@@ -19,6 +19,7 @@ def all_cross_section():
     c = CrossSection.even_odd([poly])
     c = CrossSection() + c
     a = c.area()
+    w = c.winding_number([(0, 0)])
     c = CrossSection.batch_boolean(
         [
             CrossSection.circle(1),
@@ -90,6 +91,7 @@ def all_manifold():
     n = m.num_vert()
     i = m.original_id()
     m = m.simplify(0.001)
+    m = m.remove_degenerates()
     c = m.project()
     m = m.refine(2)
     m = m.refine_to_length(0.1)

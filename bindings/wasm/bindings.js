@@ -98,22 +98,6 @@ Module.setup = function() {
     return checkedManifolds([manifold])[0];
   }
 
-  function vec2polygons(vec, f = x => x) {
-    const result = [];
-    const nPoly = vec.size();
-    for (let i = 0; i < nPoly; i++) {
-      const v = vec.get(i);
-      const nPts = v.size();
-      const poly = [];
-      for (let j = 0; j < nPts; j++) {
-        poly.push(f(v.get(j)));
-      }
-      v.delete();
-      result.push(poly);
-    }
-    return result;
-  }
-
   // A point is [x, y] or {x, y}.
   function isPoint(p) {
     return typeof p?.[0] == 'number' || typeof p?.x == 'number';
@@ -121,18 +105,48 @@ Module.setup = function() {
 
   // Polygons is either one contour, whose first element is a point, or a list
   // of contours.
-  function polygons2vec(polygons) {
-    if (isPoint(polygons[0])) polygons = [polygons];
-    const polygonsVec = new Module.Vector2_vec2();
-    for (const poly of polygons) {
-      const polyVec = toVec(new Module.Vector_vec2(), poly, p => {
-        if (p instanceof Array) return {x: p[0], y: p[1]};
-        return p;
-      });
-      polygonsVec.push_back(polyVec);
-      polyVec.delete();
+  function packPolygons(polygons) {
+    let contours = Array.isArray(polygons) ? polygons : [...polygons];
+    if (contours.length === 0) {
+      return {points: new Float64Array(0), offsets: new Uint32Array([0])};
     }
-    return polygonsVec;
+    if (isPoint(contours[0])) contours = [contours];
+    const nContours = contours.length;
+    let totalVerts = 0;
+    let owned = contours !== polygons;
+    for (let i = 0; i < nContours; i++) {
+      let poly = contours[i];
+      if (!Array.isArray(poly)) {
+        if (!owned) {
+          contours = contours.slice();
+          owned = true;
+        }
+        poly = [...poly];
+        contours[i] = poly;
+      }
+      totalVerts += poly.length;
+    }
+    const points = new Float64Array(totalVerts * 2);
+    const offsets = new Uint32Array(nContours + 1);
+    let k = 0;
+    let vertOffset = 0;
+    for (let i = 0; i < nContours; i++) {
+      const poly = contours[i];
+      const nPts = poly.length;
+      for (let j = 0; j < nPts; j++) {
+        const p = poly[j];
+        if (Array.isArray(p)) {
+          points[k++] = p[0];
+          points[k++] = p[1];
+        } else {
+          points[k++] = p.x;
+          points[k++] = p.y;
+        }
+      }
+      vertOffset += nPts;
+      offsets[i + 1] = vertOffset;
+    }
+    return {points, offsets};
   }
 
   function vararg2vec2(vec) {
@@ -153,10 +167,17 @@ Module.setup = function() {
   }
 
   function joinTypeToInt(joinType) {
-    return joinType == 'Round' ? 1 :
-        joinType == 'Miter'    ? 2 :
-        joinType == 'Bevel'    ? 3 :
-                                 /* Square */ 0;
+    if (joinType === 'Square') return 0;
+    if (joinType === 'Round') return 1;
+    if (joinType === 'Miter') return 2;
+    if (joinType === 'Bevel') return 3;
+    throw new TypeError('Unknown JoinType');
+  }
+
+  function checkMatrixSize(matrix, size) {
+    if (matrix.length !== size) {
+      throw new TypeError(`Expected matrix with ${size} elements`);
+    }
   }
 
   // CrossSection methods
@@ -165,9 +186,7 @@ Module.setup = function() {
 
   function withCrossSection(polygons, f) {
     if (polygons instanceof CrossSectionCtor) return f(polygons);
-    const polygonsVec = polygons2vec(polygons);
-    const cs = new CrossSectionCtor(polygonsVec);
-    polygonsVec.delete();
+    const cs = new Module.CrossSection(polygons);
     try {
       return f(cs);
     } finally {
@@ -185,6 +204,11 @@ Module.setup = function() {
       return this._Scale({x: vec, y: vec});
     }
     return this._Scale(vararg2vec2([vec]));
+  };
+
+  Module.CrossSection.prototype.transform = function(matrix) {
+    checkMatrixSize(matrix, 9);
+    return this._Transform(matrix);
   };
 
   Module.CrossSection.prototype.mirror = function(vec) {
@@ -246,6 +270,16 @@ Module.setup = function() {
     };
   };
 
+  Module.CrossSection.prototype.windingNumber = function(points) {
+    const inVec = new Module.Vector_vec2();
+    for (const p of points) inVec.push_back(vararg2vec2([p]));
+    const outVec = this._WindingNumber(inVec);
+    inVec.delete();
+    const result = fromVec(outVec);
+    outVec.delete();
+    return result;
+  };
+
   Module.CrossSection.prototype.offset = function(
       delta, joinType = 'Round', miterLimit = 2.0, quality = 0) {
     return this._Offset(
@@ -297,9 +331,18 @@ Module.setup = function() {
   };
 
   Module.CrossSection.prototype.toPolygons = function() {
-    const vec = this._ToPolygons();
-    const result = vec2polygons(vec, v => [v.x, v.y]);
-    vec.delete();
+    const {points, offsets} = this._ToPolygonsPacked();
+    const nPoly = offsets.length - 1;
+    const result = new Array(nPoly);
+    for (let i = 0; i < nPoly; i++) {
+      const start = offsets[i];
+      const end = offsets[i + 1];
+      const poly = new Array(end - start);
+      for (let j = start, k = 0; j < end; j++, k++) {
+        poly[k] = [points[j * 2], points[j * 2 + 1]];
+      }
+      result[i] = poly;
+    }
     return result;
   };
 
@@ -354,13 +397,17 @@ Module.setup = function() {
   for (const name
            of ['hull', 'refine', 'refineToLength', 'refineToTolerance',
                'minkowskiSum', 'minkowskiDifference', 'withPrecision',
-               'calculateCurvature', 'asOriginal']) {
+               'calculateCurvature', 'removeDegenerates']) {
     const op =
         Module.Manifold.prototype['_' + name[0].toUpperCase() + name.slice(1)];
     Module.Manifold.prototype[name] = function(...args) {
       return checkedManifold(op.apply(this, args));
     };
   }
+
+  Module.Manifold.prototype.asOriginal = function(id = -1) {
+    return checkedManifold(this._AsOriginal(id));
+  };
 
   // These queries evaluate this Manifold anyway, so checking it first costs
   // nothing extra.
@@ -447,6 +494,11 @@ Module.setup = function() {
       return this._Scale({x: vec, y: vec, z: vec});
     }
     return this._Scale(vararg2vec3([vec]));
+  };
+
+  Module.Manifold.prototype.transform = function(matrix) {
+    checkMatrixSize(matrix, 16);
+    return this._Transform(matrix);
   };
 
   Module.Manifold.prototype.mirror = function(vec) {
@@ -541,14 +593,14 @@ Module.setup = function() {
       numProp = 3,
       triVerts = new Uint32Array(),
       vertProperties = new Float(),
-      mergeFromVert,
-      mergeToVert,
-      runIndex,
-      runOriginalID,
-      faceID,
-      halfedgeTangent,
-      runTransform,
-      runFlags
+      mergeFromVert = new Uint32Array(),
+      mergeToVert = new Uint32Array(),
+      runIndex = new Uint32Array(),
+      runOriginalID = new Uint32Array(),
+      faceID = new Uint32Array(),
+      halfedgeTangent = new Float(),
+      runTransform = new Float(),
+      runFlags = new Uint8Array()
     } = {}) {
       this.numProp = numProp;
       this.triVerts = triVerts;
@@ -674,24 +726,18 @@ Module.setup = function() {
   // CrossSection Constructors
 
   Module.CrossSection = function(polygons) {
-    const polygonsVec = polygons2vec(polygons);
-    const cs = new CrossSectionCtor(polygonsVec);
-    polygonsVec.delete();
-    return cs;
+    const {points, offsets} = packPolygons(polygons);
+    return Module._OfPolygonsPacked(points, offsets);
   };
 
   Module.CrossSection.evenOdd = function(polygons) {
-    const polygonsVec = polygons2vec(polygons);
-    const cs = Module._EvenOdd(polygonsVec);
-    polygonsVec.delete();
-    return cs;
+    const {points, offsets} = packPolygons(polygons);
+    return Module._EvenOdd(points, offsets);
   };
 
   Module.CrossSection.nonZero = function(polygons) {
-    const polygonsVec = polygons2vec(polygons);
-    const cs = Module._NonZero(polygonsVec);
-    polygonsVec.delete();
-    return cs;
+    const {points, offsets} = packPolygons(polygons);
+    return Module._NonZero(points, offsets);
   };
 
   Module.CrossSection.square = function(...args) {
@@ -948,11 +994,13 @@ Module.setup = function() {
   // Top-level functions
 
   Module.triangulate = function(polygons, epsilon = -1, allowConvex = true) {
-    const polygonsVec = polygons2vec(polygons);
-    const trianglesVec = Module._Triangulate(polygonsVec, epsilon, allowConvex);
-    polygonsVec.delete();
-    const result = fromVec(trianglesVec, (x) => [x[0], x[1], x[2]]);
-    trianglesVec.delete();
+    const {points, offsets} = packPolygons(polygons);
+    const indices = Module._Triangulate(points, offsets, epsilon, allowConvex);
+    const nTri = indices.length / 3;
+    const result = new Array(nTri);
+    for (let i = 0, k = 0; i < nTri; i++, k += 3) {
+      result[i] = [indices[k], indices[k + 1], indices[k + 2]];
+    }
     return result;
   };
 

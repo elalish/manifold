@@ -40,16 +40,19 @@ struct la_name {};
 template <>
 struct la_name<vec3> {
   static constexpr char const name[] = "Doublex3";
+  static constexpr char const multi_input_name[] = "DoubleNx3Input";
   static constexpr char const multi_name[] = "DoubleNx3";
 };
 template <>
 struct la_name<vec2> {
   static constexpr char const name[] = "Doublex2";
+  static constexpr char const multi_input_name[] = "DoubleNx2Input";
   static constexpr char const multi_name[] = "DoubleNx2";
 };
 template <>
 struct la_name<ivec3> {
   static constexpr char const name[] = "Intx3";
+  static constexpr char const multi_input_name[] = "IntNx3";
   static constexpr char const multi_name[] = "IntNx3";
 };
 template <>
@@ -136,7 +139,8 @@ struct nb::detail::type_caster<std::vector<la::vec<T, N>>> {
   using la_type = la::vec<T, N>;
   using numpy_type = nb::ndarray<nb::numpy, T, nb::shape<-1, N>>;
   NB_TYPE_CASTER(std::vector<la_type>,
-                 const_name(la_name<la_type>::multi_name));
+                 io_name(la_name<la_type>::multi_input_name,
+                         la_name<la_type>::multi_name));
 
   bool from_python(handle src, uint8_t flags, cleanup_list* cleanup) noexcept {
     make_caster<numpy_type> arr_cast;
@@ -537,6 +541,10 @@ NB_MODULE(manifold3d, m) {
           },
           nb::arg("tolerance") = 0, manifold__simplify__tolerance)
       .def(
+          "remove_degenerates",
+          [](const Manifold& self) { return Check(self.RemoveDegenerates()); },
+          manifold__remove_degenerates)
+      .def(
           "as_original",
           [](const Manifold& self, int id) {
             return Check(self.AsOriginal(id));
@@ -820,12 +828,51 @@ NB_MODULE(manifold3d, m) {
                 {self.halfedgeTangent.size() / 12, 3, 4}, nb::handle());
           },
           nb::rv_policy::reference_internal)
-      .def_ro("merge_from_vert", &MeshGL::mergeFromVert)
-      .def_ro("merge_to_vert", &MeshGL::mergeToVert)
-      .def_ro("run_index", &MeshGL::runIndex)
-      .def_ro("run_original_id", &MeshGL::runOriginalID)
-      .def_ro("run_flags", &MeshGL::runFlags)
-      .def_ro("face_id", &MeshGL::faceID)
+      .def_prop_ro(
+          "merge_from_vert",
+          [](const MeshGL& self) {
+            return nb::ndarray<nb::numpy, const uint32_t, nb::c_contig>(
+                self.mergeFromVert.data(), {self.mergeFromVert.size()},
+                nb::handle());
+          },
+          nb::rv_policy::reference_internal)
+      .def_prop_ro(
+          "merge_to_vert",
+          [](const MeshGL& self) {
+            return nb::ndarray<nb::numpy, const uint32_t, nb::c_contig>(
+                self.mergeToVert.data(), {self.mergeToVert.size()},
+                nb::handle());
+          },
+          nb::rv_policy::reference_internal)
+      .def_prop_ro(
+          "run_index",
+          [](const MeshGL& self) {
+            return nb::ndarray<nb::numpy, const uint32_t, nb::c_contig>(
+                self.runIndex.data(), {self.runIndex.size()}, nb::handle());
+          },
+          nb::rv_policy::reference_internal)
+      .def_prop_ro(
+          "run_original_id",
+          [](const MeshGL& self) {
+            return nb::ndarray<nb::numpy, const uint32_t, nb::c_contig>(
+                self.runOriginalID.data(), {self.runOriginalID.size()},
+                nb::handle());
+          },
+          nb::rv_policy::reference_internal)
+      .def_prop_ro(
+          "run_flags",
+          [](const MeshGL& self) {
+            return nb::ndarray<nb::numpy, const uint8_t, nb::c_contig>(
+                self.runFlags.data(), {self.runFlags.size()}, nb::handle());
+          },
+          nb::rv_policy::reference_internal)
+      .def_prop_ro(
+          "face_id",
+          [](const MeshGL& self) {
+            return nb::ndarray<nb::numpy, const uint32_t, nb::c_contig>(
+                self.faceID.data(), {self.faceID.size()}, nb::handle());
+          },
+          nb::rv_policy::reference_internal)
       .def("backside", &MeshGL::Backside, nb::arg("run"))
       .def("has_normals", &MeshGL::HasNormals, nb::arg("run"))
       .def("get_run_transform", &MeshGL::GetRunTransform, nb::arg("run"),
@@ -949,12 +996,51 @@ NB_MODULE(manifold3d, m) {
                 {self.halfedgeTangent.size() / 12, 3, 4}, nb::handle());
           },
           nb::rv_policy::reference_internal)
-      .def_ro("merge_from_vert", &MeshGL64::mergeFromVert)
-      .def_ro("merge_to_vert", &MeshGL64::mergeToVert)
-      .def_ro("run_index", &MeshGL64::runIndex)
-      .def_ro("run_original_id", &MeshGL64::runOriginalID)
-      .def_ro("run_flags", &MeshGL64::runFlags)
-      .def_ro("face_id", &MeshGL64::faceID)
+      .def_prop_ro(
+          "merge_from_vert",
+          [](const MeshGL64& self) {
+            return nb::ndarray<nb::numpy, const uint64_t, nb::c_contig>(
+                self.mergeFromVert.data(), {self.mergeFromVert.size()},
+                nb::handle());
+          },
+          nb::rv_policy::reference_internal)
+      .def_prop_ro(
+          "merge_to_vert",
+          [](const MeshGL64& self) {
+            return nb::ndarray<nb::numpy, const uint64_t, nb::c_contig>(
+                self.mergeToVert.data(), {self.mergeToVert.size()},
+                nb::handle());
+          },
+          nb::rv_policy::reference_internal)
+      .def_prop_ro(
+          "run_index",
+          [](const MeshGL64& self) {
+            return nb::ndarray<nb::numpy, const uint64_t, nb::c_contig>(
+                self.runIndex.data(), {self.runIndex.size()}, nb::handle());
+          },
+          nb::rv_policy::reference_internal)
+      .def_prop_ro(
+          "run_original_id",
+          [](const MeshGL64& self) {
+            return nb::ndarray<nb::numpy, const uint32_t, nb::c_contig>(
+                self.runOriginalID.data(), {self.runOriginalID.size()},
+                nb::handle());
+          },
+          nb::rv_policy::reference_internal)
+      .def_prop_ro(
+          "run_flags",
+          [](const MeshGL64& self) {
+            return nb::ndarray<nb::numpy, const uint8_t, nb::c_contig>(
+                self.runFlags.data(), {self.runFlags.size()}, nb::handle());
+          },
+          nb::rv_policy::reference_internal)
+      .def_prop_ro(
+          "face_id",
+          [](const MeshGL64& self) {
+            return nb::ndarray<nb::numpy, const uint64_t, nb::c_contig>(
+                self.faceID.data(), {self.faceID.size()}, nb::handle());
+          },
+          nb::rv_policy::reference_internal)
       .def("backside", &MeshGL64::Backside, nb::arg("run"))
       .def("has_normals", &MeshGL64::HasNormals, nb::arg("run"))
       .def("get_run_transform", &MeshGL64::GetRunTransform, nb::arg("run"),
@@ -1083,13 +1169,25 @@ NB_MODULE(manifold3d, m) {
       .def(nb::init<>(), cross_section__cross_section)
       .def(nb::init<std::vector<std::vector<vec2>>>(), nb::arg("contours"),
            cross_section__cross_section__contours)
+      .def(nb::init<std::vector<vec2>>(), nb::arg("contour"),
+           cross_section__cross_section__contour)
       .def_static("even_odd",
                   nb::overload_cast<const Polygons&>(&CrossSection::EvenOdd),
                   nb::arg("contours"), cross_section__even_odd__contours)
+      .def_static(
+          "even_odd",
+          nb::overload_cast<const SimplePolygon&>(&CrossSection::EvenOdd),
+          nb::arg("contour"), cross_section__even_odd__contour)
       .def_static("non_zero",
                   nb::overload_cast<const Polygons&>(&CrossSection::NonZero),
                   nb::arg("contours"), cross_section__non_zero__contours)
+      .def_static(
+          "non_zero",
+          nb::overload_cast<const SimplePolygon&>(&CrossSection::NonZero),
+          nb::arg("contour"), cross_section__non_zero__contour)
       .def("area", &CrossSection::Area, cross_section__area)
+      .def("winding_number", &CrossSection::WindingNumber, nb::arg("points"),
+           cross_section__winding_number__points)
       .def("num_vert", &CrossSection::NumVert, cross_section__num_vert)
       .def("num_contour", &CrossSection::NumContour, cross_section__num_contour)
       .def("is_empty", &CrossSection::IsEmpty, cross_section__is_empty)

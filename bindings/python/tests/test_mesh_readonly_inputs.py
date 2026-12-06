@@ -1,5 +1,7 @@
 """Mesh constructors only read their input buffers and own the copied data."""
 
+import gc
+
 import numpy as np
 import pytest
 
@@ -8,13 +10,68 @@ from manifold3d import Manifold, Mesh, Mesh64
 
 @pytest.mark.parametrize("mesh_type,export", [(Mesh, "to_mesh"), (Mesh64, "to_mesh64")])
 def test_mesh_accepts_its_own_readonly_exports(mesh_type, export):
-    source = getattr(Manifold.cube(), export)()
-    assert not source.vert_properties.flags.writeable
-    assert not source.tri_verts.flags.writeable
-    copied = mesh_type(source.vert_properties, source.tri_verts)
-    np.testing.assert_array_equal(copied.vert_properties, source.vert_properties)
-    np.testing.assert_array_equal(copied.tri_verts, source.tri_verts)
-    assert Manifold(copied).volume() == 1
+    first = Manifold.cube().calculate_normals(0).as_original(11)
+    second = Manifold.cube().translate((2, 0, 0)).as_original(22)
+    original = getattr(first + second, export)()
+    assert not original.vert_properties.flags.writeable
+    assert not original.tri_verts.flags.writeable
+    fields = {
+        name: getattr(original, name)
+        for name in (
+            "vert_properties",
+            "tri_verts",
+            "merge_from_vert",
+            "merge_to_vert",
+            "run_index",
+            "run_original_id",
+            "run_transform",
+            "run_flags",
+            "face_id",
+            "halfedge_tangent",
+        )
+    }
+    fields["face_id"] = np.arange(
+        len(original.tri_verts), dtype=original.tri_verts.dtype
+    )
+    mesh = mesh_type(**fields)
+
+    assert Manifold(mesh).volume() == 2
+    assert len(set(mesh.run_flags)) > 1
+    for name in (
+        "merge_from_vert",
+        "merge_to_vert",
+        "run_index",
+        "run_original_id",
+        "run_flags",
+        "face_id",
+    ):
+        field = getattr(mesh, name)
+        assert isinstance(field, np.ndarray)
+        assert field.ndim == 1
+        assert not field.flags.writeable
+        np.testing.assert_array_equal(field, fields[name])
+
+
+@pytest.mark.parametrize("export", ["to_mesh", "to_mesh64"])
+def test_mesh_index_fields_outlive_the_mesh(export):
+    names = (
+        "merge_from_vert",
+        "merge_to_vert",
+        "run_index",
+        "run_original_id",
+        "run_flags",
+        "face_id",
+    )
+    manifold = Manifold.sphere(1, 256) + Manifold.cube().as_original(5)
+    expected = {
+        name: getattr(getattr(manifold, export)(), name).copy() for name in names
+    }
+    views = {name: getattr(getattr(manifold, export)(), name) for name in names}
+    gc.collect()
+    others = [getattr(Manifold.sphere(2, 256), export)() for _ in range(4)]
+    for name in names:
+        np.testing.assert_array_equal(views[name], expected[name])
+    assert others
 
 
 @pytest.mark.parametrize("mesh_type,export", [(Mesh, "to_mesh"), (Mesh64, "to_mesh64")])

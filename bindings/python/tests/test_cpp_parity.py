@@ -1,9 +1,10 @@
-"""Mesh run transforms, project() and version() behave as they do in C++."""
+"""Mesh run transforms, project(), remove_degenerates(), winding_number() and
+version() behave as they do in C++."""
 
 import numpy as np
 import pytest
 
-from manifold3d import Manifold, Mesh, Mesh64, version
+from manifold3d import CrossSection, Manifold, Mesh, Mesh64, version
 
 EXPORTS = [(Mesh, "to_mesh"), (Mesh64, "to_mesh64")]
 
@@ -52,8 +53,8 @@ def test_run_transform_input_uses_the_output_layout(mesh_type, export):
     copy = mesh_type(
         mesh.vert_properties,
         mesh.tri_verts,
-        run_index=np.array(mesh.run_index, dtype=source.tri_verts.dtype),
-        run_original_id=np.array(mesh.run_original_id, dtype=np.uint32),
+        run_index=mesh.run_index,
+        run_original_id=mesh.run_original_id,
         run_transform=mesh.run_transform,
     )
     np.testing.assert_array_equal(copy.run_transform, transform)
@@ -67,6 +68,17 @@ def test_unmodified_run_has_identity_transform(mesh_type, export):
     np.testing.assert_array_equal(transform, np.eye(3, 4))
     applied = getattr(cube.transform(transform), export)()
     np.testing.assert_array_equal(applied.vert_properties, mesh.vert_properties)
+
+
+@pytest.mark.parametrize(
+    "fill_rule", [CrossSection, CrossSection.even_odd, CrossSection.non_zero]
+)
+def test_cross_section_accepts_single_contours(fill_rule):
+    contour = [(0, 0), (2, 0), (0, 2)]
+
+    assert fill_rule(contour).area() == pytest.approx(2)
+    assert fill_rule([contour]).area() == pytest.approx(2)
+    assert fill_rule([]).is_empty()
 
 
 @pytest.mark.parametrize("mesh_type,export", EXPORTS)
@@ -83,6 +95,29 @@ def test_project_keeps_outline_vertices(n):
     section = Manifold.cube().refine(n).project()
     assert section.num_vert() == 4 * n
     assert section.area() == pytest.approx(1)
+
+
+def test_remove_degenerates_collapses_a_zero_area_triangle():
+    # A tetrahedron with its bottom face split at the midpoint of one edge,
+    # plus a zero-area triangle along that edge.
+    verts = np.array(
+        [[0, 0, 0], [1, 0, 0], [0, 1, 0], [0, 0, 1], [0.5, 0, 0]], np.float32
+    )
+    tris = np.array(
+        [[0, 1, 3], [0, 3, 2], [1, 2, 3], [1, 0, 4], [4, 0, 2], [1, 4, 2]],
+        np.uint32,
+    )
+    m = Manifold(Mesh(verts, tris))
+    assert m.num_tri() == 6
+    result = m.remove_degenerates()
+    assert result.num_tri() < 6
+    assert result.genus() == 0
+    assert result.volume() == pytest.approx(m.volume())
+
+
+def test_cross_section_winding_number():
+    ring = CrossSection.square((4, 4), True) - CrossSection.square((2, 2), True)
+    assert ring.winding_number([(1.5, 0), (0, 0), (3, 0)]) == [1, 0, 0]
 
 
 def test_version_is_three_non_negative_ints():

@@ -451,7 +451,9 @@ function addIcon(button) {
 function uniqueName(name) {
   let num = 1;
   let newName = name;
-  while (getScript(newName) != null || exampleFunctions.get(newName) != null) {
+  // 'safe' and 'currentName' share the script storage prefix.
+  while (getScript(newName) != null || exampleFunctions.get(newName) != null ||
+         newName === 'safe' || newName === 'currentName') {
     newName = name + ' ' + num++;
   }
   return newName;
@@ -548,7 +550,7 @@ if (currentEditElement) {
 
 const newButton = document.querySelector('#new');
 function newItem(code, scriptName = undefined) {
-  const name = uniqueName(scriptName ?? 'New Script');
+  const name = uniqueName(scriptName || 'New Script');
   setScript(name, code);
   const nextButton = createDropdownItem(name);
   newButton.insertAdjacentElement('afterend', nextButton.parentElement);
@@ -720,8 +722,21 @@ async function createEditor() {
     }
   }
 
-  if (window.location.hash.length > 0) {
-    const fragment = decodeURIComponent(window.location.hash.substring(1));
+  // A web+manifoldcad:<payload> link arrives as #open=<the link, escaped>,
+  // where <payload> is the same as the #hash of a share link. Chrome escapes
+  // the whole link with uppercase hex, so it starts with this prefix.
+  const hash = window.location.hash.substring(1);
+  const link = 'open=web%2Bmanifoldcad%3A';
+  let fragment = '';
+  try {
+    fragment = hash.startsWith(link) ?
+        decodeURIComponent(decodeURIComponent(hash.substring(link.length))) :
+        decodeURIComponent(hash);
+  } catch {
+    console.log('Could not read the shared model from the URL.');
+  }
+
+  if (fragment.length > 0) {
     const codeIdx = fragment.indexOf(CODE_START);
     if (codeIdx != -1) {
       autoExecute = true;
@@ -736,10 +751,6 @@ async function createEditor() {
     }
   } else {
     switchTo(currentName);
-  }
-
-  if (manifoldInitialized) {
-    initializeRun();
   }
 
   editor.onDidChangeModelContent(e => {
@@ -777,7 +788,7 @@ async function createEditor() {
   };
 };
 
-createEditor();
+const editorReady = createEditor();
 
 async function initializeAutoTypings(showTypeIndicator) {
   const {AutoTypings, JsDelivrSourceResolver, LocalStorageCache} =
@@ -1205,11 +1216,21 @@ function updateOrientationGrid() {
 }
 
 // Execution ------------------------------------------------------------
-const consoleElement = document.querySelector('#console');
+const consolePane = document.querySelector('#console');
+const consoleElement = document.querySelector('#console-log');
+
+const buildInfo = document.querySelector('#build-info');
+buildInfo.textContent = `ManifoldCAD ${__MANIFOLD_VERSION__}`;
+if (__MANIFOLD_COMMIT__) {
+  buildInfo.textContent += ` (${__MANIFOLD_COMMIT__.substring(0, 7)})`;
+  buildInfo.href =
+      `https://github.com/elalish/manifold/commit/${__MANIFOLD_COMMIT__}`;
+}
+
 const oldLog = console.log;
 console.log = function(message) {
   consoleElement.textContent += message + '\r\n';
-  consoleElement.scrollTop = consoleElement.scrollHeight;
+  consolePane.scrollTop = consolePane.scrollHeight;
   oldLog(message);
 };
 
@@ -1247,9 +1268,8 @@ function createWorker() {
     const message = e.data;
 
     if (message?.type === 'ready') {
-      if (editor != null && !manifoldInitialized) {
-        initializeRun();
-      }
+      // Run once the editor has loaded the starting script.
+      if (!manifoldInitialized) editorReady.then(initializeRun);
       manifoldInitialized = true;
 
     } else if (message?.type === 'error') {
@@ -1264,7 +1284,7 @@ function createWorker() {
       } else {
         consoleElement.textContent += errorText + '\r\n';
       }
-      consoleElement.scrollTop = consoleElement.scrollHeight;
+      consolePane.scrollTop = consolePane.scrollHeight;
       mv.showPoster();
       poster.textContent = 'Error';
 
@@ -1285,7 +1305,7 @@ function createWorker() {
       // Hide noisy per-module CDN fetch traces, keep other worker logs.
       if (!logMessage.startsWith('Fetching http')) {
         consoleElement.textContent += logMessage + '\r\n';
-        consoleElement.scrollTop = consoleElement.scrollHeight;
+        consolePane.scrollTop = consolePane.scrollHeight;
       }
 
     } else if (message?.type === 'done') {

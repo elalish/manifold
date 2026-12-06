@@ -91,6 +91,59 @@ ivec3 Version() {
   const auto v = manifold::Version();
   return {v[0], v[1], v[2]};
 }
+
+Polygons PolygonsFromPacked(const val& pointsVal, const val& offsetsVal) {
+  const auto flat = convertJSArrayToNumberVector<double>(pointsVal);
+  const auto offsets = convertJSArrayToNumberVector<uint32_t>(offsetsVal);
+  Polygons out;
+  if (offsets.size() < 2) return out;
+  out.reserve(offsets.size() - 1);
+  for (size_t i = 1; i < offsets.size(); ++i) {
+    const uint32_t start = offsets[i - 1];
+    const uint32_t end = offsets[i];
+    SimplePolygon poly;
+    poly.reserve(end - start);
+    for (uint32_t j = start; j < end; ++j) {
+      poly.emplace_back(flat[2 * j], flat[2 * j + 1]);
+    }
+    out.push_back(std::move(poly));
+  }
+  return out;
+}
+
+val PolygonsToPacked(const CrossSection& cs) {
+  const auto polygons = cs.ToPolygons();
+  std::vector<double> points;
+  std::vector<uint32_t> offsets;
+  points.reserve(2 * cs.NumVert());
+  offsets.reserve(polygons.size() + 1);
+  offsets.push_back(0);
+  for (const auto& polygon : polygons) {
+    for (const auto& point : polygon) {
+      points.push_back(point.x);
+      points.push_back(point.y);
+    }
+    offsets.push_back(static_cast<uint32_t>(points.size() / 2));
+  }
+  val out = val::object();
+  out.set("points", ToJS(points));
+  out.set("offsets", ToJS(offsets));
+  return out;
+}
+
+val TriangulatePacked(const val& pointsVal, const val& offsetsVal,
+                      double epsilon, bool allowConvex) {
+  const auto triangles = Triangulate(PolygonsFromPacked(pointsVal, offsetsVal),
+                                     epsilon, allowConvex);
+  std::vector<uint32_t> indices;
+  indices.reserve(3 * triangles.size());
+  for (const auto& tri : triangles) {
+    indices.push_back(tri[0]);
+    indices.push_back(tri[1]);
+    indices.push_back(tri[2]);
+  }
+  return ToJS(indices);
+}
 }  // namespace js
 
 namespace cross_js {
@@ -98,12 +151,16 @@ CrossSection OfPolygons(std::vector<std::vector<vec2>> polygons) {
   return CrossSection(polygons);
 }
 
-CrossSection EvenOdd(std::vector<std::vector<vec2>> polygons) {
-  return CrossSection::EvenOdd(polygons);
+CrossSection OfPolygonsPacked(const val& pointsVal, const val& offsetsVal) {
+  return CrossSection(js::PolygonsFromPacked(pointsVal, offsetsVal));
 }
 
-CrossSection NonZero(std::vector<std::vector<vec2>> polygons) {
-  return CrossSection::NonZero(polygons);
+CrossSection EvenOdd(const val& pointsVal, const val& offsetsVal) {
+  return CrossSection::EvenOdd(js::PolygonsFromPacked(pointsVal, offsetsVal));
+}
+
+CrossSection NonZero(const val& pointsVal, const val& offsetsVal) {
+  return CrossSection::NonZero(js::PolygonsFromPacked(pointsVal, offsetsVal));
 }
 
 CrossSection Union(const CrossSection& a, const CrossSection& b) {

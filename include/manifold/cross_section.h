@@ -91,6 +91,7 @@ class CrossSection {
   size_t NumContour() const;
   Rect Bounds() const;
   double Area() const;
+  std::vector<int> WindingNumber(const std::vector<vec2>& points) const;
   ///@}
 
   /** @name Transformation

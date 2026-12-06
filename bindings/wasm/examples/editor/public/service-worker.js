@@ -16,8 +16,10 @@
 // each registering this worker under its own scope. Key the cache by scope so
 // deployments do not share or evict each other's entries.
 const cachePrefix = `manifoldCAD-cache:${self.registration.scope}:`;
-// Increment version when updating CDN URLs to clean up cache.
+// Changing the version discards every cached response: the new version starts
+// with only the app shell and cannot run offline until opened online again.
 const cacheName = `${cachePrefix}v5`;
+const networkTimeoutMs = 3000;
 
 // Relative to this worker's location, so they resolve within the deployment
 // this worker is scoped to rather than always hitting the site root.
@@ -34,6 +36,8 @@ const appShellAssets = [
   './icons/mengerSponge192.png',
   './icons/mengerSponge512.png',
   './icons/mengerSponge64.png',
+  './icons/mengerSpongeMaskable192.png',
+  './icons/mengerSpongeMaskable512.png',
   './icons/pause.png',
   './icons/pencil.png',
   './icons/play.png',
@@ -61,12 +65,7 @@ self.addEventListener('install', e => {
   e.waitUntil((async () => {
     const cache = await caches.open(cacheName);
     await cache.addAll(appShellAssets);
-    await self.skipWaiting();
   })());
-});
-
-self.addEventListener('install', e => {
-  e.waitUntil(self.skipWaiting());
 });
 
 self.addEventListener('activate', e => {
@@ -83,22 +82,32 @@ self.addEventListener('activate', e => {
                   .then(() => self.clients.claim()));
 });
 
-// Serves from cache, then updates the cache in the background from the network,
-// if available. Update available on refresh.
+// Prefer the network so refreshes get updates, falling back to this version's
+// cached response when the network fails, stalls before headers, or is non-OK.
 self.addEventListener('fetch', e => {
   if (!shouldHandleRequest(e.request)) {
     return;
   }
 
   e.respondWith((async () => {
-    const cachedResponse = await caches.match(e.request);
+    const cache = await caches.open(cacheName);
+    const cachedResponse = await cache.match(e.request);
+    const controller = new AbortController();
+    const timeout = cachedResponse ?
+        setTimeout(() => controller.abort(), networkTimeoutMs) :
+        null;
 
     try {
-      const response = await fetch(e.request);
+      const response = await fetch(e.request, {
+                         signal: controller.signal
+                       }).finally(() => clearTimeout(timeout));
+
+      if (!response.ok && response.type !== 'opaque' && cachedResponse) {
+        return cachedResponse;
+      }
 
       // Only cache successful basic and opaque responses.
       if (response.ok || response.type === 'opaque') {
-        const cache = await caches.open(cacheName);
         await cache.put(e.request, response.clone());
       }
 

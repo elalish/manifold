@@ -20,6 +20,7 @@
 
 #include "boolean2.h"
 #include "manifold/optional_assert.h"
+#include "parallel.h"
 #include "svd.h"
 #include "utils.h"
 
@@ -45,8 +46,35 @@ bool AllFinite(const mat2x3& m) {
   return true;
 }
 
+// Signed crossings of the ray from p towards +x.
+int PointWinding(vec2 p, const Polygons& paths) {
+  int winding = 0;
+  for (const auto& path : paths) {
+    if (path.empty()) continue;
+    vec2 a = path.back();
+    for (const vec2& b : path) {
+      if (a.y <= p.y && b.y > p.y && la::cross(b - a, p - a) > 0) ++winding;
+      if (b.y <= p.y && a.y > p.y && la::cross(b - a, p - a) < 0) --winding;
+      a = b;
+    }
+  }
+  return winding;
+}
+
 Polygons TransformPolygons(const Polygons& paths, const mat2x3& transform) {
-  const bool invert = la::determinant(mat2(transform)) < 0;
+  // Only the determinant's sign is needed. Compare its two products with a
+  // common exponent so tiny scales cannot underflow to zero and large shears
+  // cannot produce inf - inf. Each mantissa product stays in [-1, 1].
+  int ax, ay, bx, by;
+  const double ad =
+      std::frexp(transform[0].x, &ax) * std::frexp(transform[1].y, &by);
+  const double bc =
+      std::frexp(transform[0].y, &ay) * std::frexp(transform[1].x, &bx);
+  const int exponent = std::max(ax + by, ay + bx);
+  const bool invert = ad == 0.0 || bc == 0.0
+                          ? ad < bc
+                          : std::ldexp(ad, ax + by - exponent) <
+                                std::ldexp(bc, ay + bx - exponent);
   Polygons out;
   out.reserve(paths.size());
   for (const auto& path : paths) {
@@ -119,10 +147,44 @@ SimplePolygon HullImpl(SimplePolygon& points) {
 // min-heap over (deviation, index) with stamp-based lazy invalidation makes
 // each removal re-key only the two neighbors, so the pass is O(n log n).
 // Exactly-tied deviations remove the lowest original index first.
-SimplePolygon SimplifyRing(const SimplePolygon& ring, double tol) {
+SimplePolygon SimplifyRing(const SimplePolygon& ring, double tol,
+                           double scale) {
   const int n = static_cast<int>(ring.size());
   if (n <= 3) return ring;
-  const double tol2 = tol * tol;
+  // The squared cross product below has fourth-power units. Work in a safe
+  // exponent range for very small/large contours, scaling the tolerance by
+  // the same exact power of two. Keep ordinary-scale arithmetic unchanged so
+  // tied deviations retain their deterministic vertex-removal order.
+  int exponent;
+  std::frexp(scale, &exponent);
+  const int shift = exponent < -200 || exponent > 200 ? -exponent : 0;
+  const double scaledTol = std::ldexp(tol, shift);
+  const double tol2 = scaledTol * scaledTol;
+
+  auto deviation2 = [&](int p, int i, int nx) {
+    const vec2 P = ring[p];
+    const vec2 N = ring[nx];
+    vec2 pn = N - P;
+    vec2 delta = ring[i] - P;
+    if (shift != 0) {
+      pn = {std::ldexp(pn.x, shift), std::ldexp(pn.y, shift)};
+      delta = {std::ldexp(delta.x, shift), std::ldexp(delta.y, shift)};
+    }
+    const double pnLen2 = la::dot(pn, pn);
+    const double cross = la::cross(delta, pn);
+    return pnLen2 > 0.0 ? cross * cross / pnLen2 : 0.0;
+  };
+
+  // Without an initial removal, no neighbors can change. Avoid constructing
+  // the linked indices and heap when the requested tolerance keeps the ring.
+  bool needsRemoval = false;
+  for (int i = 0; i < n; ++i) {
+    if (!(deviation2((i + n - 1) % n, i, (i + 1) % n) >= tol2)) {
+      needsRemoval = true;
+      break;
+    }
+  }
+  if (!needsRemoval) return ring;
 
   std::vector<int> prev(n), next(n), stamp(n, 0);
   std::vector<char> alive(n, 1);
@@ -130,15 +192,6 @@ SimplePolygon SimplifyRing(const SimplePolygon& ring, double tol) {
     prev[i] = (i + n - 1) % n;
     next[i] = (i + 1) % n;
   }
-
-  auto deviation2 = [&](int i) {
-    const vec2 P = ring[prev[i]];
-    const vec2 N = ring[next[i]];
-    const vec2 pn = N - P;
-    const double pnLen2 = la::dot(pn, pn);
-    const double cross = la::cross(ring[i] - P, pn);
-    return pnLen2 > 0.0 ? cross * cross / pnLen2 : 0.0;
-  };
 
   struct Entry {
     double d2;
@@ -150,7 +203,8 @@ SimplePolygon SimplifyRing(const SimplePolygon& ring, double tol) {
   };
   std::vector<Entry> entries;
   entries.reserve(n);
-  for (int i = 0; i < n; ++i) entries.push_back({deviation2(i), 0, i});
+  for (int i = 0; i < n; ++i)
+    entries.push_back({deviation2(prev[i], i, next[i]), 0, i});
   // Heapify the initial entries in linear time; later removals still update
   // only the two neighboring vertices.
   std::priority_queue<Entry, std::vector<Entry>, decltype(worse)> heap(
@@ -172,7 +226,7 @@ SimplePolygon SimplifyRing(const SimplePolygon& ring, double tol) {
     prev[nx] = p;
     for (const int j : {p, nx}) {
       ++stamp[j];
-      heap.push({deviation2(j), stamp[j], j});
+      heap.push({deviation2(prev[j], j, next[j]), stamp[j], j});
     }
   }
 
@@ -396,8 +450,7 @@ CrossSection CrossSection::Boolean(const CrossSection& second,
   // alive for this call, so bind by reference instead of deep-copying.
   const Polygons& a = GetPaths()->paths_;
   const Polygons& b = second.GetPaths()->paths_;
-  const double eps = InferEps(a, b);
-  return CrossSection(shared_paths(Boolean2D(a, b, op, eps)));
+  return CrossSection(shared_paths(Boolean2D(a, b, op)));
 }
 
 /**
@@ -413,8 +466,7 @@ CrossSection CrossSection::BatchBoolean(
     Polygons result = crossSections[0].GetPaths()->paths_;
     for (size_t i = 1; i < crossSections.size() && !result.empty(); ++i) {
       const auto& clip = crossSections[i].GetPaths()->paths_;
-      const double eps = InferEps(result, clip);
-      result = Boolean2D(result, clip, OpType::Intersect, eps);
+      result = Boolean2D(result, clip, OpType::Intersect);
     }
     return CrossSection(shared_paths(std::move(result)));
   }
@@ -425,8 +477,7 @@ CrossSection CrossSection::BatchBoolean(
     clips.insert(clips.end(), paths.begin(), paths.end());
   }
   const auto& subject = crossSections[0].GetPaths()->paths_;
-  const double eps = InferEps(subject, clips);
-  return CrossSection(shared_paths(Boolean2D(subject, clips, op, eps)));
+  return CrossSection(shared_paths(Boolean2D(subject, clips, op)));
 }
 
 /**
@@ -534,15 +585,18 @@ CrossSection CrossSection::Scale(const vec2 v) const {
 
 /**
  * Mirror this CrossSection over the arbitrary axis whose normal is described by
- * the unit form of the given vector. If the length of the vector is zero, an
- * empty CrossSection is returned. This operation can be chained. Transforms are
- * combined and applied lazily.
+ * the unit form of the given vector. A zero vector, or one with a non-finite
+ * component, gives an empty CrossSection. This operation can be chained.
+ * Transforms are combined and applied lazily.
  *
  * @param normal The normal vector of the axis to be mirrored over
  */
 CrossSection CrossSection::Mirror(const vec2 normal) const {
-  if (la::length(normal) == 0.0) return CrossSection();
-  const vec2 n = la::normalize(normal);
+  // Dividing by the largest component first keeps the length from overflowing
+  // or underflowing.
+  const vec2 scaled = normal / la::maxelem(la::abs(normal));
+  if (!la::all(la::isfinite(scaled))) return CrossSection();
+  const vec2 n = la::normalize(scaled);
   return Transform(
       mat2x3(mat2(la::identity) - 2.0 * la::outerprod(n, n), vec2(0.0)));
 }
@@ -622,27 +676,37 @@ CrossSection CrossSection::WarpBatch(
  * large-coordinate geometry. Pass an explicit value to override.
  */
 CrossSection CrossSection::Simplify(double tolerance) const {
-  // Stored paths are already fill-rule-regularized, so Simplify only decimates:
-  // drop tiny contours, then remove near-collinear verts per ring at
-  // `tolerance` (clipper2 SimplifyPaths style, not Ramer-Douglas-Peucker). Like
-  // clipper2, the result is NOT re-regularized - a coarse tolerance can
-  // self-intersect a ring, so healing is left to a later boolean. Tolerance 0
-  // decimates at the cross-section's own tolerance, matching Manifold.
-  tolerance = std::max(InferEps(GetPaths()->paths_, {}), tolerance);
+  // Drop tiny contours, then remove near-collinear verts per ring at
+  // `tolerance` (clipper2 SimplifyPaths style, not Ramer-Douglas-Peucker).
+  // Tolerance 0 decimates at the cross-section's own tolerance, matching
+  // Manifold.
   const Polygons& paths = GetPaths()->paths_;
+  const double eps = InferEps(paths, {});
+  tolerance = std::max(eps, tolerance);
   Polygons out;
   out.reserve(paths.size());
+  bool changed = false;
   for (const auto& ring : paths) {
     const double area = SignedArea(ring);
     Rect box;
     for (const vec2& v : ring) box.Union(v);
     const vec2 size = box.Size();
     if (std::fabs(area) > std::max(size.x, size.y) * tolerance) {
-      SimplePolygon simplified = SimplifyRing(ring, tolerance);
+      SimplePolygon simplified =
+          SimplifyRing(ring, tolerance, std::max(size.x, size.y));
+      changed |= simplified.size() != ring.size();
       if (simplified.size() >= 3) out.push_back(std::move(simplified));
+    } else {
+      changed = true;
     }
   }
-  return CrossSection(shared_paths(std::move(out)));
+  // Decimation can fold a ring over itself or across a neighbor, and dropping
+  // a tiny outer ring can orphan its hole. Re-apply the fill rule to keep the
+  // class invariant (no overlaps or self-intersections) that Area, Decompose
+  // and the booleans rely on. If nothing was removed, the stored paths
+  // already hold it.
+  if (!changed) return *this;
+  return CrossSection(shared_paths(ApplyFillRule(out, eps, WindRule::Add)));
 }
 
 /**
@@ -746,6 +810,29 @@ CrossSection CrossSection::Hull(const Polygons& polys) {
  */
 double CrossSection::Area() const {
   return TotalSignedArea(GetPaths()->paths_);
+}
+
+/**
+ * Returns the winding number of this CrossSection around each of the given
+ * points: 1 for points inside and 0 for points outside, including in holes. A
+ * point on or within rounding of the boundary may give either value. A
+ * non-finite point gives 0.
+ *
+ * @param points The 2D query points.
+ */
+std::vector<int> CrossSection::WindingNumber(
+    const std::vector<vec2>& points) const {
+  const auto paths = GetPaths();
+  const Rect bounds = Bounds();
+  std::vector<int> winding(points.size());
+  for_each_n(autoPolicy(points.size(), 1e4), countAt(0_uz), points.size(),
+             [&](const size_t i) {
+               if (!bounds.Contains(points[i])) return;
+               // Rounding near the boundary can give -1 or 2.
+               winding[i] =
+                   la::clamp(PointWinding(points[i], paths->paths_), 0, 1);
+             });
+  return winding;
 }
 
 /**
