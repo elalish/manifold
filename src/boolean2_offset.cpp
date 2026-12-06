@@ -16,6 +16,7 @@
 #include <cmath>
 #include <limits>
 #include <numeric>
+#include <optional>
 #include <vector>
 
 #include "boolean2.h"
@@ -391,12 +392,13 @@ bool PointOnSegment(vec2 p, vec2 a, vec2 b, double eps) {
 // ring at a vertex, and that hole still belongs to the outer component.
 // `eps` is `ring`'s scale-derived tolerance, hoisted in by the caller so it
 // is computed once per ring rather than once per query point.
-bool PointInRing(vec2 p, const SimplePolygon& ring, double eps) {
+bool PointInRing(vec2 p, const SimplePolygon& ring, double eps,
+                 bool includeBoundary = true) {
   bool inside = false;
   const int n = static_cast<int>(ring.size());
   for (int i = 0, j = n - 1; i < n; j = i++) {
     const vec2 a = ring[i], b = ring[j];
-    if (PointOnSegment(p, a, b, eps)) return true;
+    if (PointOnSegment(p, a, b, eps)) return includeBoundary;
     if (((a.y > p.y) != (b.y > p.y)) &&
         (p.x < (b.x - a.x) * (p.y - a.y) / (b.y - a.y) + a.x)) {
       inside = !inside;
@@ -417,7 +419,23 @@ struct RingInfo {
   Rect box;     // bbox
   double area;  // signed; CCW > 0, CW (hole) < 0
   double eps;   // scale-derived tolerance, EpsilonFromScale(BoxScale(box))
+  std::optional<bool> convex;
 };
+
+bool StrictlyConvex(const SimplePolygon& ring, double area) {
+  const double orientation = area > 0 ? 1.0 : -1.0;
+  const double turnEps = EpsilonFromScale(1.0, /*k_budget=*/0);
+  vec2 prev = UnitFromScaled(ring.front() - ring.back()).unit;
+  for (size_t i = 0; i < ring.size(); ++i) {
+    const vec2 next =
+        UnitFromScaled(ring[(i + 1) % ring.size()] - ring[i]).unit;
+    // Normalized edges avoid squaring the coordinate scale. Collinear or
+    // numerically ambiguous turns use the general containment test.
+    if (orientation * CCW(vec2(0.0), prev, next, turnEps) <= 0) return false;
+    prev = next;
+  }
+  return true;
+}
 
 RingInfo Summarize(const SimplePolygon& ring) {
   RingInfo r;
@@ -436,9 +454,24 @@ bool BoxInside(const RingInfo& a, const RingInfo& b) {
          la::all(la::lequal(a.box.max, b.box.max + vec2(eps)));
 }
 
-bool RingInside(const SimplePolygon& a, const SimplePolygon& b, double bEps) {
-  return std::all_of(a.begin(), a.end(),
-                     [&](const vec2& p) { return PointInRing(p, b, bEps); });
+bool RingInside(const SimplePolygon& a, const RingInfo& aInfo,
+                const SimplePolygon& b, RingInfo& bInfo) {
+  // A convex ring containing all four box corners contains every point in
+  // the box. Require strict interior corners so boundary tolerances cannot
+  // make this shortcut more permissive than testing the original vertices.
+  if (a.size() > 4 && !bInfo.convex.has_value())
+    bInfo.convex = StrictlyConvex(b, bInfo.area);
+  if (a.size() > 4 && *bInfo.convex) {
+    const vec2 low = aInfo.box.min, high = aInfo.box.max;
+    if (PointInRing(low, b, bInfo.eps, false) &&
+        PointInRing(high, b, bInfo.eps, false) &&
+        PointInRing(vec2(low.x, high.y), b, bInfo.eps, false) &&
+        PointInRing(vec2(high.x, low.y), b, bInfo.eps, false))
+      return true;
+  }
+  return std::all_of(a.begin(), a.end(), [&](const vec2& p) {
+    return PointInRing(p, b, bInfo.eps);
+  });
 }
 
 }  // namespace
@@ -472,7 +505,7 @@ std::vector<Polygons> DecomposeByContainment(const Polygons& polys) {
   std::vector<int> parent(n, -1);
   auto consider = [&](int i, int j, double& bestParentArea) {
     if (i == j || !BoxInside(info[i], info[j])) return;
-    if (!RingInside(rings[i], rings[j], info[j].eps)) return;
+    if (!RingInside(rings[i], info[i], rings[j], info[j])) return;
     const double area = std::fabs(info[j].area);
     // Tree traversal need not follow input order. Preserve the original
     // lowest-index choice when multiple containing rings have equal area.

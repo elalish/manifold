@@ -3243,6 +3243,67 @@ TEST(CrossSection, DecomposeNestedHoleAndIsland) {
               input.Area(), 1e-9);
 }
 
+TEST(CrossSection, DecomposeCurvedHolesAndContainmentBoundaries) {
+  const CrossSection circle = CrossSection::Circle(20, {256});
+  const CrossSection hole = CrossSection::Circle(4, {64});
+  const CrossSection island =
+      CrossSection::Circle(1, {32}) - CrossSection::Circle(0.3, {16});
+  const CrossSection nested = circle - hole.Translate({-8, 0}) -
+                              hole.Translate({8, 0}) +
+                              island.Translate({-8, 0});
+  // The inner circle fits, but its bounding box corners are outside the outer.
+  const CrossSection closeRing = circle - CrossSection::Circle(17, {128});
+  const CrossSection concave(SimplePolygon{{-20, -20},
+                                           {20, -20},
+                                           {20, 20},
+                                           {6, 20},
+                                           {6, -6},
+                                           {-6, -6},
+                                           {-6, 20},
+                                           {-20, 20}});
+  const CrossSection separate =
+      concave - hole.Translate({-12, 0}) + CrossSection::Circle(2, {32});
+  const CrossSection touching = CrossSection::Square({20, 20}, true) -
+                                CrossSection::Circle(5, {64}).Translate({5, 0});
+  std::vector<std::pair<CrossSection, size_t>> cases = {
+      {nested, 2}, {closeRing, 1}, {separate, 2}, {touching, 1}};
+  // More than 256 rings exercise the spatial index with convex containment.
+  std::vector<CrossSection> grid;
+  const CrossSection annulus =
+      CrossSection::Circle(4, {16}) - CrossSection::Circle(1, {8});
+  for (int y = 0; y < 12; ++y)
+    for (int x = 0; x < 12; ++x)
+      grid.push_back(annulus.Translate({10.0 * x, 10.0 * y}));
+  cases.emplace_back(CrossSection::BatchBoolean(grid, OpType::Add),
+                     grid.size());
+  for (const auto& [shape, count] : cases) {
+    for (double scale : {1.0, 1e-5}) {
+      const CrossSection input = shape.Rotate(23)
+                                     .Mirror({1, 2})
+                                     .Scale({scale, scale})
+                                     .Translate({1000 * scale, -2000 * scale});
+      const auto before = input.ToPolygons();
+      const auto components = input.Decompose();
+      ASSERT_EQ(components.size(), count);
+      size_t contours = 0, vertices = 0;
+      double area = 0;
+      for (const auto& component : components) {
+        contours += component.NumContour();
+        vertices += component.NumVert();
+        area += component.Area();
+      }
+      EXPECT_EQ(contours, input.NumContour());
+      EXPECT_EQ(vertices, input.NumVert());
+      EXPECT_NEAR(area, input.Area(), 1e-8 * scale * scale);
+      EXPECT_EQ(input.ToPolygons(), before);
+      const auto recomposed =
+          CrossSection::BatchBoolean(components, OpType::Add);
+      EXPECT_NEAR((recomposed - input).Area(), 0.0, 1e-8 * scale * scale);
+      EXPECT_NEAR((input - recomposed).Area(), 0.0, 1e-8 * scale * scale);
+    }
+  }
+}
+
 TEST(CrossSection, WarpAffineMatchesScaleTranslate) {
   CrossSection sq = CrossSection::Square({10, 10}, true);
   CrossSection scaled = sq.Scale({2, 3}).Translate({5, -1});
