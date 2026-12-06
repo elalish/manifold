@@ -833,7 +833,7 @@ std::vector<int> CrossSection::WindingNumber(
   std::vector<int> winding(points.size());
   const size_t numPaths = paths->paths_.size();
   if (numPaths >= 64 && points.size() >= 256 &&
-      numPaths <= std::numeric_limits<int>::max() &&
+      numPaths <= size_t(std::numeric_limits<int>::max()) / 2 + 1 &&
       points.size() <= std::numeric_limits<int>::max()) {
     Vec<Box> boxes(numPaths);
     Box treeBounds;
@@ -843,6 +843,14 @@ std::vector<int> CrossSection::WindingNumber(
     for (size_t i = 0; i < numPaths; ++i) {
       boxes[i] = Box();
       for (const vec2& v : paths->paths_[i]) boxes[i].Union(vec3(v, 0));
+      if (boxes[i].IsFinite()) {
+        // Keep roundoff-scale boundary contributions of the crossing
+        // predicate: exact bounds can reject a point one ULP from a corner.
+        const double eps = EpsilonFromScale(boxes[i].Scale(), 0);
+        const vec3 padding(eps, eps, 0);
+        boxes[i].min -= padding;
+        boxes[i].max += padding;
+      }
       finite &= boxes[i].IsFinite();
       treeBounds = treeBounds.Union(boxes[i]);
       overlapMin = la::max(overlapMin, vec2(boxes[i].min));
@@ -872,6 +880,7 @@ std::vector<int> CrossSection::WindingNumber(
       }
       const Collider tree(leaves, sortedCodes);
       auto record = [&](int query, int leaf) {
+        if (!bounds.Contains(points[query])) return;
         winding[query] +=
             PointWinding(points[query], paths->paths_[order[leaf]]);
       };

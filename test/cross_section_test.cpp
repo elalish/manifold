@@ -3854,13 +3854,42 @@ TEST(CrossSection, WindingNumberManyContours) {
                              {-sind(angle), cosd(angle)}, {10, -20});
       std::vector<vec2> transformed;
       for (const vec2 p : points) transformed.push_back(transform * vec3(p, 1));
-      EXPECT_EQ(section.Transform(transform).WindingNumber(transformed),
-                expected);
+      const CrossSection moved = section.Transform(transform);
+      EXPECT_EQ(moved.WindingNumber(transformed), expected);
+      std::vector<vec2> boundary;
+      std::vector<int> scanned;
+      for (const auto& ring : moved.ToPolygons()) {
+        for (const vec2 p : ring) {
+          for (const double x : {std::nextafter(p.x, -INFINITY), p.x,
+                                 std::nextafter(p.x, INFINITY)}) {
+            boundary.push_back({x, p.y});
+            scanned.push_back(moved.WindingNumber({boundary.back()})[0]);
+          }
+        }
+      }
+      EXPECT_EQ(moved.WindingNumber(boundary), scanned);
     }
   }
   points.insert(points.end(), {{NAN, 1}, {INFINITY, 1}, {1, -INFINITY}});
   expected.insert(expected.end(), {0, 0, 0});
   EXPECT_EQ(section.WindingNumber(points), expected);
+
+  Polygons nested;
+  for (double radius = 1; radius <= 64; ++radius)
+    nested.push_back({{-radius, -radius},
+                      {radius, -radius},
+                      {radius, radius},
+                      {-radius, radius}});
+  const CrossSection overlapping = CrossSection::EvenOdd(nested);
+  ASSERT_EQ(overlapping.NumContour(), 64);
+  points.clear();
+  expected.clear();
+  for (int i = 0; i < 256; ++i) {
+    const double x = i * 0.25 + 0.125;
+    points.push_back({x, 0});
+    expected.push_back(int(x) % 2);
+  }
+  EXPECT_EQ(overlapping.WindingNumber(points), expected);
 }
 
 TEST(CrossSection, WindingNumberRounding) {
