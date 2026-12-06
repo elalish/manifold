@@ -661,6 +661,77 @@ TEST(Manifold, NormalsRefinePreserved) {
   EXPECT_TRUE(mesh.HasNormals(0));
 }
 
+TEST(Manifold, WarpDropsStaleSmoothingData) {
+  const Manifold source =
+      Manifold::Sphere(1, {8}).CalculateNormals(90).SmoothByNormals();
+  const MeshGL64 before = source.GetMeshGL64();
+  ASSERT_FALSE(before.halfedgeTangent.empty());
+  ASSERT_TRUE(before.HasNormals(0));
+
+  for (const bool batch : {false, true}) {
+    const Manifold warped = batch ? source.WarpBatch([](VecView<vec3> points) {
+      for (vec3& p : points) p.x *= 2;
+    })
+                                  : source.Warp([](vec3& p) { p.x *= 2; });
+    ASSERT_EQ(warped.Status(), Manifold::Error::NoError);
+    const MeshGL64 mesh = warped.GetMeshGL64();
+    EXPECT_TRUE(mesh.halfedgeTangent.empty());
+    for (size_t run = 0; run < mesh.NumRun(); ++run)
+      EXPECT_FALSE(mesh.HasNormals(run));
+    for (size_t v = 0; v < mesh.NumVert(); ++v)
+      for (const int i : {3, 4, 5})
+        EXPECT_EQ(mesh.vertProperties[v * mesh.numProp + i], 0);
+
+    // Refinement without newly requested smoothing only splits the flat faces.
+    EXPECT_NEAR(warped.Refine(4).Volume(), 2 * source.Volume(), 1e-9);
+    const Manifold resmoothed = warped.CalculateNormals(90).SmoothByNormals();
+    EXPECT_FALSE(resmoothed.GetMeshGL64().halfedgeTangent.empty());
+    EXPECT_TRUE(resmoothed.GetMeshGL64().HasNormals(0));
+  }
+  EXPECT_TRUE(SameMeshPayload(source.GetMeshGL64(), before));
+}
+
+TEST(Manifold, WarpPreservesUnrecordedProperties) {
+  const Manifold normals = Manifold::Cube().CalculateNormals().SetProperties(
+      4, [](double* out, vec3, const double* in) {
+        for (const int i : {0, 1, 2}) out[i] = in[i];
+        out[3] = 17;
+      });
+  const Manifold colors = Manifold::Cube().Translate({3, 0, 0}).SetProperties(
+      4, [](double* out, vec3, const double*) {
+        out[0] = 0.2;
+        out[1] = 0.3;
+        out[2] = 0.4;
+        out[3] = 23;
+      });
+  const Manifold source = normals + colors;
+  const MeshGL64 before = source.GetMeshGL64();
+  const MeshGL64 mesh =
+      source.Warp([](vec3& p) { p.z += p.x * p.x; }).GetMeshGL64();
+  ASSERT_EQ(mesh.numProp, 7);
+  int normalVerts = 0;
+  int colorVerts = 0;
+  for (size_t run = 0; run < mesh.NumRun(); ++run)
+    EXPECT_FALSE(mesh.HasNormals(run));
+  for (size_t v = 0; v < mesh.NumVert(); ++v) {
+    const size_t start = v * mesh.numProp;
+    if (mesh.vertProperties[start + 6] == 17) {
+      ++normalVerts;
+      for (const int i : {3, 4, 5})
+        EXPECT_EQ(mesh.vertProperties[start + i], 0);
+    } else {
+      ++colorVerts;
+      EXPECT_EQ(mesh.vertProperties[start + 3], 0.2);
+      EXPECT_EQ(mesh.vertProperties[start + 4], 0.3);
+      EXPECT_EQ(mesh.vertProperties[start + 5], 0.4);
+      EXPECT_EQ(mesh.vertProperties[start + 6], 23);
+    }
+  }
+  EXPECT_GT(normalVerts, 0);
+  EXPECT_GT(colorVerts, 0);
+  EXPECT_TRUE(SameMeshPayload(source.GetMeshGL64(), before));
+}
+
 TEST(Manifold, NormalsSmoothByNormalsNoArg) {
   // Smoke test that the no-arg SmoothByNormals reads from the recorded
   // slot 0 and produces a valid manifold.
