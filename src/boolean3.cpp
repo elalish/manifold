@@ -835,14 +835,10 @@ std::vector<RayHit> Manifold::Impl::RayCast(vec3 origin, vec3 endpoint) const {
       if (t >= 0.0 && t <= 1.0) {
         // Kernel12's sign is negative where the ray enters the solid.
         const TriRef& ref = meshRelation_.triRef[tri];
-        const uint64_t faceID =
-            ref.faceID < -1 ? meshRelation_.meshIDtransform.at(ref.meshID)
-                                  .GetFaceID(ref.faceID)
-                            : std::max(ref.faceID, 0);
-        triHits.push_back(
-            {tri,
-             {static_cast<uint32_t>(ref.originalID),
-              static_cast<uint32_t>(faceID), t, v, faceNormal_[tri], -s}});
+        triHits.push_back({tri,
+                           {static_cast<uint32_t>(ref.originalID),
+                            static_cast<uint32_t>(std::max(ref.faceID, 0)), t,
+                            v, faceNormal_[tri], -s}});
       }
     }
   };

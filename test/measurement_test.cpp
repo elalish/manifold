@@ -268,16 +268,6 @@ TEST(Measurement, RayCastProvenance) {
   EXPECT_GT(numHits, 100);
 }
 
-TEST(Measurement, RayCastUnsignedFaceID) {
-  MeshGL mesh = Manifold::Cube().GetMeshGL();
-  for (const uint32_t label : {0x80000000u, 0xffffffffu}) {
-    mesh.faceID.assign(mesh.NumTri(), label);
-    const auto hits = Manifold(mesh).RayCast({-1, 0.3, 0.7}, {2, 0.3, 0.7});
-    ASSERT_EQ(hits.size(), 2);
-    for (const RayHit& hit : hits) EXPECT_EQ(hit.faceID, label);
-  }
-}
-
 TEST(Measurement, MinGapCubeCube) {
   auto a = Manifold::Cube();
   auto b = Manifold::Cube().Translate({2, 2, 0});

@@ -396,14 +396,13 @@ struct TriRef {
   /// The OriginalID of the mesh this triangle came from. This ID is ideal for
   /// reapplying properties like UV coordinates to the output mesh.
   int originalID;
-  /// Key for the input faceID, preserving boundaries between different
-  /// labels. Non-negative keys are the label itself; keys below -1 index
-  /// the Relation's wideFaceIDs table. -1 means no input faceID.
+  /// If set as an input of MeshGL, it is passed along unchanged. This is how
+  /// the user can tell us not to collapse certain edges: those that divide
+  /// difference faceIDs. If not set, this is always -1.
   int faceID;
   /// Starts as a canonical
   /// triangle index, but after boolean operations it may refer to a triangle
-  /// that is no longer present in this mesh. If a faceID was provided, this
-  /// instead holds the same key as faceID.
+  /// that is no longer present in this mesh.
   int triID;
 };
 

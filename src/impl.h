@@ -36,15 +36,6 @@ struct Manifold::Impl {
     // world-frame vertex normals (set by CalculateNormals at slot 0). Carries
     // through Transforms and Booleans. Exported as runFlags bit 1.
     bool hasNormals = false;
-    // Labels above INT_MAX use negative TriRef keys, leaving -1 for absent
-    // faceIDs. Share the immutable table when a mesh is copied or split.
-    std::shared_ptr<const std::vector<uint64_t>> wideFaceIDs = nullptr;
-
-    uint64_t GetFaceID(int key) const {
-      if (key >= 0) return key;
-      if (key == -1) return 0;
-      return (*wideFaceIDs)[-(key + 2)];
-    }
 
     mat3 GetNormalTransform() const {
       return NormalTransform(transform) * (backSide ? -1.0 : 1.0);
@@ -366,6 +357,13 @@ Manifold::Impl::Impl(const MeshGLP<Precision, I>& meshGL,
     return;
   }
 
+  if (!manifold::all_of(meshGL.faceID.begin(), meshGL.faceID.end(), [](I id) {
+        return id <= std::numeric_limits<int>::max();
+      })) {
+    MakeEmpty(Error::InvalidConstruction);
+    return;
+  }
+
   if (!meshGL.halfedgeTangent.empty() &&
       meshGL.halfedgeTangent.size() < 4 * meshGL.triVerts.size()) {
     MakeEmpty(Error::InvalidConstruction);
@@ -453,36 +451,12 @@ Manifold::Impl::Impl(const MeshGLP<Precision, I>& meshGL,
     MakeEmpty(Error::RunIndexWrongLength);
     return;
   }
-  std::shared_ptr<const std::vector<uint64_t>> wideFaceIDs;
-  {
-    std::vector<uint64_t> labels;
-    for (const I id : meshGL.faceID) {
-      if (id > std::numeric_limits<int>::max()) labels.push_back(id);
-    }
-    if (!labels.empty()) {
-      std::sort(labels.begin(), labels.end());
-      wideFaceIDs = std::make_shared<const std::vector<uint64_t>>(
-          labels.begin(), std::unique(labels.begin(), labels.end()));
-    }
-  }
-  auto faceKey = [&wideFaceIDs](I id) {
-    if (id <= std::numeric_limits<int>::max()) return static_cast<int>(id);
-    // At most one distinct label per triangle, below the signed halfedge
-    // index limit. -2-index never uses the missing-face sentinel -1.
-    return -2 - static_cast<int>(std::lower_bound(wideFaceIDs->begin(),
-                                                  wideFaceIDs->end(), id) -
-                                 wideFaceIDs->begin());
-  };
   // Untracked runs (originalID 0) share meshID 0, but the relation also
   // records hasNormals. Like the Boolean's split of meshID 0, give the
   // untracked runs that disagree with the first one their own meshID so a
   // later run doesn't overwrite the first one's flag.
   int untrackedHasN = -1;
   int splitUntrackedID = -1;
-  // A label table belongs to this input, so it cannot share meshID 0 with
-  // another input's table during a Boolean. Runs within this input still
-  // share a relation when their normal flags agree.
-  const int untrackedID = wideFaceIDs ? Impl::ReserveIDs(1) : 0;
   for (size_t i = 0; i < runOriginalID.size(); ++i) {
     const int originalID = runOriginalID[i];
     const bool backside = meshGL.Backside(i);
@@ -490,7 +464,7 @@ Manifold::Impl::Impl(const MeshGLP<Precision, I>& meshGL,
     // so a caller setting the bit on a too-small MeshGL doesn't make us read
     // past the property bounds.
     const bool runHasN = meshGL.HasNormals(i) && numProp >= 3;
-    int meshID = untrackedID;
+    int meshID = 0;
     if (originalID != 0) {
       meshID = Impl::ReserveIDs(1);
     } else if (untrackedHasN < 0) {
@@ -503,13 +477,13 @@ Manifold::Impl::Impl(const MeshGLP<Precision, I>& meshGL,
       TriRef& ref = triRef[tri];
       ref.meshID = meshID;
       ref.originalID = originalID;
-      ref.faceID = meshGL.faceID.empty() ? -1 : faceKey(meshGL.faceID[tri]);
-      ref.triID = meshGL.faceID.empty() ? tri : ref.faceID;
+      ref.faceID = meshGL.faceID.empty() ? -1 : meshGL.faceID[tri];
+      ref.triID = meshGL.faceID.empty() ? tri : meshGL.faceID[tri];
     }
 
     if (meshGL.runTransform.empty()) {
       meshRelation_.meshIDtransform[meshID] = {originalID, la::identity, false,
-                                               runHasN, wideFaceIDs};
+                                               runHasN};
     } else {
       const Precision* m = meshGL.runTransform.data() + 12 * i;
       meshRelation_.meshIDtransform[meshID] = {originalID,
@@ -518,8 +492,7 @@ Manifold::Impl::Impl(const MeshGLP<Precision, I>& meshGL,
                                                 {m[6], m[7], m[8]},
                                                 {m[9], m[10], m[11]}},
                                                backside,
-                                               runHasN,
-                                               wideFaceIDs};
+                                               runHasN};
     }
   }
 
@@ -648,22 +621,13 @@ inline MeshGLP<Precision, I> GetMeshGLImpl(
   }
   auto meshIDtransform = impl.meshRelation_.meshIDtransform;
   int lastID = -1;
-  manifold::Manifold::Impl::Relation rel;
   for (int tri = 0; tri < numTri; ++tri) {
     const int oldTri = triNew2Old[tri];
     const auto ref = triRef[oldTri];
     const int meshID = ref.meshID;
 
-    if (meshID != lastID) {
-      auto it = meshIDtransform.find(meshID);
-      rel = it != meshIDtransform.end() ? it->second
-                                        : manifold::Manifold::Impl::Relation{};
-      addRun(out, tri, rel);
-      meshIDtransform.erase(meshID);
-      lastID = meshID;
-    }
     if (!out.faceID.empty()) {
-      out.faceID[tri] = static_cast<I>(rel.GetFaceID(ref.faceID));
+      out.faceID[tri] = std::max(ref.faceID, 0);
     }
     for (const int i : {0, 1, 2}) {
       out.triVerts[3 * tri + i] = impl.halfedge_.Start(3 * oldTri + i);
@@ -675,6 +639,15 @@ inline MeshGLP<Precision, I> GetMeshGLImpl(
           out.halfedgeTangent[4 * (3 * tri + i) + j] = tangent[j];
         }
       }
+    }
+
+    if (meshID != lastID) {
+      manifold::Manifold::Impl::Relation rel;
+      auto it = meshIDtransform.find(meshID);
+      if (it != meshIDtransform.end()) rel = it->second;
+      addRun(out, tri, rel);
+      meshIDtransform.erase(meshID);
+      lastID = meshID;
     }
   }
   // Add runs for originals that did not contribute any faces to the output

@@ -3185,12 +3185,12 @@ TEST(Manifold, FaceIDRoundTrip) {
   EXPECT_EQ(NumUnique(outGL.faceID), 2);
 }
 
-TEST(Manifold, FaceIDUnsignedRoundTrip) {
-  const auto check = [](auto mesh, const auto& labels) {
+TEST(Manifold, FaceIDRange) {
+  const auto check = [](auto mesh, const auto& invalidLabels) {
     using I = typename decltype(mesh.faceID)::value_type;
     for (const bool tracked : {false, true}) {
       mesh.runOriginalID = {tracked ? Manifold::ReserveIDs(1) : 0};
-      for (const I label : labels) {
+      for (const I label : {I(0), I(7), I(0x7fffffff)}) {
         SCOPED_TRACE(label);
         mesh.faceID.assign(mesh.NumTri(), label);
         const Manifold solid(mesh);
@@ -3200,107 +3200,42 @@ TEST(Manifold, FaceIDUnsignedRoundTrip) {
           const MeshGL64 out = result.GetMeshGL64();
           ASSERT_EQ(out.faceID.size(), out.NumTri());
           for (const uint64_t id : out.faceID) EXPECT_EQ(id, label);
-          if constexpr (sizeof(I) == sizeof(uint32_t)) {
-            const MeshGL out32 = result.GetMeshGL();
-            ASSERT_EQ(out32.faceID.size(), out32.NumTri());
-            for (const uint32_t id : out32.faceID) EXPECT_EQ(id, label);
-          }
         }
+        const auto hits = solid.RayCast({-1, 0.3, 0.7}, {2, 0.3, 0.7});
+        ASSERT_EQ(hits.size(), 2);
+        for (const RayHit& hit : hits) EXPECT_EQ(hit.faceID, label);
         EXPECT_TRUE(solid.AsOriginal().GetMeshGL64().faceID.empty());
       }
-      // Small and wide labels in the same input must retain their values.
-      for (size_t tri = 0; tri < mesh.NumTri(); ++tri)
-        mesh.faceID[tri] = labels[tri % labels.size()];
-      const MeshGL64 out = Manifold(mesh).GetMeshGL64();
-      EXPECT_EQ(
-          (std::multiset<uint64_t>(out.faceID.begin(), out.faceID.end())),
-          (std::multiset<uint64_t>(mesh.faceID.begin(), mesh.faceID.end())));
+      for (const I label : invalidLabels) {
+        SCOPED_TRACE(label);
+        mesh.faceID.assign(mesh.NumTri(), 7);
+        mesh.faceID.back() = label;
+        const Manifold solid(mesh);
+        EXPECT_EQ(solid.Status(), Manifold::Error::InvalidConstruction);
+        EXPECT_TRUE(solid.IsEmpty());
+      }
     }
   };
   check(Manifold::Cube().GetMeshGL(),
-        std::vector<uint32_t>{0, 7, 0x7fffffff, 0x80000000, 0xffffffff});
+        std::vector<uint32_t>{0x80000000, 0xffffffff});
   check(Manifold::Cube().GetMeshGL64(),
-        std::vector<uint64_t>{0, 7, 0x7fffffff, 0x80000000, 0xffffffff,
-                              0x100000000, 0x7fffffffffffffff,
-                              0x8000000000000000, 0xffffffffffffffff});
+        std::vector<uint64_t>{0x80000000, 0xffffffff, 0x100000007,
+                              0xffffffffffffffff});
 }
 
-TEST(Manifold, FaceID64PreservesBoundaries) {
-  MeshGL64 mesh = Manifold::Cube().Refine(2).GetMeshGL64();
-  mesh.faceID.resize(mesh.NumTri());
-  // Every label has the same low 32 bits, but names a distinct face.
-  for (size_t tri = 0; tri < mesh.NumTri(); ++tri)
-    mesh.faceID[tri] = 0x8000000000000001 + (uint64_t(tri) << 32);
-  const Manifold result = Manifold(mesh).Simplify();
-  ASSERT_EQ(result.Status(), Manifold::Error::NoError);
-  EXPECT_EQ(result.NumTri(), mesh.NumTri());
-  const MeshGL64 out = result.GetMeshGL64();
-  EXPECT_EQ((std::set<uint64_t>(out.faceID.begin(), out.faceID.end())),
-            (std::set<uint64_t>(mesh.faceID.begin(), mesh.faceID.end())));
-}
-
-TEST(Manifold, FaceID64UntrackedSources) {
-  MeshGL64 aMesh = Manifold::Cube().GetMeshGL64();
-  MeshGL64 bMesh = aMesh;
-  aMesh.runOriginalID = {0};
-  bMesh.runOriginalID = {0};
-  const uint64_t aID = 0x8000000000000000;
-  const uint64_t bID = 0xffffffffffffffff;
-  aMesh.faceID.assign(aMesh.NumTri(), aID);
-  bMesh.faceID.assign(bMesh.NumTri(), bID);
-  const Manifold a(aMesh), b(bMesh);
-  const Manifold overlap = b.Translate({0.5, 0.5, 0.5});
-  for (const Manifold& result : {a + overlap, a - overlap, a ^ overlap}) {
+TEST(Manifold, FaceIDUntrackedUnion) {
+  MeshGL mesh = Manifold::Cube().GetMeshGL();
+  mesh.runOriginalID = {0};
+  for (const uint32_t label : {7u, 0x7fffffffu}) {
+    mesh.faceID.assign(mesh.NumTri(), label);
+    const Manifold a(mesh), b(mesh);
+    const Manifold result = (a + b.Translate({0.5, 0, 0})).Simplify();
     ASSERT_EQ(result.Status(), Manifold::Error::NoError);
-    const MeshGL64 out = result.GetMeshGL64();
+    EXPECT_EQ(result.NumTri(), 12);
+    EXPECT_DOUBLE_EQ(result.Volume(), 1.5);
+    const MeshGL out = result.GetMeshGL();
     ASSERT_EQ(out.faceID.size(), out.NumTri());
-    EXPECT_EQ((std::set<uint64_t>(out.faceID.begin(), out.faceID.end())),
-              (std::set<uint64_t>{aID, bID}));
-    const MeshGL64 roundTrip = Manifold(out).GetMeshGL64();
-    EXPECT_EQ((std::multiset<uint64_t>(roundTrip.faceID.begin(),
-                                       roundTrip.faceID.end())),
-              (std::multiset<uint64_t>(out.faceID.begin(), out.faceID.end())));
-  }
-  const Manifold composed = Manifold::BatchBoolean(
-      {a, b.Translate({3, 0, 0}), Manifold::Cube().Translate({6, 0, 0})},
-      OpType::Add);
-  const MeshGL64 out = composed.GetMeshGL64();
-  ASSERT_EQ(out.faceID.size(), out.NumTri());
-  EXPECT_EQ((std::set<uint64_t>(out.faceID.begin(), out.faceID.end())),
-            (std::set<uint64_t>{0, aID, bID}));
-  const auto parts = composed.Decompose();
-  ASSERT_EQ(parts.size(), 3);
-  for (const Manifold& part : parts) {
-    const MeshGL64 mesh = part.GetMeshGL64();
-    const double x = part.BoundingBox().min.x;
-    if (x > 5) {
-      EXPECT_TRUE(mesh.faceID.empty());
-    } else {
-      ASSERT_EQ(mesh.faceID.size(), mesh.NumTri());
-      for (const uint64_t id : mesh.faceID) EXPECT_EQ(id, x < 1 ? aID : bID);
-    }
-  }
-}
-
-TEST(Manifold, FaceID64UntrackedNormalRuns) {
-  MeshGL64 mesh = Manifold::Cube().CalculateNormals().GetMeshGL64();
-  mesh.runOriginalID = {0, 0, 0};
-  mesh.runIndex = {0, 12, 24, 36};
-  mesh.runFlags = {2, 0, 2};
-  mesh.runTransform.clear();
-  const uint64_t normalID = 0x8000000000000000;
-  const uint64_t otherID = 0xffffffffffffffff;
-  mesh.faceID.assign(mesh.NumTri(), normalID);
-  std::fill(mesh.faceID.begin() + 4, mesh.faceID.begin() + 8, otherID);
-  const MeshGL64 out = Manifold(mesh).Rotate(90, 0, 0).GetMeshGL64();
-  ASSERT_EQ(out.NumRun(), 2);
-  ASSERT_EQ(out.faceID.size(), out.NumTri());
-  for (size_t run = 0; run < out.NumRun(); ++run) {
-    const size_t start = out.runIndex[run] / 3;
-    const size_t end = out.runIndex[run + 1] / 3;
-    EXPECT_EQ(end - start, out.HasNormals(run) ? 8 : 4);
-    for (size_t tri = start; tri < end; ++tri)
-      EXPECT_EQ(out.faceID[tri], out.HasNormals(run) ? normalID : otherID);
+    for (const uint32_t id : out.faceID) EXPECT_EQ(id, label);
   }
 }
 
