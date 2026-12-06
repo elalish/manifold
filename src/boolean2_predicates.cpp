@@ -36,7 +36,32 @@ double SignedArea(const SimplePolygon& loop) {
     const auto& b = loop[(i + 1) % loop.size()];
     sum += la::cross(a - r, b - r);
   }
-  return 0.5 * sum;
+  if (std::isfinite(sum)) return 0.5 * sum;
+
+  // Finite vertices can overflow the cross products or their sum even when
+  // the area is representable. Scale each coordinate axis independently so
+  // a long, thin contour does not lose its smaller dimension. Apply the
+  // scaling before subtracting the reference to avoid overflowing differences
+  // between finite coordinates of opposite signs.
+  vec2 maxCoord(0.0);
+  for (const auto& v : loop) {
+    if (!la::all(la::isfinite(v))) return 0.5 * sum;
+    maxCoord.x = std::max(maxCoord.x, std::fabs(v.x));
+    maxCoord.y = std::max(maxCoord.y, std::fabs(v.y));
+  }
+  int xExponent, yExponent;
+  std::frexp(maxCoord.x, &xExponent);
+  std::frexp(maxCoord.y, &yExponent);
+  auto scaled = [&](vec2 p) {
+    return vec2(std::ldexp(p.x, -xExponent), std::ldexp(p.y, -yExponent));
+  };
+  const vec2 origin = scaled(r);
+  double scaledSum = 0.0;
+  for (size_t i = 0; i < loop.size(); ++i) {
+    scaledSum += la::cross(scaled(loop[i]) - origin,
+                           scaled(loop[(i + 1) % loop.size()]) - origin);
+  }
+  return std::ldexp(0.5 * scaledSum, xExponent + yExponent);
 }
 
 double TotalSignedArea(const Polygons& polys) {

@@ -498,6 +498,34 @@ TEST(CrossSection, TransformReflectionExponentRange) {
   EXPECT_NEAR(stretched.Area(), 2.0, 1e-14);
 }
 
+TEST(CrossSection, AreaAvoidsIntermediateOverflow) {
+  const CrossSection square = CrossSection::Square({1, 1});
+  const CrossSection large = square.Scale({1e154, 1e154});
+  EXPECT_NEAR(large.Area() / 1e308, 1.0, 1e-14);
+  EXPECT_NEAR(large.Rotate(37).Area() / 1e308, 1.0, 1e-14);
+
+  const CrossSection hole =
+      CrossSection::Square({0.5, 0.5}).Translate({0.25, 0.25});
+  EXPECT_NEAR((square - hole).Scale({1e154, 1e154}).Area() / 1e308, 0.75,
+              1e-14);
+
+  // Both determinant products overflow, while their difference is finite.
+  // Powers of two keep the input coordinates and expected area exact.
+  const double x = std::ldexp(1.0, 701);
+  const double y = std::ldexp(1.0, 324);
+  const double dy = std::ldexp(1.0, 274);
+  const CrossSection sheared =
+      square.Transform(mat2x3({x, y}, {x, y + dy}, {0, 0}));
+  EXPECT_DOUBLE_EQ(sheared.Area(), std::ldexp(1.0, 975));
+  EXPECT_DOUBLE_EQ(sheared.Mirror({1, 0}).Area(), std::ldexp(1.0, 975));
+
+  // Independent axis scaling must preserve a thin, representable area.
+  EXPECT_DOUBLE_EQ(square.Scale({1e300, 1e-300}).Area(), 1.0);
+  EXPECT_NEAR(CrossSection::Square({2, 1}, true).Scale({1e308, 1e-308}).Area(),
+              2.0, 1e-14);
+  EXPECT_TRUE(std::isinf(square.Scale({1e155, 1e155}).Area()));
+}
+
 TEST(CrossSection, RoundOffset) {
   auto a = CrossSection::Square({20., 20.}, true);
   int segments = 20;
