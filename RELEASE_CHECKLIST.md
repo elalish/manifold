@@ -107,15 +107,16 @@ is not.
 
 Typical uses:
 
-- **Fix a published version.** Branch from its tag, commit the fix, then
-  deploy that branch into its major version's directory, and also to `/` if
-  it is the newest major version. Useful for correcting documentation
-  without a patch release.
+- **Fix a published version.** Commit the fix to its `vX.Y-release`
+  branch, wait for CI there, then deploy that branch into its major
+  version's directory, and also to `/` if it is the newest major version.
+  Useful for correcting documentation without a patch release.
 - **Backfill a major version.** Deploy its latest release into its `vX/`
   directory, from a ref that serves from a subdirectory (see below), e.g.
   `v3.5.2-release` into `v3`.
-- **Preview a branch.** Deploy it somewhere disposable rather than over a
-  directory that matters.
+- **Preview a build.** Deploy master or a `v*-release` branch somewhere
+  disposable rather than over a directory that matters. Other branches have
+  no CI-built site to deploy.
 
 Builds from before the versioned layout existed assume they are served from
 the site root and will load the wrong assets from a subdirectory. Deploying
