@@ -63,6 +63,8 @@ runtimes.set('alpha', {
 });
 // Without a link or a saved script, the newest release.
 const defaultVersion = __RUNTIMES__.at(-1);
+// The oldest release, while a newer one is here too, is the next to retire.
+const trailingVersion = __RUNTIMES__.length > 1 ? __RUNTIMES__[0] : null;
 // Links and saved scripts from before runtimes had names ran on v3. Once v3
 // is retired, such links are not available here.
 const legacyVersion = '3';
@@ -752,6 +754,20 @@ function initializeRun(run = autoExecute) {
 // Runtime switching ----------------------------------------------------
 
 const lastRuntimeKey = 'manifoldcad-last-runtime';
+// Shown on the runtime that retires next, until closed.
+const runtimeNotice = document.querySelector('#runtime-notice');
+let runtimeNoticeClosed = false;
+if (trailingVersion) {
+  const trailing = versionLabel(trailingVersion);
+  const newest = versionLabel(defaultVersion);
+  document.querySelector('#runtime-notice-text').textContent =
+      `ManifoldCAD ${trailing} will be retired in a future version. ` +
+      `Move scripts on it to ${newest}.`;
+}
+document.querySelector('#runtime-notice-close').onclick = () => {
+  runtimeNoticeClosed = true;
+  runtimeNotice.hidden = true;
+};
 let runtimeVersion = null;
 // Resolves to the current runtime's worker once it is ready.
 let manifoldWorker = null;
@@ -805,7 +821,12 @@ function useRuntime(
   clearOutput();
   heldScript = null;
   runtimeVersion = version;
-  if (remember) window.localStorage.setItem(lastRuntimeKey, version);
+  try {
+    if (remember) window.localStorage.setItem(lastRuntimeKey, version);
+  } catch {
+    // Full storage only means the next visit may start elsewhere.
+  }
+  runtimeNotice.hidden = runtimeNoticeClosed || version !== trailingVersion;
   versionPicker.value = version;
   docsLink.href = `./docs/${versionLabel(version)}/jsuser/`;
 

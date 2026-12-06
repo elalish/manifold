@@ -78,7 +78,8 @@ button:hover {
   cursor: pointer;
 }
 
-#notice {
+#notice,
+#runtime-notice {
   align-items: center;
   gap: 8px;
   padding: 4px 8px;
@@ -88,7 +89,8 @@ button:hover {
   font-weight: normal;
 }
 
-#notice[hidden] {
+#notice[hidden],
+#runtime-notice[hidden] {
   display: none;
 }
 

@@ -292,6 +292,11 @@ const browser = await puppeteer.launch({
 try {
   const page = await newPage(browser.defaultBrowserContext());
   await firstVisit(page);
+  // With one release, none is about to retire. The rehearsal with two covers
+  // the notice itself.
+  check(
+      await page.$eval('#runtime-notice', notice => notice.hidden),
+      'the only release says it will be retired');
 
   const cdp = await page.createCDPSession();
   const manifest = await cdp.send('Page.getAppManifest');
