@@ -96,7 +96,13 @@ try {
 }
 const isLink = fragment.includes(CODE_START);
 const unversionedLink = isLink && linkVersion == null;
-if (unversionedLink) linkVersion = legacyVersion;
+// A name without a version is from before versions too, unless it is a saved
+// script, which has its own record.
+if (unversionedLink ||
+    (linkVersion == null && fragment &&
+     window.localStorage.getItem('ManifoldCAD' + fragment) == null)) {
+  linkVersion = legacyVersion;
+}
 // Links name the site root, where this editor is.
 const siteRoot = new URL('./', window.location.href);
 
@@ -683,6 +689,7 @@ function startRenameCurrentScript() {
       setScriptRuntime(newName, recordedRuntime(oldName));
       setScriptRuntime(oldName, null);
       if (heldScript?.name === oldName) heldScript.name = newName;
+      history.replaceState(null, '', linkHash(newName));
       for (const item of fileDropdown.children) {
         const span = item.querySelector('button span');
         if (span && span.textContent === oldName) {
@@ -771,12 +778,12 @@ async function loadRuntime(version) {
   }
 }
 
-// Load a runtime, or give up after a minute and stop it if it loads late.
-function loadRuntimeWithin(version) {
+// Load a runtime, or give up after `ms` and stop it if it loads late.
+function loadRuntimeWithin(version, ms = 60000) {
   const loading = loadRuntime(version);
   let timer;
   const deadline = new Promise((_, reject) => {
-    timer = setTimeout(() => reject(new Error('timed out')), 60000);
+    timer = setTimeout(() => reject(new Error('timed out')), ms);
   });
   return Promise.race([loading, deadline])
       .catch(error => {
@@ -787,8 +794,10 @@ function loadRuntimeWithin(version) {
       .finally(() => clearTimeout(timer));
 }
 
-// Make a loaded runtime the current one.
-function useRuntime({version, examples, types, globals, worker}) {
+// Make a loaded runtime the current one. A fallback is not remembered as the
+// last runtime used.
+function useRuntime(
+    {version, examples, types, globals, worker}, remember = true) {
   manifoldWorker?.then(old => old.terminate(), () => {});
   manifoldWorker = worker;
   if (runButton.classList.contains('cancel')) finishRun();
@@ -796,7 +805,7 @@ function useRuntime({version, examples, types, globals, worker}) {
   clearOutput();
   heldScript = null;
   runtimeVersion = version;
-  window.localStorage.setItem(lastRuntimeKey, version);
+  if (remember) window.localStorage.setItem(lastRuntimeKey, version);
   versionPicker.value = version;
   docsLink.href = `./docs/${versionLabel(version)}/jsuser/`;
 
@@ -866,6 +875,8 @@ async function setRuntime(version, name = null) {
     loaded.worker.then(worker => worker.terminate());
     return;
   }
+  // A rename in progress finishes first.
+  if (currentFileElement.isContentEditable) currentFileElement.onblur();
   name ??= currentFileElement.textContent;
   saveCurrent();
   useRuntime(loaded);
@@ -882,19 +893,18 @@ function cancelRuntimeSwitch() {
 // Editor ------------------------------------------------------------
 
 async function createEditor() {
-  // A link runs on the version it names. Otherwise a saved script runs on its
-  // own runtime, a link to an example on v3 as links did before they named a
-  // version, and anything else on the last runtime used.
+  // A link to a script runs it on the version it names. Otherwise a saved
+  // script runs on its own runtime, and anything else on the version a bare
+  // link names or else the last one used.
   const startName = fragment || getScript('currentName');
   const saved = getScript(startName) != null && startName !== 'safe' &&
       startName !== 'currentName';
   const lastVersion = window.localStorage.getItem(lastRuntimeKey);
-  let version = linkVersion ??
-      (saved        ? scriptRuntime(startName) :
-           fragment ? legacyVersion :
-                      lastVersion);
+  let version = (fragment ? linkVersion : null) ??
+      (saved ? scriptRuntime(startName) : linkVersion ?? lastVersion);
   if (!runtimes.has(version)) version = defaultVersion;
-  const loading = loadRuntimeWithin(version);
+  // A first visit loads the editor alongside, so it gets longer.
+  const loading = loadRuntimeWithin(version, 180000);
   // Handled below, after Monaco has loaded.
   loading.catch(() => {});
 
@@ -956,7 +966,7 @@ async function createEditor() {
     for (const fallback of new Set([lastVersion, defaultVersion, 'alpha'])) {
       if (fallback === version || !runtimes.has(fallback)) continue;
       try {
-        useRuntime(await loadRuntimeWithin(fallback));
+        useRuntime(await loadRuntimeWithin(fallback), false);
         break;
       } catch (nextError) {
         fallbackError = nextError;

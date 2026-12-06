@@ -279,6 +279,8 @@ const browser = await puppeteer.launch({
   headless: true,
   args: [
     '--no-sandbox',
+    // Pages left behind would keep their runtimes in memory.
+    '--disable-features=BackForwardCache',
     `--host-resolver-rules=MAP ${host} 127.0.0.1`,
     `--unsafely-treat-insecure-origin-as-secure=${server.origin}`,
   ],
@@ -500,6 +502,15 @@ try {
           await page.evaluate(
               () => localStorage.getItem('ManifoldCADv=alpha')) === null,
       `#v=alpha opened ${await current(page)} on ${await runtimeOf(page)}`);
+  // A version alone leaves a saved script on its own runtime.
+  await chooseOn(page, 'legacy', '3');
+  await open(page, site + '#v=alpha&');
+  await waitForEditor(page);
+  check(
+      await settle(page, '') === 'done' && await current(page) === 'legacy' &&
+          await runtimeOf(page) === '3' &&
+          (await storedRuntimes(page))?.legacy === '3',
+      `#v=alpha& moved legacy to ${await runtimeOf(page)}`);
 
   // The page Chrome opens for a web+manifoldcad: link, per the manifest.
   const handler =
@@ -518,10 +529,11 @@ try {
     throw new Error('offline reload did not complete');
   }
   await waitForEditor(page);
-  check(await runtimeOf(page) === 'alpha', 'offline reload left alpha');
+  check(await runtimeOf(page) === '3', 'offline reload left v3');
   check(await settle(page, '') === 'done', 'offline reload did not run');
-  await choose(page, 'good');
-  check(await run(page) === 'done', 'offline good did not run on alpha');
+  check(
+      await chooseOn(page, 'good', 'alpha') === 'done',
+      'offline good did not run on alpha');
   check(
       await chooseOn(page, 'bad', '3') === 'error',
       'offline bad model did not fail on v3');
