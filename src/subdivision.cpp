@@ -20,8 +20,12 @@
 template <>
 struct std::hash<manifold::ivec4> {
   size_t operator()(const manifold::ivec4& p) const {
-    return std::hash<int>()(p.x) ^ std::hash<int>()(p.y) ^
-           std::hash<int>()(p.z) ^ std::hash<int>()(p.w);
+    // Opposite sides often have equal division counts. Mixing after each
+    // component prevents those pairs from cancelling to the same hash.
+    uint64_t hash = 0;
+    for (const int i : {0, 1, 2, 3})
+      hash = manifold::hash64bit(hash ^ std::hash<int>()(p[i]));
+    return hash;
   }
 };
 
