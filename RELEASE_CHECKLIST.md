@@ -15,10 +15,11 @@
 
 ## Patch releases
 
-Patch releases like 3.5.5 come from a release branch, e.g. `v3.5.2-release`
-for 3.5.x. Cut it from the X.Y.0 tag when the first patch is needed. CI runs
-on branches named `v*-release`. Release branches stay at their last release
-between patches, with no -alpha suffix.
+Patch releases come from a release branch named `vX.Y-release`, e.g.
+`v4.0-release` for 4.0.x. Cut it from the X.Y.0 tag when the first patch is
+needed, and delete the previous line's branch once a new X.Y.0 ships, so only
+the latest line has one. CI runs on branches named `v*-release`. Release
+branches stay at their last release between patches, with no -alpha suffix.
 
 Fixes reach the release branch as PRs against it. They can go in one by one,
 or several at once as one commit per fix, as long as each references the
