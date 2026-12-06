@@ -1,8 +1,10 @@
 name: Deploy documentation
 
 on:
+  # A full release, published as one or promoted from a prerelease.
+  # Prereleases are not deployed.
   release:
-    types: [published]
+    types: [released]
   workflow_run:
     workflows: [CI]
     types: [completed]
@@ -10,10 +12,7 @@ on:
   workflow_dispatch:
     inputs:
       ref:
-        description: 'Branch or tag to build docs from (e.g. v3.4.0)'
-        required: true
-      destination_dir:
-        description: 'Subdirectory to deploy to on gh-pages (e.g. v3.4.0)'
+        description: 'master for the site, or a release tag or branch for its docs (e.g. v3.5.2-release)'
         required: true
 
 jobs:
@@ -43,6 +42,47 @@ jobs:
       id: deployed
       run: echo "sha=$(git rev-parse HEAD)" >> $GITHUB_OUTPUT
 
+    # master deploys the site, whose editor runs every version, to the root,
+    # and its docs to docs/alpha/. A release deploys only its docs, to
+    # docs/v<major>/, and to docs/ too while its major is the newest, so
+    # links to docs/ keep showing the current release. A release tag deploys
+    # only if it is the newest full vX.Y.Z release of its major, so a release
+    # candidate published as a full release, or an older release run again,
+    # stops here. A vX.Y-release branch deploys by hand to fix its docs.
+    - name: Pick destinations
+      id: target
+      env:
+        GH_TOKEN: ${{ github.token }}
+        REF: ${{ (github.event_name == 'workflow_dispatch' && inputs.ref) || github.ref_name }}
+      run: |
+        set -o pipefail
+        if [ "$GITHUB_EVENT_NAME" = workflow_run ] || [ "$REF" = master ]; then
+          echo "site=true" >> $GITHUB_OUTPUT
+          echo "docs=docs/alpha" >> $GITHUB_OUTPUT
+          exit 0
+        fi
+        if ! [[ "$REF" =~ ^v([0-9]+)(\.[0-9]+){1,2}(-release)?$ ]]; then
+          echo "::error::$REF is not master, a vX.Y.Z tag or a vX.Y-release branch"
+          exit 1
+        fi
+        major="${BASH_REMATCH[1]}"
+        releases=$(gh release list -R "$GITHUB_REPOSITORY" --limit 1000 \
+            --exclude-drafts --exclude-pre-releases --json tagName \
+            --jq '.[].tagName' |
+          grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V) ||
+          { echo "::error::no full vX.Y.Z releases listed"; exit 1; }
+        if [[ "$REF" != *-release ]]; then
+          newest_of_major=$(grep "^v$major\." <<< "$releases" | tail -1 || true)
+          if [ "$REF" != "$newest_of_major" ]; then
+            echo "::error::$REF is not the newest full vX.Y.Z release of v$major ($newest_of_major)"
+            exit 1
+          fi
+        fi
+        echo "docs=docs/v$major" >> $GITHUB_OUTPUT
+        if [ "$(tail -1 <<< "$releases" | cut -d. -f1)" = "v$major" ]; then
+          echo "current=true" >> $GITHUB_OUTPUT
+        fi
+
     - name: Doxygen Action
       uses: mattnotmitt/doxygen-action@edge
 
@@ -69,37 +109,39 @@ jobs:
         name: wasmpublic
         path: ./public
 
-    # unreleased build for testing, not a version anyone should pin to.
-    - name: Deploy master to alpha/
-      if: github.event_name == 'workflow_run'
-      uses: peaceiris/actions-gh-pages@v4
-      with:
-        github_token: ${{ secrets.GITHUB_TOKEN }}
-        publish_branch: gh-pages
-        publish_dir: ./public
-        destination_dir: alpha
+    - name: Separate the docs
+      run: mv ./public/docs ./docs-public
 
-    - name: Deploy to vX.Y.Z/
-      if: github.event_name != 'workflow_run'
-      uses: peaceiris/actions-gh-pages@v4
-      with:
-        github_token: ${{ secrets.GITHUB_TOKEN }}
-        publish_branch: gh-pages
-        publish_dir: ./public
-        destination_dir: ${{ (github.event_name == 'release' && github.ref_name) || inputs.destination_dir }}
-
-    # A release also publishes to the site root, so manifoldcad.org always
-    # serves the current release without a redirect.(it is the latest release)
-    #
     # keep_files is load-bearing here and must not be removed. With no
     # destination_dir the action's cleanup runs at the branch root, so
-    # without this it would delete alpha/ and every vX.Y.Z/ directory.
-    - name: Deploy to gh-pages root
-      if: github.event_name == 'release'
+    # without this it would delete docs/ and everything else on gh-pages.
+    # Only this repository writes the domain's CNAME. A fork's gh-pages that
+    # already has one keeps it.
+    - name: Deploy the site to gh-pages root
+      if: steps.target.outputs.site == 'true'
       uses: peaceiris/actions-gh-pages@v4
       with:
         github_token: ${{ secrets.GITHUB_TOKEN }}
         publish_branch: gh-pages
         publish_dir: ./public
         keep_files: true
-        cname: manifoldcad.org
+        cname: ${{ github.repository == 'elalish/manifold' && 'manifoldcad.org' || '' }}
+
+    - name: Deploy the docs to their version's directory
+      uses: peaceiris/actions-gh-pages@v4
+      with:
+        github_token: ${{ secrets.GITHUB_TOKEN }}
+        publish_branch: gh-pages
+        publish_dir: ./docs-public
+        destination_dir: ${{ steps.target.outputs.docs }}
+
+    # In place, since erasing docs/ would take every version's docs with it.
+    - name: Deploy the docs to docs/
+      if: steps.target.outputs.current == 'true'
+      uses: peaceiris/actions-gh-pages@v4
+      with:
+        github_token: ${{ secrets.GITHUB_TOKEN }}
+        publish_branch: gh-pages
+        publish_dir: ./docs-public
+        destination_dir: docs
+        keep_files: true
