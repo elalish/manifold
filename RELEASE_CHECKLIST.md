@@ -10,12 +10,15 @@
 1. Verify the npm [manifold-3d](https://www.npmjs.com/package/manifold-3d?activeTab=code) package looks good - unpacked size should be under 1MB, with no dependencies.
 1. Verify the npm [manifold-cad](https://www.npmjs.com/package/manifold-cad?activeTab=code) package looks good - unpacked size should be around 2MB, and it should depend on exactly the `manifold-3d` version just released.
 1. Verify PyPI [package](https://pypi.org/project/manifold3d/#files) looks good - a bunch of built distributions ranging from ~600kB to ~1.1MB.
+1. Publishing an X.Y.0 release from master also opens a PR that moves master to the next X.(Y+1).0-alpha.0. Once the checks above pass, approve its workflows and merge it.
 1. If there's a problem with release deployment, the release workflows can be triggered separately, manually for any branch, under the Actions tab. See [Deploying manually](#deploying-manually) for the site deploy in particular.
 
 ## Patch releases
 
 Patch releases like 3.5.5 come from a release branch, e.g. `v3.5.2-release`
-for 3.5.x. CI runs on branches named `v*-release`.
+for 3.5.x. Cut it from the X.Y.0 tag when the first patch is needed. CI runs
+on branches named `v*-release`. Release branches stay at their last release
+between patches, with no -alpha suffix.
 
 Fixes reach the release branch as PRs against it. They can go in one by one,
 or several at once as one commit per fix, as long as each references the
