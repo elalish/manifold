@@ -133,7 +133,7 @@ Manifold Manifold::Tetrahedron() {
  */
 Manifold Manifold::Cube(vec3 size, bool center) {
   if (!la::all(la::isfinite(size)) || size.x < 0.0 || size.y < 0.0 ||
-      size.z < 0.0 || la::length(size) == 0.) {
+      size.z < 0.0 || size == vec3(0.0)) {
     return Invalid();
   }
   mat3x4 m({{size.x, 0.0, 0.0}, {0.0, size.y, 0.0}, {0.0, 0.0, size.z}},

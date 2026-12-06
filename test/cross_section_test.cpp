@@ -178,6 +178,27 @@ TEST(CrossSection, Square) {
   EXPECT_FLOAT_EQ((a - b).Volume(), 0.);
 }
 
+TEST(CrossSection, TinyPositiveSquareExtents) {
+  for (const double scale : {1e-170, 1e-200, 1e-300}) {
+    for (const bool center : {false, true}) {
+      SCOPED_TRACE(testing::Message() << scale << " center=" << center);
+      const vec2 size = vec2(2, 3) * scale;
+      const CrossSection square = CrossSection::Square(size, center);
+      EXPECT_EQ(square.NumVert(), 4u);
+      EXPECT_EQ(square.NumContour(), 1u);
+      const Rect bounds = square.Bounds();
+      for (const int axis : {0, 1}) {
+        EXPECT_DOUBLE_EQ(bounds.min[axis], center ? -size[axis] / 2 : 0.0);
+        EXPECT_DOUBLE_EQ(bounds.max[axis],
+                         center ? size[axis] / 2 : size[axis]);
+      }
+      EXPECT_NEAR(square.Scale(vec2(1 / scale)).Area(), 6.0, 1e-12);
+      EXPECT_TRUE(CrossSection::Square(vec2(-scale, scale), center).IsEmpty());
+    }
+  }
+  EXPECT_TRUE(CrossSection::Square(vec2(0.0)).IsEmpty());
+}
+
 // Two same-direction squares, one nested in the other. Positive fill only
 // cares that the winding is above zero, so the pair is solid; even-odd sees
 // winding 2 in the middle and cuts a hole.
