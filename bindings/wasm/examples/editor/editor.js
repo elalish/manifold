@@ -1201,11 +1201,21 @@ function updateOrientationGrid() {
 }
 
 // Execution ------------------------------------------------------------
-const consoleElement = document.querySelector('#console');
+const consolePane = document.querySelector('#console');
+const consoleElement = document.querySelector('#console-log');
+
+const buildInfo = document.querySelector('#build-info');
+buildInfo.textContent = `ManifoldCAD ${__MANIFOLD_VERSION__}`;
+if (__MANIFOLD_COMMIT__) {
+  buildInfo.textContent += ` (${__MANIFOLD_COMMIT__.substring(0, 7)})`;
+  buildInfo.href =
+      `https://github.com/elalish/manifold/commit/${__MANIFOLD_COMMIT__}`;
+}
+
 const oldLog = console.log;
 console.log = function(message) {
   consoleElement.textContent += message + '\r\n';
-  consoleElement.scrollTop = consoleElement.scrollHeight;
+  consolePane.scrollTop = consolePane.scrollHeight;
   oldLog(message);
 };
 
@@ -1259,7 +1269,7 @@ function createWorker() {
       } else {
         consoleElement.textContent += errorText + '\r\n';
       }
-      consoleElement.scrollTop = consoleElement.scrollHeight;
+      consolePane.scrollTop = consolePane.scrollHeight;
       mv.showPoster();
       poster.textContent = 'Error';
 
@@ -1280,7 +1290,7 @@ function createWorker() {
       // Hide noisy per-module CDN fetch traces, keep other worker logs.
       if (!logMessage.startsWith('Fetching http')) {
         consoleElement.textContent += logMessage + '\r\n';
-        consoleElement.scrollTop = consoleElement.scrollHeight;
+        consolePane.scrollTop = consolePane.scrollHeight;
       }
 
     } else if (message?.type === 'done') {
