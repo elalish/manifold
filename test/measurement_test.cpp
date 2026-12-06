@@ -321,6 +321,69 @@ TEST(Measurement, MinGapRetessellatedOperands) {
   }
 }
 
+TEST(Measurement, MinGapAcrossSeparatedComponents) {
+  const Manifold cube = Manifold::Cube(vec3(1), true).Refine(2);
+  std::vector<Manifold> first, second;
+  const std::array<double, 4> gaps = {2, 1.25, 0.5, 0.125};
+  for (int i = 0; i < 4; ++i) {
+    first.push_back(cube.Translate({4.0 * i, 0, 0}));
+    second.push_back(cube.Translate({4.0 * i, 1 + gaps[i], 0}));
+  }
+  const Manifold a = Manifold::BatchBoolean(first, OpType::Add);
+  const Manifold b = Manifold::BatchBoolean(second, OpType::Add);
+  for (double angle : {0.0, 37.0, 145.0}) {
+    for (double scale : {1e-6, 1.0, 1e6}) {
+      const Manifold rotatedA =
+          a.Rotate(angle, angle / 2, -angle / 3).Scale(vec3(scale));
+      const Manifold rotatedB =
+          b.Rotate(angle, angle / 2, -angle / 3).Scale(vec3(scale));
+      for (double limit : {0.0625, 0.125, 0.5, 100.0}) {
+        SCOPED_TRACE(testing::Message() << "angle=" << angle << " scale="
+                                        << scale << " limit=" << limit);
+        const double expected = std::min(limit, 0.125);
+        EXPECT_NEAR(rotatedA.MinGap(rotatedB, limit * scale) / scale, expected,
+                    1e-10);
+        EXPECT_NEAR(rotatedB.MinGap(rotatedA, limit * scale) / scale, expected,
+                    1e-10);
+      }
+    }
+  }
+}
+
+TEST(Measurement, MinGapPreservesThinFaceKernelZeros) {
+  // Ill-conditioned thin faces can produce conservative zero distances in
+  // the kernel. Compare with every triangle pair, without spatial pruning.
+  const auto allPairsGap = [](const Manifold& a, const Manifold& b) {
+    if (!(a ^ b).IsEmpty()) return 0.0;
+    const MeshGL64 left = a.GetMeshGL64(), right = b.GetMeshGL64();
+    double distance = std::numeric_limits<double>::infinity();
+    for (size_t i = 0; i < left.NumTri(); ++i) {
+      for (size_t j = 0; j < right.NumTri(); ++j) {
+        std::array<vec3, 3> p, q;
+        for (int k = 0; k < 3; ++k) {
+          p[k] = left.GetVertPos(left.triVerts[3 * i + k]);
+          q[k] = right.GetVertPos(right.triVerts[3 * j + k]);
+        }
+        distance = std::min(distance, DistanceTriangleTriangleSquared(p, q));
+      }
+    }
+    return std::sqrt(distance);
+  };
+  for (const vec3 parameters : {vec3(1e3, 1e-6, 1e-3), vec3(1e6, 1e-3, 1e-6),
+                                vec3(1e6, 1e-3, 1e-3), vec3(1e6, 1e-3, 0.1)}) {
+    SCOPED_TRACE(testing::Message()
+                 << parameters.x << " " << parameters.y << " " << parameters.z);
+    const Manifold thin = Manifold::Cube({parameters.x, 1, parameters.y}, true)
+                              .WithPrecision(kMinRelativePrecision)
+                              .Refine(2);
+    const Manifold a = thin.Rotate(73, 146, 0);
+    const Manifold b = thin.Translate({0, 0, parameters.y * (1 + parameters.z)})
+                           .Rotate(73, 146, 0);
+    EXPECT_DOUBLE_EQ(a.MinGap(b, 2 * parameters.x), allPairsGap(a, b));
+    EXPECT_DOUBLE_EQ(b.MinGap(a, 2 * parameters.x), allPairsGap(b, a));
+  }
+}
+
 TEST(Measurement, MinGapSphereSphere) {
   auto a = Manifold::Sphere(1);
   auto b = Manifold::Sphere(1).Translate({2, 2, 0});

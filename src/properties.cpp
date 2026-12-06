@@ -496,6 +496,7 @@ struct MinDistanceRecorder {
 #endif
 
   void record(int triOther, int tri, double& minDistance) {
+    if (minDistance == 0.0) return;
     std::array<vec3, 3> p;
     std::array<vec3, 3> q;
 
