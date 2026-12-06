@@ -6,17 +6,27 @@ them in sync by hand is how master ended up on 3.5.1 while v3.5.2 was already
 tagged. Run this instead:
 
     python3 scripts/set_version.py 3.6.0
+    python3 scripts/set_version.py 3.7.0-alpha.0
 
-Prints the files it changed. Exits non-zero if any file was already at the
-requested version but others were not, since that means a previous bump was
-only partly applied.
+A version with an -alpha.N suffix marks an unreleased build. npm and flake.nix
+carry it as written, Python as 3.7.0a0 (PEP 440), and CMake as the three
+numbers plus MANIFOLD_VERSION_SUFFIX, which only reaches version.h's
+MANIFOLD_VERSION_STRING. Everything that compares versions sees the numbers.
+
+Prints the files it changed.
 """
+
 import argparse
 import re
 import sys
 from pathlib import Path
 
-VERSION_PATTERN = re.compile(r"^(\d+)\.(\d+)\.(\d+)$")
+# No leading zeros, as semver requires.
+NUMBER = r"(0|[1-9][0-9]*)"
+VERSION_PATTERN = re.compile(rf"{NUMBER}\.{NUMBER}\.{NUMBER}(?:-alpha\.{NUMBER})?")
+# What a file may hold now, in npm form and in Python form.
+SEMVER = r"\d+\.\d+\.\d+(?:-alpha\.\d+)?"
+PEP440 = r"\d+\.\d+\.\d+(?:a\d+)?"
 
 
 def replace_all(path: Path, pattern: re.Pattern, replacement: str) -> bool:
@@ -44,47 +54,53 @@ def replace_all(path: Path, pattern: re.Pattern, replacement: str) -> bool:
     return True
 
 
-def set_version(root: Path, major: str, minor: str, patch: str) -> list[Path]:
+def set_version(
+    root: Path, major: str, minor: str, patch: str, alpha=None
+) -> list[Path]:
     dotted = f"{major}.{minor}.{patch}"
+    suffix = "" if alpha is None else f"-alpha.{alpha}"
+    full = dotted + suffix
+    python = full.replace("-alpha.", "a")
     # manifold-cad's exact dependency on manifold-3d. Only an exact version
     # matches, so "file:../.." links in the examples are left alone.
-    pin_pattern = re.compile(r'("manifold-3d":\s*")\d+\.\d+\.\d+(")')
+    pin_pattern = re.compile(rf'("manifold-3d":\s*"){SEMVER}(")')
     edits = [
         (
             Path("bindings/wasm/package.json"),
-            re.compile(r'("version":\s*")\d+\.\d+\.\d+(")'),
-            rf"\g<1>{dotted}\g<2>",
+            re.compile(rf'("version":\s*"){SEMVER}(")'),
+            rf"\g<1>{full}\g<2>",
         ),
         # manifold-cad is released together with manifold-3d, so it shares
         # the version and pins exactly the manifold-3d it was released with.
         (
             Path("bindings/wasm/manifold-cad/package.json"),
-            re.compile(r'("version":\s*")\d+\.\d+\.\d+(")'),
-            rf"\g<1>{dotted}\g<2>",
+            re.compile(rf'("version":\s*"){SEMVER}(")'),
+            rf"\g<1>{full}\g<2>",
         ),
         (
             Path("bindings/wasm/manifold-cad/package.json"),
             pin_pattern,
-            rf"\g<1>{dotted}\g<2>",
+            rf"\g<1>{full}\g<2>",
         ),
         (
             Path("pyproject.toml"),
-            re.compile(r'(?m)^(version\s*=\s*")\d+\.\d+\.\d+(")'),
-            rf"\g<1>{dotted}\g<2>",
+            re.compile(rf'(?m)^(version\s*=\s*"){PEP440}(")'),
+            rf"\g<1>{python}\g<2>",
         ),
         (
             Path("flake.nix"),
-            re.compile(r'(manifold-version\s*=\s*")\d+\.\d+\.\d+(")'),
-            rf"\g<1>{dotted}\g<2>",
+            re.compile(rf'(manifold-version\s*=\s*"){SEMVER}(")'),
+            rf"\g<1>{full}\g<2>",
         ),
         (
             Path("CMakeLists.txt"),
             re.compile(
                 r"(set\(MANIFOLD_VERSION_MAJOR )\d+(\)\s*\n"
                 r"set\(MANIFOLD_VERSION_MINOR )\d+(\)\s*\n"
-                r"set\(MANIFOLD_VERSION_PATCH )\d+(\))"
+                r"set\(MANIFOLD_VERSION_PATCH )\d+(\)\s*\n"
+                r'set\(MANIFOLD_VERSION_SUFFIX ")(?:-alpha\.\d+)?("\))'
             ),
-            rf"\g<1>{major}\g<2>{minor}\g<3>{patch}\g<4>",
+            rf"\g<1>{major}\g<2>{minor}\g<3>{patch}\g<4>{suffix}\g<5>",
         ),
         # scripts/test-cmake.sh carries the version twice: once as the
         # find_package() minimum and once as the MANIFOLD_VERSION_NUMBER check.
@@ -110,7 +126,7 @@ def set_version(root: Path, major: str, minor: str, patch: str) -> list[Path]:
     # them directly rather than running npm install keeps the release commit
     # to just the version change, and keeps the workflow fast.
     lock_pattern = re.compile(
-        r'("name":\s*"manifold-3d",\s*\n\s*"version":\s*")\d+\.\d+\.\d+(")'
+        rf'("name":\s*"manifold-3d",\s*\n\s*"version":\s*"){SEMVER}(")'
     )
     # Globbed non-recursively; "**" would descend into node_modules.
     lockfiles = [Path("bindings/wasm/package-lock.json")] + sorted(
@@ -121,15 +137,14 @@ def set_version(root: Path, major: str, minor: str, patch: str) -> list[Path]:
     # The key is "manifold-cad" in the workspace lockfile and
     # "../../manifold-cad" in the examples.
     cad_lock_pattern = re.compile(
-        r'("(?:\.\./\.\./)?manifold-cad":\s*\{\s*\n\s*"version":\s*")'
-        r'\d+\.\d+\.\d+(")'
+        r'("(?:\.\./\.\./)?manifold-cad":\s*\{\s*\n\s*"version":\s*")' + SEMVER + r'(")'
     )
     for lockfile in lockfiles:
-        edits.append((lockfile, lock_pattern, rf"\g<1>{dotted}\g<2>"))
+        edits.append((lockfile, lock_pattern, rf"\g<1>{full}\g<2>"))
         text = (root / lockfile).read_text(encoding="utf-8")
         if '"node_modules/manifold-cad"' in text:
-            edits.append((lockfile, cad_lock_pattern, rf"\g<1>{dotted}\g<2>"))
-            edits.append((lockfile, pin_pattern, rf"\g<1>{dotted}\g<2>"))
+            edits.append((lockfile, cad_lock_pattern, rf"\g<1>{full}\g<2>"))
+            edits.append((lockfile, pin_pattern, rf"\g<1>{full}\g<2>"))
 
     changed = []
     for relative, pattern, replacement in edits:
@@ -143,7 +158,9 @@ def set_version(root: Path, major: str, minor: str, patch: str) -> list[Path]:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("version", help="release version, e.g. 3.6.0")
+    parser.add_argument(
+        "version", help="version, e.g. 3.6.0, or 3.7.0-alpha.0 for master"
+    )
     parser.add_argument(
         "--root",
         type=Path,
@@ -152,10 +169,10 @@ def main() -> int:
     )
     args = parser.parse_args()
 
-    match = VERSION_PATTERN.match(args.version)
+    match = VERSION_PATTERN.fullmatch(args.version)
     if not match:
         raise SystemExit(
-            f"'{args.version}' is not a MAJOR.MINOR.PATCH version. "
+            f"'{args.version}' is not a MAJOR.MINOR.PATCH[-alpha.N] version. "
             "Strip any leading 'v'."
         )
 
