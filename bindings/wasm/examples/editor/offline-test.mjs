@@ -122,8 +122,14 @@ const runtimeOf = page => page.$eval(
 const consoleText = page => page.$eval('#console-log', log => log.textContent);
 const current = page => page.$eval('#current', name => name.textContent);
 const viewerSrc = page => page.$eval('#viewer', viewer => viewer.src);
-const storedRuntimes = page => page.evaluate(
-    () => JSON.parse(localStorage.getItem('manifoldcad-script-runtimes')));
+// Each saved script's recorded runtime, by name.
+const storedRuntimes = page => page.evaluate(() => {
+  const prefix = 'manifoldcad-runtime:';
+  return Object.fromEntries(
+      Object.keys(localStorage)
+          .filter(key => key.startsWith(prefix))
+          .map(key => [key.slice(prefix.length), localStorage.getItem(key)]));
+});
 
 async function waitForEditor(page) {
   await page.waitForFunction(
@@ -251,23 +257,14 @@ async function newPage(context) {
   return page;
 }
 
-// Open the site in a new profile and reload it under its service worker. The
-// editor reloads itself once to get there, which can cut its first run short
-// and leave auto-run off, so this turns auto-run back on for the reload.
+// Open the site in a new profile. The editor reloads itself once to come
+// under its service worker.
 async function firstVisit(page) {
   await page.goto(site, {waitUntil: 'domcontentloaded', timeout: 30000});
   await page.waitForFunction(
       () => navigator.serviceWorker.controller &&
           !sessionStorage.getItem('manifoldcad-sw-controller-refresh'),
       {timeout: 30000});
-  await waitForEditor(page);
-  await page.waitForFunction(
-      () => !document.querySelector('#compile').classList.contains('cancel') &&
-          (document.querySelector('#viewer').src ||
-           document.querySelector('#poster').textContent.includes('Auto-run')),
-      {timeout: 60000});
-  await page.evaluate(() => localStorage.setItem('ManifoldCADsafe', 'true'));
-  await page.reload({waitUntil: 'domcontentloaded', timeout: 30000});
   await waitForEditor(page);
 }
 
@@ -473,6 +470,13 @@ try {
       await settle(page, '') === 'done' && await current(page) === 'Intro' &&
           await runtimeOf(page) === '3',
       `#v=3&Intro opened ${await current(page)} on ${await runtimeOf(page)}`);
+  await open(page, site + '#v=alpha');
+  await waitForEditor(page);
+  check(
+      await settle(page, '') === 'done' && await runtimeOf(page) === 'alpha' &&
+          await page.evaluate(
+              () => localStorage.getItem('ManifoldCADv=alpha')) === null,
+      `#v=alpha opened ${await current(page)} on ${await runtimeOf(page)}`);
 
   // The page Chrome opens for a web+manifoldcad: link, per the manifest.
   const handler =
@@ -491,11 +495,10 @@ try {
     throw new Error('offline reload did not complete');
   }
   await waitForEditor(page);
-  check(await runtimeOf(page) === '3', 'offline reload left v3');
+  check(await runtimeOf(page) === 'alpha', 'offline reload left alpha');
   check(await settle(page, '') === 'done', 'offline reload did not run');
-  check(
-      await chooseOn(page, 'good', 'alpha') === 'done',
-      'offline good did not run on alpha');
+  await choose(page, 'good');
+  check(await run(page) === 'done', 'offline good did not run on alpha');
   check(
       await chooseOn(page, 'bad', '3') === 'error',
       'offline bad model did not fail on v3');
@@ -564,13 +567,27 @@ try {
   check(
       (await storedRuntimes(visitor))?.held === other,
       `held is stored as ${JSON.stringify(await storedRuntimes(visitor))}`);
+  // The file list opens it the same way.
+  await choose(visitor, 'held');
+  await visitor.waitForFunction(
+      () => document.querySelector('#console-log')
+                .textContent.includes('held opens on'),
+      {timeout: 30000});
+  await choose(visitor, 'legacy');
+  check(
+      await runtimeOf(visitor) === before &&
+          (await storedRuntimes(visitor))?.held === other,
+      `reopened held is stored as ${
+          JSON.stringify(await storedRuntimes(visitor))}`);
   server.setOffline(false);
   await context.close();
 
   console.log('PASS runtimes, links, exports, cancel and offline use');
 } catch (error) {
   console.log(pageLog.slice(-40).join('\n'));
-  for (const page of await browser.pages()) {
+  console.log(String(error));
+  const pages = await browser.pages().catch(() => []);
+  for (const page of pages) {
     console.log(
         page.url(),
         await page

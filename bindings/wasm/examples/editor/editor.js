@@ -85,8 +85,11 @@ try {
     sharedPayload =
         decodeURIComponent(locationHash.substring(protocolLink.length));
   }
-  const versioned = /^v=([^&]*)&(.*)$/s.exec(sharedPayload);
-  if (versioned) [, linkVersion, sharedPayload] = versioned;
+  const versioned = /^v=([^&]*)(?:&(.*))?$/s.exec(sharedPayload);
+  if (versioned) {
+    linkVersion = versioned[1];
+    sharedPayload = versioned[2] ?? '';
+  }
   fragment = decodeURIComponent(sharedPayload);
 } catch {
   fragment = '';
@@ -96,23 +99,6 @@ const unversionedLink = isLink && linkVersion == null;
 if (unversionedLink) linkVersion = legacyVersion;
 // Links name the site root, where this editor is.
 const siteRoot = new URL('./', window.location.href);
-
-const poster = document.querySelector('#poster');
-if (linkVersion != null && !runtimes.has(linkVersion)) {
-  // The script stays in the link, unsaved and not run. Nothing else runs, so
-  // the editor's controls do nothing.
-  const editorLink = document.createElement('a');
-  editorLink.href = './';
-  editorLink.textContent = 'Open the editor';
-  poster.replaceChildren(
-      `This link is for ManifoldCAD version "${
-          linkVersion}", which is not available here. `,
-      editorLink);
-  for (const controls of document.querySelectorAll('.header, #editor')) {
-    controls.inert = true;
-  }
-  await new Promise(() => {});
-}
 
 if (unversionedLink) {
   const notice = document.querySelector('#notice');
@@ -175,6 +161,11 @@ if (navigator.serviceWorker) {
             if (!window.sessionStorage.getItem(key)) {
               // One-time marker for this tab to avoid a reload loop.
               window.sessionStorage.setItem(key, '1');
+              // A run this reload cuts short did not fail.
+              if (document.querySelector('#compile')
+                      .classList.contains('cancel')) {
+                window.localStorage.setItem('ManifoldCADsafe', 'true');
+              }
               window.location.reload();
               return;
             }
@@ -188,6 +179,23 @@ if (navigator.serviceWorker) {
           console.error('Service worker registration failed:', error);
         });
   }
+}
+
+const poster = document.querySelector('#poster');
+if (linkVersion != null && !runtimes.has(linkVersion)) {
+  // The script stays in the link, unsaved and not run. Nothing else runs, so
+  // the editor's controls do nothing.
+  const editorLink = document.createElement('a');
+  editorLink.href = './';
+  editorLink.textContent = 'Open the editor';
+  poster.replaceChildren(
+      `This link is for ManifoldCAD version "${
+          linkVersion}", which is not available here. `,
+      editorLink);
+  for (const controls of document.querySelectorAll('.header, #editor')) {
+    controls.inert = true;
+  }
+  await new Promise(() => {});
 }
 
 let editor = null;
@@ -403,11 +411,11 @@ redoButton.onclick = () => editor.trigger('ignored', 'redo');
 formatButton.onclick = () =>
     editor.trigger('ignored', 'editor.action.formatDocument');
 shareButton.onclick = () => {
+  if (!editor) return;
+  const name = currentFileElement.textContent;
   const url = new URL(siteRoot);
-  url.hash =
-      `#v=${runtimeVersion}&` +
-      encodeURIComponent(
-          currentFileElement.textContent + CODE_START + editor.getValue());
+  url.hash = `#v=${recordedRuntime(name)}&` +
+      encodeURIComponent(name + CODE_START + editor.getValue());
   navigator.clipboard.writeText(url.toString());
   console.log('Shareable link copied to clipboard!');
   console.log('Consider shortening this URL using tinyURL.com');
@@ -461,31 +469,19 @@ function removeScript(name) {
   window.localStorage.removeItem(prefix + name);
 }
 
-// The runtime each saved script runs on. Scripts saved before runtimes had
-// names have none, and run on the legacy version. Read on every use, since
-// other tabs write it too.
-const scriptRuntimesKey = 'manifoldcad-script-runtimes';
-function readScriptRuntimes() {
-  try {
-    return new Map(Object.entries(
-        JSON.parse(window.localStorage.getItem(scriptRuntimesKey)) ?? {}));
-  } catch {
-    // Unreadable, so every script counts as saved before.
-    return new Map();
-  }
-}
+// The runtime each saved script runs on, one key per script so tabs do not
+// overwrite each other's. Scripts saved before runtimes had names have none,
+// and run on the legacy version.
+const runtimePrefix = 'manifoldcad-runtime:';
 function scriptRuntime(name) {
-  return readScriptRuntimes().get(name) ?? legacyVersion;
+  return window.localStorage.getItem(runtimePrefix + name) ?? legacyVersion;
 }
 function setScriptRuntime(name, version) {
-  const scriptRuntimes = readScriptRuntimes();
   if (version == null) {
-    scriptRuntimes.delete(name);
+    window.localStorage.removeItem(runtimePrefix + name);
   } else {
-    scriptRuntimes.set(name, version);
+    window.localStorage.setItem(runtimePrefix + name, version);
   }
-  window.localStorage.setItem(
-      scriptRuntimesKey, JSON.stringify(Object.fromEntries(scriptRuntimes)));
 }
 // The script opened at startup when its runtime could not load. It runs on
 // another for now, and keeps the record of its own.
@@ -583,6 +579,7 @@ function createDropdownItem(name) {
   label.textContent = name;
 
   button.onclick = function() {
+    if (!runtimeVersion) return;
     saveCurrent();
     // A saved script opens on its own runtime.
     const name = label.textContent;
@@ -639,6 +636,7 @@ function addEdit(button) {
     } else if (performance.now() - lastClick > 500) {
       removeScript(label.textContent);
       setScriptRuntime(label.textContent, null);
+      if (heldScript?.name === label.textContent) heldScript = null;
       if (currentFileElement.textContent == label.textContent) {
         switchTo('Intro');
       }
@@ -724,6 +722,7 @@ function newItem(code, scriptName = undefined) {
   return {button: nextButton, name};
 };
 newButton.onclick = function() {
+  if (!runtimeVersion) return;
   newItem('').button.click();
 };
 
@@ -741,7 +740,7 @@ function initializeRun() {
 
 // Runtime switching ----------------------------------------------------
 
-const lastRuntimeKey = 'manifoldcad-runtime';
+const lastRuntimeKey = 'manifoldcad-last-runtime';
 let runtimeVersion = null;
 // Resolves to the current runtime's worker once it is ready.
 let manifoldWorker = null;
@@ -831,10 +830,21 @@ async function setRuntime(version, name = currentFileElement.textContent) {
     loading.then(
         late => late.worker.then(worker => worker.terminate()), () => {});
     if (request === runtimeRequest) {
-      console.log(`Could not load the ${
-          versionLabel(version)} runtime, so this stays on ${
-          versionLabel(runtimeVersion)}: ${error.message}`);
       versionPicker.value = runtimeVersion;
+      if (name !== currentFileElement.textContent && getScript(name) != null) {
+        // A saved script opens anyway, on this runtime for now and without
+        // running, and keeps its own.
+        saveCurrent();
+        switchTo(name);
+        heldScript = {name, version};
+        console.log(`Could not load the ${versionLabel(version)} runtime, so ${
+            name} opens on ${versionLabel(runtimeVersion)} for now: ${
+            error.message}`);
+      } else {
+        console.log(`Could not load the ${
+            versionLabel(version)} runtime, so this stays on ${
+            versionLabel(runtimeVersion)}: ${error.message}`);
+      }
     }
     return;
   } finally {

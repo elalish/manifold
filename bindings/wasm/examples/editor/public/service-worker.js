@@ -20,6 +20,8 @@ const cachePrefix = `manifoldCAD-cache:${self.registration.scope}:`;
 // with only the app shell and cannot run offline until opened online again.
 const cacheName = `${cachePrefix}v5`;
 const networkTimeoutMs = 3000;
+// Without a cached copy to fall back to, wait longer for the network.
+const uncachedTimeoutMs = 15000;
 
 // Relative to this worker's location, so they resolve within the deployment
 // this worker is scoped to rather than always hitting the site root.
@@ -86,6 +88,7 @@ self.addEventListener('activate', e => {
 
 // Prefer the network so refreshes get updates, falling back to this version's
 // cached response when the network fails, stalls before headers, or is non-OK.
+// A request with nothing cached fails if headers stall for longer.
 self.addEventListener('fetch', e => {
   if (!shouldHandleRequest(e.request)) {
     return;
@@ -95,9 +98,9 @@ self.addEventListener('fetch', e => {
     const cache = await caches.open(cacheName);
     const cachedResponse = await cache.match(e.request);
     const controller = new AbortController();
-    const timeout = cachedResponse ?
-        setTimeout(() => controller.abort(), networkTimeoutMs) :
-        null;
+    const timeout = setTimeout(
+        () => controller.abort(),
+        cachedResponse ? networkTimeoutMs : uncachedTimeoutMs);
 
     try {
       const response = await fetch(e.request, {
