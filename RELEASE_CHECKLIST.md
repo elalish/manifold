@@ -75,9 +75,9 @@ version's `vX/` directory and once to the root, so manifoldcad.org always
 serves the current release directly. While X is the newest major version,
 `vX/` holds the same build as the root, and it keeps that major available once
 a newer one takes the root. A release of an older major version only updates
-its `vX/` directory. A GitHub release marked as a prerelease, such as a
-release candidate, is not deployed, since it would replace `vX/` and the root.
-It deploys once it is changed to a full release. Master builds still go to
+its `vX/` directory. A GitHub release marked as a prerelease is not
+deployed, since it would replace `vX/` and the root. A vX.Y.Z release deploys
+once it is changed to a full release. A release candidate tag never deploys. Master builds still go to
 `alpha/`.
 
 Subdirectory deploys erase their target before writing, so each holds exactly

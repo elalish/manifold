@@ -12,7 +12,7 @@ on:
   workflow_dispatch:
     inputs:
       ref:
-        description: 'Branch or tag to build docs from (e.g. v3.5.5)'
+        description: 'Branch or tag to build docs from (e.g. v3.5.2-release)'
         required: true
       destination_dir:
         description: 'Subdirectory to deploy to on gh-pages (e.g. v3), or / for the site root'
@@ -33,14 +33,16 @@ jobs:
        github.event.workflow_run.event == 'push')
 
     steps:
-    # Any other path to the branch root, such as `.`, would go to the step
-    # that erases its target, and take the whole site with it.
+    # Any other path to the branch root, such as `.` or ` .` (the deploy
+    # action trims spaces), would go to the step that erases its target, and
+    # take the whole site with it.
     - name: Check destination
       if: github.event_name == 'workflow_dispatch'
       env:
         DEST: ${{ inputs.destination_dir }}
       run: |
-        if [ "$DEST" != / ] && { [[ "$DEST" =~ ^[./]*$ ]] || [[ "$DEST" == *..* ]]; }; then
+        if [ "$DEST" != / ] && { [[ "$DEST" =~ ^[./]*$ ]] || [[ "$DEST" == *..* ]] ||
+            [[ "$DEST" =~ [[:space:]] ]]; }; then
           echo "::error::use / for the site root, not '$DEST'"
           exit 1
         fi
