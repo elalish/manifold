@@ -10,10 +10,10 @@ on:
   workflow_dispatch:
     inputs:
       ref:
-        description: 'Branch or tag to build docs from (e.g. v3.4.0)'
+        description: 'Branch or tag to build docs from (e.g. v3.5.5)'
         required: true
       destination_dir:
-        description: 'Subdirectory to deploy to on gh-pages (e.g. v3.4.0)'
+        description: 'Subdirectory to deploy to on gh-pages (e.g. v3)'
         required: true
 
 jobs:
@@ -24,9 +24,10 @@ jobs:
       contents: write  # push to gh-pages
     # The branches filter above matches the head branch name of any CI run,
     # including a pull request from a fork's master branch. Deploy only after
-    # CI succeeds on a push.
+    # CI succeeds on a push. Prereleases are not deployed.
     if: >-
-      github.event_name != 'workflow_run' ||
+      (github.event_name != 'workflow_run' &&
+       !github.event.release.prerelease) ||
       (github.event.workflow_run.conclusion == 'success' &&
        github.event.workflow_run.event == 'push')
 
@@ -42,6 +43,21 @@ jobs:
     - name: Resolve deployed commit
       id: deployed
       run: echo "sha=$(git rev-parse HEAD)" >> $GITHUB_OUTPUT
+
+    # A release deploys to its major version's directory, e.g. v4.1.2 to v4/,
+    # and to the root only if no release tag has a higher major version.
+    - name: Pick release directories
+      id: release
+      if: github.event_name == 'release'
+      run: |
+        major="${GITHUB_REF_NAME%%.*}"
+        newest=$(git ls-remote --tags --refs origin 'v*' |
+          grep -oE 'refs/tags/v[0-9]+\.[0-9]+\.[0-9]+$' |
+          sed -E 's|refs/tags/v([0-9]+)\..*|\1|' | sort -n | tail -1)
+        echo "dir=$major" >> $GITHUB_OUTPUT
+        if [ "${major#v}" -ge "$newest" ]; then
+          echo "root=true" >> $GITHUB_OUTPUT
+        fi
 
     - name: Doxygen Action
       uses: mattnotmitt/doxygen-action@edge
@@ -79,23 +95,23 @@ jobs:
         publish_dir: ./public
         destination_dir: alpha
 
-    - name: Deploy to vX.Y.Z/
+    - name: Deploy to vX/
       if: github.event_name != 'workflow_run'
       uses: peaceiris/actions-gh-pages@v4
       with:
         github_token: ${{ secrets.GITHUB_TOKEN }}
         publish_branch: gh-pages
         publish_dir: ./public
-        destination_dir: ${{ (github.event_name == 'release' && github.ref_name) || inputs.destination_dir }}
+        destination_dir: ${{ steps.release.outputs.dir || inputs.destination_dir }}
 
-    # A release also publishes to the site root, so manifoldcad.org always
-    # serves the current release without a redirect.(it is the latest release)
+    # A release of the newest major version also publishes to the site root,
+    # so manifoldcad.org always serves the current release without a redirect.
     #
     # keep_files is load-bearing here and must not be removed. With no
     # destination_dir the action's cleanup runs at the branch root, so
-    # without this it would delete alpha/ and every vX.Y.Z/ directory.
+    # without this it would delete alpha/ and every vX/ directory.
     - name: Deploy to gh-pages root
-      if: github.event_name == 'release'
+      if: steps.release.outputs.root == 'true'
       uses: peaceiris/actions-gh-pages@v4
       with:
         github_token: ${{ secrets.GITHUB_TOKEN }}

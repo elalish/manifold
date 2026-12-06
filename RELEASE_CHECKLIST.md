@@ -36,11 +36,11 @@ Then follow the checklist above, with these differences:
 - Run Prepare release with "Use workflow from" set to the release branch. The
   PR it opens then targets that branch.
 - Tag the merge commit on the release branch.
-- The release deploys the site to `vX.Y.Z/` and to the root, and npm tags it
-  `latest`, the same as an X.Y.0. That is only right while this line is the
-  newest. The workflows don't support patching an older line yet: npm 11
-  refuses to publish a lower version as `latest`, and the deploy would
-  replace the root with the older site.
+- The release deploys the site to `vX/`, and to the root only if no newer
+  major version has been released. npm tags it `latest`, the same as an
+  X.Y.0. That is only right while this line is the newest. The workflows
+  don't support patching an older line on npm yet: npm 11 refuses to publish
+  a lower version as `latest`.
 
 ## Adding wheels to a published release
 
@@ -61,12 +61,14 @@ builds side by side:
 | --- | --- | --- |
 | `/` (root) | each published release | the current release, served at manifoldcad.org |
 | `alpha/` | every master commit that passes CI | unreleased build, for testing |
-| `vX.Y.Z/` | once, when that release is published | a frozen snapshot of that version |
+| `vX/` | each published release of major version X | the latest release of that major version |
 
 Each is a complete copy of the site: the ManifoldCAD editor, the examples,
 the benchmark dashboard, and both the C++ and TypeScript docs. A release
-publishes twice, once to its own `vX.Y.Z/` directory and once to the root,
-so manifoldcad.org always serves the current release directly.
+publishes twice, once to its major version's `vX/` directory and once to the
+root, so manifoldcad.org always serves the current release directly. A
+release of an older major version only updates its `vX/` directory.
+Prereleases are not deployed.
 
 Subdirectory deploys erase their target before writing, so each holds exactly
 one build. The root deploy cannot, because clearing it would take the
@@ -78,23 +80,23 @@ The Deploy documentation workflow can be run by hand from the Actions tab for
 a quick fix or a docs-only update, without cutting a release. It takes two
 inputs:
 
-- **ref** - the branch or tag to build from, e.g. `v3.4.0`
-- **destination_dir** - the directory on `gh-pages` to publish into, e.g. `v3.4.0`
+- **ref** - the branch or tag to build from, e.g. `v3.5.5`
+- **destination_dir** - the directory on `gh-pages` to publish into, e.g. `v3`
 
 The target directory is erased and rebuilt, so the result is exactly what the
 chosen ref produces. Nothing outside that directory is affected.
 
 Keep `ref` and `destination_dir` describing the same version. Publishing
-master into `v3.4.0/` would leave that directory claiming to be a release it
+master into `v3/` would leave that directory claiming to be a release it
 is not.
 
 Typical uses:
 
 - **Fix a published version.** Branch from its tag, commit the fix, then
-  deploy that branch into the version's own directory. Useful for correcting
-  documentation without a patch release.
-- **Backfill an old release.** Deploy its tag into a matching directory so the
-  version has a browsable copy of the site.
+  deploy that branch into its major version's directory. Useful for
+  correcting documentation without a patch release.
+- **Backfill a major version.** Deploy its latest release tag into its `vX/`
+  directory, e.g. `v3.5.5` into `v3`.
 - **Preview a branch.** Deploy it somewhere disposable rather than over a
   directory that matters.
 
