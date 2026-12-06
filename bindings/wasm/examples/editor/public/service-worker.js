@@ -23,9 +23,11 @@ const networkTimeoutMs = 3000;
 
 // Relative to this worker's location, so they resolve within the deployment
 // this worker is scoped to rather than always hitting the site root.
+// ./alpha/ forwards links and bookmarks from when alpha had its own folder.
 const appShellAssets = [
   './',
   './index.html',
+  './alpha/',
   './manifest.json',
   './fonts/orbitron-black-webfont.ttf',
   './icons/close.png',

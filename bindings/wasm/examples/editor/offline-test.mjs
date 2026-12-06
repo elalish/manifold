@@ -31,6 +31,11 @@ export default Manifold.cube(1);
   'open=foo': `import {Manifold} from 'manifold-3d/manifoldCAD';
 export default Manifold.cube(3);
 `,
+  // Runs only where the API exports version, which 3.5.5 does not.
+  newer: `import * as api from 'manifold-3d/manifoldCAD';
+if (!('version' in api)) throw new Error('this API has no version');
+export default api.Manifold.cube(1);
+`,
 };
 
 if (!existsSync(chrome)) {
@@ -306,7 +311,7 @@ try {
   check(await settle(page, '') === 'done', 'Intro did not run');
 
   // Each runtime has its own examples, and every one exports.
-  for (const version of ['3', 'alpha']) {
+  for (const version of versions) {
     if (await runtimeOf(page) !== version) {
       check(
           await pick(page, version) === 'done',
@@ -342,6 +347,27 @@ try {
   check(
       await chooseOn(page, 'good', 'alpha') === 'done',
       'good did not reopen on alpha');
+
+  // v3 is the 3.5.5 runtime, not this editor's own.
+  check(
+      await chooseOn(page, 'newer', '3') === 'error' &&
+          (await consoleText(page)).includes('this API has no version'),
+      'v3 runs a newer API than 3.5.5');
+  check(await pick(page, 'alpha') === 'done', 'newer did not run on alpha');
+
+  // A tab that closes does not drop what another tab recorded.
+  const otherTab = await newPage(browser.defaultBrowserContext());
+  await open(
+      otherTab,
+      site + '#v=alpha&' + encodeURIComponent('tabbed<code>' + scripts.good));
+  await waitForEditor(otherTab);
+  check(await settle(otherTab, '') === 'done', 'the tabbed link did not run');
+  await otherTab.close();
+  // This tab saves the script it leaves.
+  await choose(page, 'legacy');
+  check(
+      (await storedRuntimes(page))?.tabbed === 'alpha',
+      `tabbed is stored as ${JSON.stringify(await storedRuntimes(page))}`);
 
   // Share names the runtime and the site root.
   await chooseOn(page, 'legacy', '3');
@@ -432,6 +458,22 @@ try {
       await runtimeOf(page) === 'alpha' && await current(page) === 'from alpha',
       'the alpha/ link is not on alpha');
 
+  // A link to an example names its runtime too, and so does an old alpha/
+  // bookmark.
+  await chooseOn(page, 'legacy', '3');
+  await open(page, site + 'alpha/#Intro');
+  await waitForEditor(page);
+  check(
+      await settle(page, '') === 'done' && await current(page) === 'Intro' &&
+          await runtimeOf(page) === 'alpha',
+      `alpha/#Intro opened ${await current(page)} on ${await runtimeOf(page)}`);
+  await open(page, site + '#v=3&Intro');
+  await waitForEditor(page);
+  check(
+      await settle(page, '') === 'done' && await current(page) === 'Intro' &&
+          await runtimeOf(page) === '3',
+      `#v=3&Intro opened ${await current(page)} on ${await runtimeOf(page)}`);
+
   // The page Chrome opens for a web+manifoldcad: link, per the manifest.
   const handler =
       (await (await page.createCDPSession()).send('Page.getAppManifest'))
@@ -449,10 +491,11 @@ try {
     throw new Error('offline reload did not complete');
   }
   await waitForEditor(page);
-  check(await runtimeOf(page) === 'alpha', 'offline reload left alpha');
+  check(await runtimeOf(page) === '3', 'offline reload left v3');
   check(await settle(page, '') === 'done', 'offline reload did not run');
-  await choose(page, 'good');
-  check(await run(page) === 'done', 'offline good did not run on alpha');
+  check(
+      await chooseOn(page, 'good', 'alpha') === 'done',
+      'offline good did not run on alpha');
   check(
       await chooseOn(page, 'bad', '3') === 'error',
       'offline bad model did not fail on v3');
@@ -504,6 +547,23 @@ try {
       'a failed switch changed the runtime');
   await choose(visitor, 'legacy');
   check(await run(visitor) === 'done', 'nothing ran after a failed switch');
+
+  // A link for a runtime that cannot load opens on one that can, without
+  // running, and keeps its own runtime.
+  await open(
+      visitor,
+      site + `#v=${other}&` + encodeURIComponent('held<code>' + scripts.good));
+  await waitForEditor(visitor);
+  await visitor.waitForFunction(
+      () => document.querySelector('#poster').textContent.includes('Auto-run'),
+      {timeout: 30000});
+  check(
+      await current(visitor) === 'held' && await runtimeOf(visitor) === before,
+      `held opened ${await current(visitor)} on ${await runtimeOf(visitor)}`);
+  await choose(visitor, 'legacy');
+  check(
+      (await storedRuntimes(visitor))?.held === other,
+      `held is stored as ${JSON.stringify(await storedRuntimes(visitor))}`);
   server.setOffline(false);
   await context.close();
 

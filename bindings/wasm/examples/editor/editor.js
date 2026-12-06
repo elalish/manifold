@@ -63,14 +63,18 @@ runtimes.set('alpha', {
 });
 // Without a link or a saved script, the newest release.
 const defaultVersion = __RUNTIMES__.at(-1);
+// Links and saved scripts from before runtimes had names ran on v3. Once v3
+// is retired, such links are not available here.
+const legacyVersion = '3';
 const versionLabel = version => version === 'alpha' ? version : `v${version}`;
 
 // Links ---------------------------------------------------------------
 
-// A share link's hash is `v=<version>&` followed by `<name><code><script>`,
-// URI-encoded. A web+manifoldcad:<hash> link arrives as #open=<the link,
-// escaped>. Chrome escapes the whole link with uppercase hex, so it starts
-// with this prefix. Any other hash names a script.
+// A link's hash is `v=<version>&` followed by a URI-encoded payload: a script
+// name, or `<name><code><script>` to share a script. A web+manifoldcad:<hash>
+// link arrives as #open=<the link, escaped>. Chrome escapes the whole link
+// with uppercase hex, so it starts with this prefix. A hash without a version
+// is a payload alone.
 const locationHash = window.location.hash.substring(1);
 const protocolLink = 'open=web%2Bmanifoldcad%3A';
 let sharedPayload = locationHash;
@@ -81,17 +85,15 @@ try {
     sharedPayload =
         decodeURIComponent(locationHash.substring(protocolLink.length));
   }
-  fragment = decodeURIComponent(sharedPayload);
   const versioned = /^v=([^&]*)&(.*)$/s.exec(sharedPayload);
-  const versionedFragment = versioned && decodeURIComponent(versioned[2]);
-  if (versionedFragment?.includes(CODE_START)) {
-    [, linkVersion, sharedPayload] = versioned;
-    fragment = versionedFragment;
-  }
+  if (versioned) [, linkVersion, sharedPayload] = versioned;
+  fragment = decodeURIComponent(sharedPayload);
 } catch {
   fragment = '';
 }
 const isLink = fragment.includes(CODE_START);
+const unversionedLink = isLink && linkVersion == null;
+if (unversionedLink) linkVersion = legacyVersion;
 // Links name the site root, where this editor is.
 const siteRoot = new URL('./', window.location.href);
 
@@ -112,12 +114,15 @@ if (linkVersion != null && !runtimes.has(linkVersion)) {
   await new Promise(() => {});
 }
 
-if (isLink && linkVersion == null) {
-  // Links made before versions were named ran on v3, and still do.
+if (unversionedLink) {
   const notice = document.querySelector('#notice');
   const versionedLink = document.querySelector('#notice-link');
   const copyButton = document.querySelector('#notice-copy');
-  versionedLink.value = new URL('#v=3&' + sharedPayload, siteRoot).href;
+  document.querySelector('#notice-text').textContent =
+      `This link does not say which ManifoldCAD version it was made for, so it runs on ${
+          versionLabel(legacyVersion)}. Save this link instead, which does:`;
+  versionedLink.value =
+      new URL(`#v=${legacyVersion}&${sharedPayload}`, siteRoot).href;
   copyButton.onclick = async () => {
     try {
       await navigator.clipboard.writeText(versionedLink.value);
@@ -457,19 +462,23 @@ function removeScript(name) {
 }
 
 // The runtime each saved script runs on. Scripts saved before runtimes had
-// names have none, and run on v3.
+// names have none, and run on the legacy version. Read on every use, since
+// other tabs write it too.
 const scriptRuntimesKey = 'manifoldcad-script-runtimes';
-let scriptRuntimes = new Map();
-try {
-  scriptRuntimes = new Map(Object.entries(
-      JSON.parse(window.localStorage.getItem(scriptRuntimesKey)) ?? {}));
-} catch {
-  // Unreadable, so every script counts as saved before.
+function readScriptRuntimes() {
+  try {
+    return new Map(Object.entries(
+        JSON.parse(window.localStorage.getItem(scriptRuntimesKey)) ?? {}));
+  } catch {
+    // Unreadable, so every script counts as saved before.
+    return new Map();
+  }
 }
 function scriptRuntime(name) {
-  return scriptRuntimes.get(name) ?? '3';
+  return readScriptRuntimes().get(name) ?? legacyVersion;
 }
 function setScriptRuntime(name, version) {
+  const scriptRuntimes = readScriptRuntimes();
   if (version == null) {
     scriptRuntimes.delete(name);
   } else {
@@ -477,6 +486,12 @@ function setScriptRuntime(name, version) {
   }
   window.localStorage.setItem(
       scriptRuntimesKey, JSON.stringify(Object.fromEntries(scriptRuntimes)));
+}
+// The script opened at startup when its runtime could not load. It runs on
+// another for now, and keeps the record of its own.
+let heldScript = null;
+function recordedRuntime(name) {
+  return heldScript?.name === name ? heldScript.version : runtimeVersion;
 }
 function nthKey(n) {
   if (n >= window.localStorage.length) return;
@@ -516,7 +531,7 @@ function saveCurrent() {
     const currentName = currentFileElement.textContent;
     if (!exampleFunctions.get(currentName)) {
       setScript(currentName, editor.getValue());
-      setScriptRuntime(currentName, runtimeVersion);
+      setScriptRuntime(currentName, recordedRuntime(currentName));
     }
   }
 };
@@ -663,8 +678,9 @@ function startRenameCurrentScript() {
       setScript('currentName', newName);
       removeScript(oldName);
       setScript(newName, code);
+      setScriptRuntime(newName, recordedRuntime(oldName));
       setScriptRuntime(oldName, null);
-      setScriptRuntime(newName, runtimeVersion);
+      if (heldScript?.name === oldName) heldScript.name = newName;
       for (const item of fileDropdown.children) {
         const span = item.querySelector('button span');
         if (span && span.textContent === oldName) {
@@ -757,6 +773,9 @@ function useRuntime({version, examples, types, globals, worker}) {
   manifoldWorker?.then(old => old.terminate(), () => {});
   manifoldWorker = worker;
   if (runButton.classList.contains('cancel')) finishRun();
+  // The old worker made these, and they went with it.
+  clearOutput();
+  heldScript = null;
   runtimeVersion = version;
   window.localStorage.setItem(lastRuntimeKey, version);
   versionPicker.value = version;
@@ -775,18 +794,20 @@ function useRuntime({version, examples, types, globals, worker}) {
       globals.replace(/^export /gm, ''),
       'inmemory://model/manifoldCADGlobals.d.ts'));
 
-  // The examples follow the saved scripts in the file list.
+  // The examples follow the saved scripts in the file list. A saved script
+  // keeps its name, so an example with the same name is left out.
   const oldExamples = exampleFunctions;
-  exampleFunctions = examples;
+  exampleFunctions =
+      new Map([...examples].filter(([name]) => getScript(name) == null));
   for (const item of fileDropdown.querySelectorAll('.example')) item.remove();
-  for (const [name, code] of examples) {
+  for (const [name, code] of exampleFunctions) {
     const button = createDropdownItem(name);
     button.parentElement.classList.add('example');
     fileDropdown.appendChild(button.parentElement);
     getModelForScript(name).setValue(code);
   }
   for (const name of oldExamples.keys()) {
-    if (!examples.has(name) && getScript(name) == null) {
+    if (!exampleFunctions.has(name) && getScript(name) == null) {
       monaco.editor.getModel(monaco.Uri.parse(`inmemory://model/${name}.ts`))
           ?.dispose();
     }
@@ -794,13 +815,21 @@ function useRuntime({version, examples, types, globals, worker}) {
 }
 
 // Switch to another runtime and open `name` there, or else Intro. Only the
-// latest request counts. If the runtime cannot load, nothing changes.
+// latest request counts. If the runtime cannot load within a minute, nothing
+// changes.
 async function setRuntime(version, name = currentFileElement.textContent) {
   const request = ++runtimeRequest;
+  const loading = loadRuntime(version);
+  let timer;
+  const deadline = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error('timed out')), 60000);
+  });
   let loaded;
   try {
-    loaded = await loadRuntime(version);
+    loaded = await Promise.race([loading, deadline]);
   } catch (error) {
+    loading.then(
+        late => late.worker.then(worker => worker.terminate()), () => {});
     if (request === runtimeRequest) {
       console.log(`Could not load the ${
           versionLabel(version)} runtime, so this stays on ${
@@ -808,6 +837,8 @@ async function setRuntime(version, name = currentFileElement.textContent) {
       versionPicker.value = runtimeVersion;
     }
     return;
+  } finally {
+    clearTimeout(timer);
   }
   if (request !== runtimeRequest) {
     loaded.worker.then(worker => worker.terminate());
@@ -828,14 +859,16 @@ function cancelRuntimeSwitch() {
 // Editor ------------------------------------------------------------
 
 async function createEditor() {
-  // A link runs on the version it names, and on v3 without one. Otherwise a
-  // saved script runs on its own runtime, and an example on the last one used.
+  // A shared script runs on the version its link names. A saved script runs
+  // on its own runtime, and an example on the version the link names or else
+  // the last one used.
   const startName = fragment || getScript('currentName');
   const saved = getScript(startName) != null && startName !== 'safe' &&
       startName !== 'currentName';
-  let version = isLink ? linkVersion ?? '3' :
+  const lastVersion = window.localStorage.getItem(lastRuntimeKey);
+  let version = isLink ? linkVersion :
       saved            ? scriptRuntime(startName) :
-                         window.localStorage.getItem(lastRuntimeKey);
+                         linkVersion ?? lastVersion;
   if (!runtimes.has(version)) version = defaultVersion;
   const loading = loadRuntime(version);
   // Handled below, after Monaco has loaded.
@@ -889,16 +922,26 @@ async function createEditor() {
   });
 
   // A runtime that cannot load, such as offline when it was never used, gives
-  // way to the editor's own, without running anything.
+  // way to the last one used, the default or alpha, without running anything.
   let runtimeFailed = false;
   try {
     useRuntime(await loading);
   } catch (error) {
-    console.log(`Could not load the ${
-        versionLabel(
-            version)} runtime, so this opens on alpha: ${error.message}`);
     runtimeFailed = true;
-    useRuntime(await loadRuntime('alpha'));
+    let fallbackError = error;
+    for (const fallback of new Set([lastVersion, defaultVersion, 'alpha'])) {
+      if (fallback === version || !runtimes.has(fallback)) continue;
+      try {
+        useRuntime(await loadRuntime(fallback));
+        break;
+      } catch (nextError) {
+        fallbackError = nextError;
+      }
+    }
+    if (!runtimeVersion) throw fallbackError;
+    console.log(`Could not load the ${
+        versionLabel(version)} runtime, so this opens on ${
+        versionLabel(runtimeVersion)} for now: ${error.message}`);
   }
 
   // Load up all scripts so that monaco can check types of multi-file models.
@@ -973,7 +1016,7 @@ async function createEditor() {
     }
   }
 
-  if (locationHash && !fragment) {
+  if (locationHash && !fragment && linkVersion == null) {
     console.log('Could not read the shared model from the URL.');
   }
 
@@ -982,8 +1025,10 @@ async function createEditor() {
     if (codeIdx != -1) {
       autoExecute = true;
       const name = fragment.substring(0, codeIdx);
-      switchTo(
-          newItem(fragment.substring(codeIdx + CODE_START.length), name).name);
+      const created =
+          newItem(fragment.substring(codeIdx + CODE_START.length), name).name;
+      setScriptRuntime(created, version);
+      switchTo(created);
     } else {
       if (fragment != currentName) {
         autoExecute = true;
@@ -993,7 +1038,10 @@ async function createEditor() {
   } else {
     switchTo(currentName);
   }
-  if (runtimeFailed) autoExecute = false;
+  if (runtimeFailed) {
+    autoExecute = false;
+    heldScript = {name: currentFileElement.textContent, version};
+  }
 
   editor.onDidChangeModelContent(e => {
     const activeName = currentFileElement.textContent;
@@ -1509,6 +1557,14 @@ const output = {
   threeMFURL: null
 };
 
+function clearOutput() {
+  if (output.glbURL) URL.revokeObjectURL(output.glbURL);
+  if (output.threeMFURL) URL.revokeObjectURL(output.threeMFURL);
+  output.glbURL = null;
+  output.threeMFURL = null;
+  threemfButton.disabled = true;
+}
+
 // Start a runtime's worker. Resolves to it once it is ready, or rejects if it
 // fails to load.
 function startWorker(runtime) {
@@ -1565,12 +1621,7 @@ function onWorkerMessage(e) {
     mv.showPoster();
     poster.textContent = 'Error';
 
-    // Clear models.
-    if (output.glbURL) URL.revokeObjectURL(output.glbURL);
-    if (output.threeMFURL) URL.revokeObjectURL(output.threeMFURL);
-    output.glbURL = null;
-    output.threeMFURL = null;
-    threemfButton.disabled = true;
+    clearOutput();
 
     // Start all over again.  Stop the old worker first, or it stays alive
     // with its wasm memory after every error.
@@ -1623,7 +1674,16 @@ async function run() {
   }
   const filename = currentFileElement.textContent;
   const code = editor.getValue();
-  (await manifoldWorker).postMessage({
+  let worker;
+  try {
+    worker = await manifoldWorker;
+  } catch (error) {
+    finishRun();
+    console.log(`The ${versionLabel(runtimeVersion)} runtime is not running: ${
+        error.message}`);
+    return;
+  }
+  worker.postMessage({
     type: 'evaluate',
     code,
     filename,

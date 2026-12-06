@@ -5,8 +5,8 @@
   <title>ManifoldCAD</title>
   <link rel="canonical" href="../">
   <script>
-    // The editor at the site root runs alpha now. A link made here without a
-    // version was made for alpha, so it opens there on alpha.
+    // The editor at the site root runs alpha now. A link or bookmark made here
+    // without a version was made for alpha, so it opens there on alpha.
     let hash = location.hash.substring(1);
     const protocolLink = 'open=web%2Bmanifoldcad%3A';
     if (hash.startsWith(protocolLink)) {
@@ -16,10 +16,19 @@
         hash = '';
       }
     }
-    if (!hash.startsWith('v=') && hash.toLowerCase().includes('%3ccode%3e')) {
-      hash = 'v=alpha&' + hash;
-    }
-    location.replace('../' + (hash ? '#' + hash : ''));
+    if (!hash.startsWith('v=')) hash = 'v=alpha&' + hash;
+    // The editor that used to be here registered a service worker for this
+    // folder, which would keep serving it. The root's worker covers this
+    // folder once it is gone.
+    const unregister = navigator.serviceWorker?.getRegistration('./')
+        .then(registration => {
+          if (registration?.scope === new URL('./', location.href).href) {
+            return registration.unregister();
+          }
+        });
+    const leave = () => location.replace('../#' + hash);
+    Promise.race([unregister, new Promise(done => setTimeout(done, 2000))])
+        .finally(leave);
   </script>
 </head>
 <body><a href="../">ManifoldCAD has moved to the site root.</a></body>
