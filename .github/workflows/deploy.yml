@@ -15,17 +15,20 @@ on:
         description: 'master for the site, or a vX.Y.Z release tag for its docs'
         required: true
 
-# One deploy at a time, in order, since each one pushes to gh-pages.
-concurrency:
-  group: gh-pages
-  cancel-in-progress: false
-
 jobs:
-  deploy_github_pages:
+  # master deploys the site, whose editor runs every version, to the root,
+  # and its docs to docs/alpha/. A CI run deploys nothing once a newer master
+  # commit has passed CI, so a slow run never replaces a newer one.
+  # A release deploys only its docs, to docs/v<major>/, and to docs/ too
+  # while its major is the newest, so links to docs/ keep showing the
+  # current release. A release tag deploys only if it is the newest full
+  # vX.Y.Z release of its major, so a release candidate published as a full
+  # release, or an older release run again, stops here.
+  pick:
     runs-on: ubuntu-latest
     permissions:
-      actions: read    # download the CI artifact
-      contents: write  # push to gh-pages
+      actions: read    # list CI runs
+      contents: read   # list releases
     # The branches filter above matches the head branch name of any CI run,
     # including a pull request from a fork's master branch. Deploy only after
     # CI succeeds on a push.
@@ -33,42 +36,28 @@ jobs:
       github.event_name != 'workflow_run' ||
       (github.event.workflow_run.conclusion == 'success' &&
        github.event.workflow_run.event == 'push')
-
+    outputs:
+      site: ${{ steps.target.outputs.site }}
+      docs: ${{ steps.target.outputs.docs }}
+      current: ${{ steps.target.outputs.current }}
     steps:
-    - uses: actions/checkout@v7
-      with:
-        ref: ${{ (github.event_name == 'workflow_dispatch' && inputs.ref) || (github.event_name == 'workflow_run' && github.event.workflow_run.head_sha) || github.ref }}
-        persist-credentials: false
-
-    # github.sha is the ref the workflow was launched from, which on a manual
-    # dispatch is not the ref being deployed. Use what checkout landed on so
-    # the artifact matches the code.
-    - name: Resolve deployed commit
-      id: deployed
-      run: echo "sha=$(git rev-parse HEAD)" >> $GITHUB_OUTPUT
-
-    # master deploys the site, whose editor runs every version, to the root,
-    # and its docs to docs/alpha/. A CI run for a commit that is no longer
-    # master's head deploys nothing, so a slow run never replaces a newer one.
-    # A release deploys only its docs, to docs/v<major>/, and to docs/ too
-    # while its major is the newest, so links to docs/ keep showing the
-    # current release. A release tag deploys only if it is the newest full
-    # vX.Y.Z release of its major, so a release candidate published as a full
-    # release, or an older release run again, stops here.
     - name: Pick destinations
       id: target
       env:
         GH_TOKEN: ${{ github.token }}
         REF: ${{ (github.event_name == 'workflow_dispatch' && inputs.ref) || github.ref_name }}
-        DEPLOYED: ${{ steps.deployed.outputs.sha }}
+        RUN_SHA: ${{ github.event.workflow_run.head_sha }}
       run: |
         set -o pipefail
-        if [ "$GITHUB_EVENT_NAME" = workflow_run ] || [ "$REF" = master ]; then
-          head=$(gh api "repos/$GITHUB_REPOSITORY/commits/master" --jq .sha)
-          if [ "$head" != "$DEPLOYED" ]; then
-            echo "::notice::$DEPLOYED is not master's head ($head), so it is not deployed"
+        if [ "$GITHUB_EVENT_NAME" = workflow_run ]; then
+          newest=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/manifold.yml/runs?branch=master&event=push&status=success&per_page=1" \
+            --jq '.workflow_runs[0].head_sha')
+          if [ "$newest" != "$RUN_SHA" ]; then
+            echo "::notice::$RUN_SHA is not master's newest green commit ($newest), so it is not deployed"
             exit 0
           fi
+        fi
+        if [ "$GITHUB_EVENT_NAME" = workflow_run ] || [ "$REF" = master ]; then
           echo "site=true" >> $GITHUB_OUTPUT
           echo "docs=docs/alpha" >> $GITHUB_OUTPUT
           exit 0
@@ -93,12 +82,38 @@ jobs:
           echo "current=true" >> $GITHUB_OUTPUT
         fi
 
+  deploy_github_pages:
+    needs: pick
+    if: needs.pick.outputs.docs != ''
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read    # download the CI artifact
+      contents: write  # push to gh-pages
+    # Site deploys run one at a time, and a newer one replaces one still
+    # waiting. Only runs that deploy get here, so the newest one wins. A
+    # release's docs deploy is never replaced. If it pushes while another
+    # deploy does, git refuses the push and the run fails, to be run again.
+    concurrency:
+      group: ${{ needs.pick.outputs.site == 'true' && 'gh-pages-site' || github.run_id }}
+      cancel-in-progress: false
+
+    steps:
+    - uses: actions/checkout@v7
+      with:
+        ref: ${{ (github.event_name == 'workflow_dispatch' && inputs.ref) || (github.event_name == 'workflow_run' && github.event.workflow_run.head_sha) || github.ref }}
+        persist-credentials: false
+
+    # github.sha is the ref the workflow was launched from, which on a manual
+    # dispatch is not the ref being deployed. Use what checkout landed on so
+    # the artifact matches the code.
+    - name: Resolve deployed commit
+      id: deployed
+      run: echo "sha=$(git rev-parse HEAD)" >> $GITHUB_OUTPUT
+
     - name: Doxygen Action
-      if: steps.target.outputs.docs != ''
       uses: mattnotmitt/doxygen-action@edge
 
     - name: Move deployables
-      if: steps.target.outputs.docs != ''
       run: |
         mkdir public
         mv ./samples ./public
@@ -110,7 +125,6 @@ jobs:
     # TypeScript docs would be absent, and publishing that silently is worse
     # than failing.
     - name: Download manifoldCAD editor, examples and documentation
-      if: steps.target.outputs.docs != ''
       uses: dawidd6/action-download-artifact@v28
       with:
         workflow: manifold.yml
@@ -123,7 +137,6 @@ jobs:
         path: ./public
 
     - name: Separate the docs
-      if: steps.target.outputs.docs != ''
       run: mv ./public/docs ./docs-public
 
     # keep_files is load-bearing here and must not be removed. With no
@@ -132,7 +145,7 @@ jobs:
     # Only this repository writes the domain's CNAME. A fork's gh-pages that
     # already has one keeps it.
     - name: Deploy the site to gh-pages root
-      if: steps.target.outputs.site == 'true'
+      if: needs.pick.outputs.site == 'true'
       uses: peaceiris/actions-gh-pages@v4
       with:
         github_token: ${{ secrets.GITHUB_TOKEN }}
@@ -142,17 +155,16 @@ jobs:
         cname: ${{ github.repository == 'elalish/manifold' && 'manifoldcad.org' || '' }}
 
     - name: Deploy the docs to their version's directory
-      if: steps.target.outputs.docs != ''
       uses: peaceiris/actions-gh-pages@v4
       with:
         github_token: ${{ secrets.GITHUB_TOKEN }}
         publish_branch: gh-pages
         publish_dir: ./docs-public
-        destination_dir: ${{ steps.target.outputs.docs }}
+        destination_dir: ${{ needs.pick.outputs.docs }}
 
     # In place, since erasing docs/ would take every version's docs with it.
     - name: Deploy the docs to docs/
-      if: steps.target.outputs.current == 'true'
+      if: needs.pick.outputs.current == 'true'
       uses: peaceiris/actions-gh-pages@v4
       with:
         github_token: ${{ secrets.GITHUB_TOKEN }}

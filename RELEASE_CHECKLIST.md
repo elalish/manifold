@@ -5,9 +5,9 @@
 1. Verify [make-manifold](https://manifoldcad.org/make-manifold) is functional. Try dropping [DragonAttenuation.glb](https://github.com/KhronosGroup/glTF-Sample-Assets/blob/main/Models/DragonAttenuation/glTF-Binary/DragonAttenuation.glb) in and verify you can select "View Manifold GLB" and that the dragon is still present while the backdrop is removed. Download the GLB.
 1. Run the Prepare release workflow from the Actions tab with the new version number. It runs scripts/set_version.py, which sets the version in every file that carries it, and opens a PR.
 1. CI on that PR waits for approval, since a workflow opened it. Select "Approve workflows to run" in the PR's merge box. PR CI doesn't build wheels, so also run the build_wheels workflow from the Actions tab on the PR's branch with publish unchecked. Once both pass, merge.
-1. Wait for CI on the merge commit to pass. The site deploy uses that run's build and fails without it. If the run was cancelled because another PR merged right after, re-run it.
+1. Wait for CI on the merge commit to pass. The release's docs deploy uses that run's build and fails without it. If the run was cancelled because another PR merged right after, re-run it.
 1. On Github, draft a new release, make a new tag with the version number on the merge commit, add release notes, and publish.
-1. Check the Actions and verify that both PyPI and npm publishing actions ran successfully. The npm action publishes `manifold-3d` first, then `manifold-cad`; if it fails part way, re-run it, since versions already on npm are skipped.
+1. Check the Actions and verify that Deploy documentation and both PyPI and npm publishing actions ran successfully. The npm action publishes `manifold-3d` first, then `manifold-cad`; if it fails part way, re-run it, since versions already on npm are skipped.
 1. Verify the npm [manifold-3d](https://www.npmjs.com/package/manifold-3d?activeTab=code) package looks good - unpacked size should be under 1MB, with no dependencies.
 1. Verify the npm [manifold-cad](https://www.npmjs.com/package/manifold-cad?activeTab=code) package looks good - unpacked size should be around 2MB, and it should depend on exactly the `manifold-3d` version just released.
 1. Verify PyPI [package](https://pypi.org/project/manifold3d/#files) looks good - a bunch of built distributions ranging from ~600kB to ~1.1MB.
@@ -104,7 +104,8 @@ A new major version adds all three. The picker then lists it, and the editor
 opens on it for visitors with nothing saved. Removing all three retires a
 runtime: links for that version then say it is not available, and scripts
 saved on it open on another runtime. Retiring v3 does the same for links
-made before links named a version. The root deploys in place, so also delete
+made before links named a version. Update `offline-test.mjs`, which runs
+scripts on v3 by name. The root deploys in place, so also delete
 `runtime/vX/` from `gh-pages` by hand.
 
 ## Deploying manually
