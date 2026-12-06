@@ -28,6 +28,44 @@
 
 using namespace manifold;
 
+TEST(Utils, FiniteBoundsCenters) {
+  constexpr double large = 0x1p1023;
+  const double largest = std::numeric_limits<double>::max();
+  constexpr double tiny = std::numeric_limits<double>::denorm_min();
+  constexpr Box constantBox({large, tiny, -3}, {1.5 * large, 3 * tiny, 5});
+  constexpr Rect constantRect({-1.5 * large, tiny}, {-large, 3 * tiny});
+  static_assert(constantBox.Center().x == 1.25 * large);
+  static_assert(constantBox.Center().y == 2 * tiny);
+  static_assert(constantBox.Center().z == 1);
+  static_assert(constantRect.Center().x == -1.25 * large);
+  static_assert(constantRect.Center().y == 2 * tiny);
+  for (const vec3 values :
+       {vec3(large, 1.5 * large, 1.25 * large),
+        vec3(-1.5 * large, -large, -1.25 * large), vec3(-largest, largest, 0),
+        vec3(largest, largest, largest), vec3(-largest, -largest, -largest),
+        vec3(tiny, tiny, tiny), vec3(tiny, 2 * tiny, 2 * tiny),
+        vec3(2 * tiny, 3 * tiny, 2 * tiny), vec3(-3, 5, 1)}) {
+    SCOPED_TRACE(testing::Message() << values.x << " " << values.y);
+    // A large coordinate on one axis must not reduce subnormal precision on
+    // another axis.
+    const Box box({values.x, tiny, -3}, {values.y, 3 * tiny, 5});
+    const Rect rect({values.x, tiny}, {values.y, 3 * tiny});
+    EXPECT_EQ(box.Center(), vec3(values.z, 2 * tiny, 1));
+    EXPECT_EQ(rect.Center(), vec2(values.z, 2 * tiny));
+    EXPECT_TRUE(la::all(la::isfinite(box.Center())));
+    EXPECT_TRUE(la::all(la::isfinite(rect.Center())));
+  }
+  for (const int axis : {0, 1, 2}) EXPECT_TRUE(std::isnan(Box().Center()[axis]));
+  for (const int axis : {0, 1}) EXPECT_TRUE(std::isnan(Rect().Center()[axis]));
+  const double inf = std::numeric_limits<double>::infinity();
+  const Box unbounded({-inf, -inf, 0}, {0, inf, inf});
+  EXPECT_EQ(unbounded.Center().x, -inf);
+  EXPECT_TRUE(std::isnan(unbounded.Center().y));
+  EXPECT_EQ(unbounded.Center().z, inf);
+  const Rect unboundedRect({-inf, 0}, {0, inf});
+  EXPECT_EQ(unboundedRect.Center(), vec2(-inf, inf));
+}
+
 TEST(Utils, TransformReflectionUnscalableColumn) {
   const double large = std::ldexp(1.0, 900);
   const double smallEntry = std::ldexp(1.0, -1000);

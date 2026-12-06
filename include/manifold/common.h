@@ -340,7 +340,18 @@ struct Box {
   /**
    * Returns the center point of the Box.
    */
-  constexpr vec3 Center() const { return 0.5 * (max + min); }
+  constexpr vec3 Center() const {
+    constexpr double limit = std::numeric_limits<double>::max() / 2;
+    vec3 center(0.0);
+    for (int axis = 0; axis < 3; ++axis) {
+      // Avoid an overflowing sum without halving subnormal coordinates.
+      center[axis] = min[axis] < -limit || min[axis] > limit ||
+                             max[axis] < -limit || max[axis] > limit
+                         ? 0.5 * min[axis] + 0.5 * max[axis]
+                         : 0.5 * (min[axis] + max[axis]);
+    }
+    return center;
+  }
 
   /**
    * Returns the absolute-largest coordinate value of any contained
@@ -524,7 +535,18 @@ struct Rect {
   /**
    * Returns the center point of the rectangle.
    */
-  constexpr vec2 Center() const { return 0.5 * (max + min); }
+  constexpr vec2 Center() const {
+    constexpr double limit = std::numeric_limits<double>::max() / 2;
+    vec2 center(0.0);
+    for (int axis = 0; axis < 2; ++axis) {
+      // Avoid an overflowing sum without halving subnormal coordinates.
+      center[axis] = min[axis] < -limit || min[axis] > limit ||
+                             max[axis] < -limit || max[axis] > limit
+                         ? 0.5 * min[axis] + 0.5 * max[axis]
+                         : 0.5 * (min[axis] + max[axis]);
+    }
+    return center;
+  }
 
   /**
    * Does this rectangle contain (includes on border) the given point?
