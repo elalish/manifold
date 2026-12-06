@@ -960,6 +960,59 @@ TEST(CrossSectionComplex, DecomposeContainmentDropsDegenerateRings) {
   EXPECT_EQ(components[0][0].size(), outer.size());
 }
 
+TEST(CrossSectionComplex, DecomposeContainmentManyComponentsWithHoles) {
+  Polygons input;
+  std::vector<Polygons> expected;
+  for (int i = 0; i < 160; ++i) {
+    const double x = 4.0 * i;
+    SimplePolygon outer = {{x, 0}, {x + 3, 0}, {x + 3, 3}, {x, 3}};
+    SimplePolygon hole = {{x + 1, 1}, {x + 1, 2}, {x + 2, 2}, {x + 2, 1}};
+    // The hole precedes its parent in the input.
+    input.push_back(hole);
+    input.push_back(outer);
+    expected.push_back({outer, hole});
+  }
+  const Polygons original = input;
+  EXPECT_EQ(DecomposeByContainment(input), expected);
+  EXPECT_EQ(input, original);
+}
+
+TEST(CrossSectionComplex, DecomposeContainmentManyRingsRetainsTolerance) {
+  const double eps = EpsilonFromScale(0.5);
+  for (const double multiple : {0.25, 4.0}) {
+    const double d = multiple * eps;
+    const SimplePolygon outer = {{0, 0}, {1, 0}, {1, 1}, {0, 1}};
+    const SimplePolygon hole = {
+        {-d, 0.25}, {-d, 0.75}, {0.75, 0.75}, {0.75, 0.25}};
+    Polygons input = {outer, hole};
+    for (int i = 0; i < 256; ++i) {
+      const double x = 10.0 + 2.0 * i;
+      input.push_back({{x, 0}, {x + 1, 0}, {x + 1, 1}, {x, 1}});
+    }
+    const auto components = DecomposeByContainment(input);
+    ASSERT_EQ(components.size(), 257);
+    EXPECT_EQ(components[0].size(), multiple < 1 ? 2 : 1);
+    if (multiple < 1) {
+      EXPECT_EQ(components[0][1], hole);
+    }
+  }
+}
+
+TEST(CrossSectionComplex, DecomposeContainmentEqualAreaParentsKeepInputOrder) {
+  const SimplePolygon outer = {{0, 0}, {4, 0}, {4, 4}, {0, 4}};
+  const SimplePolygon hole = {{1, 1}, {1, 2}, {2, 2}, {2, 1}};
+  // The raw utility deliberately preserves overlapping positive components.
+  Polygons input = {outer, outer, hole};
+  for (int i = 0; i < 256; ++i) {
+    const double x = 10.0 + 2.0 * i;
+    input.push_back({{x, 0}, {x + 1, 0}, {x + 1, 1}, {x, 1}});
+  }
+  const auto components = DecomposeByContainment(input);
+  ASSERT_EQ(components.size(), 258);
+  EXPECT_EQ(components[0], (Polygons{outer, hole}));
+  EXPECT_EQ(components[1], (Polygons{outer}));
+}
+
 TEST(CrossSectionComplex, OffsetSquareInsetCapStaysOnSolidSide) {
   // L-shape: 2x2 square minus the top-right [1,2]x[1,2] quadrant (CCW). The
   // reflex corner at (1,1) routes through the square join when inset.
