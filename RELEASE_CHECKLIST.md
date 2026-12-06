@@ -59,16 +59,20 @@ builds side by side:
 
 | Path | Updated | Contents |
 | --- | --- | --- |
-| `/` (root) | each published release | the current release, served at manifoldcad.org |
+| `/` (root) | each published release of the newest major version | the current release, served at manifoldcad.org |
 | `alpha/` | every master commit that passes CI | unreleased build, for testing |
 | `vX/` | each published release of major version X | the latest release of that major version |
 
 Each is a complete copy of the site: the ManifoldCAD editor, the examples,
 the benchmark dashboard, and both the C++ and TypeScript docs. A release
 publishes twice, once to its major version's `vX/` directory and once to the
-root, so manifoldcad.org always serves the current release directly. A
+root, so manifoldcad.org always serves the current release directly. While
+X is the newest major version, `vX/` holds the same build as the root, and
+it keeps that major available once a newer one takes the root. A
 release of an older major version only updates its `vX/` directory. A
-GitHub release marked as a prerelease is not deployed anywhere.
+GitHub release marked as a prerelease, such as a release candidate, is not
+deployed, since it would replace `vX/` and the root. Master builds still go
+to `alpha/`.
 
 Subdirectory deploys erase their target before writing, so each holds exactly
 one build. The root deploy cannot, because clearing it would take the

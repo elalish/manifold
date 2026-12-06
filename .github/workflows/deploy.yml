@@ -111,6 +111,7 @@ jobs:
     # keep_files is load-bearing here and must not be removed. With no
     # destination_dir the action's cleanup runs at the branch root, so
     # without this it would delete alpha/ and every vX/ directory.
+    # Only this repository claims the domain, so a fork's site stays its own.
     - name: Deploy to gh-pages root
       if: steps.release.outputs.root == 'true' || inputs.destination_dir == '/'
       uses: peaceiris/actions-gh-pages@v4
@@ -119,4 +120,4 @@ jobs:
         publish_branch: gh-pages
         publish_dir: ./public
         keep_files: true
-        cname: manifoldcad.org
+        cname: ${{ github.repository == 'elalish/manifold' && 'manifoldcad.org' || '' }}
