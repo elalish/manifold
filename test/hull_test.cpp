@@ -511,3 +511,64 @@ TEST(Hull, CoarseDeterministic) {
     }
   }
 }
+
+TEST(Hull, NearParallelPlanesContainEveryInput) {
+  // Regression data from #2182: two near-parallel planes lost an outer point.
+  const std::vector<vec3> points = {
+      {0x1.494fa9e942c44p-3, -0x1.0596595ad6612p-2, 0x1.38e4d3891affp-1},
+      {0x1.77ca7dafc9db8p-3, 0x1.b5952b0d64cd4p-2, -0x1.4de31c1ca111p-4},
+      {-0x1.8c8bd79b1d773p-4, -0x1.0af10d7570ae9p-1, -0x1.dd0fe960ae8c4p-4},
+      {0x1.ca13818f54edp-1, 0x1.4aa69cab829ap-3, -0x1.a535880d4d568p-2},
+      {-0x1.083a75dad1c88p-1, -0x1.5675bc1d1547cp-3, 0x1.92e258821ca21p-1},
+      {0x1.e754360525d52p-3, -0x1.15fc8210f71ebp+0, 0x1.09c1fc7d4d34p-5},
+      {0x1.bf4c4b4e7e091p-4, 0x1.d86bfcd93b27cp-1, 0x1.3f310262cc053p-2},
+      {0x1.dc7b3c4ae841bp-3, -0x1.22e57a449e88fp-1, -0x1.6735d8664ee5bp-1},
+      {-0x1.343fd857e1049p-2, -0x1.b2e4ffdceff6fp-5, 0x1.ee894656e6d0dp-2},
+      {-0x1.445ecb6ee63bp-5, -0x1.f256135a17aa6p-4, 0x1.060fa548a2928p+0},
+      {0x1.65a9a6b39035dp-2, 0x1.4359402fa8df4p-4, 0x1.e2528821ecb53p-2},
+      {-0x1.9bccff8aebd82p-3, 0x1.b65fe7e1f65e5p-2, 0x1.2515122f27c88p-1},
+      {0x1.599ae10931f7cp-1, -0x1.5d315246a835bp-2, -0x1.3c3f3b689e41ap-2},
+      {0x1.4fa35af8cb058p-3, 0x1.27028a8d548a5p-1, 0x1.06662179f8012p-5},
+      {0x1.ad01521d8202p-2, -0x1.34bea3502ba6bp-3, -0x1.961f60f4e1e52p-1},
+      {0x1.c1e1a96f5c2e3p-1, 0x1.2d0d7da849bbp-2, -0x1.40350e9c65075p-2},
+      {0x1.04c22ac7405cdp-1, 0x1.d5c81961c737p-1, 0x1.4d56beb5d8c28p-1},
+      {0x1.d1b48fd866eaap-2, -0x1.2d0ea46ba3c3ep-4, 0x1.ad36ae24027ebp-3},
+      {0x1.05175d98103f8p-2, -0x1.723ec14c421ebp-4, 0x1.147a06c2b4db4p-1},
+      {0x1.f74946986dfc9p-2, -0x1.00ed1ac084223p+0, -0x1.6a93a30d3edaap-2},
+      {0x1.dce5e8b083928p-1, 0x1.599d8c8b4b62p-4, -0x1.07dbcdeda268cp-1},
+      {0x1.3b53b56260239p-2, 0x1.8919ef423a583p-1, -0x1.c08d4a815d0d6p-4},
+      {-0x1.1ef2286ceb1bcp-2, -0x1.bbbdb86172d1fp-3, 0x1.700e15a732f8dp-2},
+      {0x1.04c5dbc603edcp-4, -0x1.dd9ca84908aeep-2, 0x1.53316af45cd65p-1},
+      {-0x1.c4591bf4dd53dp-2, -0x1.9134253757143p-3, 0x1.4a4cd3d0df332p-1},
+      {0x1.8c60d57976f31p-5, 0x1.4ebb7b2c007cfp-2, 0x1.80cff6f370d0fp-4},
+      {0x1.5b9cb1297893p-2, 0x1.35c2625699411p-1, -0x1.00d6608dd9752p-2},
+      {-0x1.8034f972d2e6cp-3, -0x1.9bcd76d8df8a3p-1, -0x1.d5b2ecc00d9d2p-4},
+      {0x1.55113043cae55p-3, 0x1.92599625c4fffp-1, 0x1.1fc85bfa51b52p-3},
+      {-0x1.555610bebd35dp-4, 0x1.3b4ecd0d5cddcp-1, 0x1.e4e2fb6ecdb62p-2},
+      {-0x1.062224db6bb2ep-3, 0x1.6ee6cc08618adp-1, 0x1.351bce5b9221dp-1},
+      {0x1.b41cb562e51b4p-3, -0x1.352974a3ff22p-2, 0x1.fd632a39ac61p-2},
+      {-0x1.3f3f273b545fp-3, -0x1.3b4451957473bp-1, 0x1.e9017ab8da8bp-1},
+      {0x1.2d8bd662edc93p-2, -0x1.3333c45521e0dp+0, -0x1.000e02aad1e07p-3},
+      {0x1.62f2ad9098cep-4, -0x1.d96ffc7e9bb32p-4, 0x1.9fff7eb8b9eeap-1},
+      {0x1.05506b0320875p-4, -0x1.e252d2cf97443p-3, -0x1.e1ee5c1dc238cp-3},
+      {-0x1.b4d3b32b298acp-2, -0x1.40e1100277a3ep-3, 0x1.47ef4549f39b7p-1},
+      {0x1.033a00dfaa3eep-7, 0x1.d6dfb456c7d74p-1, 0x1.edca253e2669dp-2},
+      {0x1.24334ff32f938p-1, 0x1.b0071c376bbe3p-4, -0x1.d370893020ab7p-1},
+      {-0x1.6adacb253102fp-2, -0x1.434684edfc0e3p-1, 0x1.0c2bdf51e3041p-2},
+      {0x1.7453817927abbp-1, -0x1.1d99482a6e6ffp-2, -0x1.74cab4a7ec4d8p-2},
+      {0x1.01c0814153071p+0, 0x1.365644030626p-8, -0x1.5f69c557d030dp-1},
+      {0x1.0ebcd890d8644p-1, 0x1.1528f56fdf3a4p-1, -0x1.36b66c01d7e4bp-1},
+      {0x1.abc4587a1f9eap-3, -0x1.18ac0e8dfedaap-1, 0x1.7c938f0a81111p-2},
+  };
+  for (const double scale : {0.25, 1.0, 8.0}) {
+    SCOPED_TRACE(scale);
+    std::vector<vec3> scaled;
+    for (const vec3& point : points) scaled.push_back(point * scale);
+    const Manifold hull = Manifold::Hull(scaled);
+    ASSERT_EQ(hull.Status(), Manifold::Error::NoError);
+    EXPECT_NEAR(hull.Volume(), 1.306532766530369 * scale * scale * scale,
+                1e-6 * scale * scale * scale);
+    EXPECT_TRUE(isMeshConvex(hull, 2e-6 * scale));
+    EXPECT_TRUE(isEveryPointInside(hull, scaled, 2e-6 * scale));
+  }
+}
