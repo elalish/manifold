@@ -17,6 +17,9 @@ cat <<EOT > test.cpp
 #if MANIFOLD_VERSION < MANIFOLD_VERSION_NUMBER(3, 5, 1)
 # error "Unexpected: minimum version number not available"
 #endif
+#ifndef MANIFOLD_VERSION_STRING
+# error "Unexpected: version string not available"
+#endif
 
 int main() { manifold::Manifold foo; return 0; }
 EOT

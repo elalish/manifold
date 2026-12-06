@@ -29,10 +29,12 @@ enable_testing()
 include(GNUInstallDirs)
 include(CMakeDependentOption)
 
-# Define Manifold version
+# Define Manifold version. The suffix is empty on a release, and on master is
+# the -alpha.N of the next release. scripts/set_version.py sets all four.
 set(MANIFOLD_VERSION_MAJOR 3)
 set(MANIFOLD_VERSION_MINOR 5)
 set(MANIFOLD_VERSION_PATCH 1)
+set(MANIFOLD_VERSION_SUFFIX "")
 set(
   MANIFOLD_VERSION
   "${MANIFOLD_VERSION_MAJOR}.${MANIFOLD_VERSION_MINOR}.${MANIFOLD_VERSION_PATCH}"
