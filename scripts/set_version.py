@@ -14,9 +14,14 @@ numbers plus MANIFOLD_VERSION_SUFFIX, which only reaches version.h's
 MANIFOLD_VERSION_STRING. Everything that compares versions sees the numbers.
 
 Prints the files it changed.
+
+With --check-tags it changes nothing. It reads tag refs on stdin, as printed by
+`git ls-remote --tags origin 'v*'`, and fails if the version in
+bindings/wasm/package.json is below the newest vX.Y.Z release among them.
 """
 
 import argparse
+import json
 import re
 import sys
 from pathlib import Path
@@ -156,10 +161,42 @@ def set_version(
     return changed
 
 
+def release_key(version: str):
+    """Sort key in semver order, where X.Y.Z-alpha.N sorts below X.Y.Z."""
+    major, minor, patch, alpha = VERSION_PATTERN.fullmatch(version).groups()
+    return (int(major), int(minor), int(patch), alpha is None, int(alpha or 0))
+
+
+def check_tags(root: Path, lines) -> None:
+    version = json.loads(
+        (root / "bindings/wasm/package.json").read_text(encoding="utf-8")
+    )["version"]
+    # Tags that are not vX.Y.Z[-alpha.N] (v2.3.1a, a/v1.0.0, peeled ^{} refs)
+    # are skipped.
+    tags = [line.split("refs/tags/", 1)[-1].strip() for line in lines]
+    releases = [t[1:] for t in tags if re.fullmatch(rf"v{VERSION_PATTERN.pattern}", t)]
+    if not releases:
+        raise SystemExit("No vX.Y.Z tags on stdin.")
+    newest = max(releases, key=release_key)
+    if release_key(version) < release_key(newest):
+        raise SystemExit(
+            f"Version {version} is below the newest release v{newest}. "
+            "Set the next version with scripts/set_version.py."
+        )
+    print(f"Version {version} is not below the newest release v{newest}.")
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
-        "version", help="version, e.g. 3.6.0, or 3.7.0-alpha.0 for master"
+        "version",
+        nargs="?",
+        help="version, e.g. 3.6.0, or 3.7.0-alpha.0 for master",
+    )
+    parser.add_argument(
+        "--check-tags",
+        action="store_true",
+        help="read tag refs on stdin and fail if the version is below the newest",
     )
     parser.add_argument(
         "--root",
@@ -168,6 +205,11 @@ def main() -> int:
         help="repository root (defaults to this script's parent directory)",
     )
     args = parser.parse_args()
+    if args.check_tags:
+        check_tags(args.root, sys.stdin)
+        return 0
+    if args.version is None:
+        parser.error("a version is required")
 
     match = VERSION_PATTERN.fullmatch(args.version)
     if not match:

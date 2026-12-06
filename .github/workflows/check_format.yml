@@ -21,6 +21,16 @@ jobs:
       with:
         python-version: '3.12' 
         cache: 'pip'
+    # Release branches stay at their own line's version, so only master is
+    # compared with the newest tag. Forks may have no tags. The checkout has
+    # no tags either, so they are listed from the remote.
+    - name: Master is not below the newest release
+      if: >-
+        github.repository == 'elalish/manifold' &&
+        (github.ref == 'refs/heads/master' || github.base_ref == 'master')
+      # shell: bash adds pipefail, so a failed tag query fails the step.
+      shell: bash
+      run: git ls-remote --tags --refs origin 'v*' | python3 scripts/set_version.py --check-tags
     - uses: psf/black@stable
       with:
         options: "--check --verbose"
