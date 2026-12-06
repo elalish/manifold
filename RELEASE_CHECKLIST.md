@@ -18,8 +18,8 @@
 
 Patch releases come from a release branch named `vX.Y-release`, e.g.
 `v4.0-release` for 4.0.x. Cut it from the X.Y.0 tag when the first patch is
-needed, and delete the previous line's branch once a new X.Y.0 ships, so only
-the latest line has one. CI runs on branches named `v*-release`. Release
+needed, and delete the previous line's branch of the same major version once
+a new X.Y.0 ships, so only the latest line of each major has one. CI runs on branches named `v*-release`. Release
 branches stay at their last release between patches, with no -alpha suffix.
 
 Fixes reach the release branch as PRs against it. They can go in one by one,
@@ -39,7 +39,8 @@ Then follow the checklist above, with these differences:
   PR it opens then targets that branch.
 - Tag the merge commit on the release branch.
 - The release deploys the site to `vX/`, and to the root only if no newer
-  major version has been released. npm tags it `latest`, the same as an
+  major version has been released. A release that is not the newest of its
+  major version, such as 4.0.5 after 4.1.0, is not deployed. npm tags it `latest`, the same as an
   X.Y.0. That is only right while this line is the newest. The workflows
   don't support patching an older line on npm yet: npm 11 refuses to publish
   a lower version as `latest`.
@@ -102,8 +103,9 @@ is not.
 Typical uses:
 
 - **Fix a published version.** Branch from its tag, commit the fix, then
-  deploy that branch into its major version's directory. Useful for
-  correcting documentation without a patch release.
+  deploy that branch into its major version's directory, and also to `/` if
+  it is the newest major version. Useful for correcting documentation
+  without a patch release.
 - **Backfill a major version.** Deploy its latest release tag into its `vX/`
   directory, e.g. `v3.5.5` into `v3`.
 - **Preview a branch.** Deploy it somewhere disposable rather than over a

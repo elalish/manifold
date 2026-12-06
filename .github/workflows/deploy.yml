@@ -58,27 +58,28 @@ jobs:
       run: echo "sha=$(git rev-parse HEAD)" >> $GITHUB_OUTPUT
 
     # A release deploys to its major version's directory, e.g. v4.1.2 to v4/,
-    # and to the root only if no full release has a higher major version.
-    # Only vX.Y.Z tags deploy, so a release candidate published as a full
-    # release stops here.
+    # and also to the root if its major version is the newest. Only the
+    # newest full vX.Y.Z release of its major deploys, so a release candidate
+    # published as a full release, or an older release run again, stops here.
     - name: Pick release directories
       id: release
       if: github.event_name == 'release'
       env:
         GH_TOKEN: ${{ github.token }}
       run: |
-        if ! [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-          echo "::error::$GITHUB_REF_NAME is not a vX.Y.Z release tag"
-          exit 1
-        fi
+        set -o pipefail
         major="${GITHUB_REF_NAME%%.*}"
-        newest=$(gh release list -R "$GITHUB_REPOSITORY" --limit 1000 \
+        releases=$(gh release list -R "$GITHUB_REPOSITORY" --limit 1000 \
             --exclude-drafts --exclude-pre-releases --json tagName \
             --jq '.[].tagName' |
-          grep -oE '^v[0-9]+\.[0-9]+\.[0-9]+$' |
-          sed -E 's|^v([0-9]+)\..*|\1|' | sort -n | tail -1)
+          grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V)
+        newest_of_major=$(grep "^$major\." <<< "$releases" | tail -1 || true)
+        if [ "$GITHUB_REF_NAME" != "$newest_of_major" ]; then
+          echo "::error::$GITHUB_REF_NAME is not the newest full vX.Y.Z release of $major ($newest_of_major)"
+          exit 1
+        fi
         echo "dir=$major" >> $GITHUB_OUTPUT
-        if [ "${major#v}" -ge "$newest" ]; then
+        if [ "$(tail -1 <<< "$releases" | cut -d. -f1)" = "$major" ]; then
           echo "root=true" >> $GITHUB_OUTPUT
         fi
 
