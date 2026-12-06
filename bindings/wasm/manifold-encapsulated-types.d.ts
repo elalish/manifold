@@ -723,8 +723,8 @@ export class Manifold {
    *
    * Clears smoothing tangents and recorded normals, setting their property
    * values to zero while preserving other properties. Call calculateNormals()
-   * and smoothByNormals() again to smooth the warped geometry, or use transform()
-   * to preserve smoothing under an affine change.
+   * and smoothByNormals() again to smooth the warped geometry, or use
+   * transform() to preserve smoothing under an affine change.
    *
    * @param warpFunc A function that modifies a given vertex position.
    * @group Transformations
