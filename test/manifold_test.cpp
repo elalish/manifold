@@ -3433,6 +3433,32 @@ TEST(Manifold, InvalidParameterWithEmptyCrossSection) {
   }
 }
 
+TEST(Manifold, TinyPositiveCubeExtents) {
+  for (const double scale : {1e-170, 1e-200, 1e-300}) {
+    for (const bool center : {false, true}) {
+      SCOPED_TRACE(testing::Message() << scale << " center=" << center);
+      const vec3 size = vec3(2, 3, 4) * scale;
+      const Manifold cube = Manifold::Cube(size, center);
+      EXPECT_EQ(cube.Status(), Manifold::Error::NoError);
+      EXPECT_EQ(cube.NumVert(), 8u);
+      EXPECT_EQ(cube.NumTri(), 12u);
+      const Box bounds = cube.BoundingBox();
+      for (const int axis : {0, 1, 2}) {
+        EXPECT_DOUBLE_EQ(bounds.min[axis], center ? -size[axis] / 2 : 0.0);
+        EXPECT_DOUBLE_EQ(bounds.max[axis],
+                         center ? size[axis] / 2 : size[axis]);
+      }
+      // Area and volume at the original scale underflow, so inspect the
+      // geometry after bringing its coordinates back to ordinary units.
+      EXPECT_NEAR(cube.Scale(vec3(1 / scale)).Volume(), 24.0, 1e-12);
+      EXPECT_EQ(Manifold::Cube(vec3(-scale, scale, scale), center).Status(),
+                Manifold::Error::InvalidConstruction);
+    }
+  }
+  EXPECT_EQ(Manifold::Cube(vec3(0.0)).Status(),
+            Manifold::Error::InvalidConstruction);
+}
+
 TEST(Manifold, NonFiniteCubeIsInvalid) {
   const double inf = std::numeric_limits<double>::infinity();
   const double nan = std::numeric_limits<double>::quiet_NaN();

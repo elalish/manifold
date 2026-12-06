@@ -416,7 +416,7 @@ std::shared_ptr<const PathImpl> CrossSection::GetPaths() const {
  * @param center Set to true to shift the center to the origin.
  */
 CrossSection CrossSection::Square(const vec2 size, bool center) {
-  if (size.x < 0.0 || size.y < 0.0 || la::length(size) == 0.0) {
+  if (size.x < 0.0 || size.y < 0.0 || size == vec2(0.0)) {
     return CrossSection();
   }
   const vec2 half = size * 0.5;
