@@ -41,7 +41,8 @@ struct MeshCompare {
     // Use NumVert() which doesn't trigger transform application.
     const size_t aVert = a.first->NumVert();
     const size_t bVert = b.first->NumVert();
-    if (aVert != bVert) return aVert < bVert;
+    // A less-than comparison would put the largest mesh at the heap's front.
+    if (aVert != bVert) return aVert > bVert;
     // Tie-break by insertion order so heap behavior is deterministic across
     return a.second < b.second;
   }
