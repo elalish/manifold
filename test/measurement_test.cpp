@@ -130,6 +130,54 @@ TEST(Measurement, RayCastSilhouetteEdge) {
   EXPECT_TRUE(hits.size() == 0 || hits.size() == 2);
 }
 
+TEST(Measurement, RayCastTinyFiniteSegments) {
+  for (const double scale : {1e-170, 1e-200}) {
+    const Manifold cube = Manifold::Cube(vec3(1), true).Scale(vec3(scale));
+    ASSERT_EQ(cube.Status(), Manifold::Error::NoError);
+    for (const int axis : {0, 1, 2}) {
+      SCOPED_TRACE(testing::Message() << "scale=" << scale << " axis=" << axis);
+      vec3 origin(0.0), endpoint(0.0);
+      origin[axis] = -2 * scale;
+      endpoint[axis] = 2 * scale;
+      const auto hits = cube.RayCast(origin, endpoint);
+      EXPECT_EQ(hits.size(), 2);
+      if (hits.size() != 2) continue;
+      EXPECT_DOUBLE_EQ(hits[0].distance, 0.375);
+      EXPECT_DOUBLE_EQ(hits[1].distance, 0.625);
+      EXPECT_EQ(hits[0].crossing, 1);
+      EXPECT_EQ(hits[1].crossing, -1);
+      for (int i = 0; i < 2; ++i) {
+        EXPECT_TRUE(la::all(la::isfinite(hits[i].position)));
+        EXPECT_TRUE(la::all(la::isfinite(hits[i].normal)));
+        for (const int coordinate : {0, 1, 2})
+          EXPECT_NEAR(hits[i].position[coordinate] / scale,
+                      coordinate == axis ? i - 0.5 : 0.0, 1e-14);
+      }
+    }
+  }
+}
+
+TEST(Measurement, RayCastOverflowingFiniteSpan) {
+  const Manifold cube = Manifold::Cube(vec3(1), true);
+  for (const int axis : {0, 1, 2}) {
+    for (const double direction : {-1.0, 1.0}) {
+      SCOPED_TRACE(testing::Message()
+                   << "axis=" << axis << " direction=" << direction);
+      vec3 origin(0.0), endpoint(0.0);
+      origin[axis] = -direction * 1e308;
+      endpoint[axis] = direction * 1e308;
+      const auto hits = cube.RayCast(origin, endpoint);
+      EXPECT_EQ(hits.size(), 2);
+      for (const auto& hit : hits) {
+        EXPECT_TRUE(la::all(la::isfinite(hit.position)));
+        EXPECT_TRUE(la::all(la::isfinite(hit.normal)));
+        EXPECT_DOUBLE_EQ(hit.distance, 0.5);
+        EXPECT_DOUBLE_EQ(std::abs(hit.position[axis]), 0.5);
+      }
+    }
+  }
+}
+
 TEST(Measurement, RayCastCrossingMatchesWinding) {
   // The crossings along a ray must account for the change in winding number
   // between its ends. Aim rays at every vertex of a rotated cube, where

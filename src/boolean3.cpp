@@ -825,7 +825,8 @@ std::vector<RayHit> Manifold::Impl::RayCast(vec3 origin, vec3 endpoint) const {
   ZoneScoped;
   if (IsEmpty()) return {};
   const vec3 dir = endpoint - origin;
-  if (la::dot(dir, dir) == 0.0) return {};
+  // Squared length can underflow for a nonzero finite segment.
+  if (dir == vec3(0.0)) return {};
 
   // Build a minimal single-edge Impl representing the ray segment.
   // Kernel12 treats inA as an edge mesh. Halfedges derives endVert from the
@@ -870,7 +871,12 @@ std::vector<RayHit> Manifold::Impl::RayCast(vec3 origin, vec3 endpoint) const {
     if (s != 0 && std::isfinite(v.x)) {
       // v is the 3D intersection point computed by Kernel12.
       // Compute parametric t ∈ [0,1] along the ray segment.
-      const double t = (v[tAxis] - origin[tAxis]) / dir[tAxis];
+      // Opposite finite endpoints can have an overflowing difference. Halve
+      // before subtracting in that case to keep the same segment parameter.
+      const double t = std::isfinite(dir[tAxis])
+                           ? (v[tAxis] - origin[tAxis]) / dir[tAxis]
+                           : (v[tAxis] * 0.5 - origin[tAxis] * 0.5) /
+                                 (endpoint[tAxis] * 0.5 - origin[tAxis] * 0.5);
       if (t >= 0.0 && t <= 1.0) {
         // Kernel12's sign is negative where the ray enters the solid.
         const TriRef& ref = meshRelation_.triRef[tri];
