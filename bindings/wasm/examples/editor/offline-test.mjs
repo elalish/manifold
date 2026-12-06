@@ -18,6 +18,9 @@ export default Manifold.cube(2);
 throw new Error('deliberate model error');
 export default Manifold.cube(1);
 `,
+  'open=foo': `import {Manifold} from 'manifold-cad/manifoldCAD';
+export default Manifold.cube(3);
+`,
 };
 
 if (!existsSync(chrome)) {
@@ -160,6 +163,19 @@ try {
           !sessionStorage.getItem('manifoldcad-sw-controller-refresh'),
       {timeout: 30000});
   await page.reload({waitUntil: 'domcontentloaded', timeout: 30000});
+
+  const cdp = await page.createCDPSession();
+  const manifest = await cdp.send('Page.getAppManifest');
+  const {installabilityErrors} = await cdp.send('Page.getInstallabilityErrors');
+  if (manifest.errors.length || installabilityErrors.length) {
+    throw new Error(`not installable: ${
+        JSON.stringify([manifest.errors, installabilityErrors])}`);
+  }
+  // Each deployment path installs as its own app.
+  if (manifest.manifest.id !== server.origin + prefix) {
+    throw new Error(`app id ${manifest.manifest.id} is not this deployment`);
+  }
+
   await choose(page, 'good');
   await runOnline(page);
 
@@ -174,6 +190,12 @@ try {
           document.querySelector('#viewer').src &&
           !document.querySelector('#compile').classList.contains('cancel'),
       {timeout: 60000});
+
+  // The page Chrome opens for a web+manifoldcad: link, per the manifest.
+  const handler =
+      (await (await page.createCDPSession()).send('Page.getAppManifest'))
+          .manifest.protocolHandlers.find(
+              ({protocol}) => protocol === 'web+manifoldcad');
 
   server.goOffline();
   try {
@@ -191,7 +213,32 @@ try {
   if (await run(page) !== 'done') {
     throw new Error('offline model did not recover after a runtime error');
   }
-  console.log('PASS shared link, offline reload and run-after-error');
+
+  // Chrome escapes the link like encodeURIComponent into the handler's %s.
+  const link =
+      'web+manifoldcad:' + encodeURIComponent('opened<code>' + scripts.good);
+  await page.goto('about:blank');
+  try {
+    await page.goto(
+        handler.url.replace('%s', encodeURIComponent(link)),
+        {waitUntil: 'domcontentloaded', timeout: 15000});
+  } catch {
+    throw new Error('offline web+manifoldcad: link did not load');
+  }
+  await page.waitForFunction(
+      () => document.querySelector('#current').textContent === 'opened' &&
+          document.querySelector('#viewer').src &&
+          !document.querySelector('#compile').classList.contains('cancel'),
+      {timeout: 60000});
+
+  // A script whose name looks like a protocol link reloads as itself.
+  await choose(page, 'open=foo');
+  await page.reload({waitUntil: 'domcontentloaded', timeout: 15000});
+  await page.waitForFunction(
+      () => document.querySelector('#current').textContent === 'open=foo',
+      {timeout: 30000});
+  console.log(
+      'PASS shared link, offline reload, run-after-error and web+manifoldcad: link');
 } finally {
   await browser.close();
   await server.stop();
