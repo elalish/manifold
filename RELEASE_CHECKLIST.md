@@ -31,7 +31,9 @@ master PRs it comes from.
 A published release runs the workflows from the tagged commit, not from
 master. If master's release workflows have changed since the branch was cut
 (for example `build_wheels.yml` picking up a new Python version), copy them
-to the branch before releasing.
+to the branch before releasing. The v3 line's branch, `v3.5.2-release`, has a
+`deploy.yml` that does not deploy releases. After a v3 release, deploy its
+docs by hand with its tag, as in [Deploying manually](#deploying-manually).
 
 Then follow the checklist above, with these differences:
 
@@ -101,20 +103,20 @@ than the editor's `esbuild-wasm`, since all runtimes share one `esbuild.wasm`.
 A new major version adds all three. The picker then lists it, and the editor
 opens on it for visitors with nothing saved. Removing all three retires a
 runtime: links for that version then say it is not available, and scripts
-saved on it open on another runtime.
+saved on it open on another runtime. Retiring v3 does the same for links
+made before links named a version. The root deploys in place, so also delete
+`runtime/vX/` from `gh-pages` by hand.
 
 ## Deploying manually
 
 The Deploy documentation workflow can be run by hand from the Actions tab,
-for example to redeploy the site or to fix a release's docs without a patch
-release. Its one input, **ref**, is one of:
+for example to redeploy the site or a release's docs. Run it from master. Its
+one input, **ref**, is one of:
 
 - `master`, which deploys the site and `docs/alpha/` as a master commit does.
 - a release tag, e.g. `v3.5.5`, which deploys its docs as its release does.
   Only the newest full release of each major version deploys.
-- a release branch, e.g. `v3.5.2-release`, which deploys its docs to
-  `docs/vX/`, and to `docs/` if X is the newest major version. Commit the fix
-  to the branch and wait for CI there first.
 
 The ref's commit needs a passing CI run that uploaded the site build, which
-happens on pushes to master and to `v*-release` branches.
+happens on pushes to master and to `v*-release` branches. GitHub keeps that
+build for 90 days.

@@ -12,8 +12,13 @@ on:
   workflow_dispatch:
     inputs:
       ref:
-        description: 'master for the site, or a release tag or branch for its docs (e.g. v3.5.2-release)'
+        description: 'master for the site, or a vX.Y.Z release tag for its docs'
         required: true
+
+# One deploy at a time, in order, since each one pushes to gh-pages.
+concurrency:
+  group: gh-pages
+  cancel-in-progress: false
 
 jobs:
   deploy_github_pages:
@@ -43,26 +48,33 @@ jobs:
       run: echo "sha=$(git rev-parse HEAD)" >> $GITHUB_OUTPUT
 
     # master deploys the site, whose editor runs every version, to the root,
-    # and its docs to docs/alpha/. A release deploys only its docs, to
-    # docs/v<major>/, and to docs/ too while its major is the newest, so
-    # links to docs/ keep showing the current release. A release tag deploys
-    # only if it is the newest full vX.Y.Z release of its major, so a release
-    # candidate published as a full release, or an older release run again,
-    # stops here. A vX.Y-release branch deploys by hand to fix its docs.
+    # and its docs to docs/alpha/. A CI run for a commit that is no longer
+    # master's head deploys nothing, so a slow run never replaces a newer one.
+    # A release deploys only its docs, to docs/v<major>/, and to docs/ too
+    # while its major is the newest, so links to docs/ keep showing the
+    # current release. A release tag deploys only if it is the newest full
+    # vX.Y.Z release of its major, so a release candidate published as a full
+    # release, or an older release run again, stops here.
     - name: Pick destinations
       id: target
       env:
         GH_TOKEN: ${{ github.token }}
         REF: ${{ (github.event_name == 'workflow_dispatch' && inputs.ref) || github.ref_name }}
+        DEPLOYED: ${{ steps.deployed.outputs.sha }}
       run: |
         set -o pipefail
         if [ "$GITHUB_EVENT_NAME" = workflow_run ] || [ "$REF" = master ]; then
+          head=$(gh api "repos/$GITHUB_REPOSITORY/commits/master" --jq .sha)
+          if [ "$head" != "$DEPLOYED" ]; then
+            echo "::notice::$DEPLOYED is not master's head ($head), so it is not deployed"
+            exit 0
+          fi
           echo "site=true" >> $GITHUB_OUTPUT
           echo "docs=docs/alpha" >> $GITHUB_OUTPUT
           exit 0
         fi
-        if ! [[ "$REF" =~ ^v([0-9]+)(\.[0-9]+){1,2}(-release)?$ ]]; then
-          echo "::error::$REF is not master, a vX.Y.Z tag or a vX.Y-release branch"
+        if ! [[ "$REF" =~ ^v([0-9]+)\.[0-9]+\.[0-9]+$ ]]; then
+          echo "::error::$REF is not master or a vX.Y.Z release tag"
           exit 1
         fi
         major="${BASH_REMATCH[1]}"
@@ -71,12 +83,10 @@ jobs:
             --jq '.[].tagName' |
           grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V) ||
           { echo "::error::no full vX.Y.Z releases listed"; exit 1; }
-        if [[ "$REF" != *-release ]]; then
-          newest_of_major=$(grep "^v$major\." <<< "$releases" | tail -1 || true)
-          if [ "$REF" != "$newest_of_major" ]; then
-            echo "::error::$REF is not the newest full vX.Y.Z release of v$major ($newest_of_major)"
-            exit 1
-          fi
+        newest_of_major=$(grep "^v$major\." <<< "$releases" | tail -1 || true)
+        if [ "$REF" != "$newest_of_major" ]; then
+          echo "::error::$REF is not the newest full vX.Y.Z release of v$major ($newest_of_major)"
+          exit 1
         fi
         echo "docs=docs/v$major" >> $GITHUB_OUTPUT
         if [ "$(tail -1 <<< "$releases" | cut -d. -f1)" = "v$major" ]; then
@@ -84,20 +94,23 @@ jobs:
         fi
 
     - name: Doxygen Action
+      if: steps.target.outputs.docs != ''
       uses: mattnotmitt/doxygen-action@edge
 
     - name: Move deployables
+      if: steps.target.outputs.docs != ''
       run: |
         mkdir public
         mv ./samples ./public
         mv ./docs ./public
-        # Release branches cut before the benchmark dashboard have no dashboard/.
+        # Releases cut before the benchmark dashboard have no dashboard/.
         if [ -d dashboard ]; then mv ./dashboard ./public; fi
 
     # No continue-on-error: a missing artifact means the editor, examples and
     # TypeScript docs would be absent, and publishing that silently is worse
     # than failing.
     - name: Download manifoldCAD editor, examples and documentation
+      if: steps.target.outputs.docs != ''
       uses: dawidd6/action-download-artifact@v28
       with:
         workflow: manifold.yml
@@ -110,6 +123,7 @@ jobs:
         path: ./public
 
     - name: Separate the docs
+      if: steps.target.outputs.docs != ''
       run: mv ./public/docs ./docs-public
 
     # keep_files is load-bearing here and must not be removed. With no
@@ -128,6 +142,7 @@ jobs:
         cname: ${{ github.repository == 'elalish/manifold' && 'manifoldcad.org' || '' }}
 
     - name: Deploy the docs to their version's directory
+      if: steps.target.outputs.docs != ''
       uses: peaceiris/actions-gh-pages@v4
       with:
         github_token: ${{ secrets.GITHUB_TOKEN }}
