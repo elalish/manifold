@@ -2928,6 +2928,90 @@ TEST(CrossSection, SimplifyDeviationsAcrossScales) {
   }
 }
 
+TEST(CrossSection, SimplifyAreaScreenAcrossExtremeScales) {
+  const SimplePolygon outer = {{-2, -2}, {0, -2}, {2, -2}, {2, 0},
+                               {2, 2},   {0, 2},  {-2, 2}, {-2, 0}};
+  const SimplePolygon hole = {{-1, -1}, {-1, 0}, {-1, 1}, {0, 1},
+                              {1, 1},   {1, 0},  {1, -1}, {0, -1}};
+  for (const bool reverse : {false, true}) {
+    Polygons rings{outer, hole};
+    if (reverse)
+      for (auto& ring : rings) std::reverse(ring.begin(), ring.end());
+    const CrossSection shape = CrossSection::NonZero(rings);
+    for (const int exponent : {-1000, -700, 0, 700, 1000}) {
+      const double scale = std::ldexp(1.0, exponent);
+      for (const double tolerance : {0.0, 0.05, 1.5, 4.0}) {
+        SCOPED_TRACE(testing::Message()
+                     << reverse << " " << exponent << " " << tolerance);
+        const CrossSection input = shape.Scale(vec2(scale));
+        const Polygons before = input.ToPolygons();
+        const CrossSection simplified = input.Simplify(tolerance * scale);
+        // A 4x4 square minus a 2x2 hole has area 12. At tolerance 1.5,
+        // the hole loses one corner, leaving a triangle of area 2.
+        const bool empty = tolerance == 4.0;
+        EXPECT_EQ(simplified.NumContour(), empty ? 0 : 2);
+        EXPECT_EQ(simplified.NumVert(), empty ? 0 : tolerance == 1.5 ? 7 : 8);
+        EXPECT_NEAR(simplified.Scale(vec2(1 / scale)).Area(),
+                    empty              ? 0.0
+                    : tolerance == 1.5 ? 14.0
+                                       : 12.0,
+                    1e-12);
+        EXPECT_EQ(input.ToPolygons(), before);
+      }
+    }
+  }
+}
+
+TEST(CrossSection, SimplifyThinTranslatedContoursAtExtremeScales) {
+  for (const double shift : {0.0, 0x1p20}) {
+    const vec2 translation(shift, -shift);
+    const CrossSection shape =
+        CrossSection::Square({1024, 1.0 / 1024}).Translate(translation);
+    for (const int exponent : {-700, 0, 700}) {
+      const double scale = std::ldexp(1.0, exponent);
+      for (const double tolerance : {0.0, 0x1p-12, 0x1p-9}) {
+        SCOPED_TRACE(testing::Message()
+                     << shift << " " << exponent << " " << tolerance);
+        const CrossSection simplified =
+            shape.Scale(vec2(scale)).Simplify(tolerance * scale);
+        const bool empty = tolerance == 0x1p-9;
+        EXPECT_EQ(simplified.NumVert(), empty ? 0 : 4);
+        EXPECT_NEAR(
+            simplified.Scale(vec2(1 / scale)).Translate(-translation).Area(),
+            empty ? 0.0 : 1.0, 1e-12);
+      }
+    }
+  }
+}
+
+TEST(CrossSection, SimplifyPreservesMixedContourSizes) {
+  const CrossSection shape(Polygons{
+      {{0, 0}, {1, 0}, {1, 1}, {0, 1}},
+      {{2, 0}, {2 + 0x1p-20, 0}, {2 + 0x1p-20, 0x1p-20}, {2, 0x1p-20}}});
+  for (const int exponent : {-700, 0, 700}) {
+    const double scale = std::ldexp(1.0, exponent);
+    const CrossSection input = shape.Scale(vec2(scale));
+    const CrossSection simplified = input.Simplify();
+    EXPECT_EQ(simplified.NumContour(), 2);
+    EXPECT_EQ(simplified.ToPolygons(), input.ToPolygons());
+  }
+}
+
+TEST(CrossSection, SimplifyPreservesCoordinatesOutsideCommonScale) {
+  // A common power-of-two scale for these coordinates would underflow min.y.
+  // Keep the original path when a normalization cannot round-trip every value.
+  const CrossSection input(Rect({0, 1e-308}, {1e155, 1e155}));
+  EXPECT_EQ(input.Simplify().ToPolygons(), input.ToPolygons());
+}
+
+TEST(CrossSection, SimplifyBoundsWiderThanDoubleRange) {
+  const CrossSection input(Rect(vec2(-1e308), vec2(1e308)));
+  const CrossSection simplified = input.Simplify(1e290);
+  EXPECT_EQ(simplified.NumVert(), 4);
+  EXPECT_EQ(simplified.ToPolygons(), input.ToPolygons());
+  EXPECT_NEAR(simplified.Scale(vec2(1e-308)).Area(), 4.0, 1e-12);
+}
+
 TEST(CrossSection, SimplifyEqualDeviationsKeepDeterministicCorners) {
   // Every initial vertex is sqrt(0.4) from the line through its neighbors.
   // Removing tied vertices in their original order leaves these four corners,

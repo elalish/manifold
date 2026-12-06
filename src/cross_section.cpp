@@ -681,8 +681,39 @@ CrossSection CrossSection::Simplify(double tolerance) const {
   // Tolerance 0 decimates at the cross-section's own tolerance, matching
   // Manifold.
   const Polygons& paths = GetPaths()->paths_;
-  const double eps = InferEps(paths, {});
+  const Rect bounds = Bounds();
+  const double scale = bounds.Scale();
+  const double eps = bounds.IsFinite() ? EpsilonFromScale(scale) : 0.0;
   tolerance = std::max(eps, tolerance);
+  // The contour-area screen and fill-rule repair also need a safe exponent
+  // range, not only SimplifyRing's squared deviations. Scale coordinates before
+  // subtracting them, so finite endpoints may span more than DBL_MAX.
+  if (bounds.IsFinite() && scale > 0.0 &&
+      (scale < 0x1p-450 || scale > 0x1p450)) {
+    int exponent;
+    std::frexp(scale, &exponent);
+    Polygons normalized = paths;
+    bool lossless = true;
+    for (auto& ring : normalized) {
+      for (vec2& v : ring) {
+        const vec2 original = v;
+        v = {std::ldexp(v.x, -exponent), std::ldexp(v.y, -exponent)};
+        lossless &= original.x == std::ldexp(v.x, exponent) &&
+                    original.y == std::ldexp(v.y, exponent);
+      }
+    }
+    // Widely separated coordinate magnitudes can underflow during a common
+    // rescaling. Keep the original arithmetic if any coordinate would be lost.
+    if (lossless) {
+      Polygons result = CrossSection(shared_paths(std::move(normalized)))
+                            .Simplify(std::ldexp(tolerance, -exponent))
+                            .ToPolygons();
+      for (auto& ring : result)
+        for (vec2& v : ring)
+          v = {std::ldexp(v.x, exponent), std::ldexp(v.y, exponent)};
+      return CrossSection(shared_paths(std::move(result)));
+    }
+  }
   Polygons out;
   out.reserve(paths.size());
   bool changed = false;
