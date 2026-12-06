@@ -620,6 +620,37 @@ TEST(Measurement, WindingEmpty) {
   EXPECT_EQ(w[0], 0);
 }
 
+TEST(Measurement, WindingVerticalToleranceBand) {
+  for (const double shift : {0.0, 1e6}) {
+    const Manifold cube = Manifold::Cube(vec3(1), true)
+                              .Translate({0, 0, shift})
+                              .WithPrecision(1e-12);
+    const double eps = cube.GetEpsilon();
+    const double low = shift - 0.5, high = shift + 0.5;
+    EXPECT_EQ(cube.WindingNumber({{0, 0, high + 0.25 * eps},
+                                  {0, 0, high + 0.75 * eps},
+                                  {0, 0, high + 2 * eps},
+                                  {0, 0, low - 0.25 * eps},
+                                  {0, 0, low - 0.75 * eps},
+                                  {0, 0, low - 2 * eps}}),
+              (std::vector<int>{1, 1, 0, 1, 1, 0}));
+  }
+}
+
+TEST(Measurement, WindingStackedComponents) {
+  std::vector<Manifold> boxes;
+  std::vector<vec3> points;
+  std::vector<int> expected;
+  for (int i = 0; i < 32; ++i) {
+    const double z = 3.0 * i;
+    boxes.push_back(Manifold::Cube(vec3(1), true).Translate({0, 0, z}));
+    points.insert(points.end(), {{0.2, 0.1, z}, {0.2, 0.1, z + 1}});
+    expected.insert(expected.end(), {1, 0});
+  }
+  const Manifold stack = Manifold::BatchBoolean(boxes, OpType::Add);
+  EXPECT_EQ(stack.WindingNumber(points), expected);
+}
+
 // Watertight winding across shared cube edges and vertices - must be exactly
 // 0 or 1, never 2 from double-counting.
 TEST(Measurement, WindingWatertight) {
