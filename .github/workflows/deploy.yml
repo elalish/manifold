@@ -89,13 +89,13 @@ jobs:
     permissions:
       actions: read    # download the CI artifact
       contents: write  # push to gh-pages
-    # Site deploys run one at a time, and a newer one replaces one still
-    # waiting. Only runs that deploy get here, so the newest one wins. A
-    # release's docs deploy is never replaced. If it pushes while another
-    # deploy does, git refuses the push and the run fails. Re-run all its
-    # jobs, not just the failed one, so the newest-commit check runs again.
+    # Site deploys run one at a time, and so do the docs deploys of each
+    # major. A newer one replaces one still waiting. Only runs that deploy get
+    # here, so the newest one wins. If a site and a docs deploy push at once,
+    # git refuses one push and that run fails. Re-run all its jobs, not just
+    # the failed one, so the checks above run again.
     concurrency:
-      group: ${{ needs.pick.outputs.site == 'true' && 'gh-pages-site' || github.run_id }}
+      group: ${{ needs.pick.outputs.site == 'true' && 'gh-pages-site' || format('gh-pages-{0}', needs.pick.outputs.docs) }}
       cancel-in-progress: false
 
     steps:

@@ -142,12 +142,18 @@ def set_version(
     cad_lock_pattern = re.compile(
         r'("(?:\.\./\.\./)?manifold-cad":\s*\{\s*\n\s*"version":\s*")' + SEMVER + r'(")'
     )
+    # Only that entry's pin: a released manifold-cad from the registry pins
+    # its own manifold-3d.
+    lock_pin_pattern = re.compile(
+        r'("(?:\.\./\.\./)?manifold-cad":\s*\{[^{}]*"dependencies":\s*\{[^{}]*'
+        r'"manifold-3d":\s*")' + SEMVER + r'(")'
+    )
     for lockfile in lockfiles:
         edits.append((lockfile, lock_pattern, rf"\g<1>{full}\g<2>"))
         text = (root / lockfile).read_text(encoding="utf-8")
         if '"node_modules/manifold-cad"' in text:
             edits.append((lockfile, cad_lock_pattern, rf"\g<1>{full}\g<2>"))
-            edits.append((lockfile, pin_pattern, rf"\g<1>{full}\g<2>"))
+            edits.append((lockfile, lock_pin_pattern, rf"\g<1>{full}\g<2>"))
 
     changed = []
     for relative, pattern, replacement in edits:
