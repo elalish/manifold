@@ -67,8 +67,8 @@ Each is a complete copy of the site: the ManifoldCAD editor, the examples,
 the benchmark dashboard, and both the C++ and TypeScript docs. A release
 publishes twice, once to its major version's `vX/` directory and once to the
 root, so manifoldcad.org always serves the current release directly. A
-release of an older major version only updates its `vX/` directory.
-Prereleases are not deployed.
+release of an older major version only updates its `vX/` directory. A
+GitHub release marked as a prerelease is not deployed anywhere.
 
 Subdirectory deploys erase their target before writing, so each holds exactly
 one build. The root deploy cannot, because clearing it would take the
@@ -81,10 +81,13 @@ a quick fix or a docs-only update, without cutting a release. It takes two
 inputs:
 
 - **ref** - the branch or tag to build from, e.g. `v3.5.5`
-- **destination_dir** - the directory on `gh-pages` to publish into, e.g. `v3`
+- **destination_dir** - the directory on `gh-pages` to publish into, e.g. `v3`,
+  or `/` for the site root
 
 The target directory is erased and rebuilt, so the result is exactly what the
-chosen ref produces. Nothing outside that directory is affected.
+chosen ref produces. Nothing outside that directory is affected. The root is
+the exception: it is overwritten in place, like a release's root deploy, and
+should only get a build of the newest major version.
 
 Keep `ref` and `destination_dir` describing the same version. Publishing
 master into `v3/` would leave that directory claiming to be a release it

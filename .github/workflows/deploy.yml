@@ -13,7 +13,7 @@ on:
         description: 'Branch or tag to build docs from (e.g. v3.5.5)'
         required: true
       destination_dir:
-        description: 'Subdirectory to deploy to on gh-pages (e.g. v3)'
+        description: 'Subdirectory to deploy to on gh-pages (e.g. v3), or / for the site root'
         required: true
 
 jobs:
@@ -96,7 +96,7 @@ jobs:
         destination_dir: alpha
 
     - name: Deploy to vX/
-      if: github.event_name != 'workflow_run'
+      if: github.event_name != 'workflow_run' && inputs.destination_dir != '/'
       uses: peaceiris/actions-gh-pages@v4
       with:
         github_token: ${{ secrets.GITHUB_TOKEN }}
@@ -106,12 +106,13 @@ jobs:
 
     # A release of the newest major version also publishes to the site root,
     # so manifoldcad.org always serves the current release without a redirect.
+    # A manual deploy publishes here when destination_dir is /.
     #
     # keep_files is load-bearing here and must not be removed. With no
     # destination_dir the action's cleanup runs at the branch root, so
     # without this it would delete alpha/ and every vX/ directory.
     - name: Deploy to gh-pages root
-      if: steps.release.outputs.root == 'true'
+      if: steps.release.outputs.root == 'true' || inputs.destination_dir == '/'
       uses: peaceiris/actions-gh-pages@v4
       with:
         github_token: ${{ secrets.GITHUB_TOKEN }}
