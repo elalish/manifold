@@ -13,7 +13,7 @@
 1. Verify PyPI [package](https://pypi.org/project/manifold3d/#files) looks good - a bunch of built distributions ranging from ~600kB to ~1.1MB.
 1. Publishing an X.Y.0 release from master also opens a PR that moves master to the next X.(Y+1).0-alpha.0. Once the checks above pass, approve its workflows and merge it. If no PR appears, run Prepare release on master with `X.(Y+1).0-alpha.0`.
 1. If this is the newest release of its major, once it is on npm, move the editor's runtime for this major to it, as in [Editor runtimes](#editor-runtimes), in a PR to master. manifoldcad.org runs the new release once that merges.
-1. If there's a problem with release deployment, the release workflows can be triggered separately, manually for any branch, under the Actions tab. See [Deploying manually](#deploying-manually) for the site deploy in particular.
+1. If there's a problem with release deployment, the release workflows can be triggered separately, manually for any branch, under the Actions tab. Deploy documentation takes only master or a release tag, see [Deploying manually](#deploying-manually).
 
 ## Patch releases
 
