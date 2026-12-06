@@ -31,9 +31,12 @@ export default Manifold.cube(1);
   'open=foo': `import {Manifold} from 'manifold-3d/manifoldCAD';
 export default Manifold.cube(3);
 `,
-  // Saved before runtimes, and opened only through an old alpha/ bookmark.
+  // Saved before runtimes, and opened only through old alpha/ bookmarks.
   unrecorded: `import {Manifold} from 'manifold-3d/manifoldCAD';
 export default Manifold.cube(2);
+`,
+  bare: `import {Manifold} from 'manifold-3d/manifoldCAD';
+export default Manifold.cube(6);
 `,
   // Runs only where the API exports version, which 3.5.5 does not.
   newer: `import * as api from 'manifold-3d/manifoldCAD';
@@ -479,6 +482,15 @@ try {
           (await storedRuntimes(page))?.unrecorded === 'alpha',
       `alpha/#unrecorded opened ${await current(page)} on ${
           await runtimeOf(page)}`);
+  // A bare alpha/ opens the last script there too, if it has no record.
+  await page.evaluate(
+      () => localStorage.setItem('ManifoldCADcurrentName', 'bare'));
+  await open(page, site + 'alpha/');
+  await waitForEditor(page);
+  check(
+      await settle(page, '') === 'done' && await current(page) === 'bare' &&
+          await runtimeOf(page) === 'alpha',
+      `bare alpha/ opened ${await current(page)} on ${await runtimeOf(page)}`);
   // A link with no version opens an example on v3, and the address then
   // names the runtime.
   await open(page, site + '#Intro');

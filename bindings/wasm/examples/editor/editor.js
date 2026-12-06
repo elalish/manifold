@@ -417,7 +417,7 @@ redoButton.onclick = () => editor.trigger('ignored', 'redo');
 formatButton.onclick = () =>
     editor.trigger('ignored', 'editor.action.formatDocument');
 shareButton.onclick = () => {
-  if (!editor) return;
+  if (!editor || !runtimeVersion) return;
   const name = currentFileElement.textContent;
   const url = new URL(siteRoot);
   url.hash = `#v=${recordedRuntime(name)}&` +
@@ -894,14 +894,17 @@ function cancelRuntimeSwitch() {
 
 async function createEditor() {
   // A link to a script runs it on the version it names. Otherwise a saved
-  // script runs on its own runtime, and anything else on the version a bare
-  // link names or else the last one used.
+  // script with a record runs on its own runtime, and anything else on the
+  // version a bare link names, else a saved script on the legacy version and
+  // the rest on the last one used.
   const startName = fragment || getScript('currentName');
   const saved = getScript(startName) != null && startName !== 'safe' &&
       startName !== 'currentName';
+  const recorded =
+      saved && window.localStorage.getItem(runtimePrefix + startName) != null;
   const lastVersion = window.localStorage.getItem(lastRuntimeKey);
-  let version = (fragment ? linkVersion : null) ??
-      (saved ? scriptRuntime(startName) : linkVersion ?? lastVersion);
+  let version = (fragment || !recorded ? linkVersion : null) ??
+      (saved ? scriptRuntime(startName) : lastVersion);
   if (!runtimes.has(version)) version = defaultVersion;
   // A first visit loads the editor alongside, so it gets longer.
   const loading = loadRuntimeWithin(version, 180000);
@@ -1080,6 +1083,13 @@ async function createEditor() {
     }
   }
   switchTo(openName);
+  // Otherwise the address keeps what was asked for, so a reload tries again.
+  if (runtimeFailed && !heldScript) {
+    history.replaceState(
+        null, '',
+        locationHash ? '#' + locationHash :
+                       `#v=${version}&${encodeURIComponent(openName)}`);
+  }
 
   editor.onDidChangeModelContent(e => {
     const activeName = currentFileElement.textContent;
