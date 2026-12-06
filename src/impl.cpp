@@ -660,21 +660,26 @@ void Manifold::Impl::CalculateVertNormals() {
 
   std::vector<std::atomic<int>> vertHalfedgeMap(NumVert());
   for_each_n(policy, countAt(0), NumVert(), [&](const size_t vert) {
-    vertHalfedgeMap[vert] = std::numeric_limits<int>::max();
+    vertHalfedgeMap[vert].store(std::numeric_limits<int>::max(),
+                                std::memory_order_relaxed);
   });
 
+  // Each pass joins before the next uses its results. Relaxed atomics suffice,
+  // and only a smaller edge ID needs a read-modify-write on the minimum.
   auto atomicMin = [&vertHalfedgeMap](int value, int vert) {
     if (vert < 0) return;
-    int old = std::numeric_limits<int>::max();
-    while (!vertHalfedgeMap[vert].compare_exchange_strong(old, value))
-      if (old < value) break;
+    auto& minimum = vertHalfedgeMap[vert];
+    int old = minimum.load(std::memory_order_relaxed);
+    while (value < old && !minimum.compare_exchange_weak(
+                              old, value, std::memory_order_relaxed)) {
+    }
   };
 
   for_each_n(policy, countAt(0), halfedge_.size(),
              [&](const int i) { atomicMin(i, halfedge_.Start(i)); });
 
   for_each_n(policy, countAt(0), NumVert(), [&](const size_t vert) {
-    int firstEdge = vertHalfedgeMap[vert].load();
+    int firstEdge = vertHalfedgeMap[vert].load(std::memory_order_relaxed);
     // not referenced
     if (firstEdge == std::numeric_limits<int>::max()) {
       vertNormal_[vert] = vec3(0.0);
