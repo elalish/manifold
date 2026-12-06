@@ -69,16 +69,16 @@ builds side by side:
 | `vX/` | each release that is the newest of major version X | the latest release of that major version |
 
 Each is a complete copy of the site: the ManifoldCAD editor, the examples, the
-benchmark dashboard, and both the C++ and TypeScript docs. A release that is
-the newest of the newest major version publishes twice, once to its major
-version's `vX/` directory and once to the root, so manifoldcad.org always
-serves the current release directly. While X is the newest major version,
-`vX/` holds the same build as the root, and it keeps that major available once
-a newer one takes the root. A release of an older major version only updates
-its `vX/` directory. A GitHub release marked as a prerelease is not
-deployed, since it would replace `vX/` and the root. A vX.Y.Z release deploys
-once it is changed to a full release. A release candidate tag never deploys. Master builds still go to
-`alpha/`.
+benchmark dashboard where the source has one, and both the C++ and TypeScript
+docs. A release that is the newest of the newest major version publishes
+twice, once to its major version's `vX/` directory and once to the root, so
+manifoldcad.org always serves the current release directly. While X is the
+newest major version, `vX/` holds the same build as the root, and it keeps
+that major available once a newer one takes the root. A release of an older
+major version only updates its `vX/` directory. A GitHub release marked as a
+prerelease is not deployed, since it would replace `vX/` and the root. A
+vX.Y.Z release deploys once it is changed to a full release. A release
+candidate tag never deploys. Master builds still go to `alpha/`.
 
 Subdirectory deploys erase their target before writing, so each holds exactly
 one build. The root deploy cannot, because clearing it would take the
@@ -90,7 +90,9 @@ The Deploy documentation workflow can be run by hand from the Actions tab for
 a quick fix or a docs-only update, without cutting a release. It takes two
 inputs:
 
-- **ref** - the branch or tag to build from, e.g. `v3.5.2-release`
+- **ref** - the branch or tag to build from, e.g. `v3.5.2-release`. Its
+  commit needs a passing CI run that uploaded the site build, which happens
+  on pushes to master and to `v*-release` branches
 - **destination_dir** - the directory on `gh-pages` to publish into, e.g. `v3`,
   or `/` for the site root
 
