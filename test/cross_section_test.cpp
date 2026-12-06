@@ -3004,6 +3004,22 @@ TEST(CrossSection, SimplifyPreservesCoordinatesOutsideCommonScale) {
   EXPECT_EQ(input.Simplify().ToPolygons(), input.ToPolygons());
 }
 
+TEST(CrossSection, SimplifyExtremeScaleToleranceLimits) {
+  for (const int exponent : {-1074, -1000, 0, 1000, 1022}) {
+    SCOPED_TRACE(exponent);
+    const double scale = std::ldexp(1.0, exponent);
+    const CrossSection input(Rect(vec2(-scale), vec2(scale)));
+    const Polygons before = input.ToPolygons();
+    for (const double tolerance :
+         {0.0, std::numeric_limits<double>::quiet_NaN(),
+          std::numeric_limits<double>::denorm_min()}) {
+      EXPECT_EQ(input.Simplify(tolerance).ToPolygons(), before);
+    }
+    EXPECT_TRUE(input.Simplify(std::numeric_limits<double>::max()).IsEmpty());
+    EXPECT_TRUE(input.Simplify(INFINITY).IsEmpty());
+  }
+}
+
 TEST(CrossSection, SimplifyBoundsWiderThanDoubleRange) {
   const CrossSection input(Rect(vec2(-1e308), vec2(1e308)));
   const CrossSection simplified = input.Simplify(1e290);
