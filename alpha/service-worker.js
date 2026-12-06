@@ -36,6 +36,8 @@ const appShellAssets = [
   './icons/mengerSponge192.png',
   './icons/mengerSponge512.png',
   './icons/mengerSponge64.png',
+  './icons/mengerSpongeMaskable192.png',
+  './icons/mengerSpongeMaskable512.png',
   './icons/pause.png',
   './icons/pencil.png',
   './icons/play.png',
