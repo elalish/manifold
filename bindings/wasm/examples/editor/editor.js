@@ -483,11 +483,15 @@ function setScriptRuntime(name, version) {
     window.localStorage.setItem(runtimePrefix + name, version);
   }
 }
-// The script opened at startup when its runtime could not load. It runs on
-// another for now, and keeps the record of its own.
+// A saved script opened when its runtime could not load. It runs on another
+// for now, and keeps the record of its own.
 let heldScript = null;
 function recordedRuntime(name) {
   return heldScript?.name === name ? heldScript.version : runtimeVersion;
+}
+// The address of a script, so a reload opens it on the same runtime.
+function linkHash(name) {
+  return `#v=${recordedRuntime(name)}&${encodeURIComponent(name)}`;
 }
 function nthKey(n) {
   if (n >= window.localStorage.length) return;
@@ -555,7 +559,7 @@ function switchTo(scriptName) {
     syncCurrentEditVisibility(scriptName);
     const code = isExample ? exampleFunctions.get(scriptName) :
                              getScript(scriptName) ?? '';
-    window.location.hash = '#' + scriptName;
+    window.location.hash = linkHash(scriptName);
     const model = getModelForScript(scriptName);
     editor.setModel(model);
     resetCamera = true;
@@ -729,9 +733,9 @@ newButton.onclick = function() {
 const runButton = document.querySelector('#compile');
 let autoExecute = true;
 
-function initializeRun() {
+function initializeRun(run = autoExecute) {
   runButton.disabled = false;
-  if (autoExecute) {
+  if (run) {
     runButton.click();
   } else {
     poster.textContent = 'Auto-run disabled';
@@ -765,6 +769,22 @@ async function loadRuntime(version) {
     worker.then(started => started.terminate(), () => {});
     throw error;
   }
+}
+
+// Load a runtime, or give up after a minute and stop it if it loads late.
+function loadRuntimeWithin(version) {
+  const loading = loadRuntime(version);
+  let timer;
+  const deadline = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error('timed out')), 60000);
+  });
+  return Promise.race([loading, deadline])
+      .catch(error => {
+        loading.then(
+            late => late.worker.then(worker => worker.terminate()), () => {});
+        throw error;
+      })
+      .finally(() => clearTimeout(timer));
 }
 
 // Make a loaded runtime the current one.
@@ -813,30 +833,24 @@ function useRuntime({version, examples, types, globals, worker}) {
   }
 }
 
-// Switch to another runtime and open `name` there, or else Intro. Only the
-// latest request counts. If the runtime cannot load within a minute, nothing
-// changes.
-async function setRuntime(version, name = currentFileElement.textContent) {
+// Switch to another runtime and open `name` there, or else Intro. With no
+// name, the script open when it loads goes along. Only the latest request
+// counts. If the runtime cannot load within a minute, nothing changes.
+async function setRuntime(version, name = null) {
   const request = ++runtimeRequest;
-  const loading = loadRuntime(version);
-  let timer;
-  const deadline = new Promise((_, reject) => {
-    timer = setTimeout(() => reject(new Error('timed out')), 60000);
-  });
   let loaded;
   try {
-    loaded = await Promise.race([loading, deadline]);
+    loaded = await loadRuntimeWithin(version);
   } catch (error) {
-    loading.then(
-        late => late.worker.then(worker => worker.terminate()), () => {});
     if (request === runtimeRequest) {
       versionPicker.value = runtimeVersion;
-      if (name !== currentFileElement.textContent && getScript(name) != null) {
+      if (name != null && name !== currentFileElement.textContent &&
+          getScript(name) != null) {
         // A saved script opens anyway, on this runtime for now and without
         // running, and keeps its own.
         saveCurrent();
-        switchTo(name);
         heldScript = {name, version};
+        switchTo(name);
         console.log(`Could not load the ${versionLabel(version)} runtime, so ${
             name} opens on ${versionLabel(runtimeVersion)} for now: ${
             error.message}`);
@@ -847,13 +861,12 @@ async function setRuntime(version, name = currentFileElement.textContent) {
       }
     }
     return;
-  } finally {
-    clearTimeout(timer);
   }
   if (request !== runtimeRequest) {
     loaded.worker.then(worker => worker.terminate());
     return;
   }
+  name ??= currentFileElement.textContent;
   saveCurrent();
   useRuntime(loaded);
   switchTo(
@@ -869,18 +882,19 @@ function cancelRuntimeSwitch() {
 // Editor ------------------------------------------------------------
 
 async function createEditor() {
-  // A shared script runs on the version its link names. A saved script runs
-  // on its own runtime, and an example on the version the link names or else
-  // the last one used.
+  // A link runs on the version it names. Otherwise a saved script runs on its
+  // own runtime, a link to an example on v3 as links did before they named a
+  // version, and anything else on the last runtime used.
   const startName = fragment || getScript('currentName');
   const saved = getScript(startName) != null && startName !== 'safe' &&
       startName !== 'currentName';
   const lastVersion = window.localStorage.getItem(lastRuntimeKey);
-  let version = isLink ? linkVersion :
-      saved            ? scriptRuntime(startName) :
-                         linkVersion ?? lastVersion;
+  let version = linkVersion ??
+      (saved        ? scriptRuntime(startName) :
+           fragment ? legacyVersion :
+                      lastVersion);
   if (!runtimes.has(version)) version = defaultVersion;
-  const loading = loadRuntime(version);
+  const loading = loadRuntimeWithin(version);
   // Handled below, after Monaco has loaded.
   loading.catch(() => {});
 
@@ -942,7 +956,7 @@ async function createEditor() {
     for (const fallback of new Set([lastVersion, defaultVersion, 'alpha'])) {
       if (fallback === version || !runtimes.has(fallback)) continue;
       try {
-        useRuntime(await loadRuntime(fallback));
+        useRuntime(await loadRuntimeWithin(fallback));
         break;
       } catch (nextError) {
         fallbackError = nextError;
@@ -1026,32 +1040,36 @@ async function createEditor() {
     }
   }
 
-  if (locationHash && !fragment && linkVersion == null) {
+  if (locationHash && !fragment && sharedPayload) {
     console.log('Could not read the shared model from the URL.');
   }
 
+  let openName = currentName;
   if (fragment.length > 0) {
     const codeIdx = fragment.indexOf(CODE_START);
     if (codeIdx != -1) {
       autoExecute = true;
       const name = fragment.substring(0, codeIdx);
-      const created =
+      openName =
           newItem(fragment.substring(codeIdx + CODE_START.length), name).name;
-      setScriptRuntime(created, version);
-      switchTo(created);
+      setScriptRuntime(openName, version);
     } else {
       if (fragment != currentName) {
         autoExecute = true;
       }
-      switchTo(fragment);
+      openName = fragment;
     }
-  } else {
-    switchTo(currentName);
   }
+  // While its runtime cannot load, a saved script opens held. A name that is
+  // neither saved nor an example here opens Intro rather than an empty script.
   if (runtimeFailed) {
-    autoExecute = false;
-    heldScript = {name: currentFileElement.textContent, version};
+    if (getScript(openName) != null) {
+      heldScript = {name: openName, version};
+    } else if (!exampleFunctions.has(openName)) {
+      openName = 'Intro';
+    }
   }
+  switchTo(openName);
 
   editor.onDidChangeModelContent(e => {
     const activeName = currentFileElement.textContent;
@@ -1086,12 +1104,14 @@ async function createEditor() {
   window.onresize = () => {
     editor.layout({});
   };
+  // Nothing runs on a runtime the script was not meant for.
+  return !runtimeFailed;
 };
 
 createEditor().then(
-    () => {
+    canRun => {
       versionPicker.disabled = false;
-      initializeRun();
+      initializeRun(autoExecute && canRun);
     },
     error => {
       poster.textContent = `Could not load the editor: ${error.message}`;

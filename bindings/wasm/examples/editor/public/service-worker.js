@@ -77,8 +77,10 @@ self.addEventListener('activate', e => {
                   .then((keyList) => {
                     return Promise.all(keyList.map((key) => {
                       // Only evict stale caches belonging to this scope, so
-                      // other deployments keep theirs.
-                      if (key.startsWith(cachePrefix) && key !== cacheName) {
+                      // other deployments keep theirs. Caches named without
+                      // a scope come from editors that no longer exist.
+                      if ((key.startsWith(cachePrefix) && key !== cacheName) ||
+                          /^manifoldCAD-cache-v\d+$/.test(key)) {
                         return caches.delete(key);
                       }
                     }));

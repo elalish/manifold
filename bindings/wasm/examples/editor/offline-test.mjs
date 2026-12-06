@@ -31,6 +31,10 @@ export default Manifold.cube(1);
   'open=foo': `import {Manifold} from 'manifold-3d/manifoldCAD';
 export default Manifold.cube(3);
 `,
+  // Saved before runtimes, and opened only through an old alpha/ bookmark.
+  unrecorded: `import {Manifold} from 'manifold-3d/manifoldCAD';
+export default Manifold.cube(2);
+`,
   // Runs only where the API exports version, which 3.5.5 does not.
   newer: `import * as api from 'manifold-3d/manifoldCAD';
 if (!('version' in api)) throw new Error('this API has no version');
@@ -464,6 +468,25 @@ try {
       await settle(page, '') === 'done' && await current(page) === 'Intro' &&
           await runtimeOf(page) === 'alpha',
       `alpha/#Intro opened ${await current(page)} on ${await runtimeOf(page)}`);
+  await open(page, site + 'alpha/#unrecorded');
+  await waitForEditor(page);
+  check(
+      await settle(page, '') === 'done' &&
+          await current(page) === 'unrecorded' &&
+          await runtimeOf(page) === 'alpha' &&
+          (await storedRuntimes(page))?.unrecorded === 'alpha',
+      `alpha/#unrecorded opened ${await current(page)} on ${
+          await runtimeOf(page)}`);
+  // A link with no version opens an example on v3, and the address then
+  // names the runtime.
+  await open(page, site + '#Intro');
+  await waitForEditor(page);
+  check(
+      await settle(page, '') === 'done' && await current(page) === 'Intro' &&
+          await runtimeOf(page) === '3',
+      `#Intro opened ${await current(page)} on ${await runtimeOf(page)}`);
+  check(page.url() === site + '#v=3&Intro', `#Intro became ${page.url()}`);
+  await chooseOn(page, 'good', 'alpha');
   await open(page, site + '#v=3&Intro');
   await waitForEditor(page);
   check(
