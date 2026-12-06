@@ -35,8 +35,9 @@ constexpr double kNearlyParallel = 0.9;
 inline double getSquaredDistanceBetweenPointAndRay(const vec3& p,
                                                    const Ray& r) {
   const vec3 s = p - r.S;
-  double t = la::dot(s, r.V);
-  return la::dot(s, s) - t * t * r.VInvLengthSquared;
+  // Subtracting squared parallel lengths loses thin, non-collinear clouds.
+  const vec3 perpendicular = s - (la::dot(s, r.V) * r.VInvLengthSquared) * r.V;
+  return la::dot(perpendicular, perpendicular);
 }
 
 inline double getSquaredDistance(const vec3& p1, const vec3& p2) {
