@@ -47,17 +47,24 @@ std::shared_ptr<Manifold::Impl> ExtrudeImpl(const Polygons& crossSection,
   auto& triVerts = triVertsDH;
   int nCrossSection = 0;
   bool isCone = scaleTop.x == 0.0 && scaleTop.y == 0.0;
+  for (const auto& poly : crossSection) nCrossSection += poly.size();
+  vertPos.reserve(size_t(nCrossSection) * nDivisions +
+                  (isCone ? crossSection.size() : nCrossSection));
   size_t idx = 0;
   PolygonsIdx polygonsIndexed;
+  polygonsIndexed.reserve(crossSection.size());
   for (auto& poly : crossSection) {
-    nCrossSection += poly.size();
     SimplePolygonIdx simpleIndexed;
+    simpleIndexed.reserve(poly.size());
     for (const vec2& polyVert : poly) {
       vertPos.push_back({polyVert.x, polyVert.y, 0.0});
       simpleIndexed.push_back({polyVert, static_cast<int>(idx++)});
     }
-    polygonsIndexed.push_back(simpleIndexed);
+    polygonsIndexed.push_back(std::move(simpleIndexed));
   }
+  const std::vector<ivec3> top = TriangulateIdx(polygonsIndexed);
+  triVerts.reserve(size_t(nCrossSection) * (2 * size_t(nDivisions) - isCone) +
+                   top.size() * (isCone ? 1 : 2));
   for (int i = 1; i < nDivisions + 1; ++i) {
     double alpha = i / double(nDivisions);
     double phi = alpha * twistDegrees;
@@ -92,7 +99,6 @@ std::shared_ptr<Manifold::Impl> ExtrudeImpl(const Polygons& crossSection,
     for (size_t j = 0; j < crossSection.size();
          ++j)  // Duplicate vertex for Genus
       vertPos.push_back({0.0, 0.0, height});
-  std::vector<ivec3> top = TriangulateIdx(polygonsIndexed);
   for (const ivec3& tri : top) {
     triVerts.push_back({tri[0], tri[2], tri[1]});
     if (!isCone) triVerts.push_back(tri + nCrossSection * nDivisions);
