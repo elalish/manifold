@@ -512,6 +512,25 @@ TEST(CrossSection, RoundOffset) {
   EXPECT_EQ(rounded.NumVert(), segments + 4);
 }
 
+TEST(CrossSection, RoundOffsetRotation) {
+  const CrossSection square = CrossSection::Square({1, 1});
+  for (const int segments : {4, 12, 20, 32, 64}) {
+    const CrossSection reference =
+        square.Offset(0.1, CrossSection::JoinType::Round, 2, {segments});
+    for (const double angle : {1.0, 10.0, 17.0, 30.0, 37.0, 45.0, 68.0, 90.0}) {
+      SCOPED_TRACE(testing::Message()
+                   << "segments=" << segments << " angle=" << angle);
+      const CrossSection expected = reference.Rotate(angle);
+      const CrossSection actual = square.Rotate(angle).Offset(
+          0.1, CrossSection::JoinType::Round, 2, {segments});
+      EXPECT_EQ(actual.NumVert(), segments + 4);
+      EXPECT_NEAR(actual.Area(), expected.Area(), 1e-12);
+      EXPECT_NEAR((actual - expected).Area(), 0, 1e-12);
+      EXPECT_NEAR((expected - actual).Area(), 0, 1e-12);
+    }
+  }
+}
+
 TEST(CrossSection, BevelOffset) {
   auto a = CrossSection::Square({20., 20.}, true);
   int segments = 20;

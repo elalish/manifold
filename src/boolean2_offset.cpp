@@ -73,7 +73,10 @@ void AppendRoundJoin(SimplePolygon& out, vec2 V, vec2 nPrev, vec2 nNext,
   const double fullStep = 360.0 / segments;
   const double sweep =
       degrees(std::acos(std::clamp(dot(nPrev, nNext), -1.0, 1.0)));
-  const int nSub = std::max(1, static_cast<int>(std::ceil(sweep / fullStep)));
+  // An exact number of chords can round up by one ULP after computing the
+  // angle from unit normals. Do not let that add a subdivision on rotation.
+  const int nSub = std::max(
+      1, static_cast<int>(std::ceil(std::nextafter(sweep / fullStep, 0.0))));
   const double subStep = sweep / nSub;
   for (int i = 1; i < nSub; ++i) {
     out.push_back(V + delta * RotateDegrees(nPrev, rotSign * i * subStep));
