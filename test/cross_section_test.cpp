@@ -607,6 +607,37 @@ TEST(CrossSection, OffsetMiterNextToSubEpsEdge) {
   EXPECT_EQ(out.NumVert(), 8);
 }
 
+TEST(CrossSection, OffsetCollinearShortRun) {
+  SimplePolygon ring;
+  for (int i = 0; i <= 1000; ++i) ring.push_back({double(i) / 10, 0});
+  ring.push_back({1e8, 0});
+  ring.push_back({1e8, 1});
+  ring.push_back({0, 1});
+  const CrossSection dense = CrossSection(ring).Scale({1e-12, 1});
+  ASSERT_EQ(dense.NumVert(), ring.size());
+  const CrossSection rectangle =
+      CrossSection::Square({1e8, 1}).Scale({1e-12, 1});
+  for (const double mirror : {1.0, -1.0}) {
+    for (const double rotation : {0.0, 37.0}) {
+      for (const auto join :
+           {CrossSection::JoinType::Miter, CrossSection::JoinType::Square,
+            CrossSection::JoinType::Round, CrossSection::JoinType::Bevel}) {
+        SCOPED_TRACE(testing::Message() << "mirror=" << mirror << " rotation="
+                                        << rotation << " join=" << int(join));
+        const CrossSection expected = rectangle.Scale({mirror, 1})
+                                          .Rotate(rotation)
+                                          .Offset(0.1, join, 2, {31});
+        const CrossSection actual = dense.Scale({mirror, 1})
+                                        .Rotate(rotation)
+                                        .Offset(0.1, join, 2, {31});
+        EXPECT_NEAR(actual.Area(), expected.Area(), 1e-10);
+        EXPECT_NEAR((actual - expected).Area(), 0, 1e-10);
+        EXPECT_NEAR((expected - actual).Area(), 0, 1e-10);
+      }
+    }
+  }
+}
+
 TEST(CrossSection, OffsetWithHole) {
   SimplePolygon outer = {{-10, -10}, {10, -10}, {10, 10}, {-10, 10}};
   SimplePolygon hole = {{-2, -2}, {-2, 2}, {2, 2}, {2, -2}};

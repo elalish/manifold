@@ -195,9 +195,9 @@ SimplePolygon OffsetContour(const SimplePolygon& contour, double delta,
   const double deltaSign = (delta >= 0) ? 1.0 : -1.0;
   miterLimit = ValidMiterLimit(miterLimit);
 
-  // Edge k runs from contour[k] to contour[k + 1]. Rounding error sets the
-  // direction of an edge shorter than eps, so give such an edge the bisector
-  // of the normals of its nearest edges that are not short.
+  // Edge k runs from contour[k] to contour[k + 1]. Individual edges shorter
+  // than eps have unreliable directions. Prefer a collinear long neighbor's
+  // normal for a straight run; otherwise use the long neighbors' bisector.
   Rect box;
   for (const vec2& v : contour) box.Union(v);
   const double shortEps = EpsilonFromScale(box.Scale());
@@ -211,14 +211,47 @@ SimplePolygon OffsetContour(const SimplePolygon& contour, double delta,
     if (!isShort[k]) ++longEdges;
   }
   if (longEdges > 0 && longEdges < n) {
-    for (int k = 0; k < n; ++k) {
-      if (!isShort[k]) continue;
-      int before = (k + n - 1) % n, after = (k + 1) % n;
-      while (isShort[before]) before = (before + n - 1) % n;
+    const int start =
+        std::find(isShort.begin(), isShort.end(), false) - isShort.begin();
+    int before = start, k = (start + 1) % n;
+    while (k != start) {
+      if (!isShort[k]) {
+        before = k;
+        k = (k + 1) % n;
+        continue;
+      }
+      // A short run shares two long neighbors. Find them once for the whole
+      // run instead of repeatedly scanning it in both directions.
+      int after = k;
       while (isShort[after]) after = (after + 1) % n;
       const ScaledDirection bisector =
           UnitFromScaled(normals[before] + normals[after]);
-      normals[k] = bisector.scale != 0 ? bisector.unit : normals[before];
+      vec2 normal = bisector.scale != 0 ? bisector.unit : normals[before];
+      // A long enough run can still trace a reliable straight edge. Reuse a
+      // collinear long neighbor's normal instead of rounding its corner merely
+      // because that straight edge was sampled densely before a transform.
+      const vec2 span = contour[after] - contour[k];
+      if (la::length2(span) > shortEps * shortEps) {
+        auto continues = [&](int edge) {
+          const vec2 a = contour[edge], b = contour[(edge + 1) % n];
+          if (CCW(a, b, contour[after], shortEps) != 0) return false;
+          for (int point = k; point != after; point = (point + 1) % n) {
+            const vec2 step = contour[(point + 1) % n] - contour[point];
+            if (CCW(a, b, contour[point], shortEps) != 0 ||
+                dot(step, b - a) < 0)
+              return false;
+          }
+          return true;
+        };
+        if (continues(after))
+          normal = normals[after];
+        else if (continues(before))
+          normal = normals[before];
+      }
+      do {
+        normals[k] = normal;
+        k = (k + 1) % n;
+      } while (k != after);
     }
   }
 
