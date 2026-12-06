@@ -1,8 +1,10 @@
 name: Deploy documentation
 
 on:
+  # A full release, published as one or promoted from a prerelease.
+  # Prereleases are not deployed.
   release:
-    types: [published]
+    types: [released]
   workflow_run:
     workflows: [CI]
     types: [completed]
@@ -10,10 +12,10 @@ on:
   workflow_dispatch:
     inputs:
       ref:
-        description: 'Branch or tag to build docs from (e.g. v3.4.0)'
+        description: 'Branch or tag to build docs from (e.g. v3.5.2-release)'
         required: true
       destination_dir:
-        description: 'Subdirectory to deploy to on gh-pages (e.g. v3.4.0)'
+        description: 'Subdirectory to deploy to on gh-pages (e.g. v3), or / for the site root'
         required: true
 
 jobs:
@@ -31,6 +33,20 @@ jobs:
        github.event.workflow_run.event == 'push')
 
     steps:
+    # A path that the deploy action could turn into the branch root, such as
+    # `.` or ` .` (it trims spaces), would go to the step that erases its
+    # target and take the whole site with it. So only `/` or a plain relative
+    # path is allowed.
+    - name: Check destination
+      if: github.event_name == 'workflow_dispatch'
+      env:
+        DEST: ${{ inputs.destination_dir }}
+      run: |
+        if [ "$DEST" != / ] && { ! [[ "$DEST" =~ ^[A-Za-z0-9][A-Za-z0-9._/-]*$ ]] || [[ "$DEST" == *..* ]]; }; then
+          echo "::error::use / for the site root, or a folder like v3, not '$DEST'"
+          exit 1
+        fi
+
     - uses: actions/checkout@v7
       with:
         ref: ${{ (github.event_name == 'workflow_dispatch' && inputs.ref) || (github.event_name == 'workflow_run' && github.event.workflow_run.head_sha) || github.ref }}
@@ -42,6 +58,33 @@ jobs:
     - name: Resolve deployed commit
       id: deployed
       run: echo "sha=$(git rev-parse HEAD)" >> $GITHUB_OUTPUT
+
+    # A release deploys to its major version's directory, e.g. v4.1.2 to v4/,
+    # and also to the root if its major version is the newest. Only the
+    # newest full vX.Y.Z release of its major deploys, so a release candidate
+    # published as a full release, or an older release run again, stops here.
+    - name: Pick release directories
+      id: release
+      if: github.event_name == 'release'
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        set -o pipefail
+        major="${GITHUB_REF_NAME%%.*}"
+        releases=$(gh release list -R "$GITHUB_REPOSITORY" --limit 1000 \
+            --exclude-drafts --exclude-pre-releases --json tagName \
+            --jq '.[].tagName' |
+          grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V) ||
+          { echo "::error::no full vX.Y.Z releases listed"; exit 1; }
+        newest_of_major=$(grep "^$major\." <<< "$releases" | tail -1 || true)
+        if [ "$GITHUB_REF_NAME" != "$newest_of_major" ]; then
+          echo "::error::$GITHUB_REF_NAME is not the newest full vX.Y.Z release of $major ($newest_of_major)"
+          exit 1
+        fi
+        echo "dir=$major" >> $GITHUB_OUTPUT
+        if [ "$(tail -1 <<< "$releases" | cut -d. -f1)" = "$major" ]; then
+          echo "root=true" >> $GITHUB_OUTPUT
+        fi
 
     - name: Doxygen Action
       uses: mattnotmitt/doxygen-action@edge
@@ -79,27 +122,30 @@ jobs:
         publish_dir: ./public
         destination_dir: alpha
 
-    - name: Deploy to vX.Y.Z/
-      if: github.event_name != 'workflow_run'
+    - name: Deploy to vX/
+      if: github.event_name != 'workflow_run' && inputs.destination_dir != '/'
       uses: peaceiris/actions-gh-pages@v4
       with:
         github_token: ${{ secrets.GITHUB_TOKEN }}
         publish_branch: gh-pages
         publish_dir: ./public
-        destination_dir: ${{ (github.event_name == 'release' && github.ref_name) || inputs.destination_dir }}
+        destination_dir: ${{ steps.release.outputs.dir || inputs.destination_dir }}
 
-    # A release also publishes to the site root, so manifoldcad.org always
-    # serves the current release without a redirect.(it is the latest release)
+    # A release of the newest major version also publishes to the site root,
+    # so manifoldcad.org always serves the current release without a redirect.
+    # A manual deploy publishes here when destination_dir is /.
     #
     # keep_files is load-bearing here and must not be removed. With no
     # destination_dir the action's cleanup runs at the branch root, so
-    # without this it would delete alpha/ and every vX.Y.Z/ directory.
+    # without this it would delete alpha/ and every vX/ directory.
+    # Only this repository writes the domain's CNAME. A fork's gh-pages that
+    # already has one keeps it.
     - name: Deploy to gh-pages root
-      if: github.event_name == 'release'
+      if: steps.release.outputs.root == 'true' || inputs.destination_dir == '/'
       uses: peaceiris/actions-gh-pages@v4
       with:
         github_token: ${{ secrets.GITHUB_TOKEN }}
         publish_branch: gh-pages
         publish_dir: ./public
         keep_files: true
-        cname: manifoldcad.org
+        cname: ${{ github.repository == 'elalish/manifold' && 'manifoldcad.org' || '' }}

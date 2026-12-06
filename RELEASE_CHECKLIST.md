@@ -1,5 +1,5 @@
 1. Go through Github issues to verify bugs have been fixed and closed.
-1. Verify [ManifoldCAD.org/alpha](https://manifoldcad.org/alpha/), which is the latest master build (the site root is the last release) - check a few examples, run them, download a GLB and a 3MF.
+1. Verify [ManifoldCAD.org/alpha](https://manifoldcad.org/alpha/), which is the latest master build (the site root is the newest major version's latest release) - check a few examples, run them, download a GLB and a 3MF.
 1. Verify our three.js [example](https://manifoldcad.org/alpha/three) is functional.
 1. Verify our model-viewer [example](https://manifoldcad.org/alpha/model-viewer) is functional - select Union and Intersection.
 1. Verify [make-manifold](https://manifoldcad.org/alpha/make-manifold) is functional. Try dropping [DragonAttenuation.glb](https://github.com/KhronosGroup/glTF-Sample-Assets/blob/main/Models/DragonAttenuation/glTF-Binary/DragonAttenuation.glb) in and verify you can select "View Manifold GLB" and that the dragon is still present while the backdrop is removed. Download the GLB.
@@ -18,9 +18,10 @@
 
 Patch releases come from a release branch named `vX.Y-release`, e.g.
 `v4.0-release` for 4.0.x. Cut it from the X.Y.0 tag when the first patch is
-needed, and delete the previous line's branch once a new X.Y.0 ships, so only
-the latest line has one. CI runs on branches named `v*-release`. Release
-branches stay at their last release between patches, with no -alpha suffix.
+needed, and delete the previous line's branch of the same major version once
+a new X.Y.0 ships, so only the latest line of each major has one. CI runs on
+branches named `v*-release`. Release branches stay at their last release
+between patches, with no -alpha suffix.
 
 Fixes reach the release branch as PRs against it. They can go in one by one,
 or several at once as one commit per fix, as long as each references the
@@ -28,19 +29,23 @@ master PRs it comes from.
 
 A published release runs the workflows from the tagged commit, not from
 master. If master's release workflows have changed since the branch was cut
-(for example `build_wheels.yml` picking up a new Python version), copy them
-to the branch before releasing.
+(for example `build_wheels.yml` picking up a new Python version, or
+`deploy.yml` deploying per major version), copy them to the branch before
+releasing. `v3.5.2-release` needs this for 3.5.x. Without that, deploy by
+hand afterwards, as in [Deploying manually](#deploying-manually).
 
 Then follow the checklist above, with these differences:
 
 - Run Prepare release with "Use workflow from" set to the release branch. The
   PR it opens then targets that branch.
 - Tag the merge commit on the release branch.
-- The release deploys the site to `vX.Y.Z/` and to the root, and npm tags it
-  `latest`, the same as an X.Y.0. That is only right while this line is the
-  newest. The workflows don't support patching an older line yet: npm 11
-  refuses to publish a lower version as `latest`, and the deploy would
-  replace the root with the older site.
+- The release deploys the site to `vX/`, and to the root only if no newer
+  major version has been released. For a release that is not the newest of
+  its major version, such as 4.0.5 after 4.1.0, the deploy job fails on
+  purpose and leaves the site as it was. npm tags it `latest`, the same as an
+  X.Y.0. That is only right while this line is the newest. The workflows
+  don't support patching an older line on npm yet: npm 11 refuses to publish
+  a lower version as `latest`.
 
 ## Adding wheels to a published release
 
@@ -59,14 +64,21 @@ builds side by side:
 
 | Path | Updated | Contents |
 | --- | --- | --- |
-| `/` (root) | each published release | the current release, served at manifoldcad.org |
+| `/` (root) | each release that is the newest of the newest major version | the current release, served at manifoldcad.org |
 | `alpha/` | every master commit that passes CI | unreleased build, for testing |
-| `vX.Y.Z/` | once, when that release is published | a frozen snapshot of that version |
+| `vX/` | each release that is the newest of major version X | the latest release of that major version |
 
-Each is a complete copy of the site: the ManifoldCAD editor, the examples,
-the benchmark dashboard, and both the C++ and TypeScript docs. A release
-publishes twice, once to its own `vX.Y.Z/` directory and once to the root,
-so manifoldcad.org always serves the current release directly.
+Each is a complete copy of the site: the ManifoldCAD editor, the examples, the
+benchmark dashboard where the source has one, and both the C++ and TypeScript
+docs. A release that is the newest of the newest major version publishes
+twice, once to its major version's `vX/` directory and once to the root, so
+manifoldcad.org always serves the current release directly. While X is the
+newest major version, `vX/` holds the same build as the root, and it keeps
+that major available once a newer one takes the root. A release of an older
+major version only updates its `vX/` directory. A GitHub release marked as a
+prerelease is not deployed, since it would replace `vX/` and the root. A
+vX.Y.Z release deploys once it is changed to a full release. A release
+candidate tag never deploys. Master builds still go to `alpha/`.
 
 Subdirectory deploys erase their target before writing, so each holds exactly
 one build. The root deploy cannot, because clearing it would take the
@@ -78,25 +90,33 @@ The Deploy documentation workflow can be run by hand from the Actions tab for
 a quick fix or a docs-only update, without cutting a release. It takes two
 inputs:
 
-- **ref** - the branch or tag to build from, e.g. `v3.4.0`
-- **destination_dir** - the directory on `gh-pages` to publish into, e.g. `v3.4.0`
+- **ref** - the branch or tag to build from, e.g. `v3.5.2-release`. Its
+  commit needs a passing CI run that uploaded the site build, which happens
+  on pushes to master and to `v*-release` branches
+- **destination_dir** - the directory on `gh-pages` to publish into, e.g. `v3`,
+  or `/` for the site root
 
 The target directory is erased and rebuilt, so the result is exactly what the
-chosen ref produces. Nothing outside that directory is affected.
+chosen ref produces. Nothing outside that directory is affected. The root is
+the exception: it is overwritten in place, like a release's root deploy, and
+should only get a build of the newest major version.
 
 Keep `ref` and `destination_dir` describing the same version. Publishing
-master into `v3.4.0/` would leave that directory claiming to be a release it
+master into `v3/` would leave that directory claiming to be a release it
 is not.
 
 Typical uses:
 
-- **Fix a published version.** Branch from its tag, commit the fix, then
-  deploy that branch into the version's own directory. Useful for correcting
-  documentation without a patch release.
-- **Backfill an old release.** Deploy its tag into a matching directory so the
-  version has a browsable copy of the site.
-- **Preview a branch.** Deploy it somewhere disposable rather than over a
-  directory that matters.
+- **Fix a published version.** Commit the fix to its `vX.Y-release`
+  branch, wait for CI there, then deploy that branch into its major
+  version's directory, and also to `/` if it is the newest major version.
+  Useful for correcting documentation without a patch release.
+- **Backfill a major version.** Deploy its latest release into its `vX/`
+  directory, from a ref that serves from a subdirectory (see below), e.g.
+  `v3.5.2-release` into `v3`.
+- **Preview a build.** Deploy master or a `v*-release` branch somewhere
+  disposable rather than over a directory that matters. Other branches have
+  no CI-built site to deploy.
 
 Builds from before the versioned layout existed assume they are served from
 the site root and will load the wrong assets from a subdirectory. Deploying
