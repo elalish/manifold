@@ -496,6 +496,7 @@ struct MinDistanceRecorder {
 #endif
 
   void record(int triOther, int tri, double& minDistance) {
+    if (minDistance == 0.0) return;
     std::array<vec3, 3> p;
     std::array<vec3, 3> q;
 
@@ -519,14 +520,28 @@ double Manifold::Impl::MinGap(const Manifold::Impl& other,
 
   other.GetFaceBoxMorton(faceBoxOther, faceMortonOther);
 
-  transform(faceBoxOther.begin(), faceBoxOther.end(), faceBoxOther.begin(),
-            [searchLength](const Box& box) {
-              return Box(box.min - vec3(searchLength),
-                         box.max + vec3(searchLength));
-            });
-
   MinDistanceRecorder recorder{*this, other};
-  collider_.Collisions<false>(recorder, faceBoxOther.cview(), false);
+  // Queries run sequentially, so each can use the closest pair found so far
+  // to avoid traversing faces that cannot improve the result.
+  const double& closestSquared = recorder.local();
+  const auto query = [&](int tri) {
+    if (closestSquared == 0.0) return Box();
+    const Box& box = faceBoxOther[tri];
+    const double inf = std::numeric_limits<double>::infinity();
+    const double distance = std::nextafter(std::sqrt(closestSquared), inf);
+    if (!(distance < searchLength)) {
+      return Box(box.min - vec3(searchLength), box.max + vec3(searchLength));
+    }
+    Box bounds(box.min - vec3(distance), box.max + vec3(distance));
+    // Round the reduced bounds outward as well as the distance, preserving
+    // candidates at a boundary after coordinate subtraction or addition.
+    for (const int axis : {0, 1, 2}) {
+      bounds.min[axis] = std::nextafter(bounds.min[axis], -inf);
+      bounds.max[axis] = std::nextafter(bounds.max[axis], inf);
+    }
+    return bounds;
+  };
+  collider_.Collisions<false>(recorder, query, other.NumTri(), false);
   double minDistanceSquared =
       std::min(recorder.get(), searchLength * searchLength);
   return sqrt(minDistanceSquared);

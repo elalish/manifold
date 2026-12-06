@@ -321,6 +321,35 @@ TEST(Measurement, MinGapRetessellatedOperands) {
   }
 }
 
+TEST(Measurement, MinGapAcrossSeparatedComponents) {
+  const Manifold cube = Manifold::Cube(vec3(1), true).Refine(2);
+  std::vector<Manifold> first, second;
+  const std::array<double, 4> gaps = {2, 1.25, 0.5, 0.125};
+  for (int i = 0; i < 4; ++i) {
+    first.push_back(cube.Translate({4.0 * i, 0, 0}));
+    second.push_back(cube.Translate({4.0 * i, 1 + gaps[i], 0}));
+  }
+  const Manifold a = Manifold::BatchBoolean(first, OpType::Add);
+  const Manifold b = Manifold::BatchBoolean(second, OpType::Add);
+  for (double angle : {0.0, 37.0, 145.0}) {
+    for (double scale : {1e-6, 1.0, 1e6}) {
+      const Manifold rotatedA =
+          a.Rotate(angle, angle / 2, -angle / 3).Scale(vec3(scale));
+      const Manifold rotatedB =
+          b.Rotate(angle, angle / 2, -angle / 3).Scale(vec3(scale));
+      for (double limit : {0.0625, 0.125, 0.5, 100.0}) {
+        SCOPED_TRACE(testing::Message() << "angle=" << angle << " scale="
+                                        << scale << " limit=" << limit);
+        const double expected = std::min(limit, 0.125);
+        EXPECT_NEAR(rotatedA.MinGap(rotatedB, limit * scale) / scale, expected,
+                    1e-10);
+        EXPECT_NEAR(rotatedB.MinGap(rotatedA, limit * scale) / scale, expected,
+                    1e-10);
+      }
+    }
+  }
+}
+
 TEST(Measurement, MinGapSphereSphere) {
   auto a = Manifold::Sphere(1);
   auto b = Manifold::Sphere(1).Translate({2, 2, 0});
