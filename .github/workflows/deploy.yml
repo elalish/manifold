@@ -1,8 +1,10 @@
 name: Deploy documentation
 
 on:
+  # A full release, published as one or promoted from a prerelease.
+  # Prereleases are not deployed.
   release:
-    types: [published]
+    types: [released]
   workflow_run:
     workflows: [CI]
     types: [completed]
@@ -24,14 +26,25 @@ jobs:
       contents: write  # push to gh-pages
     # The branches filter above matches the head branch name of any CI run,
     # including a pull request from a fork's master branch. Deploy only after
-    # CI succeeds on a push. Prereleases are not deployed.
+    # CI succeeds on a push.
     if: >-
-      (github.event_name != 'workflow_run' &&
-       !github.event.release.prerelease) ||
+      github.event_name != 'workflow_run' ||
       (github.event.workflow_run.conclusion == 'success' &&
        github.event.workflow_run.event == 'push')
 
     steps:
+    # Any other path to the branch root, such as `.`, would go to the step
+    # that erases its target, and take the whole site with it.
+    - name: Check destination
+      if: github.event_name == 'workflow_dispatch'
+      env:
+        DEST: ${{ inputs.destination_dir }}
+      run: |
+        if [ "$DEST" != / ] && { [[ "$DEST" =~ ^[./]*$ ]] || [[ "$DEST" == *..* ]]; }; then
+          echo "::error::use / for the site root, not '$DEST'"
+          exit 1
+        fi
+
     - uses: actions/checkout@v7
       with:
         ref: ${{ (github.event_name == 'workflow_dispatch' && inputs.ref) || (github.event_name == 'workflow_run' && github.event.workflow_run.head_sha) || github.ref }}
@@ -45,15 +58,25 @@ jobs:
       run: echo "sha=$(git rev-parse HEAD)" >> $GITHUB_OUTPUT
 
     # A release deploys to its major version's directory, e.g. v4.1.2 to v4/,
-    # and to the root only if no release tag has a higher major version.
+    # and to the root only if no full release has a higher major version.
+    # Only vX.Y.Z tags deploy, so a release candidate published as a full
+    # release stops here.
     - name: Pick release directories
       id: release
       if: github.event_name == 'release'
+      env:
+        GH_TOKEN: ${{ github.token }}
       run: |
+        if ! [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+          echo "::error::$GITHUB_REF_NAME is not a vX.Y.Z release tag"
+          exit 1
+        fi
         major="${GITHUB_REF_NAME%%.*}"
-        newest=$(git ls-remote --tags --refs origin 'v*' |
-          grep -oE 'refs/tags/v[0-9]+\.[0-9]+\.[0-9]+$' |
-          sed -E 's|refs/tags/v([0-9]+)\..*|\1|' | sort -n | tail -1)
+        newest=$(gh release list -R "$GITHUB_REPOSITORY" --limit 1000 \
+            --exclude-drafts --exclude-pre-releases --json tagName \
+            --jq '.[].tagName' |
+          grep -oE '^v[0-9]+\.[0-9]+\.[0-9]+$' |
+          sed -E 's|^v([0-9]+)\..*|\1|' | sort -n | tail -1)
         echo "dir=$major" >> $GITHUB_OUTPUT
         if [ "${major#v}" -ge "$newest" ]; then
           echo "root=true" >> $GITHUB_OUTPUT
@@ -111,7 +134,8 @@ jobs:
     # keep_files is load-bearing here and must not be removed. With no
     # destination_dir the action's cleanup runs at the branch root, so
     # without this it would delete alpha/ and every vX/ directory.
-    # Only this repository claims the domain, so a fork's site stays its own.
+    # Only this repository writes the domain's CNAME. A fork's gh-pages that
+    # already has one keeps it.
     - name: Deploy to gh-pages root
       if: steps.release.outputs.root == 'true' || inputs.destination_dir == '/'
       uses: peaceiris/actions-gh-pages@v4

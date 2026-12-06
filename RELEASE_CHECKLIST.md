@@ -28,8 +28,10 @@ master PRs it comes from.
 
 A published release runs the workflows from the tagged commit, not from
 master. If master's release workflows have changed since the branch was cut
-(for example `build_wheels.yml` picking up a new Python version), copy them
-to the branch before releasing.
+(for example `build_wheels.yml` picking up a new Python version, or
+`deploy.yml` deploying per major version), copy them to the branch before
+releasing. Without that, deploy by hand afterwards, as in
+[Deploying manually](#deploying-manually).
 
 Then follow the checklist above, with these differences:
 
@@ -71,8 +73,8 @@ X is the newest major version, `vX/` holds the same build as the root, and
 it keeps that major available once a newer one takes the root. A
 release of an older major version only updates its `vX/` directory. A
 GitHub release marked as a prerelease, such as a release candidate, is not
-deployed, since it would replace `vX/` and the root. Master builds still go
-to `alpha/`.
+deployed, since it would replace `vX/` and the root. It deploys once it is
+changed to a full release. Master builds still go to `alpha/`.
 
 Subdirectory deploys erase their target before writing, so each holds exactly
 one build. The root deploy cannot, because clearing it would take the
