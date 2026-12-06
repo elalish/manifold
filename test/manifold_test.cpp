@@ -2528,6 +2528,73 @@ TEST(Manifold, SliceEmptyObject) {
   CrossSection bottom = empty.Slice();
 }
 
+TEST(Manifold, SliceDetailedHoles) {
+  CrossSection profile = CrossSection::Circle(10, {128});
+  for (double x : {-4.0, 0.0, 4.0}) {
+    profile -= CrossSection::Circle(1, {32}).Translate({x, 0});
+  }
+  const Manifold solid = Manifold::Extrude(profile.ToPolygons(), 10);
+  const MeshGL64 mesh = solid.GetMeshGL64();
+  for (double height : {0.0, 2.5, 5.0, 10.0 - 1e-6}) {
+    SCOPED_TRACE(height);
+    const Polygons polygons = solid.Slice(height);
+    ASSERT_EQ(polygons.size(), 4);
+    EXPECT_EQ(std::count_if(polygons.begin(), polygons.end(),
+                            [](const SimplePolygon& ring) {
+                              return RawSignedArea(ring) > 0;
+                            }),
+              1);
+    const CrossSection slice(polygons);
+    EXPECT_NEAR(slice.Area(), profile.Area(), 1e-9);
+    EXPECT_NEAR((slice - profile).Area() + (profile - slice).Area(), 0, 1e-9);
+  }
+  EXPECT_TRUE(solid.Slice(10).empty());
+  EXPECT_TRUE(solid.Slice(-1).empty());
+  EXPECT_TRUE(SameMeshPayload(mesh, solid.GetMeshGL64()));
+}
+
+TEST(Manifold, SliceTiltedRefinedCube) {
+  const Manifold solid =
+      Manifold::Cube({6, 4, 8}, true).Refine(8).Rotate(0, 30, 0);
+  const MeshGL64 mesh = solid.GetMeshGL64();
+  for (double height : {-1.0, 0.0, 1.0}) {
+    SCOPED_TRACE(height);
+    const CrossSection expected =
+        CrossSection::Square({6 / cosd(30), 4}, true)
+            .Translate({height * sind(30) / cosd(30), 0});
+    const CrossSection slice(solid.Slice(height));
+    EXPECT_EQ(slice.NumContour(), 1);
+    EXPECT_NEAR(slice.Area(), expected.Area(), 1e-9);
+    EXPECT_NEAR((slice - expected).Area() + (expected - slice).Area(), 0, 1e-9);
+  }
+  EXPECT_TRUE(SameMeshPayload(mesh, solid.GetMeshGL64()));
+}
+
+TEST(Manifold, SliceSeparatedComponents) {
+  const Manifold left = Manifold::Cube({2, 2, 2}).Translate({-10000, 0, 0});
+  const Manifold right = Manifold::Cube({2, 2, 2}).Translate({10000, 0, 0});
+  // Most triangles belong to the sphere, which does not meet the slicing plane.
+  const Manifold sphere = Manifold::Sphere(10, {256}).Translate({0, 0, 100});
+  const CrossSection square = CrossSection::Square({2, 2});
+  for (bool both : {false, true}) {
+    SCOPED_TRACE(both);
+    const Manifold solid = both ? left + sphere + right : sphere + right;
+    const MeshGL64 mesh = solid.GetMeshGL64();
+    CrossSection expected = square.Translate({10000, 0});
+    if (both) expected += square.Translate({-10000, 0});
+    for (double height : {0.0, 0.5, 1.5}) {
+      SCOPED_TRACE(height);
+      const CrossSection slice(solid.Slice(height));
+      EXPECT_EQ(slice.NumContour(), both ? 2 : 1);
+      EXPECT_NEAR(slice.Area(), expected.Area(), 1e-9);
+      EXPECT_NEAR((slice - expected).Area() + (expected - slice).Area(), 0,
+                  1e-9);
+    }
+    EXPECT_TRUE(solid.Slice(2).empty());
+    EXPECT_TRUE(SameMeshPayload(mesh, solid.GetMeshGL64()));
+  }
+}
+
 TEST(Manifold, Simplify) {
   Polygons polyCircle =
       CrossSection::Circle(1, {20}).Translate({10, 0}).ToPolygons();
