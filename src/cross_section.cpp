@@ -16,9 +16,11 @@
 
 #include <algorithm>
 #include <cmath>
+#include <numeric>
 #include <queue>
 
 #include "boolean2.h"
+#include "collider.h"
 #include "manifold/optional_assert.h"
 #include "parallel.h"
 #include "svd.h"
@@ -47,17 +49,21 @@ bool AllFinite(const mat2x3& m) {
 }
 
 // Signed crossings of the ray from p towards +x.
+int PointWinding(vec2 p, const SimplePolygon& path) {
+  int winding = 0;
+  if (path.empty()) return winding;
+  vec2 a = path.back();
+  for (const vec2& b : path) {
+    if (a.y <= p.y && b.y > p.y && la::cross(b - a, p - a) > 0) ++winding;
+    if (b.y <= p.y && a.y > p.y && la::cross(b - a, p - a) < 0) --winding;
+    a = b;
+  }
+  return winding;
+}
+
 int PointWinding(vec2 p, const Polygons& paths) {
   int winding = 0;
-  for (const auto& path : paths) {
-    if (path.empty()) continue;
-    vec2 a = path.back();
-    for (const vec2& b : path) {
-      if (a.y <= p.y && b.y > p.y && la::cross(b - a, p - a) > 0) ++winding;
-      if (b.y <= p.y && a.y > p.y && la::cross(b - a, p - a) < 0) --winding;
-      a = b;
-    }
-  }
+  for (const auto& path : paths) winding += PointWinding(p, path);
   return winding;
 }
 
@@ -825,6 +831,58 @@ std::vector<int> CrossSection::WindingNumber(
   const auto paths = GetPaths();
   const Rect bounds = Bounds();
   std::vector<int> winding(points.size());
+  const size_t numPaths = paths->paths_.size();
+  if (numPaths >= 64 && points.size() >= 256 &&
+      numPaths <= std::numeric_limits<int>::max() &&
+      points.size() <= std::numeric_limits<int>::max()) {
+    Vec<Box> boxes(numPaths);
+    Box treeBounds;
+    vec2 overlapMin(-std::numeric_limits<double>::infinity());
+    vec2 overlapMax(std::numeric_limits<double>::infinity());
+    bool finite = true;
+    for (size_t i = 0; i < numPaths; ++i) {
+      boxes[i] = Box();
+      for (const vec2& v : paths->paths_[i]) boxes[i].Union(vec3(v, 0));
+      finite &= boxes[i].IsFinite();
+      treeBounds = treeBounds.Union(boxes[i]);
+      overlapMin = la::max(overlapMin, vec2(boxes[i].min));
+      overlapMax = la::min(overlapMax, vec2(boxes[i].max));
+    }
+    // A contour contributes zero outside its bounds. Index that necessary
+    // condition for large query batches, then keep the original crossing
+    // predicate for every candidate, including holes and concave contours.
+    // Fully overlapping boxes provide no useful spatial separation.
+    if (finite && la::all(la::isfinite(treeBounds.Size())) &&
+        treeBounds.Size().x > 0 && treeBounds.Size().y > 0 &&
+        (overlapMin.x > overlapMax.x || overlapMin.y > overlapMax.y)) {
+      treeBounds.max.z = 1;
+      std::vector<int> order(numPaths);
+      std::iota(order.begin(), order.end(), 0);
+      Vec<uint32_t> codes(numPaths);
+      for (size_t i = 0; i < numPaths; ++i)
+        codes[i] = Collider::MortonCode(boxes[i].min * 0.5 + boxes[i].max * 0.5,
+                                        treeBounds);
+      std::stable_sort(order.begin(), order.end(),
+                       [&](int a, int b) { return codes[a] < codes[b]; });
+      Vec<Box> leaves(numPaths);
+      Vec<uint32_t> sortedCodes(numPaths);
+      for (size_t i = 0; i < numPaths; ++i) {
+        leaves[i] = boxes[order[i]];
+        sortedCodes[i] = codes[order[i]];
+      }
+      const Collider tree(leaves, sortedCodes);
+      auto record = [&](int query, int leaf) {
+        winding[query] +=
+            PointWinding(points[query], paths->paths_[order[leaf]]);
+      };
+      auto recorder = MakeSimpleRecorder(record);
+      tree.Collisions(
+          recorder, [&](int i) { return vec3(points[i], 0); }, points.size(),
+          points.size() >= 1e4);
+      for (int& value : winding) value = la::clamp(value, 0, 1);
+      return winding;
+    }
+  }
   for_each_n(autoPolicy(points.size(), 1e4), countAt(0_uz), points.size(),
              [&](const size_t i) {
                if (!bounds.Contains(points[i])) return;

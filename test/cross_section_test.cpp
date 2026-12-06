@@ -3822,6 +3822,47 @@ TEST(CrossSection, WindingNumberFillRules) {
             (std::vector<int>{1, 0, 1}));
 }
 
+TEST(CrossSection, WindingNumberManyContours) {
+  Polygons polygons;
+  std::vector<vec2> points;
+  std::vector<int> expected;
+  for (int x = 0; x < 8; ++x) {
+    for (int y = 0; y < 8; ++y) {
+      const vec2 offset(3 * x, 3 * y);
+      for (SimplePolygon ring :
+           {SimplePolygon{{0, 0}, {2, 0}, {2, 2}, {0, 2}},
+            SimplePolygon{{0.5, 0.5}, {0.5, 1.5}, {1.5, 1.5}, {1.5, 0.5}},
+            SimplePolygon{{0.8, 0.8}, {1.2, 0.8}, {1.2, 1.2}, {0.8, 1.2}}}) {
+        for (vec2& v : ring) v += offset;
+        polygons.push_back(std::move(ring));
+      }
+      for (const vec2 p :
+           {vec2(0.25, 0.25), vec2(0.6, 0.6), vec2(1, 1), vec2(2.5, 1)})
+        points.push_back(p + offset);
+      expected.insert(expected.end(), {1, 0, 1, 0});
+    }
+  }
+  // The upper-right point is inside this contour's box but outside its fill.
+  polygons.push_back({{30, 0}, {32, 0}, {30, 2}});
+  points.insert(points.end(), {{30.25, 0.25}, {31.5, 1.5}, {-1, -1}});
+  expected.insert(expected.end(), {1, 0, 0});
+  const CrossSection section(polygons);
+  ASSERT_EQ(section.NumContour(), 193);
+  for (const double mirror : {1.0, -1.0}) {
+    for (const double angle : {0.0, 37.0}) {
+      const mat2x3 transform({mirror * cosd(angle), mirror * sind(angle)},
+                             {-sind(angle), cosd(angle)}, {10, -20});
+      std::vector<vec2> transformed;
+      for (const vec2 p : points) transformed.push_back(transform * vec3(p, 1));
+      EXPECT_EQ(section.Transform(transform).WindingNumber(transformed),
+                expected);
+    }
+  }
+  points.insert(points.end(), {{NAN, 1}, {INFINITY, 1}, {1, -INFINITY}});
+  expected.insert(expected.end(), {0, 0, 0});
+  EXPECT_EQ(section.WindingNumber(points), expected);
+}
+
 TEST(CrossSection, WindingNumberRounding) {
   // One ulp left of v, where the crossings add to 2.
   const vec2 v{0x1.425ed097b425fp-1, 0x1.471c71c71c71dp+1};
