@@ -51,7 +51,8 @@ jobs:
         mkdir public
         mv ./samples ./public
         mv ./docs ./public
-        mv ./dashboard ./public
+        # Release branches cut before the benchmark dashboard have no dashboard/.
+        if [ -d dashboard ]; then mv ./dashboard ./public; fi
 
     # No continue-on-error: a missing artifact means the editor, examples and
     # TypeScript docs would be absent, and publishing that silently is worse
