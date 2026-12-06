@@ -14,6 +14,7 @@
 
 #pragma once
 #include <algorithm>
+#include <limits>
 #include <map>
 
 #include "collider.h"
@@ -353,6 +354,13 @@ Manifold::Impl::Impl(const MeshGLP<Precision, I>& meshGL,
 
   if (!meshGL.faceID.empty() && meshGL.faceID.size() != meshGL.NumTri()) {
     MakeEmpty(Error::FaceIDWrongLength);
+    return;
+  }
+
+  if (!manifold::all_of(meshGL.faceID.begin(), meshGL.faceID.end(), [](I id) {
+        return id <= std::numeric_limits<int>::max();
+      })) {
+    MakeEmpty(Error::InvalidConstruction);
     return;
   }
 

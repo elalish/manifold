@@ -3267,6 +3267,60 @@ TEST(Manifold, FaceIDRoundTrip) {
   EXPECT_EQ(NumUnique(outGL.faceID), 2);
 }
 
+TEST(Manifold, FaceIDRange) {
+  const auto check = [](auto mesh, const auto& invalidLabels) {
+    using I = typename decltype(mesh.faceID)::value_type;
+    for (const bool tracked : {false, true}) {
+      mesh.runOriginalID = {tracked ? Manifold::ReserveIDs(1) : 0};
+      for (const I label : {I(0), I(7), I(0x7fffffff)}) {
+        SCOPED_TRACE(label);
+        mesh.faceID.assign(mesh.NumTri(), label);
+        const Manifold solid(mesh);
+        ASSERT_EQ(solid.Status(), Manifold::Error::NoError);
+        for (const Manifold& result :
+             {solid, solid.Refine(2), solid.TriID2FaceID()}) {
+          const MeshGL64 out = result.GetMeshGL64();
+          ASSERT_EQ(out.faceID.size(), out.NumTri());
+          for (const uint64_t id : out.faceID) EXPECT_EQ(id, label);
+        }
+        const auto hits = solid.RayCast({-1, 0.3, 0.7}, {2, 0.3, 0.7});
+        ASSERT_EQ(hits.size(), 2);
+        for (const RayHit& hit : hits) EXPECT_EQ(hit.faceID, label);
+        EXPECT_TRUE(solid.AsOriginal().GetMeshGL64().faceID.empty());
+      }
+      for (const I label : invalidLabels) {
+        SCOPED_TRACE(label);
+        mesh.faceID.assign(mesh.NumTri(), 7);
+        mesh.faceID.back() = label;
+        const Manifold solid(mesh);
+        EXPECT_EQ(solid.Status(), Manifold::Error::InvalidConstruction);
+        EXPECT_TRUE(solid.IsEmpty());
+      }
+    }
+  };
+  check(Manifold::Cube().GetMeshGL(),
+        std::vector<uint32_t>{0x80000000, 0xffffffff});
+  check(Manifold::Cube().GetMeshGL64(),
+        std::vector<uint64_t>{0x80000000, 0xffffffff, 0x100000007,
+                              0xffffffffffffffff});
+}
+
+TEST(Manifold, FaceIDUntrackedUnion) {
+  MeshGL mesh = Manifold::Cube().GetMeshGL();
+  mesh.runOriginalID = {0};
+  for (const uint32_t label : {7u, 0x7fffffffu}) {
+    mesh.faceID.assign(mesh.NumTri(), label);
+    const Manifold a(mesh), b(mesh);
+    const Manifold result = (a + b.Translate({0.5, 0, 0})).Simplify();
+    ASSERT_EQ(result.Status(), Manifold::Error::NoError);
+    EXPECT_EQ(result.NumTri(), 12);
+    EXPECT_DOUBLE_EQ(result.Volume(), 1.5);
+    const MeshGL out = result.GetMeshGL();
+    ASSERT_EQ(out.faceID.size(), out.NumTri());
+    for (const uint32_t id : out.faceID) EXPECT_EQ(id, label);
+  }
+}
+
 TEST(Manifold, MirrorUnion) {
   auto a = Manifold::Cube({5., 5., 5.}, true);
   auto b = a.Translate({2.5, 2.5, 2.5});

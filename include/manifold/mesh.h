@@ -152,7 +152,9 @@ struct MeshGLP {
   /// Optional: Length NumTri, contains the source face ID this triangle comes
   /// from. Simplification will maintain all edges between triangles with
   /// different faceIDs. Input faceIDs will be maintained to the outputs. If
-  /// no input has faceIDs, this vector will be empty.
+  /// no input has faceIDs, this vector will be empty. Input faceIDs must be in
+  /// the range [0, INT_MAX] for both MeshGL and MeshGL64; larger values fail
+  /// construction with Manifold::Error::InvalidConstruction.
   std::vector<I> faceID;
   /// Optional: The X-Y-Z-W weighted tangent vectors for smooth Refine(). If
   /// non-empty, must be exactly four times as long as Mesh.triVerts. Indexed
