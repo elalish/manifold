@@ -348,9 +348,8 @@ Manifold Manifold::Revolve(const Polygons& crossSection,
         const double t = ratio / (1.0 + ratio);
         // Opposite-sign heights can overflow their difference; same-sign
         // heights can overflow a sum of independently rounded products.
-        const double y = (a.y < 0) != (b.y < 0)
-                             ? la::lerp(a.y, b.y, t)
-                             : a.y + t * (b.y - a.y);
+        const double y = (a.y < 0) != (b.y < 0) ? la::lerp(a.y, b.y, t)
+                                                : a.y + t * (b.y - a.y);
         polygons.back().push_back({0, y});
       }
       i = next;

@@ -2110,8 +2110,7 @@ TEST(Manifold, RevolveClipDistantVertices) {
        {{{0, -11}, {1, -11}, {1, -10}, {0, -10}}}},
       // Subtracting the intersection from the distant vertex loses the
       // near-axis height and gives only a third of the correct volume.
-      {{{{-1e16, 1e16}, {1, 0}, {1, 1}}},
-       {{{0, 1}, {1, 0}, {1, 1}, {0, 2}}}}};
+      {{{{-1e16, 1e16}, {1, 0}, {1, 1}}}, {{{0, 1}, {1, 0}, {1, 1}, {0, 2}}}}};
   for (const auto& [input, clipped] : cases) {
     for (const double degrees : {360.0, 180.0, -90.0}) {
       SCOPED_TRACE(degrees);
