@@ -24,10 +24,9 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
-#include <functional>
+#include <cstring>
 #include <limits>
 #include <map>
-#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -698,33 +697,60 @@ PolySet2 CollectThenMeasure(const PolySet2& arr, WindRule rule) {
   return measure.SortedOut();
 }
 
-struct PointHash {
-  size_t operator()(const vec2& p) const {
-    const std::hash<double> hash;
-    return hash64bit(hash(p.x) ^ hash64bit(hash(p.y)));
-  }
-};
-
 // The index of each point in a vector of vertices, appending new points.
 // Points equal under ==, including 0 and -0, share the index of the first of
-// them.
+// them. A hash table with linear probing holds the indices.
 class PointIndex {
  public:
   explicit PointIndex(std::vector<vec2>& verts) : verts_(verts) {
-    ids_.reserve(verts.size());
-    for (int v = 0; v < static_cast<int>(verts.size()); ++v)
-      ids_.emplace(verts[v], v);
+    size_t size = 16;
+    while (size < 2 * verts.size()) size *= 2;
+    slots_.assign(size, -1);
+    for (int v = 0; v < static_cast<int>(verts.size()); ++v) {
+      const size_t s = Find(verts[v]);
+      if (slots_[s] < 0) Fill(s, v);
+    }
   }
 
   int Get(const vec2& p) {
-    auto [it, inserted] = ids_.try_emplace(p, static_cast<int>(verts_.size()));
-    if (inserted) verts_.push_back(p);
-    return it->second;
+    const size_t s = Find(p);
+    if (slots_[s] >= 0) return slots_[s];
+    const int v = static_cast<int>(verts_.size());
+    verts_.push_back(p);
+    Fill(s, v);
+    return v;
   }
 
  private:
+  // Equal coordinates have equal bits, except 0 and -0.
+  static uint64_t Bits(double x) {
+    if (x == 0) return 0;
+    uint64_t bits;
+    std::memcpy(&bits, &x, sizeof(bits));
+    return bits;
+  }
+
+  // The slot that holds p's index, or else the empty slot where it belongs.
+  size_t Find(const vec2& p) const {
+    const size_t mask = slots_.size() - 1;
+    size_t s = hash64bit(Bits(p.x) ^ hash64bit(Bits(p.y))) & mask;
+    while (slots_[s] >= 0 && !(verts_[slots_[s]] == p)) s = (s + 1) & mask;
+    return s;
+  }
+
+  // Stores v in empty slot s, and doubles the table once it is half full.
+  void Fill(size_t s, int v) {
+    slots_[s] = v;
+    if (2 * ++count_ <= slots_.size()) return;
+    std::vector<int> old(2 * slots_.size(), -1);
+    old.swap(slots_);
+    for (const int u : old)
+      if (u >= 0) slots_[Find(verts_[u])] = u;
+  }
+
   std::vector<vec2>& verts_;
-  std::unordered_map<vec2, int, PointHash> ids_;
+  std::vector<int> slots_;
+  size_t count_ = 0;
 };
 
 }  // namespace
