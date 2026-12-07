@@ -818,8 +818,8 @@ function loadRuntimeWithin(version, ms = 60000) {
       .finally(() => clearTimeout(timer));
 }
 
-// Make a loaded runtime the current one. A fallback is not remembered as the
-// last runtime used.
+// Make a loaded runtime the current one, and remember it as the last runtime
+// used unless told not to.
 function useRuntime(
     {version, examples, types, globals, worker}, remember = true) {
   manifoldWorker?.then(old => old.terminate(), () => {});
@@ -945,9 +945,7 @@ async function createEditor() {
   const lastVersion = window.localStorage.getItem(lastRuntimeKey);
   let version = (fragment || !recorded ? linkVersion : null) ??
       (saved ? scriptRuntime(startName) : lastVersion);
-  // The default is not remembered, so visitors move on when it does.
-  const chosen = runtimes.has(version);
-  if (!chosen) version = defaultVersion;
+  if (!runtimes.has(version)) version = defaultVersion;
   // A first visit loads the editor alongside, so it gets longer.
   const loading = loadRuntimeWithin(version, 180000);
   // Handled below, after Monaco has loaded.
@@ -1004,7 +1002,9 @@ async function createEditor() {
   // way to the last one used, the default or alpha, without running anything.
   let runtimeFailed = false;
   try {
-    useRuntime(await loading, chosen);
+    // Only a runtime picked in the editor is remembered, not one a startup
+    // address named, so visitors move on when the default does.
+    useRuntime(await loading, false);
   } catch (error) {
     runtimeFailed = true;
     let fallbackError = error;

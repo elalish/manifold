@@ -320,7 +320,11 @@ try {
       await runtimeOf(page) === newest && await current(page) === 'Intro',
       `first visit opened ${await current(page)} on ${await runtimeOf(page)}`);
   check(await settle(page, '') === 'done', 'Intro did not run');
-  // The default is not remembered, so a later release becomes the start.
+  // The default is not remembered, even after a reload of the address that
+  // names it, so a later release becomes the start.
+  await page.reload({waitUntil: 'domcontentloaded', timeout: 15000});
+  await waitForEditor(page);
+  check(await settle(page, '') === 'done', 'Intro did not run after a reload');
   check(
       await page.evaluate(
           () => localStorage.getItem('manifoldcad-last-runtime')) === null,
@@ -604,6 +608,26 @@ try {
       () => document.querySelector('#current').textContent === 'open=foo',
       {timeout: 30000});
   server.setOffline(false);
+
+  // A script saved before records opens on v3, which is not remembered.
+  const oldContext = await browser.createBrowserContext();
+  const oldVisitor = await newPage(oldContext);
+  await firstVisit(oldVisitor);
+  await oldVisitor.evaluate(source => {
+    localStorage.setItem('ManifoldCADold', source);
+    localStorage.setItem('ManifoldCADcurrentName', 'old');
+  }, scripts.good);
+  await open(oldVisitor, site);
+  await waitForEditor(oldVisitor);
+  check(
+      await current(oldVisitor) === 'old' &&
+          await runtimeOf(oldVisitor) === '3' &&
+          await oldVisitor.evaluate(
+              () => localStorage.getItem('manifoldcad-last-runtime')) === null,
+      `an old script opened on ${await runtimeOf(oldVisitor)} and left ${
+          await oldVisitor.evaluate(
+              () => localStorage.getItem('manifoldcad-last-runtime'))}`);
+  await oldContext.close();
 
   // Offline, a runtime never used says so and the editor stays put.
   const context = await browser.createBrowserContext();
