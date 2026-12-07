@@ -20,6 +20,7 @@ Normals: these now always live in the same property channels, so models are easi
 - (silent) `CalculateNormals` and `SmoothByNormals` lost their `normalIdx` argument. `CalculateNormals(0)` now means `minSharpAngle = 0`, so every edge is sharp. Use `CalculateNormals()`.
 - `GetMeshGL(normalIdx)` and `to_mesh(normalIdx)` lost the argument too. Normals are always property channels 3 to 5.
 - (silent) Normals you set yourself, with `SetProperties` or in an input MeshGL, are plain properties and don't follow transforms. Only normals from `CalculateNormals`, or runs with the `runFlags` value 2 bit set, do.
+- (silent) `Warp` and `WarpBatch` clear smoothing tangents and recorded-normal flags, so later refinement does not use directions from the old surface. All property values, including previous normals, stay intact. Call `CalculateNormals()` and `SmoothByNormals()` after warping to restore smoothing, or use `Transform()` for an affine change that should preserve it.
 
 Tracking: untracked meshes clean up coplanar geometry better, so that is now the default, and tracking is opt-in for those who need it.
 - (silent) Shapes and imported meshes no longer get their own `OriginalID()`. Call `AsOriginal()` on each input you want to trace.

@@ -1352,7 +1352,7 @@ Testing Hooks</h2></td></tr>
       </table>
 </div><div class="memdoc">
 <p>This function does not change the topology, but allows the vertices to be moved according to any arbitrary input function. It is easy to create a function that warps a geometrically valid object into one which overlaps, but that is not checked here, so it is up to the user to choose their function with discretion.</p>
-<p>Any normals recording set by <span class="tt"><a class="el" href="#a7f6e8c31bd3602fcbfa93bfb349c1457">CalculateNormals()</a></span> is preserved across the Warp, but the stored values reflect the pre-warp surface and may no longer match the new geometry. Re-call <span class="tt"><a class="el" href="#a7f6e8c31bd3602fcbfa93bfb349c1457">CalculateNormals()</a></span> if accurate normals matter after a non-rigid warp.</p>
+<p>Clears smoothing tangents and the recorded-normal flags. All property values, including previous normals, are preserved; those normals may no longer match the warped surface. Re-call <span class="tt"><a class="el" href="#a7f6e8c31bd3602fcbfa93bfb349c1457">CalculateNormals()</a></span> and <span class="tt"><a class="el" href="#af97abee92407e3c97e721c80eb10d057">SmoothByNormals()</a></span> to smooth the new geometry, or use <span class="tt"><a class="el" href="#a69976677a7a332a1ad69c3fcf216e2bf">Transform()</a></span> to preserve smoothing under an affine change.</p>
 <dl class="params"><dt>Parameters</dt><dd>
   <table class="params">
     <tr><td class="paramname">warpFunc</td><td>A function that modifies a given vertex position. </td></tr>
@@ -1376,7 +1376,7 @@ Testing Hooks</h2></td></tr>
         </tr>
       </table>
 </div><div class="memdoc">
-<p>Same as <a class="el" href="#a5366f7082adcbb2be63fcf2b4c57eb51">Manifold::Warp</a> but calls warpFunc with a <a class="el" href="classmanifold_1_1_vec_view.html">VecView</a> which is roughly equivalent to std::span pointing to all vec3 elements to be modified in-place. Like Warp, this preserves any normals recording without updating the stored values; re-call <span class="tt"><a class="el" href="#a7f6e8c31bd3602fcbfa93bfb349c1457">CalculateNormals()</a></span> if accurate normals matter after a non-rigid warp.</p>
+<p>Same as <a class="el" href="#a5366f7082adcbb2be63fcf2b4c57eb51">Manifold::Warp</a> but calls warpFunc with a <a class="el" href="classmanifold_1_1_vec_view.html">VecView</a> which is roughly equivalent to std::span pointing to all vec3 elements to be modified in-place. Like Warp, this clears smoothing tangents and recorded-normal flags while preserving all property values. Re-call <span class="tt"><a class="el" href="#a7f6e8c31bd3602fcbfa93bfb349c1457">CalculateNormals()</a></span> and <span class="tt"><a class="el" href="#af97abee92407e3c97e721c80eb10d057">SmoothByNormals()</a></span> to smooth the new geometry.</p>
 <dl class="params"><dt>Parameters</dt><dd>
   <table class="params">
     <tr><td class="paramname">warpFunc</td><td>A function that modifies multiple vertex positions. </td></tr>
