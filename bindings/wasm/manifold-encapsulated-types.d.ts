@@ -721,8 +721,9 @@ export class Manifold {
    * error status, such as a non-finite vertex, and rethrows any error from
    * warpFunc.
    *
-   * Clears smoothing tangents and recorded normals, setting their property
-   * values to zero while preserving other properties. Call calculateNormals()
+   * Clears smoothing tangents and recorded-normal flags. Preserves all property
+   * values, including previous normals, which may no longer match the warped
+   * surface. Call calculateNormals()
    * and smoothByNormals() again to smooth the warped geometry, or use
    * transform() to preserve smoothing under an affine change.
    *
@@ -734,7 +735,8 @@ export class Manifold {
   /**
    * Batch version of warp(). The callback receives a flat array of xyzxyz...
    * (length = count * 3) and may modify it in-place. Clears smoothing tangents
-   * and recorded normals, and throws like warp().
+   * and recorded-normal flags while preserving property values, and throws
+   * like warp().
    */
   warpBatch(warpFunc: (verts: Float64Array, count: number) => void): Manifold;
 

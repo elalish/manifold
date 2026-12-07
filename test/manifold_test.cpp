@@ -678,9 +678,6 @@ TEST(Manifold, WarpDropsStaleSmoothingData) {
     EXPECT_TRUE(mesh.halfedgeTangent.empty());
     for (size_t run = 0; run < mesh.NumRun(); ++run)
       EXPECT_FALSE(mesh.HasNormals(run));
-    for (size_t v = 0; v < mesh.NumVert(); ++v)
-      for (const int i : {3, 4, 5})
-        EXPECT_EQ(mesh.vertProperties[v * mesh.numProp + i], 0);
 
     // Refinement without newly requested smoothing only splits the flat faces.
     EXPECT_NEAR(warped.Refine(4).Volume(), 2 * source.Volume(), 1e-9);
@@ -691,7 +688,7 @@ TEST(Manifold, WarpDropsStaleSmoothingData) {
   EXPECT_TRUE(SameMeshPayload(source.GetMeshGL64(), before));
 }
 
-TEST(Manifold, WarpPreservesUnrecordedProperties) {
+TEST(Manifold, WarpPreservesRecordedAndUnrecordedProperties) {
   const Manifold normals = Manifold::Cube().CalculateNormals().SetProperties(
       4, [](double* out, vec3, const double* in) {
         for (const int i : {0, 1, 2}) out[i] = in[i];
@@ -706,29 +703,47 @@ TEST(Manifold, WarpPreservesUnrecordedProperties) {
       });
   const Manifold source = normals + colors;
   const MeshGL64 before = source.GetMeshGL64();
-  const MeshGL64 mesh =
-      source.Warp([](vec3& p) { p.z += p.x * p.x; }).GetMeshGL64();
-  ASSERT_EQ(mesh.numProp, 7);
-  int normalVerts = 0;
-  int colorVerts = 0;
-  for (size_t run = 0; run < mesh.NumRun(); ++run)
-    EXPECT_FALSE(mesh.HasNormals(run));
-  for (size_t v = 0; v < mesh.NumVert(); ++v) {
-    const size_t start = v * mesh.numProp;
-    if (mesh.vertProperties[start + 6] == 17) {
-      ++normalVerts;
-      for (const int i : {3, 4, 5})
-        EXPECT_EQ(mesh.vertProperties[start + i], 0);
-    } else {
-      ++colorVerts;
-      EXPECT_EQ(mesh.vertProperties[start + 3], 0.2);
-      EXPECT_EQ(mesh.vertProperties[start + 4], 0.3);
-      EXPECT_EQ(mesh.vertProperties[start + 5], 0.4);
-      EXPECT_EQ(mesh.vertProperties[start + 6], 23);
+  const auto properties = [](const MeshGL64& mesh) {
+    std::multiset<std::vector<double>> values;
+    for (size_t v = 0; v < mesh.NumVert(); ++v) {
+      const auto start = mesh.vertProperties.begin() + v * mesh.numProp;
+      values.emplace(start + 3, start + mesh.numProp);
+    }
+    return values;
+  };
+  for (const bool batch : {false, true}) {
+    for (const bool rigid : {false, true}) {
+      SCOPED_TRACE(testing::Message() << batch << " " << rigid);
+      const auto warp = [rigid](vec3& p) { p.z += rigid ? 2 : p.x * p.x; };
+      const Manifold warped = batch
+                                  ? source.WarpBatch([&](VecView<vec3> points) {
+                                      for (vec3& p : points) warp(p);
+                                    })
+                                  : source.Warp(warp);
+      ASSERT_EQ(warped.Status(), Manifold::Error::NoError);
+      const MeshGL64 mesh = warped.GetMeshGL64();
+      ASSERT_EQ(mesh.numProp, 7);
+      EXPECT_EQ(properties(mesh), properties(before));
+      int normalVerts = 0;
+      int colorVerts = 0;
+      for (size_t run = 0; run < mesh.NumRun(); ++run)
+        EXPECT_FALSE(mesh.HasNormals(run));
+      for (size_t v = 0; v < mesh.NumVert(); ++v) {
+        const size_t start = v * mesh.numProp;
+        if (mesh.vertProperties[start + 6] == 17) {
+          ++normalVerts;
+        } else {
+          ++colorVerts;
+          EXPECT_EQ(mesh.vertProperties[start + 3], 0.2);
+          EXPECT_EQ(mesh.vertProperties[start + 4], 0.3);
+          EXPECT_EQ(mesh.vertProperties[start + 5], 0.4);
+          EXPECT_EQ(mesh.vertProperties[start + 6], 23);
+        }
+      }
+      EXPECT_GT(normalVerts, 0);
+      EXPECT_GT(colorVerts, 0);
     }
   }
-  EXPECT_GT(normalVerts, 0);
-  EXPECT_GT(colorVerts, 0);
   EXPECT_TRUE(SameMeshPayload(source.GetMeshGL64(), before));
 }
 

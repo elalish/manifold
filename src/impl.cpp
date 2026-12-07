@@ -568,18 +568,8 @@ void Manifold::Impl::WarpBatch(std::function<void(VecView<vec3>)> warpFunc) {
   }
   // Arbitrary warps provide no derivative for transforming surface directions.
   halfedgeTangent_.clear();
-  if (numProp_ >= 3 && AnyHasNormals(meshRelation_)) {
-    for (size_t tri = 0; tri < NumTri(); ++tri) {
-      if (!TriHasNormals(meshRelation_, tri)) continue;
-      for (const int corner : {0, 1, 2}) {
-        const int prop = halfedge_.Prop(3 * tri + corner);
-        if (prop < 0) continue;
-        for (const int i : {0, 1, 2}) properties_[prop * numProp_ + i] = 0;
-      }
-    }
-    for (auto& relation : meshRelation_.meshIDtransform)
-      relation.second.hasNormals = false;
-  }
+  for (auto& relation : meshRelation_.meshIDtransform)
+    relation.second.hasNormals = false;
   CalculateBBox();
   SortGeometry();
   SetFaceAndVertNormals();
