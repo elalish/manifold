@@ -312,21 +312,26 @@ class SweepPass {
     int64_t m;
   };
 
-  // Collect unique endpoints in lex order. The stable sort keeps the first
-  // occurrence of equal coordinates so signed-zero bits follow input order.
+  // Collect unique endpoints in lex order. Of equal coordinates, keep the one
+  // from the earliest entry, its lo endpoint before its hi one, so signed-zero
+  // bits follow input order. The set is sorted by its lo endpoints, so only
+  // the hi endpoints need sorting before a merge. An entry's lo endpoint
+  // precedes its hi one, so any entry whose hi endpoint equals a lo endpoint
+  // comes earlier, and of equal points the merge takes hi endpoints first.
   static std::vector<vec2> CollectEventPoints(const PolySet2& arr) {
+    const size_t n = arr.size();
+    std::vector<vec2> hi(n);
+    for (size_t k = 0; k < n; ++k) hi[k] = arr[k].first.second;
+    manifold::stable_sort(hi.begin(), hi.end(), kLexLess);
     std::vector<vec2> events;
-    events.reserve(2 * arr.size());
-    for (const auto& kv : arr) {
-      events.push_back(kv.first.first);
-      events.push_back(kv.first.second);
+    events.reserve(2 * n);
+    size_t i = 0, j = 0;
+    while (i < n || j < n) {
+      const bool takeLo =
+          j == n || (i < n && kLexLess(arr[i].first.first, hi[j]));
+      const vec2 p = takeLo ? arr[i++].first.first : hi[j++];
+      if (events.empty() || kLexLess(events.back(), p)) events.push_back(p);
     }
-    manifold::stable_sort(events.begin(), events.end(), kLexLess);
-    events.erase(std::unique(events.begin(), events.end(),
-                             [](const vec2& a, const vec2& b) {
-                               return !kLexLess(a, b);
-                             }),
-                 events.end());
     return events;
   }
 
