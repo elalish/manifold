@@ -2722,6 +2722,34 @@ TEST(Manifold, SimplifyThinJamb) {
   EXPECT_NEAR(simplified.SurfaceArea(), wall.SurfaceArea(), 1e-6);
 }
 
+// Weekly benchmark: partial decimation of a mixed curved and flat mesh.
+TEST(Manifold, SimplifyPartialCollapse) {
+  const Polygons polyCircle =
+      CrossSection::Circle(2, {160}).Translate({5, 0}).ToPolygons();
+  const Manifold refined =
+      (Manifold::Revolve(polyCircle, {160}) + Manifold::Cube({5, 5, 5}, true))
+          .Refine(2);
+  const Manifold simplified = refined.Simplify(1e-3);
+
+  EXPECT_EQ(simplified.Status(), Manifold::Error::NoError);
+  EXPECT_EQ(simplified.Genus(), refined.Genus());
+  EXPECT_LT(simplified.NumTri(), refined.NumTri() / 2);
+  EXPECT_NEAR(simplified.Volume(), refined.Volume(), 1e-2);
+  EXPECT_NEAR(simplified.SurfaceArea(), refined.SurfaceArea(), 1e-1);
+}
+
+// Weekly benchmark: no-op decimation at default tolerance.
+TEST(Manifold, SimplifyNoOp) {
+  const Polygons polyCircle =
+      CrossSection::Circle(2, {200}).Translate({5, 0}).ToPolygons();
+  const Manifold torus = Manifold::Revolve(polyCircle, {200});
+  const Manifold simplified = torus.Simplify();
+
+  EXPECT_EQ(simplified.Status(), Manifold::Error::NoError);
+  EXPECT_EQ(simplified.NumTri(), torus.NumTri());
+  EXPECT_NEAR(simplified.Volume(), torus.Volume(), 1e-6);
+}
+
 TEST(Manifold, MeshID) {
   const Manifold cube = Manifold::Cube();
   MeshGL cubeGL = cube.GetMeshGL();

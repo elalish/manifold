@@ -421,6 +421,8 @@ void Manifold::Impl::Decimate(double tolerance) {
   Vec<int> scratchBuffer;
   scratchBuffer.reserve(10);
 
+  Vec<int> candidates;
+  candidates.reserve(edges.size());
   while (edges.begin() != end) {
     for_each(
         autoPolicy(end - edges.begin(), 1e4), edges.begin(), end,
@@ -474,22 +476,26 @@ void Manifold::Impl::Decimate(double tolerance) {
           edgeCost.a = 1 - edgeCost.a;
           merger[pair] = edgeCost;
         });
-    stable_sort(edges.begin(), end, [&](int a, int b) {
+    candidates.clear(false);
+    for (auto it = edges.begin(); it != end; ++it) {
+      const int edge = *it;
+      if (halfedge_.Valid(edge) && merger[edge].totalCost <= maxCost)
+        candidates.push_back(edge);
+    }
+    if (candidates.empty()) break;
+    stable_sort(candidates.begin(), candidates.end(), [&](int a, int b) {
       return merger[a].totalCost < merger[b].totalCost;
     });
     std::fill(vertsVisited.begin(), vertsVisited.end(), false);
-    auto itr = edges.begin();
+    auto itr = candidates.begin();
     size_t numCollapsed = 0;
     size_t numSwapped = 0;
     // Collapse short edges first so that long edges calculate correct cost.
     const bool shortCollapse = merger[*itr].Short();
-    for (; itr != end; ++itr) {
+    for (; itr != candidates.end(); ++itr) {
       const int edge = *itr;
       if (!halfedge_.Valid(edge)) {
         continue;
-      }
-      if (merger[edge].totalCost > maxCost) {
-        break;  // Sorting means no further edges can be collapsed this round.
       }
       if (shortCollapse && !merger[edge].Free()) {
         break;  // force recalculation of cost after free edges collapse.
