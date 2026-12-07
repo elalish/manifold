@@ -334,7 +334,7 @@ try {
           () => localStorage.getItem('manifoldcad-last-runtime')) === null,
       'a first visit remembered the default runtime');
 
-  // Each runtime has its own examples, and every one exports.
+  // Each runtime opens its own Intro example, which runs and exports.
   const labels = new Map();
   for (const version of versions) {
     if (await runtimeOf(page) !== version) {
