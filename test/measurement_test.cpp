@@ -323,7 +323,7 @@ TEST(Measurement, MinGapRetessellatedOperands) {
 
 TEST(Measurement, MinGapTransformedFaceBounds) {
   const Manifold source = Manifold::Cube({1, 2, 3}, true).Refine(2);
-  for (const vec3 scale : {vec3(1.5, 0.5, 2), vec3(-1.5, 0.5, -2)}) {
+  for (const vec3 scale : {vec3(1.5, 0.5, 2), vec3(-1.5, 0.5, 2)}) {
     for (const vec3 rotation : {vec3(0.0), vec3(90, 0, 90), vec3(23, 37, 51)}) {
       const auto transform = [&](const Manifold& mesh) {
         return mesh.Scale(scale)
