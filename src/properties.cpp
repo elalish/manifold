@@ -325,9 +325,8 @@ double Manifold::Impl::GetProperty(Property prop) const {
 
   auto Area = [this](size_t tri) {
     const vec3 v = vertPos_[halfedge_.Start(3 * tri)];
-    const vec3 crossP =
-        la::cross(vertPos_[halfedge_.Start(3 * tri + 1)] - v,
-                  vertPos_[halfedge_.Start(3 * tri + 2)] - v);
+    const vec3 crossP = la::cross(vertPos_[halfedge_.Start(3 * tri + 1)] - v,
+                                  vertPos_[halfedge_.Start(3 * tri + 2)] - v);
     const double squared = la::length2(crossP);
     if (std::isnormal(squared)) return std::sqrt(squared) / 2.0;
 
