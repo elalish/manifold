@@ -896,10 +896,9 @@ Manifold Manifold::Refine(int n) const {
   auto leafImpl = GetCsgLeafNode(ctx.get()).GetImpl();
   if (leafImpl->status_ != Error::NoError)
     return PropagateStatus(leafImpl->status_);
+  if (n <= 1) return Manifold(std::make_shared<CsgLeafNode>(leafImpl));
   auto pImpl = std::make_shared<Impl>(*leafImpl);
-  if (n > 1) {
-    pImpl->Refine([n](vec3, vec4, vec4) { return n - 1; }, false, ctx.get());
-  }
+  pImpl->Refine([n](vec3, vec4, vec4) { return n - 1; }, false, ctx.get());
   return Manifold(std::make_shared<CsgLeafNode>(pImpl));
 }
 
@@ -954,24 +953,24 @@ Manifold Manifold::RefineToTolerance(double tolerance) const {
   if (leafImpl->status_ != Error::NoError)
     return PropagateStatus(leafImpl->status_);
   if (!(tolerance > 0)) return Invalid();
+  if (leafImpl->halfedgeTangent_.empty())
+    return Manifold(std::make_shared<CsgLeafNode>(leafImpl));
   auto pImpl = std::make_shared<Impl>(*leafImpl);
-  if (!pImpl->halfedgeTangent_.empty()) {
-    pImpl->Refine(
-        [tolerance](vec3 edge, vec4 tangentStart, vec4 tangentEnd) {
-          const vec3 edgeNorm = la::normalize(edge);
-          // Weight heuristic
-          const vec3 tStart = vec3(tangentStart);
-          const vec3 tEnd = vec3(tangentEnd);
-          // Perpendicular to edge
-          const vec3 start = tStart - edgeNorm * la::dot(edgeNorm, tStart);
-          const vec3 end = tEnd - edgeNorm * la::dot(edgeNorm, tEnd);
-          // Circular arc result plus heuristic term for non-circular curves
-          const double d = 0.5 * (la::length(start) + la::length(end)) +
-                           la::length(start - end);
-          return ToDivisions(std::sqrt(3 * d / (4 * tolerance)));
-        },
-        true, ctx.get());
-  }
+  pImpl->Refine(
+      [tolerance](vec3 edge, vec4 tangentStart, vec4 tangentEnd) {
+        const vec3 edgeNorm = la::normalize(edge);
+        // Weight heuristic
+        const vec3 tStart = vec3(tangentStart);
+        const vec3 tEnd = vec3(tangentEnd);
+        // Perpendicular to edge
+        const vec3 start = tStart - edgeNorm * la::dot(edgeNorm, tStart);
+        const vec3 end = tEnd - edgeNorm * la::dot(edgeNorm, tEnd);
+        // Circular arc result plus heuristic term for non-circular curves
+        const double d = 0.5 * (la::length(start) + la::length(end)) +
+                         la::length(start - end);
+        return ToDivisions(std::sqrt(3 * d / (4 * tolerance)));
+      },
+      true, ctx.get());
   return Manifold(std::make_shared<CsgLeafNode>(pImpl));
 }
 

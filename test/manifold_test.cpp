@@ -981,6 +981,78 @@ TEST(Manifold, ErrorPropagationRefine) {
             Manifold::Error::NonFiniteVertex);
 }
 
+TEST(Manifold, NoopRefinementPreservesPayload) {
+  const Manifold sphere = Manifold::Sphere(1, {12}).CalculateNormals();
+  const std::vector<Manifold> bases = {
+      Manifold().SetProperties(5, nullptr), sphere, sphere.SmoothByNormals(),
+      Manifold::Cube(vec3(4), true) - Manifold::Cube(vec3(2), true)};
+  const auto transform = [](const Manifold& m) {
+    return m.WithPrecision(1e-6)
+        .Scale({-1, 2, 0.5})
+        .Rotate(13, 17, 19)
+        .Translate({3, 4, 5});
+  };
+  for (const Manifold& base : bases) {
+    const Manifold control = transform(base);
+    const MeshGL64 expected = control.GetMeshGL64();
+    for (bool evaluate : {false, true}) {
+      for (int op : {0, 1, 2, 3, 4}) {
+        if (op >= 3 && !expected.halfedgeTangent.empty()) continue;
+        SCOPED_TRACE(testing::Message() << op << ", " << evaluate);
+        const Manifold source = transform(base);
+        if (evaluate) ASSERT_EQ(source.Status(), Manifold::Error::NoError);
+        const Manifold result =
+            op < 3
+                ? source.Refine(op - 1)
+                : source.RefineToTolerance(
+                      op == 3 ? 0.1 : std::numeric_limits<double>::infinity());
+        ASSERT_EQ(result.Status(), Manifold::Error::NoError);
+        EXPECT_TRUE(SameMeshPayload(result.GetMeshGL64(), expected));
+        EXPECT_EQ(result.OriginalID(), control.OriginalID());
+        EXPECT_EQ(result.GetPrecision(), control.GetPrecision());
+        EXPECT_EQ(result.GetEpsilon(), control.GetEpsilon());
+
+        const Manifold warped = result.Warp([](vec3& v) { v.x += 1; });
+        EXPECT_EQ(warped.Status(), Manifold::Error::NoError);
+        EXPECT_EQ(result.SetProperties(4, nullptr).NumProp(), 4);
+        EXPECT_EQ(result.Refine(2).Status(), Manifold::Error::NoError);
+        EXPECT_TRUE(SameMeshPayload(source.GetMeshGL64(), expected));
+        EXPECT_TRUE(SameMeshPayload(result.GetMeshGL64(), expected));
+      }
+    }
+  }
+}
+
+TEST(Manifold, NoopRefinementContextsAndErrors) {
+  const Manifold source = Manifold::Cube();
+  for (int op : {0, 1}) {
+    const auto refine = [op](const Manifold& m) {
+      return op == 0 ? m.Refine(1) : m.RefineToTolerance(0.1);
+    };
+    ExecutionContext ctx;
+    const Manifold attached = source.WithContext(ctx);
+    const Manifold result = refine(attached);
+    ctx.Cancel();
+    EXPECT_EQ(result.MinkowskiSum(Manifold()).Status(),
+              Manifold::Error::NoError);
+    EXPECT_EQ(attached.MinkowskiSum(Manifold()).Status(),
+              Manifold::Error::Cancelled);
+    const Manifold pending =
+        (source + source.Translate({0.5, 0, 0})).WithContext(ctx);
+    EXPECT_EQ(refine(pending).Status(), Manifold::Error::Cancelled);
+  }
+  MeshGL64 mesh = source.GetMeshGL64();
+  mesh.vertProperties[0] = std::numeric_limits<double>::quiet_NaN();
+  const Manifold errored(mesh);
+  EXPECT_EQ(errored.Refine(1).Status(), Manifold::Error::NonFiniteVertex);
+  EXPECT_EQ(errored.RefineToTolerance(0).Status(),
+            Manifold::Error::NonFiniteVertex);
+  for (double tolerance : {0.0, std::numeric_limits<double>::quiet_NaN()}) {
+    EXPECT_EQ(source.RefineToTolerance(tolerance).Status(),
+              Manifold::Error::InvalidConstruction);
+  }
+}
+
 TEST(Manifold, ErrorPropagationAsOriginal) {
   MeshGL in = TetGL();
   in.vertProperties[2 * 3 + 1] = NAN;
