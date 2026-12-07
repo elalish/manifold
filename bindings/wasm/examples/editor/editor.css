@@ -67,6 +67,7 @@ button:hover {
 }
 
 #version {
+  vertical-align: middle;
   height: 36px;
   padding: 0 0.5em;
   border: none;

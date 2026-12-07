@@ -35,11 +35,14 @@ let exampleFunctions = new Map();
 // this editor's own build. All of them use this editor's esbuild.wasm.
 const releasedExamples =
     import.meta.glob('./runtimes/*/examples.js', {import: 'default'});
-const runtimes = new Map(__RUNTIMES__.map(major => {
+const releases = Object.keys(__RUNTIMES__);
+const runtimes = new Map(releases.map(major => {
   // Absolute, since the worker resolves the wasm URL against its own.
   const base = new URL(`runtime/v${major}/`, window.location.href).href;
   return [
     major, {
+      // The package version these files come from.
+      release: __RUNTIMES__[major],
       worker: base + 'worker.bundled.js',
       manifoldWasm: base + 'manifold.wasm',
       types: base + 'manifoldCAD.d.ts',
@@ -62,9 +65,9 @@ runtimes.set('alpha', {
   examples: async () => self.examples,
 });
 // Without a link or a saved script, the newest release.
-const defaultVersion = __RUNTIMES__.at(-1);
+const defaultVersion = releases.at(-1);
 // The oldest release, while a newer one is here too, is the next to retire.
-const trailingVersion = __RUNTIMES__.length > 1 ? __RUNTIMES__[0] : null;
+const trailingVersion = releases.length > 1 ? releases[0] : null;
 // Links and saved scripts from before runtimes had names ran on v3. Once v3
 // is retired, such links are not available here.
 const legacyVersion = '3';
@@ -429,12 +432,22 @@ shareButton.onclick = () => {
   console.log('Consider shortening this URL using tinyURL.com');
 };
 
-// The version picker switches the current script to another runtime.
+// The version picker switches the current script to another runtime. It shows
+// alpha as the Greek letter.
 const versionPicker = document.querySelector('#version');
 const docsLink = document.querySelector('#docs');
 versionPicker.replaceChildren(...[...runtimes.keys()].map(
-    version => new Option(versionLabel(version), version)));
+    version => new Option(
+        version === 'alpha' ? '\u03b1' : versionLabel(version), version)));
 versionPicker.onchange = () => setRuntime(versionPicker.value);
+
+// The console's first line names the current runtime's version and links to
+// the commit the editor was built from.
+const buildInfo = document.querySelector('#build-info');
+if (__MANIFOLD_COMMIT__) {
+  buildInfo.href =
+      `https://github.com/elalish/manifold/commit/${__MANIFOLD_COMMIT__}`;
+}
 
 // File UI ------------------------------------------------------------
 const fileButton = document.querySelector('#file');
@@ -839,6 +852,13 @@ function useRuntime(
   runtimeNotice.hidden = runtimeNoticeClosed || version !== trailingVersion;
   versionPicker.value = version;
   docsLink.href = `./docs/${versionLabel(version)}/jsuser/`;
+  // A release runs apart from this editor's build, so it names both.
+  const {release} = runtimes.get(version);
+  const commit = __MANIFOLD_COMMIT__.substring(0, 7);
+  buildInfo.textContent = `ManifoldCAD ${release ?? __MANIFOLD_VERSION__}`;
+  if (commit) {
+    buildInfo.textContent += release ? ` - editor ${commit}` : ` (${commit})`;
+  }
 
   const defaults = monaco.languages.typescript.typescriptDefaults;
   for (const lib of typeLibs) lib.dispose();
@@ -1010,7 +1030,7 @@ async function createEditor() {
     runtimeFailed = true;
     let fallbackError = error;
     for (const fallback of new Set(
-             [lastVersion, ...__RUNTIMES__.slice().reverse(), 'alpha'])) {
+             [lastVersion, ...releases.slice().reverse(), 'alpha'])) {
       if (fallback === version || !runtimes.has(fallback)) continue;
       try {
         useRuntime(await loadRuntimeWithin(fallback), false);
@@ -1610,14 +1630,6 @@ function updateOrientationGrid() {
 // Execution ------------------------------------------------------------
 const consolePane = document.querySelector('#console');
 const consoleElement = document.querySelector('#console-log');
-
-const buildInfo = document.querySelector('#build-info');
-buildInfo.textContent = `ManifoldCAD ${__MANIFOLD_VERSION__}`;
-if (__MANIFOLD_COMMIT__) {
-  buildInfo.textContent += ` (${__MANIFOLD_COMMIT__.substring(0, 7)})`;
-  buildInfo.href =
-      `https://github.com/elalish/manifold/commit/${__MANIFOLD_COMMIT__}`;
-}
 
 const oldLog = console.log;
 console.log = function(message) {

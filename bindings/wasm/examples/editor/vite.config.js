@@ -39,7 +39,12 @@ const esbuildVersion =
                    resolve(__dirname, 'node_modules/esbuild-wasm/package.json'),
                    'utf8'))
         .version;
+// Each release's version, from the package its worker comes from.
+const releases = {};
 for (const [major, [worker]] of Object.entries(runtimes)) {
+  const packageJson =
+      resolve(__dirname, 'node_modules', worker.split('/')[0], 'package.json');
+  releases[major] = JSON.parse(readFileSync(packageJson, 'utf8')).version;
   const bundled =
       readFileSync(resolve(__dirname, 'node_modules', worker), 'utf8')
           .match(/Host version "\$\{"([^"]+)"\}"/)
@@ -57,7 +62,8 @@ export default defineConfig({
   define: {
     __MANIFOLD_VERSION__: JSON.stringify(version),
     __MANIFOLD_COMMIT__: JSON.stringify(commit),
-    __RUNTIMES__: JSON.stringify(Object.keys(runtimes)),
+    // {major: package version}, oldest first.
+    __RUNTIMES__: JSON.stringify(releases),
   },
   worker: {format: 'es'},
   // Relative so a build works from any path.

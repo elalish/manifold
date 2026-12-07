@@ -317,6 +317,10 @@ try {
       versions.includes('3') && versions.at(-1) === 'alpha',
       `picker lists ${versions}`);
   check(
+      await page.$eval('#version option[value=alpha]', o => o.textContent) ===
+          '\u03b1',
+      'the picker does not show alpha as the Greek letter');
+  check(
       await runtimeOf(page) === newest && await current(page) === 'Intro',
       `first visit opened ${await current(page)} on ${await runtimeOf(page)}`);
   check(await settle(page, '') === 'done', 'Intro did not run');
@@ -331,6 +335,7 @@ try {
       'a first visit remembered the default runtime');
 
   // Each runtime has its own examples, and every one exports.
+  const labels = new Set();
   for (const version of versions) {
     if (await runtimeOf(page) !== version) {
       check(
@@ -347,10 +352,25 @@ try {
     check(
         magic.glb === 'glTF' && magic.threeMF.startsWith('PK'),
         `exports on ${version}: ${JSON.stringify(magic)}`);
+    // The console names the runtime's own version, and a release also names
+    // the editor's commit.
+    const label = await page.$eval('#build-info', info => info.textContent);
+    const labelPattern = version === 'alpha' ?
+        /^ManifoldCAD (\S+) \([0-9a-f]{7}\)$/ :
+        /^ManifoldCAD (\S+) - editor [0-9a-f]{7}$/;
+    const labelVersion = labelPattern.exec(label)?.[1];
+    check(
+        labelVersion &&
+            labelVersion.startsWith(version === 'alpha' ? '' : version + '.'),
+        `the console label on ${version} is ${label}`);
+    labels.add(labelVersion);
     check(
         page.url().startsWith(site) && !page.url().includes('alpha/'),
         `picking ${version} left the page: ${page.url()}`);
   }
+  check(
+      labels.size === versions.length,
+      `runtimes share a console label: ${[...labels]}`);
   // A runtime picked in the editor is remembered.
   check(
       await page.evaluate(
