@@ -700,6 +700,28 @@ struct PointHash {
   }
 };
 
+// The index of each point in a vector of vertices, appending new points.
+// Points equal under ==, including 0 and -0, share the index of the first of
+// them.
+class PointIndex {
+ public:
+  explicit PointIndex(std::vector<vec2>& verts) : verts_(verts) {
+    ids_.reserve(verts.size());
+    for (int v = 0; v < static_cast<int>(verts.size()); ++v)
+      ids_.emplace(verts[v], v);
+  }
+
+  int Get(const vec2& p) {
+    auto [it, inserted] = ids_.try_emplace(p, static_cast<int>(verts_.size()));
+    if (inserted) verts_.push_back(p);
+    return it->second;
+  }
+
+ private:
+  std::vector<vec2>& verts_;
+  std::unordered_map<vec2, int, PointHash> ids_;
+};
+
 }  // namespace
 
 // Arranges `edges` (referencing `verts`) and returns the retained boundary as
@@ -707,15 +729,7 @@ struct PointHash {
 // vertices the returned edges reference are appended to it.
 std::vector<OutEdge> SweepWinding(const std::vector<EdgeM>& edges,
                                   std::vector<vec2>& verts, WindRule rule) {
-  std::unordered_map<vec2, int, PointHash> vertId;
-  vertId.reserve(verts.size());
-  for (int v = 0; v < static_cast<int>(verts.size()); ++v)
-    vertId.emplace(verts[v], v);
-  auto getId = [&](const vec2& p) -> int {
-    auto [it, inserted] = vertId.try_emplace(p, static_cast<int>(verts.size()));
-    if (inserted) verts.push_back(p);
-    return it->second;
-  };
+  PointIndex vertId(verts);
 
   // Seed the sweep from the input edges as a lex-normalized signed-multiplicity
   // PolySet2 (coincident edges sum, opposite ones cancel). The sweep discovers
@@ -742,8 +756,8 @@ std::vector<OutEdge> SweepWinding(const std::vector<EdgeM>& edges,
   for (const auto& kv : out) {
     const int64_t m = kv.second;
     if (m == 0) continue;
-    const int loId = getId(kv.first.first);
-    const int hiId = getId(kv.first.second);
+    const int loId = vertId.Get(kv.first.first);
+    const int hiId = vertId.Get(kv.first.second);
     const int from = m > 0 ? loId : hiId;
     const int to = m > 0 ? hiId : loId;
     for (int64_t c = 0; c < std::abs(m); ++c) result.push_back({from, to, 1});
