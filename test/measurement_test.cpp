@@ -683,6 +683,68 @@ TEST(Measurement, WindingEmpty) {
   EXPECT_EQ(w[0], 0);
 }
 
+TEST(Measurement, WindingVerticalToleranceBand) {
+  for (const double shift : {0.0, 1e6}) {
+    const Manifold cube = Manifold::Cube(vec3(1), true)
+                              .Translate({0, 0, shift})
+                              .WithPrecision(1e-12);
+    const double eps = cube.GetEpsilon();
+    const double low = shift - 0.5, high = shift + 0.5;
+    EXPECT_EQ(cube.WindingNumber({{0, 0, high + 0.25 * eps},
+                                  {0, 0, high + 0.75 * eps},
+                                  {0, 0, high + 2 * eps},
+                                  {0, 0, low - 0.25 * eps},
+                                  {0, 0, low - 0.75 * eps},
+                                  {0, 0, low - 2 * eps}}),
+              (std::vector<int>{1, 1, 0, 1, 1, 0}));
+  }
+}
+
+TEST(Measurement, WindingRoundedVertexBand) {
+  // Reduced from a layered-shape query at a vertex. At +epsilon, rounding
+  // can place a contributing face just below point.z - epsilon.
+  MeshGL64 mesh;
+  mesh.vertProperties = {
+      -0x1.aa0360729a4bfp-1, 0x1.b157d3f4ac1cbp+1, 0x1.493c971f39f78p-53,
+      -0x1.ff7b3940db375p+0, 0x1.895ae42d5c09ap+1, 0x1.493c971f39f78p-53,
+      -0x1.dc7fab54f3881p-1, 0x1.9d4a6c6848cdp+1,  -0x1.f1b86d02db31bp-2,
+      -0x1.aa0360729a4bfp-1, 0x1.a87984b877945p+1, -0x1.08c74899992c7p-2,
+      -0x1.6f3060fc1b20cp-1, 0x1.ad6710fda8278p+1, 0x1.493c971f39f78p-53,
+      -0x1.aa0360729a4bfp-1, 0x1.895ae42d5c09ap+1, 0x1.2a7989078e113p+0,
+      -0x1.8691d6ec0bceap-2, 0x1.895ae42d5c09ap+1, 0x1.6e389d1287bdap-1,
+      -0x1.e5a907325543dp-1, 0x1.97df47c66a1b9p+1, 0x1.83f28d8cf120bp-3};
+  mesh.triVerts = {1, 0, 2, 0, 3, 2, 0, 4, 3, 1, 5, 0, 0, 6, 4, 0, 5, 6,
+                   7, 1, 2, 7, 2, 3, 7, 3, 4, 7, 5, 1, 7, 4, 6, 7, 6, 5};
+  const Manifold fan(mesh);
+  ASSERT_EQ(fan.Status(), Manifold::Error::NoError);
+  const Manifold precise =
+      fan.WithPrecision(0x1.02575ad59268cp-20 / fan.BoundingBox().Scale());
+  const double x = mesh.vertProperties[0], y = mesh.vertProperties[1];
+  std::vector<vec3> points;
+  for (const double z :
+       {-0x1.02575ad4edca7p-20, -0x1.02575ad4492c3p-21, 0x1.02575ad6dba55p-21,
+        0x1.02575ad637071p-20, 0x1.02575ad5e4b7ep-19}) {
+    for (const double near :
+         {std::nextafter(z, -INFINITY), z, std::nextafter(z, INFINITY)})
+      points.push_back({x, y, near});
+  }
+  EXPECT_EQ(precise.WindingNumber(points), std::vector<int>(points.size(), 0));
+}
+
+TEST(Measurement, WindingStackedComponents) {
+  std::vector<Manifold> boxes;
+  std::vector<vec3> points;
+  std::vector<int> expected;
+  for (int i = 0; i < 32; ++i) {
+    const double z = 3.0 * i;
+    boxes.push_back(Manifold::Cube(vec3(1), true).Translate({0, 0, z}));
+    points.insert(points.end(), {{0.2, 0.1, z}, {0.2, 0.1, z + 1}});
+    expected.insert(expected.end(), {1, 0});
+  }
+  const Manifold stack = Manifold::BatchBoolean(boxes, OpType::Add);
+  EXPECT_EQ(stack.WindingNumber(points), expected);
+}
+
 // Watertight winding across shared cube edges and vertices - must be exactly
 // 0 or 1, never 2 from double-counting.
 TEST(Measurement, WindingWatertight) {

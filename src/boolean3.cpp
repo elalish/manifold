@@ -800,8 +800,8 @@ Vec<int> Manifold::Impl::PointWinding(VecView<const vec3> points) const {
 
   // expandP=false: Moved::Still leaves the query side unperturbed.
   // forward=true: project along +Z to count signed face crossings above each
-  // point. The query box spans all Z and is widened by epsilon_ in XY,
-  // so all faces with XY overlap within tolerance are returned regardless of Z.
+  // point. The query includes the tolerance band below the point, where the
+  // symbolic perturbation can still decide a crossing.
   const double tol = epsilon_;
   const Moved still = Moved::Still(pointImpl);
   const Moved moved = Moved::Queried(*this, tol);
@@ -812,7 +812,13 @@ Vec<int> Manifold::Impl::PointWinding(VecView<const vec3> points) const {
   };
   auto recorder = MakeSimpleRecorder(recorderf);
   auto f = [&](int i) {
-    return VerticalQueryBox(pointImpl.vertPos_[i], epsilon_);
+    const vec3 point = pointImpl.vertPos_[i];
+    Box query = VerticalQueryBox(point, epsilon_);
+    // Twice the tolerance keeps the whole vertex fan when rounding moves
+    // a contributing face just beyond the exact tolerance-band boundary.
+    query.min.z = std::nextafter(point.z - 2 * epsilon_,
+                                 -std::numeric_limits<double>::infinity());
+    return query;
   };
   // Each queryIdx is processed by at most one thread (for_each_n), so the
   // per-queryIdx accumulation into winding[] is race-free without atomics.
