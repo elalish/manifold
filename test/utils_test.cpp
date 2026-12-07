@@ -28,6 +28,22 @@
 
 using namespace manifold;
 
+TEST(Utils, SafeNormalizeExtremeScales) {
+  const vec3 direction(1, -2, 2);
+  const vec3 expected = direction / 3.0;
+  for (const int exponent :
+       {-1070, -1022, -600, -538, -500, 0, 500, 600, 1020, 1022}) {
+    SCOPED_TRACE(exponent);
+    const vec3 normal = SafeNormalize(direction * std::ldexp(1.0, exponent));
+    EXPECT_TRUE(la::all(la::isfinite(normal)));
+    EXPECT_NEAR(la::length(normal), 1.0, 1e-15);
+    EXPECT_NEAR(la::length(normal - expected), 0.0, 1e-15);
+  }
+  EXPECT_EQ(SafeNormalize(vec3(0.0)), vec3(0.0));
+  EXPECT_EQ(SafeNormalize({std::numeric_limits<double>::denorm_min(), 0, 0}),
+            vec3(1, 0, 0));
+}
+
 TEST(Utils, TransformReflectionUnscalableColumn) {
   const double large = std::ldexp(1.0, 900);
   const double smallEntry = std::ldexp(1.0, -1000);

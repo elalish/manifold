@@ -21,6 +21,16 @@
 namespace manifold {
 
 inline vec3 SafeNormalize(vec3 v) {
+  if (!std::isnormal(la::length2(v)) && la::all(la::isfinite(v))) {
+    const double scale = la::maxelem(la::abs(v));
+    if (scale > 0.0) {
+      // Keep the squared norm in range without changing the direction.
+      int exponent;
+      std::frexp(scale, &exponent);
+      v = la::map(v,
+                  [exponent](double x) { return std::scalbn(x, -exponent); });
+    }
+  }
   v = la::normalize(v);
   return std::isfinite(v.x) ? v : vec3(0.0);
 }

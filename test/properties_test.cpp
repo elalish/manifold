@@ -436,6 +436,33 @@ TEST(Properties, CalculateNormals) {
   EXPECT_EQ(numBad2, 0);
 }
 
+TEST(Properties, ImportedNormalsExtremeScales) {
+  for (const vec3 angles : {vec3(0.0), vec3(17, 29, 43)}) {
+    const Manifold source =
+        Manifold::Cube(vec3(2), true).Rotate(angles.x, angles.y, angles.z);
+    for (const int exponent : {-300, -268, -200, 0, 200, 260, 300}) {
+      SCOPED_TRACE(testing::Message() << exponent << ", " << angles.x);
+      const double scale = std::ldexp(1.0, exponent);
+      // Importing recomputes geometric normals from the scaled vertices.
+      const Manifold imported(source.Scale(vec3(scale)).GetMeshGL64());
+      ASSERT_EQ(imported.Status(), Manifold::Error::NoError);
+      const MeshGL64 mesh = imported.CalculateNormals(180).GetMeshGL64();
+      ASSERT_EQ(mesh.NumVert(), 8);
+      ASSERT_EQ(mesh.numProp, 6);
+      for (size_t vertex = 0; vertex < mesh.NumVert(); ++vertex) {
+        const size_t start = vertex * mesh.numProp + 3;
+        const vec3 normal(mesh.vertProperties[start],
+                          mesh.vertProperties[start + 1],
+                          mesh.vertProperties[start + 2]);
+        const vec3 expected = la::normalize(mesh.GetVertPos(vertex) / scale);
+        EXPECT_TRUE(la::all(la::isfinite(normal)));
+        EXPECT_NEAR(la::length(normal), 1.0, 1e-12);
+        EXPECT_NEAR(la::length(normal - expected), 0.0, 1e-12);
+      }
+    }
+  }
+}
+
 TEST(Properties, CalculateNormalsWithPropertySeams) {
   const MeshGL64 cube = Manifold::Cube().GetMeshGL64();
   MeshGL64 mesh = cube;
