@@ -408,9 +408,9 @@ shareButton.onclick = () => {
   console.log('Consider shortening this URL using tinyURL.com');
 };
 
-// The version picker switches the current script to another runtime. Its
-// value is the runtime picked, which is the current one unless a switch is
-// loading. It shows alpha as the Greek letter.
+// The version picker shows the current runtime, with alpha as the Greek
+// letter, and switches the current script to another. Picking the current one
+// cancels a switch still loading.
 const versionPicker = document.querySelector('#version');
 const versionDropdown = document.querySelector('#versionDropdown');
 const versionArrow = document.querySelector('#version .uparrow');
@@ -424,17 +424,13 @@ for (const version of runtimes.keys()) {
   item.textContent = pickerLabel(version);
   item.dataset.version = version;
   item.onclick = () => {
-    if (version === versionPicker.value) return;
-    showPicked(version);
-    setRuntime(version);
+    if (version === runtimeVersion) {
+      cancelRuntimeSwitch();
+    } else {
+      setRuntime(version);
+    }
   };
   versionDropdown.appendChild(item);
-}
-function showPicked(version) {
-  versionPicker.value = version;
-  document.querySelector('#version-current').textContent = pickerLabel(version);
-  versionPicker.setAttribute(
-      'aria-label', `ManifoldCAD version ${versionLabel(version)}`);
 }
 
 // The console's first line names the current runtime's version.
@@ -453,7 +449,8 @@ function showConsoleNotes() {
         `Move scripts on it to ${newest}.\n`);
   }
   const name = currentFileElement.textContent;
-  if (name === unversionedScript && recordedRuntime(name) === legacyVersion) {
+  if (name === unversionedScript && runtimeVersion === legacyVersion &&
+      recordedRuntime(name) === legacyVersion) {
     const link = document.createElement('span');
     link.classList.add('link');
     link.textContent =
@@ -698,6 +695,7 @@ function addEdit(button) {
       removeScript(label.textContent);
       setScriptRuntime(label.textContent, null);
       if (heldScript?.name === label.textContent) heldScript = null;
+      if (unversionedScript === label.textContent) unversionedScript = null;
       if (currentFileElement.textContent == label.textContent) {
         switchTo('Intro');
       }
@@ -864,7 +862,9 @@ function useRuntime(
   } catch {
     // Full storage only means the next visit may start elsewhere.
   }
-  showPicked(version);
+  document.querySelector('#version-current').textContent = pickerLabel(version);
+  versionPicker.setAttribute(
+      'aria-label', `ManifoldCAD version ${versionLabel(version)}`);
   docsLink.href = `./docs/${versionLabel(version)}/jsuser/`;
   // A release names its version. The editor's own runtime also names the
   // commit it was built from, and links to it.
@@ -922,7 +922,6 @@ async function setRuntime(version, name = null) {
     loaded = await loadRuntimeWithin(version);
   } catch (error) {
     if (request === runtimeRequest) {
-      showPicked(runtimeVersion);
       if (name != null && name !== currentFileElement.textContent &&
           getScript(name) != null) {
         // A saved script opens anyway, on this runtime for now and without
@@ -952,7 +951,6 @@ async function setRuntime(version, name = null) {
     saveCurrent();
   } catch (error) {
     loaded.worker.then(worker => worker.terminate());
-    showPicked(runtimeVersion);
     console.log(
         `Could not save ${currentFileElement.textContent}, so this stays on ${
             versionLabel(runtimeVersion)}: ${error.message}`);
@@ -966,7 +964,6 @@ async function setRuntime(version, name = null) {
 
 function cancelRuntimeSwitch() {
   ++runtimeRequest;
-  showPicked(runtimeVersion);
 }
 
 // Editor ------------------------------------------------------------

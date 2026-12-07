@@ -493,7 +493,7 @@ try {
           await runtimeOf(page)}`);
 
   // A link without a version runs on v3, and the console offers the versioned
-  // link under the version, once, through runs, while the script is on v3.
+  // link under the version, once, while the script is open on v3.
   const oldPayload = encodeURIComponent('old link<code>' + scripts.legacy);
   await open(page, site + '#' + oldPayload);
   await waitForEditor(page);
@@ -503,12 +503,19 @@ try {
       '#console-notes .link',
       links => JSON.stringify(links.map(link => link.textContent)));
   const expectedLinks = JSON.stringify([site + '#v=3&' + oldPayload]);
-  // The run cleared the log below it.
-  check(
+  const offersLinkOnce = async () =>
       (await consoleNotes(page)).split('does not say which').length === 2 &&
-          await versionedLinks() === expectedLinks &&
-          !(await consoleText(page)).includes('does not say which'),
-      `the console does not offer the v=3 link once: ${
+      await versionedLinks() === expectedLinks;
+  check(
+      await offersLinkOnce(),
+      `the console does not offer the v=3 link: ${await consoleNotes(page)}`);
+  // A run clears the log, not the line.
+  await choose(page, 'legacy');
+  await choose(page, 'old link');
+  check(await run(page) === 'done', 'the old link did not run again');
+  check(
+      await offersLinkOnce(),
+      `the v=3 link did not stay once through a run: ${
           await consoleNotes(page)}`);
   check(await pick(page, 'alpha') === 'done', 'old link did not run on alpha');
   check(
@@ -714,7 +721,6 @@ try {
       {timeout: 30000}, other === 'alpha' ? other : 'v' + other);
   check(
       await runtimeOf(visitor) === before &&
-          await visitor.$eval('#version', picker => picker.value) === before &&
           await visitor.$eval('#version-current', l => l.textContent) ===
               (before === 'alpha' ? '\u03b1' : 'v' + before) &&
           await labelOf(visitor) === labels.get(before),

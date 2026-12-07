@@ -28,7 +28,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       actions: read    # list CI runs
-      contents: read   # list releases
+      contents: read   # check out scripts/, list releases
     # The branches filter above matches the head branch name of any CI run,
     # including a pull request from a fork's master branch. Deploy only after
     # CI succeeds on a push.
