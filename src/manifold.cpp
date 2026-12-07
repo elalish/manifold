@@ -700,10 +700,11 @@ Manifold Manifold::Mirror(vec3 normal) const {
  * that is not checked here, so it is up to the user to choose their function
  * with discretion.
  *
- * Any normals recording set by `CalculateNormals()` is preserved across the
- * Warp, but the stored values reflect the pre-warp surface and may no longer
- * match the new geometry. Re-call `CalculateNormals()` if accurate normals
- * matter after a non-rigid warp.
+ * Clears smoothing tangents and the recorded-normal flags. All property
+ * values, including previous normals, are preserved; those normals may no
+ * longer match the warped surface.
+ * Re-call `CalculateNormals()` and `SmoothByNormals()` to smooth the new
+ * geometry, or use `Transform()` to preserve smoothing under an affine change.
  *
  * @param warpFunc A function that modifies a given vertex position.
  */
@@ -720,9 +721,9 @@ Manifold Manifold::Warp(std::function<void(vec3&)> warpFunc) const {
  * Same as Manifold::Warp but calls warpFunc with
  * a VecView which is roughly equivalent to std::span
  * pointing to all vec3 elements to be modified in-place. Like Warp, this
- * preserves any normals recording without updating the stored values;
- * re-call `CalculateNormals()` if accurate normals matter after a non-rigid
- * warp.
+ * clears smoothing tangents and recorded-normal flags while preserving all
+ * property values. Re-call `CalculateNormals()` and `SmoothByNormals()` to
+ * smooth the new geometry.
  *
  * @param warpFunc A function that modifies multiple vertex positions.
  */

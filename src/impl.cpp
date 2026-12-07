@@ -566,6 +566,10 @@ void Manifold::Impl::WarpBatch(std::function<void(VecView<vec3>)> warpFunc) {
     MakeEmpty(Error::NonFiniteVertex);
     return;
   }
+  // Arbitrary warps provide no derivative for transforming surface directions.
+  halfedgeTangent_.clear();
+  for (auto& relation : meshRelation_.meshIDtransform)
+    relation.second.hasNormals = false;
   CalculateBBox();
   SortGeometry();
   SetFaceAndVertNormals();
