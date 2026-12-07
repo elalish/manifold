@@ -827,6 +827,8 @@ function useRuntime(
   if (runButton.classList.contains('cancel')) finishRun();
   // The old worker made these, and they went with it.
   clearOutput();
+  // At startup the viewer may not be defined yet, with nothing to hide.
+  mv.showPoster?.();
   heldScript = null;
   runtimeVersion = version;
   try {
@@ -943,7 +945,9 @@ async function createEditor() {
   const lastVersion = window.localStorage.getItem(lastRuntimeKey);
   let version = (fragment || !recorded ? linkVersion : null) ??
       (saved ? scriptRuntime(startName) : lastVersion);
-  if (!runtimes.has(version)) version = defaultVersion;
+  // The default is not remembered, so visitors move on when it does.
+  const chosen = runtimes.has(version);
+  if (!chosen) version = defaultVersion;
   // A first visit loads the editor alongside, so it gets longer.
   const loading = loadRuntimeWithin(version, 180000);
   // Handled below, after Monaco has loaded.
@@ -1000,7 +1004,7 @@ async function createEditor() {
   // way to the last one used, the default or alpha, without running anything.
   let runtimeFailed = false;
   try {
-    useRuntime(await loading);
+    useRuntime(await loading, chosen);
   } catch (error) {
     runtimeFailed = true;
     let fallbackError = error;
@@ -1799,6 +1803,7 @@ runButton.onclick = function() {
 function clickSave(saveButton, extension, outputName) {
   const container = saveButton.parentElement;
   return () => {
+    if (!output[outputName]) return;
     const oldSave = saveContainer.firstElementChild;
     if (oldSave !== container) {
       saveDropdown.insertBefore(oldSave, saveDropdown.firstElementChild);

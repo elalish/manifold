@@ -320,6 +320,11 @@ try {
       await runtimeOf(page) === newest && await current(page) === 'Intro',
       `first visit opened ${await current(page)} on ${await runtimeOf(page)}`);
   check(await settle(page, '') === 'done', 'Intro did not run');
+  // The default is not remembered, so a later release becomes the start.
+  check(
+      await page.evaluate(
+          () => localStorage.getItem('manifoldcad-last-runtime')) === null,
+      'a first visit remembered the default runtime');
 
   // Each runtime has its own examples, and every one exports.
   for (const version of versions) {
@@ -650,14 +655,15 @@ try {
           JSON.stringify(await storedRuntimes(visitor))}`);
   // An example link keeps its address and is not remembered, so a reload
   // tries its runtime again.
+  const lastRuntime = () =>
+      visitor.evaluate(() => localStorage.getItem('manifoldcad-last-runtime'));
+  const lastBefore = await lastRuntime();
   await open(visitor, site + `#v=${other}&Intro`);
   await waitForEditor(visitor);
   check(
       await runtimeOf(visitor) === before &&
           visitor.url() === site + `#v=${other}&Intro` &&
-          await visitor.evaluate(
-              () => localStorage.getItem('manifoldcad-last-runtime')) ===
-              before,
+          await lastRuntime() === lastBefore,
       `a fallback for #v=${other}&Intro left ${visitor.url()}`);
   server.setOffline(false);
   await context.close();
