@@ -335,7 +335,7 @@ try {
       'a first visit remembered the default runtime');
 
   // Each runtime has its own examples, and every one exports.
-  const labels = new Set();
+  const labels = new Map();
   for (const version of versions) {
     if (await runtimeOf(page) !== version) {
       check(
@@ -363,14 +363,19 @@ try {
         labelVersion &&
             labelVersion.startsWith(version === 'alpha' ? '' : version + '.'),
         `the console label on ${version} is ${label}`);
-    labels.add(labelVersion);
+    check(
+        await page.$eval('#build-info', info => info.href)
+            .then(href => /\/commit\/[0-9a-f]{40}$/.test(href)),
+        `the console label on ${version} does not link to a commit`);
+    labels.set(version, label);
     check(
         page.url().startsWith(site) && !page.url().includes('alpha/'),
         `picking ${version} left the page: ${page.url()}`);
   }
   check(
-      labels.size === versions.length,
-      `runtimes share a console label: ${[...labels]}`);
+      new Set(labels.values()).size === versions.length,
+      `runtimes share a console label: ${[...labels.values()]}`);
+  const labelOf = page => page.$eval('#build-info', info => info.textContent);
   // A runtime picked in the editor is remembered.
   check(
       await page.evaluate(
@@ -672,7 +677,8 @@ try {
       {timeout: 30000}, other === 'alpha' ? other : 'v' + other);
   check(
       await runtimeOf(visitor) === before &&
-          await visitor.$eval('#version', picker => picker.value) === before,
+          await visitor.$eval('#version', picker => picker.value) === before &&
+          await labelOf(visitor) === labels.get(before),
       'a failed switch changed the runtime');
   await choose(visitor, 'legacy');
   check(await run(visitor) === 'done', 'nothing ran after a failed switch');
@@ -687,7 +693,9 @@ try {
       () => document.querySelector('#poster').textContent.includes('Auto-run'),
       {timeout: 30000});
   check(
-      await current(visitor) === 'held' && await runtimeOf(visitor) === before,
+      await current(visitor) === 'held' &&
+          await runtimeOf(visitor) === before &&
+          await labelOf(visitor) === labels.get(before),
       `held opened ${await current(visitor)} on ${await runtimeOf(visitor)}`);
   await choose(visitor, 'legacy');
   check(
