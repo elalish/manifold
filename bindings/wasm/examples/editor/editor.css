@@ -444,6 +444,18 @@ model-viewer {
   width: 125px;
 }
 
+#version-menu {
+  display: inline-block;
+  position: relative;
+  vertical-align: middle;
+  width: 80px;
+  font-size: 16px;
+}
+
+#console-notes .link {
+  user-select: all;
+}
+
 #animation {
   display: none;
   align-items: center;

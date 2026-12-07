@@ -1,8 +1,10 @@
 name: Deploy documentation
 
 on:
+  # A full release, published as one or promoted from a prerelease.
+  # Prereleases are not deployed.
   release:
-    types: [published]
+    types: [released]
   workflow_run:
     workflows: [CI]
     types: [completed]
@@ -10,18 +12,23 @@ on:
   workflow_dispatch:
     inputs:
       ref:
-        description: 'Branch or tag to build docs from (e.g. v3.4.0)'
-        required: true
-      destination_dir:
-        description: 'Subdirectory to deploy to on gh-pages (e.g. v3.4.0)'
+        description: 'master for the site, or a vX.Y.Z release tag for its docs'
         required: true
 
 jobs:
-  deploy_github_pages:
+  # master deploys the site, whose editor runs every version, to the root,
+  # and its docs to docs/alpha/. A CI run deploys nothing once a newer master
+  # commit has passed CI, so a slow run never replaces a newer one.
+  # A release deploys only its docs, to docs/v<major>/, and to docs/ too
+  # while its major is the newest, so links to docs/ keep showing the
+  # current release. A release tag deploys only if it is the newest full
+  # vX.Y.Z release of its major, so a release candidate published as a full
+  # release, or an older release run again, stops here.
+  pick:
     runs-on: ubuntu-latest
     permissions:
-      actions: read    # download the CI artifact
-      contents: write  # push to gh-pages
+      actions: read    # list CI runs
+      contents: read   # check out scripts/, list releases
     # The branches filter above matches the head branch name of any CI run,
     # including a pull request from a fork's master branch. Deploy only after
     # CI succeeds on a push.
@@ -29,6 +36,40 @@ jobs:
       github.event_name != 'workflow_run' ||
       (github.event.workflow_run.conclusion == 'success' &&
        github.event.workflow_run.event == 'push')
+    outputs:
+      site: ${{ steps.target.outputs.site }}
+      docs: ${{ steps.target.outputs.docs }}
+      current: ${{ steps.target.outputs.current }}
+    steps:
+    # The commit this workflow file came from, so the script matches it.
+    - uses: actions/checkout@v7
+      with:
+        sparse-checkout: scripts
+        persist-credentials: false
+
+    - name: Pick destinations
+      id: target
+      env:
+        GH_TOKEN: ${{ github.token }}
+        REF: ${{ (github.event_name == 'workflow_dispatch' && inputs.ref) || github.ref_name }}
+        RUN_SHA: ${{ github.event.workflow_run.head_sha }}
+      run: bash ./scripts/deploy_target.sh
+
+  deploy_github_pages:
+    needs: pick
+    if: needs.pick.outputs.docs != ''
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read    # download the CI artifact
+      contents: write  # push to gh-pages
+    # Site deploys run one at a time, and so do the docs deploys of each
+    # major. A newer one replaces one still waiting. Only runs that deploy get
+    # here, so the newest one wins. If a site and a docs deploy push at once,
+    # git refuses one push and that run fails. Re-run all its jobs, not just
+    # the failed one, so the checks above run again.
+    concurrency:
+      group: ${{ needs.pick.outputs.site == 'true' && 'gh-pages-site' || format('gh-pages-{0}', needs.pick.outputs.docs) }}
+      cancel-in-progress: false
 
     steps:
     - uses: actions/checkout@v7
@@ -51,7 +92,7 @@ jobs:
         mkdir public
         mv ./samples ./public
         mv ./docs ./public
-        # Release branches cut before the benchmark dashboard have no dashboard/.
+        # Releases cut before the benchmark dashboard have no dashboard/.
         if [ -d dashboard ]; then mv ./dashboard ./public; fi
 
     # No continue-on-error: a missing artifact means the editor, examples and
@@ -69,37 +110,39 @@ jobs:
         name: wasmpublic
         path: ./public
 
-    # unreleased build for testing, not a version anyone should pin to.
-    - name: Deploy master to alpha/
-      if: github.event_name == 'workflow_run'
-      uses: peaceiris/actions-gh-pages@v4
-      with:
-        github_token: ${{ secrets.GITHUB_TOKEN }}
-        publish_branch: gh-pages
-        publish_dir: ./public
-        destination_dir: alpha
+    - name: Separate the docs
+      run: mv ./public/docs ./docs-public
 
-    - name: Deploy to vX.Y.Z/
-      if: github.event_name != 'workflow_run'
-      uses: peaceiris/actions-gh-pages@v4
-      with:
-        github_token: ${{ secrets.GITHUB_TOKEN }}
-        publish_branch: gh-pages
-        publish_dir: ./public
-        destination_dir: ${{ (github.event_name == 'release' && github.ref_name) || inputs.destination_dir }}
-
-    # A release also publishes to the site root, so manifoldcad.org always
-    # serves the current release without a redirect.(it is the latest release)
-    #
     # keep_files is load-bearing here and must not be removed. With no
     # destination_dir the action's cleanup runs at the branch root, so
-    # without this it would delete alpha/ and every vX.Y.Z/ directory.
-    - name: Deploy to gh-pages root
-      if: github.event_name == 'release'
+    # without this it would delete docs/ and everything else on gh-pages.
+    # Only this repository writes the domain's CNAME. A fork's gh-pages that
+    # already has one keeps it.
+    - name: Deploy the site to gh-pages root
+      if: needs.pick.outputs.site == 'true'
       uses: peaceiris/actions-gh-pages@v4
       with:
         github_token: ${{ secrets.GITHUB_TOKEN }}
         publish_branch: gh-pages
         publish_dir: ./public
         keep_files: true
-        cname: manifoldcad.org
+        cname: ${{ github.repository == 'elalish/manifold' && 'manifoldcad.org' || '' }}
+
+    - name: Deploy the docs to their version's directory
+      uses: peaceiris/actions-gh-pages@v4
+      with:
+        github_token: ${{ secrets.GITHUB_TOKEN }}
+        publish_branch: gh-pages
+        publish_dir: ./docs-public
+        destination_dir: ${{ needs.pick.outputs.docs }}
+
+    # In place, since erasing docs/ would take every version's docs with it.
+    - name: Deploy the docs to docs/
+      if: needs.pick.outputs.current == 'true'
+      uses: peaceiris/actions-gh-pages@v4
+      with:
+        github_token: ${{ secrets.GITHUB_TOKEN }}
+        publish_branch: gh-pages
+        publish_dir: ./docs-public
+        destination_dir: docs
+        keep_files: true

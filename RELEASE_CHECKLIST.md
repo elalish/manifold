@@ -1,26 +1,28 @@
 1. Go through Github issues to verify bugs have been fixed and closed.
-1. Verify [ManifoldCAD.org/alpha](https://manifoldcad.org/alpha/), which is the latest master build (the site root is the last release) - check a few examples, run them, download a GLB and a 3MF.
-1. Verify our three.js [example](https://manifoldcad.org/alpha/three) is functional.
-1. Verify our model-viewer [example](https://manifoldcad.org/alpha/model-viewer) is functional - select Union and Intersection.
-1. Verify [make-manifold](https://manifoldcad.org/alpha/make-manifold) is functional. Try dropping [DragonAttenuation.glb](https://github.com/KhronosGroup/glTF-Sample-Assets/blob/main/Models/DragonAttenuation/glTF-Binary/DragonAttenuation.glb) in and verify you can select "View Manifold GLB" and that the dragon is still present while the backdrop is removed. Download the GLB.
+1. Verify [ManifoldCAD.org](https://manifoldcad.org/), which is the latest master build, with alpha picked next to Run - check a few examples, run them, download a GLB and a 3MF.
+1. Verify our three.js [example](https://manifoldcad.org/three) is functional.
+1. Verify our model-viewer [example](https://manifoldcad.org/model-viewer) is functional - select Union and Intersection.
+1. Verify [make-manifold](https://manifoldcad.org/make-manifold) is functional. Try dropping [DragonAttenuation.glb](https://github.com/KhronosGroup/glTF-Sample-Assets/blob/main/Models/DragonAttenuation/glTF-Binary/DragonAttenuation.glb) in and verify you can select "View Manifold GLB" and that the dragon is still present while the backdrop is removed. Download the GLB.
 1. Run the Prepare release workflow from the Actions tab with the new version number. It runs scripts/set_version.py, which sets the version in every file that carries it, and opens a PR.
 1. CI on that PR waits for approval, since a workflow opened it. Select "Approve workflows to run" in the PR's merge box. PR CI doesn't build wheels, so also run the build_wheels workflow from the Actions tab on the PR's branch with publish unchecked. Once both pass, merge.
-1. Wait for CI on the merge commit to pass. The site deploy uses that run's build and fails without it. If the run was cancelled because another PR merged right after, re-run it.
+1. Wait for CI on the merge commit to pass. The release's docs deploy uses that run's build and fails without it. If the run was cancelled because another PR merged right after, re-run it.
 1. On Github, draft a new release, make a new tag with the version number on the merge commit, add release notes, and publish.
-1. Check the Actions and verify that both PyPI and npm publishing actions ran successfully. The npm action publishes `manifold-3d` first, then `manifold-cad`; if it fails part way, re-run it, since versions already on npm are skipped.
+1. Check the Actions and verify that Deploy documentation and both PyPI and npm publishing actions ran successfully. The npm action publishes `manifold-3d` first, then `manifold-cad`; if it fails part way, re-run it, since versions already on npm are skipped.
 1. Verify the npm [manifold-3d](https://www.npmjs.com/package/manifold-3d?activeTab=code) package looks good - unpacked size should be under 1MB, with no dependencies.
 1. Verify the npm [manifold-cad](https://www.npmjs.com/package/manifold-cad?activeTab=code) package looks good - unpacked size should be around 2MB, and it should depend on exactly the `manifold-3d` version just released.
 1. Verify PyPI [package](https://pypi.org/project/manifold3d/#files) looks good - a bunch of built distributions ranging from ~600kB to ~1.1MB.
 1. Publishing an X.Y.0 release from master also opens a PR that moves master to the next X.(Y+1).0-alpha.0. Once the checks above pass, approve its workflows and merge it. If no PR appears, run Prepare release on master with `X.(Y+1).0-alpha.0`.
-1. If there's a problem with release deployment, the release workflows can be triggered separately, manually for any branch, under the Actions tab. See [Deploying manually](#deploying-manually) for the site deploy in particular.
+1. If this is the newest release of its major, once it is on npm, move the editor's runtime for this major to it, or add one for a new major, as in [Editor runtimes](#editor-runtimes), in a PR to master. manifoldcad.org runs the new release once that merges.
+1. If there's a problem with release deployment, the release workflows can be triggered separately, manually for any branch, under the Actions tab. Deploy documentation takes only master or a release tag, see [Deploying manually](#deploying-manually).
 
 ## Patch releases
 
 Patch releases come from a release branch named `vX.Y-release`, e.g.
 `v4.0-release` for 4.0.x. Cut it from the X.Y.0 tag when the first patch is
-needed, and delete the previous line's branch once a new X.Y.0 ships, so only
-the latest line has one. CI runs on branches named `v*-release`. Release
-branches stay at their last release between patches, with no -alpha suffix.
+needed, and delete the previous line's branch of the same major version once
+a new X.Y.0 ships, so only the latest line of each major has one. CI runs on
+branches named `v*-release`. Release branches stay at their last release
+between patches, with no -alpha suffix.
 
 Fixes reach the release branch as PRs against it. They can go in one by one,
 or several at once as one commit per fix, as long as each references the
@@ -29,18 +31,22 @@ master PRs it comes from.
 A published release runs the workflows from the tagged commit, not from
 master. If master's release workflows have changed since the branch was cut
 (for example `build_wheels.yml` picking up a new Python version), copy them
-to the branch before releasing.
+to the branch before releasing. The v3 line's branch, `v3.5.2-release`, has a
+`deploy.yml` that does not deploy releases. After a v3 release, deploy its
+docs by hand with its tag, as in [Deploying manually](#deploying-manually).
 
 Then follow the checklist above, with these differences:
 
 - Run Prepare release with "Use workflow from" set to the release branch. The
   PR it opens then targets that branch.
 - Tag the merge commit on the release branch.
-- The release deploys the site to `vX.Y.Z/` and to the root, and npm tags it
-  `latest`, the same as an X.Y.0. That is only right while this line is the
-  newest. The workflows don't support patching an older line yet: npm 11
-  refuses to publish a lower version as `latest`, and the deploy would
-  replace the root with the older site.
+- The release deploys its docs to `docs/vX/`, and to `docs/` only if no
+  newer major version has been released. For a release that is not the
+  newest of its major version, such as 4.0.5 after 4.1.0, the deploy job
+  fails on purpose and leaves the site as it was. npm tags it `latest`, the
+  same as an X.Y.0. That is only right while this line is the newest. The
+  workflows don't support patching an older line on npm yet: npm 11 refuses
+  to publish a lower version as `latest`.
 
 ## Adding wheels to a published release
 
@@ -54,50 +60,67 @@ existing files are never replaced. After 14 days, make a patch release instead.
 
 ## Where the site is published
 
-`manifoldcad.org` is served from the `gh-pages` branch, which holds several
-builds side by side:
+`manifoldcad.org` is served from the `gh-pages` branch:
 
 | Path | Updated | Contents |
 | --- | --- | --- |
-| `/` (root) | each published release | the current release, served at manifoldcad.org |
-| `alpha/` | every master commit that passes CI | unreleased build, for testing |
-| `vX.Y.Z/` | once, when that release is published | a frozen snapshot of that version |
+| `/` (root) | every master commit that passes CI | the editor, the examples and the benchmark dashboard, built from master |
+| `docs/alpha/` | every master commit that passes CI | master's C++ and TypeScript docs |
+| `docs/vX/` | each release that is the newest of major version X | that release's docs |
+| `docs/` | each release that is the newest of the newest major version | the same docs as its `docs/vX/`, for older links |
 
-Each is a complete copy of the site: the ManifoldCAD editor, the examples,
-the benchmark dashboard, and both the C++ and TypeScript docs. A release
-publishes twice, once to its own `vX.Y.Z/` directory and once to the root,
-so manifoldcad.org always serves the current release directly.
+The editor runs each major version's scripts on that version's runtime, which
+the version picker next to Run chooses. See [Editor runtimes](#editor-runtimes).
+Its Docs link follows the picked version.
 
-Subdirectory deploys erase their target before writing, so each holds exactly
-one build. The root deploy cannot, because clearing it would take the
-subdirectories with it, so there it overwrites in place instead.
+The root and `docs/` deploys overwrite in place, because erasing them would
+take the directories below them along. `docs/alpha/` and `docs/vX/` are
+erased before each deploy, so each holds exactly one build. A GitHub release
+marked as a prerelease is not deployed. A vX.Y.Z release deploys once it is
+changed to a full release. A release candidate tag never deploys.
+
+## Editor runtimes
+
+A runtime is what runs scripts in the editor: the worker that bundles and
+evaluates them, its `manifold.wasm`, its API types and its examples. `alpha`
+is the editor's own build from master. Each released major version has a
+runtime copied from npm at build time:
+
+- `bindings/wasm/examples/editor/package.json` pins it with npm aliases,
+  `manifold-3d-vX` for 3.x, and `manifold-cad-vX` with its matching
+  `manifold-3d-vX` from 4.0 on.
+- `runtimes` in `bindings/wasm/examples/editor/vite.config.js` lists the files
+  copied into `runtime/vX/` on the site.
+- `bindings/wasm/examples/editor/runtimes/vX/` holds its examples, copied from
+  the release's tag, and `examples.js`, which lists them in the order of the
+  tag's `editor-examples.js`.
+
+To move a major version's runtime to a new release, change the aliases to it
+with `npm install --save-exact --ignore-scripts`, and copy the examples from
+its tag. The build fails if the runtime bundles a different esbuild version
+than the editor's `esbuild-wasm`, since all runtimes share one `esbuild.wasm`.
+
+A new major version adds all three. The picker then lists it, and the editor
+opens on it for visitors with nothing saved. The oldest release runtime then
+says in the console that it will be retired. Removing all three retires a
+runtime. The editor does not yet handle retired runtimes the way we want, so
+that PR also makes a saved script or link for one run on the newest runtime,
+with a console line saying it was written for a version no longer available, keeping
+its record until the user saves. Retiring v3 does the same for links made
+before links named a version. Update `offline-test.mjs`, which runs
+scripts on v3 by name. The root deploys in place, so also delete
+`runtime/vX/` from `gh-pages` by hand.
 
 ## Deploying manually
 
-The Deploy documentation workflow can be run by hand from the Actions tab for
-a quick fix or a docs-only update, without cutting a release. It takes two
-inputs:
+The Deploy documentation workflow can be run by hand from the Actions tab,
+for example to redeploy the site or a release's docs. Run it from master. Its
+one input, **ref**, is one of:
 
-- **ref** - the branch or tag to build from, e.g. `v3.4.0`
-- **destination_dir** - the directory on `gh-pages` to publish into, e.g. `v3.4.0`
+- `master`, which deploys the site and `docs/alpha/` as a master commit does.
+- a release tag, e.g. `v3.5.5`, which deploys its docs as its release does.
+  Only the newest full release of each major version deploys.
 
-The target directory is erased and rebuilt, so the result is exactly what the
-chosen ref produces. Nothing outside that directory is affected.
-
-Keep `ref` and `destination_dir` describing the same version. Publishing
-master into `v3.4.0/` would leave that directory claiming to be a release it
-is not.
-
-Typical uses:
-
-- **Fix a published version.** Branch from its tag, commit the fix, then
-  deploy that branch into the version's own directory. Useful for correcting
-  documentation without a patch release.
-- **Backfill an old release.** Deploy its tag into a matching directory so the
-  version has a browsable copy of the site.
-- **Preview a branch.** Deploy it somewhere disposable rather than over a
-  directory that matters.
-
-Builds from before the versioned layout existed assume they are served from
-the site root and will load the wrong assets from a subdirectory. Deploying
-such a tag needs the relative-path fix applied on top first.
+The ref's commit needs a passing CI run that uploaded the site build, which
+happens on pushes to master and to `v*-release` branches. GitHub keeps that
+build for 90 days.

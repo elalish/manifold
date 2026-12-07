@@ -129,9 +129,12 @@ def set_version(
 
     # The lockfiles embed the version in their manifold-3d entries. Editing
     # them directly rather than running npm install keeps the release commit
-    # to just the version change, and keeps the workflow fast.
+    # to just the version change, and keeps the workflow fast. Entries
+    # resolved from the registry, such as the editor's released runtimes,
+    # keep their own version.
     lock_pattern = re.compile(
         rf'("name":\s*"manifold-3d",\s*\n\s*"version":\s*"){SEMVER}(")'
+        r'(?!,\s*\n\s*"resolved")'
     )
     # Globbed non-recursively; "**" would descend into node_modules.
     lockfiles = [Path("bindings/wasm/package-lock.json")] + sorted(
@@ -144,12 +147,18 @@ def set_version(
     cad_lock_pattern = re.compile(
         r'("(?:\.\./\.\./)?manifold-cad":\s*\{\s*\n\s*"version":\s*")' + SEMVER + r'(")'
     )
+    # Only that entry's pin: a released manifold-cad from the registry pins
+    # its own manifold-3d.
+    lock_pin_pattern = re.compile(
+        r'("(?:\.\./\.\./)?manifold-cad":\s*\{[^{}]*"dependencies":\s*\{[^{}]*'
+        r'"manifold-3d":\s*")' + SEMVER + r'(")'
+    )
     for lockfile in lockfiles:
         edits.append((lockfile, lock_pattern, rf"\g<1>{full}\g<2>"))
         text = (root / lockfile).read_text(encoding="utf-8")
         if '"node_modules/manifold-cad"' in text:
             edits.append((lockfile, cad_lock_pattern, rf"\g<1>{full}\g<2>"))
-            edits.append((lockfile, pin_pattern, rf"\g<1>{full}\g<2>"))
+            edits.append((lockfile, lock_pin_pattern, rf"\g<1>{full}\g<2>"))
 
     changed = []
     for relative, pattern, replacement in edits:

@@ -1,6 +1,6 @@
 // vite.config.js
 import {execSync} from 'child_process'
-import {readFileSync} from 'fs'
+import {existsSync, readFileSync} from 'fs'
 import {resolve} from 'path'
 import {defineConfig} from 'vite'
 import viteBundleAnalyzer from 'vite-bundle-analyzer';
@@ -20,10 +20,53 @@ try {
   // Not built from a git checkout.
 }
 
+// Each released major's runtime: its worker, manifold.wasm and types, copied
+// from npm (aliases in package.json) into runtime/v<major>/, and its examples
+// in runtimes/v<major>/examples.js. Drop a major here to retire it.
+const runtimes = {
+  3: [
+    'manifold-3d-v3/dist/worker.bundled.js',
+    'manifold-3d-v3/manifold.wasm',
+    'manifold-3d-v3/dist/manifoldCAD.d.ts',
+    'manifold-3d-v3/dist/manifoldCADGlobals.d.ts',
+  ],
+};
+
+// Every runtime uses the editor's esbuild.wasm, which esbuild only accepts
+// from its own version.
+const esbuildVersion =
+    JSON.parse(readFileSync(
+                   resolve(__dirname, 'node_modules/esbuild-wasm/package.json'),
+                   'utf8'))
+        .version;
+// Each release's version, from the package its worker comes from.
+const releases = {};
+for (const [major, [worker]] of Object.entries(runtimes)) {
+  const packageJson =
+      resolve(__dirname, 'node_modules', worker.split('/')[0], 'package.json');
+  releases[major] = JSON.parse(readFileSync(packageJson, 'utf8')).version;
+  const bundled =
+      readFileSync(resolve(__dirname, 'node_modules', worker), 'utf8')
+          .match(/Host version "\$\{"([^"]+)"\}"/)
+          ?.[1];
+  if (bundled !== esbuildVersion) {
+    throw new Error(
+        `The v${major} runtime bundles esbuild ${
+            bundled}, but the editor has esbuild-wasm ${esbuildVersion}. ` +
+        `Keep esbuild-wasm at ${bundled}, or give the v${
+            major} runtime its own esbuild.wasm.`);
+  }
+  if (!existsSync(resolve(__dirname, `runtimes/v${major}/examples.js`))) {
+    throw new Error(`The v${major} runtime has no examples.`);
+  }
+}
+
 export default defineConfig({
   define: {
     __MANIFOLD_VERSION__: JSON.stringify(version),
     __MANIFOLD_COMMIT__: JSON.stringify(commit),
+    // {major: package version}, oldest first.
+    __RUNTIMES__: JSON.stringify(releases),
   },
   worker: {format: 'es'},
   // Relative so a build works from any path.
@@ -55,7 +98,12 @@ export default defineConfig({
         {
           src: './node_modules/manifold-cad/dist/manifoldCADGlobals.d.ts',
           dest: './',
-        }
+        },
+        ...Object.entries(runtimes).flatMap(
+            ([major, files]) => files.map(file => ({
+                                            src: `./node_modules/${file}`,
+                                            dest: `./runtime/v${major}/`,
+                                          }))),
       ],
     }),
     process.env.ANALYZE ? viteBundleAnalyzer() : null

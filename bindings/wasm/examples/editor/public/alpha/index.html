@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>ManifoldCAD</title>
+  <link rel="canonical" href="../">
+  <script>
+    // The editor at the site root runs alpha now. A link or bookmark made here
+    // without a version was made for alpha, so it opens there on alpha.
+    let hash = location.hash.substring(1);
+    const protocolLink = 'open=web%2Bmanifoldcad%3A';
+    if (hash.startsWith(protocolLink)) {
+      try {
+        hash = decodeURIComponent(hash.substring(protocolLink.length));
+      } catch {
+        hash = '';
+      }
+    }
+    if (!hash.startsWith('v=')) hash = 'v=alpha&' + hash;
+    // The editor that used to be here registered a service worker for this
+    // folder, which would keep serving it, and cached itself. The root's
+    // worker covers this folder once they are gone.
+    const scope = new URL('./', location.href).href;
+    const unregister = Promise.all([
+      navigator.serviceWorker?.getRegistration('./').then(registration => {
+        if (registration?.scope === scope) return registration.unregister();
+      }),
+      window.caches?.keys().then(keys => Promise.all(
+          keys.filter(key => key.startsWith(`manifoldCAD-cache:${scope}:`))
+              .map(key => caches.delete(key)))),
+    ]);
+    const leave = () => location.replace('../#' + hash);
+    Promise.race([unregister, new Promise(done => setTimeout(done, 2000))])
+        .finally(leave);
+  </script>
+</head>
+<body><a href="../">ManifoldCAD has moved to the site root.</a></body>
+</html>

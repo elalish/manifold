@@ -121,7 +121,7 @@ def lock_versions(lock):
     if data.get("name") == "manifold-3d":
         found.append(data["version"])
     for key, entry in data["packages"].items():
-        if entry.get("link"):
+        if entry.get("link") or "resolved" in entry:
             continue
         if entry.get("name") == "manifold-3d" or key.endswith("manifold-cad"):
             found.append(entry["version"])
@@ -137,6 +137,12 @@ def test_every_carrier_follows(repo, version):
     for lock in repo.glob("bindings/wasm/**/package-lock.json"):
         found = lock_versions(lock)
         assert found and set(found) == {version}, (lock, found)
+        # Packages from the registry, such as released runtimes, are left
+        # as they were.
+        original = json.loads((ROOT / lock.relative_to(repo)).read_text())
+        for key, entry in json.loads(lock.read_text())["packages"].items():
+            if "resolved" in entry:
+                assert entry == original["packages"][key], key
     numbers = version.split("-")[0]
     packed = numbers.replace(".", ", ")
     cmake = (repo / "scripts/test-cmake.sh").read_text()

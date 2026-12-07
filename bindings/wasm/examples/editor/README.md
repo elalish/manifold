@@ -26,4 +26,10 @@ This will include the analyzer in the build and output a report.
 
 ## Links to models
 
-A shareable link carries a model in its hash: `#<name><code><source>`, URI-encoded as a whole. The installed app also handles `web+manifoldcad:<payload>` links, where `<payload>` is the same as that hash, so `web+manifoldcad:Box%3Ccode%3E...` opens the same model as `https://manifoldcad.org/#Box%3Ccode%3E...`. A payload without `<code>` names an existing script or example, such as `web+manifoldcad:Intro`.
+A shareable link carries a model in its hash: `#v=<version>&<name><code><source>`, where `<name><code><source>` is URI-encoded as a whole. The installed app also handles `web+manifoldcad:<payload>` links, where `<payload>` is the same as that hash, so `web+manifoldcad:v=3&Box%3Ccode%3E...` opens the same model as `https://manifoldcad.org/#v=3&Box%3Ccode%3E...`. A payload without `<code>` names an existing script or example, such as `web+manifoldcad:v=3&Intro`.
+
+## Runtimes
+
+The editor runs each script on a runtime: the worker that bundles and runs it, its `manifold.wasm`, its API types and its examples. `<version>` in a link names the runtime, a major version such as `v=3`, or `v=alpha` for the editor's own build. Released runtimes are copied from npm at build time into `runtime/v<major>/`, see `runtimes` in `vite.config.js` and the examples in `runtimes/v<major>/`. All of them use the editor's `esbuild.wasm`, and the build fails if one bundles another esbuild version.
+
+The version picker beside the title switches the current script to another runtime in place. Share writes the current runtime into the link, on the site root. A link opens on the runtime it names, and one this editor does not have shows a message instead, without saving or running the script. Links made before versions were named have no `v=` and run on v3, and the console offers the same link with `v=3`. Each saved script remembers its runtime, and scripts saved before that open on v3. A runtime is cached for offline use the first time it loads. Offline, switching to one that never loaded says so and stays on the current one.
