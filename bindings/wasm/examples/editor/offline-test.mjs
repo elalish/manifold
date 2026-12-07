@@ -201,14 +201,23 @@ async function run(page) {
   return settle(page, before);
 }
 
+// Choose a runtime in the version picker's menu.
+async function choosePicker(page, version) {
+  await page.click('#version');
+  await page.click(`#versionDropdown button[data-version="${version}"]`);
+}
+
 // Pick a runtime with the version picker, which runs the script there.
 async function pick(page, version) {
   const before = await viewerSrc(page);
   await page.$eval('#poster', poster => poster.textContent = '');
-  await page.select('#version', version);
+  await choosePicker(page, version);
   await waitForRuntime(page, version);
   return settle(page, before);
 }
+
+const consoleNotes = page =>
+    page.$eval('#console-notes', notes => notes.textContent);
 
 async function open(page, url) {
   await page.goto('about:blank');
@@ -293,9 +302,9 @@ try {
   const page = await newPage(browser.defaultBrowserContext());
   await firstVisit(page);
   // With one release, none is about to retire. The rehearsal with two covers
-  // the notice itself.
+  // the note itself.
   check(
-      await page.$eval('#runtime-notice', notice => notice.hidden),
+      !(await consoleNotes(page)).includes('retired'),
       'the only release says it will be retired');
 
   const cdp = await page.createCDPSession();
@@ -311,15 +320,34 @@ try {
 
   // A first visit opens Intro on the newest release, and runs it.
   const versions = await page.$$eval(
-      '#version option', options => options.map(o => o.value));
+      '#versionDropdown button', items => items.map(i => i.dataset.version));
   const newest = versions.filter(version => version !== 'alpha').at(-1);
   check(
       versions.includes('3') && versions.at(-1) === 'alpha',
       `picker lists ${versions}`);
   check(
-      await page.$eval('#version option[value=alpha]', o => o.textContent) ===
+      await page.$eval(
+          '#versionDropdown button[data-version=alpha]', i => i.textContent) ===
           '\u03b1',
       'the picker does not show alpha as the Greek letter');
+  // The picker's menu opens and closes like the other menus.
+  const menuState = () => page.evaluate(
+      () =>
+          [document.querySelector('#versionDropdown')
+               .classList.contains('show'),
+           document.querySelector('#version').ariaExpanded]);
+  await page.click('#version');
+  check(
+      JSON.stringify(await menuState()) === '[true,"true"]',
+      `the picker did not open: ${await menuState()}`);
+  await page.click('#console');
+  check(
+      JSON.stringify(await menuState()) === '[false,"false"]',
+      `a click elsewhere did not close the picker: ${await menuState()}`);
+  check(
+      await page.$eval('#version-current', label => label.textContent) ===
+          'v' + newest,
+      'the picker does not show the current runtime');
   check(
       await runtimeOf(page) === newest && await current(page) === 'Intro',
       `first visit opened ${await current(page)} on ${await runtimeOf(page)}`);
@@ -352,21 +380,21 @@ try {
     check(
         magic.glb === 'glTF' && magic.threeMF.startsWith('PK'),
         `exports on ${version}: ${JSON.stringify(magic)}`);
-    // The console names the runtime's own version, and a release also names
-    // the editor's commit.
+    // The console names the runtime's own version. alpha also names the
+    // commit, and links to it.
     const label = await page.$eval('#build-info', info => info.textContent);
     const labelPattern = version === 'alpha' ?
         /^ManifoldCAD (\S+) \([0-9a-f]{7}\)$/ :
-        /^ManifoldCAD (\S+) - editor [0-9a-f]{7}$/;
+        /^ManifoldCAD (\S+)$/;
     const labelVersion = labelPattern.exec(label)?.[1];
     check(
         labelVersion &&
             labelVersion.startsWith(version === 'alpha' ? '' : version + '.'),
         `the console label on ${version} is ${label}`);
+    const href = await page.$eval('#build-info', info => info.href);
     check(
-        await page.$eval('#build-info', info => info.href)
-            .then(href => /\/commit\/[0-9a-f]{40}$/.test(href)),
-        `the console label on ${version} does not link to a commit`);
+        version === 'alpha' ? /\/commit\/[0-9a-f]{40}$/.test(href) : !href,
+        `the console label on ${version} links to ${href}`);
     labels.set(version, label);
     check(
         page.url().startsWith(site) && !page.url().includes('alpha/'),
@@ -464,27 +492,36 @@ try {
       `the alpha link opened ${await current(page)} on ${
           await runtimeOf(page)}`);
 
-  // A link without a version runs on v3, with a notice that offers the
-  // versioned link.
+  // A link without a version runs on v3, and the console offers the versioned
+  // link under the version, once, through runs, while the script is on v3.
   const oldPayload = encodeURIComponent('old link<code>' + scripts.legacy);
   await open(page, site + '#' + oldPayload);
   await waitForEditor(page);
   check(await settle(page, '') === 'done', 'the old link did not run');
   check(await runtimeOf(page) === '3', 'the old link is not on v3');
+  const versionedLinks = () => page.$$eval(
+      '#console-notes .link',
+      links => JSON.stringify(links.map(link => link.textContent)));
+  const expectedLinks = JSON.stringify([site + '#v=3&' + oldPayload]);
+  // The run cleared the log below it.
   check(
-      await page.$eval('#notice', notice => !notice.hidden) &&
-          await page.$eval('#notice-link', link => link.value) ===
-              site + '#v=3&' + oldPayload,
-      'the notice does not offer the v=3 link');
-  await page.click('#notice-copy');
+      (await consoleNotes(page)).split('does not say which').length === 2 &&
+          await versionedLinks() === expectedLinks &&
+          !(await consoleText(page)).includes('does not say which'),
+      `the console does not offer the v=3 link once: ${
+          await consoleNotes(page)}`);
+  check(await pick(page, 'alpha') === 'done', 'old link did not run on alpha');
   check(
-      await page.evaluate(() => window.copied.at(-1)) ===
-          site + '#v=3&' + oldPayload,
-      'the notice did not copy its link');
-  await page.click('#notice-close');
+      !(await consoleNotes(page)).includes('does not say which'),
+      'the v=3 link stayed on alpha');
+  check(await pick(page, '3') === 'done', 'old link did not run on v3 again');
   check(
-      await page.$eval('#notice', notice => notice.hidden),
-      'the notice did not close');
+      await versionedLinks() === expectedLinks,
+      'the v=3 link did not come back on v3');
+  await choose(page, 'legacy');
+  check(
+      !(await consoleNotes(page)).includes('does not say which'),
+      'the v=3 link stayed for another script');
 
   // A version this editor does not have is named, not saved and not run.
   await open(
@@ -670,7 +707,7 @@ try {
   const before = await runtimeOf(visitor);
   const other = before === 'alpha' ? '3' : 'alpha';
   server.setOffline('drop');
-  await visitor.select('#version', other);
+  await choosePicker(visitor, other);
   await visitor.waitForFunction(
       label => document.querySelector('#console-log')
                    .textContent.includes(`Could not load the ${label} runtime`),
@@ -678,6 +715,8 @@ try {
   check(
       await runtimeOf(visitor) === before &&
           await visitor.$eval('#version', picker => picker.value) === before &&
+          await visitor.$eval('#version-current', l => l.textContent) ===
+              (before === 'alpha' ? '\u03b1' : 'v' + before) &&
           await labelOf(visitor) === labels.get(before),
       'a failed switch changed the runtime');
   await choose(visitor, 'legacy');

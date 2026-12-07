@@ -111,30 +111,6 @@ if (unversionedLink ||
 // Links name the site root, where this editor is.
 const siteRoot = new URL('./', window.location.href);
 
-if (unversionedLink) {
-  const notice = document.querySelector('#notice');
-  const versionedLink = document.querySelector('#notice-link');
-  const copyButton = document.querySelector('#notice-copy');
-  document.querySelector('#notice-text').textContent =
-      `This link does not say which ManifoldCAD version it was made for, so it runs on ${
-          versionLabel(legacyVersion)}. Save this link instead, which does:`;
-  versionedLink.value =
-      new URL(`#v=${legacyVersion}&${sharedPayload}`, siteRoot).href;
-  copyButton.onclick = async () => {
-    try {
-      await navigator.clipboard.writeText(versionedLink.value);
-      copyButton.textContent = 'Copied';
-    } catch {
-      copyButton.textContent = 'Copy failed: copy the link above';
-      versionedLink.select();
-    }
-  };
-  document.querySelector('#notice-close').onclick = () => {
-    notice.hidden = true;
-  };
-  notice.hidden = false;
-}
-
 if (navigator.serviceWorker) {
   const params = new URLSearchParams(window.location.search);
   const disableServiceWorker = params.has('no-sw');
@@ -432,21 +408,63 @@ shareButton.onclick = () => {
   console.log('Consider shortening this URL using tinyURL.com');
 };
 
-// The version picker switches the current script to another runtime. It shows
-// alpha as the Greek letter.
+// The version picker switches the current script to another runtime. Its
+// value is the runtime picked, which is the current one unless a switch is
+// loading. It shows alpha as the Greek letter.
 const versionPicker = document.querySelector('#version');
+const versionDropdown = document.querySelector('#versionDropdown');
+const versionArrow = document.querySelector('#version .uparrow');
 const docsLink = document.querySelector('#docs');
-versionPicker.replaceChildren(...[...runtimes.keys()].map(
-    version => new Option(
-        version === 'alpha' ? '\u03b1' : versionLabel(version), version)));
-versionPicker.onchange = () => setRuntime(versionPicker.value);
+const pickerLabel = version =>
+    version === 'alpha' ? '\u03b1' : versionLabel(version);
+for (const version of runtimes.keys()) {
+  const item = document.createElement('button');
+  item.type = 'button';
+  item.classList.add('blue', 'item');
+  item.textContent = pickerLabel(version);
+  item.dataset.version = version;
+  item.onclick = () => {
+    if (version === versionPicker.value) return;
+    showPicked(version);
+    setRuntime(version);
+  };
+  versionDropdown.appendChild(item);
+}
+function showPicked(version) {
+  versionPicker.value = version;
+  document.querySelector('#version-current').textContent = pickerLabel(version);
+  versionPicker.setAttribute(
+      'aria-label', `ManifoldCAD version ${versionLabel(version)}`);
+}
 
-// The console's first line names the current runtime's version and links to
-// the commit the editor was built from.
+// The console's first line names the current runtime's version.
 const buildInfo = document.querySelector('#build-info');
-if (__MANIFOLD_COMMIT__) {
-  buildInfo.href =
-      `https://github.com/elalish/manifold/commit/${__MANIFOLD_COMMIT__}`;
+// Under it, notes about the current runtime and script.
+const consoleNotes = document.querySelector('#console-notes');
+// The script a link without a version opened, on the legacy version.
+let unversionedScript = null;
+function showConsoleNotes() {
+  const notes = [];
+  if (runtimeVersion === trailingVersion) {
+    const trailing = versionLabel(trailingVersion);
+    const newest = versionLabel(defaultVersion);
+    notes.push(
+        `ManifoldCAD ${trailing} will be retired in a future version. ` +
+        `Move scripts on it to ${newest}.\n`);
+  }
+  const name = currentFileElement.textContent;
+  if (name === unversionedScript && recordedRuntime(name) === legacyVersion) {
+    const link = document.createElement('span');
+    link.classList.add('link');
+    link.textContent =
+        new URL(`#v=${legacyVersion}&${sharedPayload}`, siteRoot).href;
+    const legacy = versionLabel(legacyVersion);
+    notes.push(
+        'This link does not say which ManifoldCAD version it was made for, ' +
+            `so it runs on ${legacy}. Save this link instead, which does:\n`,
+        link, '\n');
+  }
+  consoleNotes.replaceChildren(...notes);
 }
 
 // File UI ------------------------------------------------------------
@@ -462,8 +480,11 @@ const saveArrow = document.querySelector('#save .uparrow');
 const hideDropdown = function() {
   fileDropdown.classList.remove('show');
   saveDropdown.classList.remove('show');
+  versionDropdown.classList.remove('show');
   fileArrow.classList.remove('down');
   saveArrow.classList.remove('down');
+  versionArrow.classList.remove('down');
+  versionPicker.setAttribute('aria-expanded', 'false');
 };
 const toggleFileDropdown = function(event) {
   event.stopPropagation();
@@ -477,6 +498,12 @@ const toggleSaveDropdown = function(event) {
 };
 fileButton.onclick = toggleFileDropdown;
 saveArrow.parentElement.onclick = toggleSaveDropdown;
+versionPicker.onclick = event => {
+  event.stopPropagation();
+  const shown = versionDropdown.classList.toggle('show');
+  versionArrow.classList.toggle('down', shown);
+  versionPicker.setAttribute('aria-expanded', String(shown));
+};
 document.body.onclick = hideDropdown;
 
 const prefix = 'ManifoldCAD';
@@ -586,6 +613,7 @@ function switchTo(scriptName) {
     }
     isExample = exampleFunctions.get(scriptName) != null;
     syncCurrentEditVisibility(scriptName);
+    showConsoleNotes();
     const code = isExample ? exampleFunctions.get(scriptName) :
                              getScript(scriptName) ?? '';
     window.location.hash = linkHash(scriptName);
@@ -712,6 +740,7 @@ function startRenameCurrentScript() {
       setScriptRuntime(newName, recordedRuntime(oldName));
       setScriptRuntime(oldName, null);
       if (heldScript?.name === oldName) heldScript.name = newName;
+      if (unversionedScript === oldName) unversionedScript = newName;
       history.replaceState(null, '', linkHash(newName));
       for (const item of fileDropdown.children) {
         const span = item.querySelector('button span');
@@ -775,20 +804,6 @@ function initializeRun(run = autoExecute) {
 // Runtime switching ----------------------------------------------------
 
 const lastRuntimeKey = 'manifoldcad-last-runtime';
-// Shown on the runtime that retires next, until closed.
-const runtimeNotice = document.querySelector('#runtime-notice');
-let runtimeNoticeClosed = false;
-if (trailingVersion) {
-  const trailing = versionLabel(trailingVersion);
-  const newest = versionLabel(defaultVersion);
-  document.querySelector('#runtime-notice-text').textContent =
-      `ManifoldCAD ${trailing} will be retired in a future version. ` +
-      `Move scripts on it to ${newest}.`;
-}
-document.querySelector('#runtime-notice-close').onclick = () => {
-  runtimeNoticeClosed = true;
-  runtimeNotice.hidden = true;
-};
 let runtimeVersion = null;
 // Resolves to the current runtime's worker once it is ready.
 let manifoldWorker = null;
@@ -849,16 +864,20 @@ function useRuntime(
   } catch {
     // Full storage only means the next visit may start elsewhere.
   }
-  runtimeNotice.hidden = runtimeNoticeClosed || version !== trailingVersion;
-  versionPicker.value = version;
+  showPicked(version);
   docsLink.href = `./docs/${versionLabel(version)}/jsuser/`;
-  // A release runs apart from this editor's build, so it names both.
+  // A release names its version. The editor's own runtime also names the
+  // commit it was built from, and links to it.
   const {release} = runtimes.get(version);
   const commit = __MANIFOLD_COMMIT__.substring(0, 7);
   buildInfo.textContent = `ManifoldCAD ${release ?? __MANIFOLD_VERSION__}`;
-  if (commit) {
-    buildInfo.textContent += release ? ` - editor ${commit}` : ` (${commit})`;
+  buildInfo.removeAttribute('href');
+  if (!release && commit) {
+    buildInfo.textContent += ` (${commit})`;
+    buildInfo.href =
+        `https://github.com/elalish/manifold/commit/${__MANIFOLD_COMMIT__}`;
   }
+  showConsoleNotes();
 
   const defaults = monaco.languages.typescript.typescriptDefaults;
   for (const lib of typeLibs) lib.dispose();
@@ -903,7 +922,7 @@ async function setRuntime(version, name = null) {
     loaded = await loadRuntimeWithin(version);
   } catch (error) {
     if (request === runtimeRequest) {
-      versionPicker.value = runtimeVersion;
+      showPicked(runtimeVersion);
       if (name != null && name !== currentFileElement.textContent &&
           getScript(name) != null) {
         // A saved script opens anyway, on this runtime for now and without
@@ -933,7 +952,7 @@ async function setRuntime(version, name = null) {
     saveCurrent();
   } catch (error) {
     loaded.worker.then(worker => worker.terminate());
-    versionPicker.value = runtimeVersion;
+    showPicked(runtimeVersion);
     console.log(
         `Could not save ${currentFileElement.textContent}, so this stays on ${
             versionLabel(runtimeVersion)}: ${error.message}`);
@@ -947,7 +966,7 @@ async function setRuntime(version, name = null) {
 
 function cancelRuntimeSwitch() {
   ++runtimeRequest;
-  versionPicker.value = runtimeVersion;
+  showPicked(runtimeVersion);
 }
 
 // Editor ------------------------------------------------------------
@@ -1130,6 +1149,7 @@ async function createEditor() {
       openName =
           newItem(fragment.substring(codeIdx + CODE_START.length), name).name;
       setScriptRuntime(openName, version);
+      if (unversionedLink) unversionedScript = openName;
     } else {
       if (fragment != currentName) {
         autoExecute = true;

@@ -102,10 +102,10 @@ than the editor's `esbuild-wasm`, since all runtimes share one `esbuild.wasm`.
 
 A new major version adds all three. The picker then lists it, and the editor
 opens on it for visitors with nothing saved. The oldest release runtime then
-shows a notice that it will be retired. Removing all three retires a
+says in the console that it will be retired. Removing all three retires a
 runtime. The editor does not yet handle retired runtimes the way we want, so
 that PR also makes a saved script or link for one run on the newest runtime,
-with a notice that it was written for a version no longer available, keeping
+with a console line saying it was written for a version no longer available, keeping
 its record until the user saves. Retiring v3 does the same for links made
 before links named a version. Update `offline-test.mjs`, which runs
 scripts on v3 by name. The root deploys in place, so also delete

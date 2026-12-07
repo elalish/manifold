@@ -41,7 +41,12 @@
   <div class="page">
     <div class="container header">
       <p style="flex: 2; margin-left: 16px;"><a target="_blank" href="https://github.com/elalish/manifold">Manifold</a>CAD
-        <select id="version" class="blue" disabled title="ManifoldCAD version" aria-label="ManifoldCAD version"></select>
+        <span id="version-menu">
+          <button type="button" id="version" class="blue item" disabled title="ManifoldCAD version"
+            aria-haspopup="true" aria-expanded="false" aria-controls="versionDropdown"><b
+              class="uparrow"></b>&nbsp;&nbsp;<span id="version-current"></span></button>
+          <span class="dropdown" id="versionDropdown"></span>
+        </span>
        &nbsp;&nbsp;<span class="top-edit blue">
           <button type="button" id="undo" class="top-icon undo squish" title="Undo"></button>
           <button type="button" id="redo" class="top-icon redo squish" title="Redo"></button>
@@ -74,16 +79,6 @@
         </div>
       </div>
     </div>
-    <div id="notice" class="container" hidden role="status">
-      <span id="notice-text"></span>
-      <input id="notice-link" readonly aria-label="Link with a version">
-      <button type="button" id="notice-copy" class="blue">Copy link</button>
-      <button type="button" id="notice-close" class="top-icon cancel" title="Close" aria-label="Close"></button>
-    </div>
-    <div id="runtime-notice" class="container" hidden role="status">
-      <span id="runtime-notice-text"></span>
-      <button type="button" id="runtime-notice-close" class="top-icon cancel" title="Close" aria-label="Close"></button>
-    </div>
     <!-- Draggable pane dividers-start -->
     <div id="workbench" class="container workbench" style="flex: 2;">
       <div id="editor" class="col pane-left"></div>
@@ -101,7 +96,7 @@
         </model-viewer>
         <div id="split-y" class="splitter splitter-y" aria-hidden="true"></div>
         <!-- Draggable pane dividers-end -->
-        <div id="console"><a id="build-info" target="_blank"></a><div id="console-log"></div></div>
+        <div id="console"><a id="build-info" target="_blank"></a><div id="console-notes"></div><div id="console-log"></div></div>
       </div>
     </div>
   </div>
