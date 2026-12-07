@@ -410,7 +410,7 @@ shareButton.onclick = () => {
 
 // The version picker shows the current runtime, with alpha as the Greek
 // letter, and switches the current script to another. Picking the current one
-// cancels a switch still loading.
+// cancels a switch still loading, and picking the one loading waits for it.
 const versionPicker = document.querySelector('#version');
 const versionDropdown = document.querySelector('#versionDropdown');
 const versionArrow = document.querySelector('#version .uparrow');
@@ -426,7 +426,7 @@ for (const version of runtimes.keys()) {
   item.onclick = () => {
     if (version === runtimeVersion) {
       cancelRuntimeSwitch();
-    } else {
+    } else if (version !== requestedVersion) {
       setRuntime(version);
     }
   };
@@ -807,6 +807,8 @@ let runtimeVersion = null;
 let manifoldWorker = null;
 let typeLibs = [];
 let runtimeRequest = 0;
+// The runtime the latest switch is loading, if any.
+let requestedVersion = null;
 
 // Load a runtime's examples and types and start its worker. Rejects if any of
 // it fails to load, such as offline when the runtime was never used.
@@ -917,11 +919,13 @@ function useRuntime(
 // counts. If the runtime cannot load within a minute, nothing changes.
 async function setRuntime(version, name = null) {
   const request = ++runtimeRequest;
+  requestedVersion = version;
   let loaded;
   try {
     loaded = await loadRuntimeWithin(version);
   } catch (error) {
     if (request === runtimeRequest) {
+      requestedVersion = null;
       if (name != null && name !== currentFileElement.textContent &&
           getScript(name) != null) {
         // A saved script opens anyway, on this runtime for now and without
@@ -944,6 +948,7 @@ async function setRuntime(version, name = null) {
     loaded.worker.then(worker => worker.terminate());
     return;
   }
+  requestedVersion = null;
   // A rename in progress finishes first.
   if (currentFileElement.isContentEditable) currentFileElement.onblur();
   name ??= currentFileElement.textContent;
@@ -964,6 +969,7 @@ async function setRuntime(version, name = null) {
 
 function cancelRuntimeSwitch() {
   ++runtimeRequest;
+  requestedVersion = null;
 }
 
 // Editor ------------------------------------------------------------

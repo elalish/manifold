@@ -505,7 +505,8 @@ try {
   const expectedLinks = JSON.stringify([site + '#v=3&' + oldPayload]);
   const offersLinkOnce = async () =>
       (await consoleNotes(page)).split('does not say which').length === 2 &&
-      await versionedLinks() === expectedLinks;
+      await versionedLinks() === expectedLinks &&
+      !(await consoleText(page)).includes('does not say which');
   check(
       await offersLinkOnce(),
       `the console does not offer the v=3 link: ${await consoleNotes(page)}`);
