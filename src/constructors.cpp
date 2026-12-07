@@ -339,9 +339,18 @@ Manifold Manifold::Revolve(const Polygons& crossSection,
       }
       const size_t next = i + 1 == poly.size() ? 0 : i + 1;
       if ((poly[next].x < 0) != (poly[i].x < 0)) {
-        const double y = poly[next].y - poly[next].x *
-                                            (poly[i].y - poly[next].y) /
-                                            (poly[i].x - poly[next].x);
+        // Interpolate from the endpoint nearer the axis. The bounded ratio
+        // avoids overflowing products/differences of distant coordinates and
+        // subtracting nearly equal heights at the discarded endpoint.
+        vec2 a = poly[i], b = poly[next];
+        if (std::abs(a.x) > std::abs(b.x)) std::swap(a, b);
+        const double ratio = -a.x / b.x;
+        const double t = ratio / (1.0 + ratio);
+        // Opposite-sign heights can overflow their difference; same-sign
+        // heights can overflow a sum of independently rounded products.
+        const double y = (a.y < 0) != (b.y < 0)
+                             ? la::lerp(a.y, b.y, t)
+                             : a.y + t * (b.y - a.y);
         polygons.back().push_back({0, y});
       }
       i = next;

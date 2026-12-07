@@ -2100,6 +2100,36 @@ TEST(Manifold, RevolveClip) {
   EXPECT_EQ(first.SurfaceArea(), second.SurfaceArea());
 }
 
+TEST(Manifold, RevolveClipDistantVertices) {
+  const std::vector<std::pair<Polygons, Polygons>> cases = {
+      // Multiplying the discarded vertex's x by the height difference
+      // overflows, even though every point on the clipped contour is small.
+      {{{{-1e308, 0}, {1, 10}, {1, 11}}},
+       {{{0, 10}, {1, 10}, {1, 11}, {0, 11}}}},
+      {{{{-1e308, 0}, {1, -11}, {1, -10}}},
+       {{{0, -11}, {1, -11}, {1, -10}, {0, -10}}}},
+      // Subtracting the intersection from the distant vertex loses the
+      // near-axis height and gives only a third of the correct volume.
+      {{{{-1e16, 1e16}, {1, 0}, {1, 1}}},
+       {{{0, 1}, {1, 0}, {1, 1}, {0, 2}}}}};
+  for (const auto& [input, clipped] : cases) {
+    for (const double degrees : {360.0, 180.0, -90.0}) {
+      SCOPED_TRACE(degrees);
+      const Manifold result = Manifold::Revolve(input, {32}, degrees);
+      const Manifold expected = Manifold::Revolve(clipped, {32}, degrees);
+      EXPECT_EQ(result.Status(), Manifold::Error::NoError);
+      EXPECT_EQ(result.NumVert(), expected.NumVert());
+      EXPECT_EQ(result.NumTri(), expected.NumTri());
+      EXPECT_NEAR(result.Volume(), expected.Volume(), 1e-12);
+      EXPECT_NEAR(result.SurfaceArea(), expected.SurfaceArea(), 1e-12);
+      const Box bounds = result.BoundingBox();
+      const Box expectedBounds = expected.BoundingBox();
+      EXPECT_NEAR(bounds.min.z, expectedBounds.min.z, 1e-12);
+      EXPECT_NEAR(bounds.max.z, expectedBounds.max.z, 1e-12);
+    }
+  }
+}
+
 TEST(Manifold, PartialRevolveOnYAxis) {
   Polygons polys = SquareHole(2.0);
   Polygons offsetPolys = SquareHole(10.0);
