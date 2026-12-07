@@ -814,7 +814,9 @@ Vec<int> Manifold::Impl::PointWinding(VecView<const vec3> points) const {
   auto f = [&](int i) {
     const vec3 point = pointImpl.vertPos_[i];
     Box query = VerticalQueryBox(point, epsilon_);
-    query.min.z = std::nextafter(point.z - epsilon_,
+    // Twice the tolerance keeps the whole vertex fan when rounding moves
+    // a contributing face just beyond the exact tolerance-band boundary.
+    query.min.z = std::nextafter(point.z - 2 * epsilon_,
                                  -std::numeric_limits<double>::infinity());
     return query;
   };
