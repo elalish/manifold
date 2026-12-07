@@ -390,9 +390,10 @@ try {
   check(await settle(otherTab, '') === 'done', 'the tabbed link did not run');
   await otherTab.close();
   // This tab saves the script it leaves.
+  const leftModel = await viewerSrc(page);
   await choose(page, 'legacy');
   await waitForRuntime(page, '3');
-  await settle(page, '');
+  check(await settle(page, leftModel) === 'done', 'legacy did not run on v3');
   check(
       (await storedRuntimes(page))?.tabbed === 'alpha',
       `tabbed is stored as ${JSON.stringify(await storedRuntimes(page))}`);
