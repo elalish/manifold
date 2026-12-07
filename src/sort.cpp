@@ -394,11 +394,23 @@ void Manifold::Impl::ReindexVerts(const Vec<int>& vertNew2Old,
 void Manifold::Impl::CompactProps(ExecutionContext::Impl* ctx) {
   ZoneScoped;
   if (numProp_ == 0) return;
+  const Vec<double> oldProp(std::move(properties_));
+  GatherProps(oldProp, ctx);
+}
+
+/**
+ * Copies referenced property verts from separate storage in their original
+ * order, and reindexes propVerts to the compact output.
+ */
+void Manifold::Impl::GatherProps(VecView<const double> oldProp,
+                                 ExecutionContext::Impl* ctx) {
+  ZoneScoped;
+  if (numProp_ == 0) return;
   // Invariant: every ctx-passing parallel op is followed by IsCancelled to
   // keep partial output from feeding unconditional downstream consumers.
 
   const int numProp = NumProp();
-  const auto numVerts = properties_.size() / numProp;
+  const auto numVerts = oldProp.size() / numProp;
   Vec<int> keep(numVerts, 0);
   auto policy = autoPolicy(numVerts, 1e5);
 
@@ -410,7 +422,6 @@ void Manifold::Impl::CompactProps(ExecutionContext::Impl* ctx) {
   Vec<int> propOld2New(numVerts + 1, 0);
   inclusive_scan(keep.begin(), keep.end(), propOld2New.begin() + 1);
 
-  Vec<double> oldProp = properties_;
   const int numVertsNew = propOld2New[numVerts];
   auto& properties = properties_;
   properties.resize_nofill(numProp * numVertsNew);
@@ -550,7 +561,6 @@ void Manifold::Impl::GatherFaces(const Impl& old, const Vec<int>& faceNew2Old,
 
   if (old.NumProp() > 0) {
     numProp_ = old.numProp_;
-    properties_ = old.properties_;
   }
 
   if (old.faceNormal_.size() == old.NumTri()) {
@@ -570,6 +580,7 @@ void Manifold::Impl::GatherFaces(const Impl& old, const Vec<int>& faceNew2Old,
              ReindexFace{halfedge_, halfedgeTangent_, old.halfedge_,
                          old.halfedgeTangent_, faceNew2Old, faceOld2New});
   if (IsCancelled(ctx)) return;
+  GatherProps(old.properties_, ctx);
 }
 
 void Manifold::Impl::ReorderHalfedges(ExecutionContext::Impl* ctx) {
