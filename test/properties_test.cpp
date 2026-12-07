@@ -229,6 +229,18 @@ TEST(Properties, MeanCurvatureObtuseConcaveDihedrals) {
   EXPECT_EQ(outerVerts, 8);
 }
 
+TEST(Properties, CurvatureZeroLengthEdge) {
+  const Manifold collapsed = Manifold::Cube().Warp([](vec3& v) {
+    if (v == vec3(1, 1, 1)) v = vec3(1, 1, 0);
+  });
+  ASSERT_EQ(collapsed.Status(), Manifold::Error::NoError);
+  const MeshGL64 mesh = collapsed.CalculateCurvature(0, 1).GetMeshGL64();
+  for (size_t v = 0; v < mesh.NumVert(); ++v) {
+    EXPECT_TRUE(std::isfinite(mesh.vertProperties[v * mesh.numProp + 3]));
+    EXPECT_TRUE(std::isfinite(mesh.vertProperties[v * mesh.numProp + 4]));
+  }
+}
+
 TEST(Properties, MeanCurvatureRotatedCube) {
   for (const double side : {0.1, 1.0, 10.0}) {
     for (const vec3 rotation : {vec3(0.0), vec3(17, 29, 43), vec3(30, 60, 0)}) {

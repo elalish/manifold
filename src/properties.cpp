@@ -47,7 +47,7 @@ struct CurvatureAngles {
       const int endVert = halfedge.End(edgeIdx);
       edge[i] = vertPos[endVert] - vertPos[startVert];
       edgeLength[i] = la::length(edge[i]);
-      edge[i] /= edgeLength[i];
+      if (edgeLength[i] > 0) edge[i] /= edgeLength[i];
       if (!dihedral.empty()) {
         const int neighborTri = halfedge.Pair(edgeIdx) / 3;
         const double sine =
