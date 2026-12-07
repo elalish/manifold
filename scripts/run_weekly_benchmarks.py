@@ -15,6 +15,8 @@ DEFAULT_EMBER_CASES = "16 84 667 695 260 406 551 582"#valid cases 1 to 1000
 DEFAULT_GTEST_FILTER = ":".join(
     [
         "Manifold.DeepChainDoesNotOverflowNumLeaves",
+        "Manifold.SimplifyPartialCollapse",
+        "Manifold.SimplifyNoOp",
         "Boolean.BatchBoolean",
         "Boolean.SmoothExtrusionCrossing",
         "Boolean.ConvexExtrusionCrossing",
