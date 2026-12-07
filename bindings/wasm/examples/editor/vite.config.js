@@ -50,8 +50,11 @@ for (const [major, [worker]] of Object.entries(runtimes)) {
           .match(/Host version "\$\{"([^"]+)"\}"/)
           ?.[1];
   if (bundled !== esbuildVersion) {
-    throw new Error(`The v${major} runtime bundles esbuild ${
-        bundled}, but the editor has esbuild-wasm ${esbuildVersion}.`);
+    throw new Error(
+        `The v${major} runtime bundles esbuild ${
+            bundled}, but the editor has esbuild-wasm ${esbuildVersion}. ` +
+        `Keep esbuild-wasm at ${bundled}, or give the v${
+            major} runtime its own esbuild.wasm.`);
   }
   if (!existsSync(resolve(__dirname, `runtimes/v${major}/examples.js`))) {
     throw new Error(`The v${major} runtime has no examples.`);
