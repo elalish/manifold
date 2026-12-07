@@ -351,6 +351,12 @@ try {
         page.url().startsWith(site) && !page.url().includes('alpha/'),
         `picking ${version} left the page: ${page.url()}`);
   }
+  // A runtime picked in the editor is remembered.
+  check(
+      await page.evaluate(
+          () => localStorage.getItem('manifoldcad-last-runtime')) ===
+          versions.at(-1),
+      'the picked runtime was not remembered');
 
   // A script saved before runtimes had names opens on v3, and remembers the
   // runtime it last ran on.
@@ -385,12 +391,13 @@ try {
   await otherTab.close();
   // This tab saves the script it leaves.
   await choose(page, 'legacy');
+  await waitForRuntime(page, '3');
+  await settle(page, '');
   check(
       (await storedRuntimes(page))?.tabbed === 'alpha',
       `tabbed is stored as ${JSON.stringify(await storedRuntimes(page))}`);
 
   // Share names the runtime and the site root.
-  await chooseOn(page, 'legacy', '3');
   await page.click('#share');
   const shared = await page.evaluate(() => window.copied.at(-1));
   const legacyLink =

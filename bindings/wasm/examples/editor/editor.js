@@ -999,7 +999,8 @@ async function createEditor() {
   });
 
   // A runtime that cannot load, such as offline when it was never used, gives
-  // way to the last one used, the default or alpha, without running anything.
+  // way to the last one picked, then each release from the newest, then alpha,
+  // without running anything.
   let runtimeFailed = false;
   try {
     // Only a runtime picked in the editor is remembered, not one a startup
@@ -1008,7 +1009,8 @@ async function createEditor() {
   } catch (error) {
     runtimeFailed = true;
     let fallbackError = error;
-    for (const fallback of new Set([lastVersion, defaultVersion, 'alpha'])) {
+    for (const fallback of new Set(
+             [lastVersion, ...__RUNTIMES__.slice().reverse(), 'alpha'])) {
       if (fallback === version || !runtimes.has(fallback)) continue;
       try {
         useRuntime(await loadRuntimeWithin(fallback), false);
