@@ -12,8 +12,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// The site is deployed to several paths at once (master/, latest/, vX.Y.Z/),
-// each registering this worker under its own scope. Key the cache by scope so
+// A copy of the site under another path, such as a fork's or a preview,
+// registers this worker under its own scope. Key the cache by scope so
 // deployments do not share or evict each other's entries.
 const cachePrefix = `manifoldCAD-cache:${self.registration.scope}:`;
 // Changing the version discards every cached response: the new version starts
@@ -30,6 +30,7 @@ const appShellAssets = [
   './',
   './index.html',
   './alpha/',
+  './alpha/index.html',
   './manifest.json',
   './fonts/orbitron-black-webfont.ttf',
   './icons/close.png',

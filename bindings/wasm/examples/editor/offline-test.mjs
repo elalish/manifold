@@ -528,6 +528,23 @@ try {
           await runtimeOf(page) === '3' &&
           (await storedRuntimes(page))?.legacy === '3',
       `#v=alpha& moved legacy to ${await runtimeOf(page)}`);
+  // With storage too full for the last runtime and current name, opening a
+  // script on another runtime still switches whole.
+  await page.evaluate(() => {
+    const setItem = Storage.prototype.setItem;
+    Storage.prototype.setItem = function(key, value) {
+      if (key === 'manifoldcad-last-runtime' ||
+          key === 'ManifoldCADcurrentName') {
+        throw new DOMException('full', 'QuotaExceededError');
+      }
+      return setItem.call(this, key, value);
+    };
+  });
+  check(
+      await chooseOn(page, 'good', 'alpha') === 'done' &&
+          await current(page) === 'good',
+      `with full storage good opened ${await current(page)} on ${
+          await runtimeOf(page)}`);
 
   // The page Chrome opens for a web+manifoldcad: link, per the manifest.
   const handler =
@@ -631,6 +648,17 @@ try {
           (await storedRuntimes(visitor))?.held === other,
       `reopened held is stored as ${
           JSON.stringify(await storedRuntimes(visitor))}`);
+  // An example link keeps its address and is not remembered, so a reload
+  // tries its runtime again.
+  await open(visitor, site + `#v=${other}&Intro`);
+  await waitForEditor(visitor);
+  check(
+      await runtimeOf(visitor) === before &&
+          visitor.url() === site + `#v=${other}&Intro` &&
+          await visitor.evaluate(
+              () => localStorage.getItem('manifoldcad-last-runtime')) ===
+              before,
+      `a fallback for #v=${other}&Intro left ${visitor.url()}`);
   server.setOffline(false);
   await context.close();
 

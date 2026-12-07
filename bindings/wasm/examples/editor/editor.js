@@ -485,10 +485,14 @@ function scriptRuntime(name) {
   return window.localStorage.getItem(runtimePrefix + name) ?? legacyVersion;
 }
 function setScriptRuntime(name, version) {
-  if (version == null) {
-    window.localStorage.removeItem(runtimePrefix + name);
-  } else {
-    window.localStorage.setItem(runtimePrefix + name, version);
+  try {
+    if (version == null) {
+      window.localStorage.removeItem(runtimePrefix + name);
+    } else {
+      window.localStorage.setItem(runtimePrefix + name, version);
+    }
+  } catch {
+    // With storage full the script opens on the legacy version next time.
   }
 }
 // A saved script opened when its runtime could not load. It runs on another
@@ -562,7 +566,11 @@ function switchTo(scriptName) {
   if (editor) {
     switching = true;
     currentFileElement.textContent = scriptName;
-    setScript('currentName', scriptName);
+    try {
+      setScript('currentName', scriptName);
+    } catch {
+      // With storage full the next visit opens the last name it could save.
+    }
     isExample = exampleFunctions.get(scriptName) != null;
     syncCurrentEditVisibility(scriptName);
     const code = isExample ? exampleFunctions.get(scriptName) :
@@ -899,7 +907,16 @@ async function setRuntime(version, name = null) {
   // A rename in progress finishes first.
   if (currentFileElement.isContentEditable) currentFileElement.onblur();
   name ??= currentFileElement.textContent;
-  saveCurrent();
+  try {
+    saveCurrent();
+  } catch (error) {
+    loaded.worker.then(worker => worker.terminate());
+    versionPicker.value = runtimeVersion;
+    console.log(
+        `Could not save ${currentFileElement.textContent}, so this stays on ${
+            versionLabel(runtimeVersion)}: ${error.message}`);
+    return;
+  }
   useRuntime(loaded);
   switchTo(
       exampleFunctions.has(name) || getScript(name) != null ? name : 'Intro');
@@ -1096,6 +1113,7 @@ async function createEditor() {
   }
   // While its runtime cannot load, a saved script opens held. A name that is
   // neither saved nor an example here opens Intro rather than an empty script.
+  const requestedName = openName;
   if (runtimeFailed) {
     if (getScript(openName) != null) {
       heldScript = {name: openName, version};
@@ -1109,7 +1127,7 @@ async function createEditor() {
     history.replaceState(
         null, '',
         locationHash ? '#' + locationHash :
-                       `#v=${version}&${encodeURIComponent(openName)}`);
+                       `#v=${version}&${encodeURIComponent(requestedName)}`);
   }
 
   editor.onDidChangeModelContent(e => {
