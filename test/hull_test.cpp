@@ -511,3 +511,125 @@ TEST(Hull, CoarseDeterministic) {
     }
   }
 }
+
+TEST(Hull, NearParallelPlanesContainEveryInput) {
+  // Regression data from #2182: two near-parallel planes lost an outer point.
+  const std::vector<vec3> points = {
+      {0x1.494fa9e942c44p-3, -0x1.0596595ad6612p-2, 0x1.38e4d3891affp-1},
+      {0x1.77ca7dafc9db8p-3, 0x1.b5952b0d64cd4p-2, -0x1.4de31c1ca111p-4},
+      {-0x1.8c8bd79b1d773p-4, -0x1.0af10d7570ae9p-1, -0x1.dd0fe960ae8c4p-4},
+      {0x1.ca13818f54edp-1, 0x1.4aa69cab829ap-3, -0x1.a535880d4d568p-2},
+      {-0x1.083a75dad1c88p-1, -0x1.5675bc1d1547cp-3, 0x1.92e258821ca21p-1},
+      {0x1.e754360525d52p-3, -0x1.15fc8210f71ebp+0, 0x1.09c1fc7d4d34p-5},
+      {0x1.bf4c4b4e7e091p-4, 0x1.d86bfcd93b27cp-1, 0x1.3f310262cc053p-2},
+      {0x1.dc7b3c4ae841bp-3, -0x1.22e57a449e88fp-1, -0x1.6735d8664ee5bp-1},
+      {-0x1.343fd857e1049p-2, -0x1.b2e4ffdceff6fp-5, 0x1.ee894656e6d0dp-2},
+      {-0x1.445ecb6ee63bp-5, -0x1.f256135a17aa6p-4, 0x1.060fa548a2928p+0},
+      {0x1.65a9a6b39035dp-2, 0x1.4359402fa8df4p-4, 0x1.e2528821ecb53p-2},
+      {-0x1.9bccff8aebd82p-3, 0x1.b65fe7e1f65e5p-2, 0x1.2515122f27c88p-1},
+      {0x1.599ae10931f7cp-1, -0x1.5d315246a835bp-2, -0x1.3c3f3b689e41ap-2},
+      {0x1.4fa35af8cb058p-3, 0x1.27028a8d548a5p-1, 0x1.06662179f8012p-5},
+      {0x1.ad01521d8202p-2, -0x1.34bea3502ba6bp-3, -0x1.961f60f4e1e52p-1},
+      {0x1.c1e1a96f5c2e3p-1, 0x1.2d0d7da849bbp-2, -0x1.40350e9c65075p-2},
+      {0x1.04c22ac7405cdp-1, 0x1.d5c81961c737p-1, 0x1.4d56beb5d8c28p-1},
+      {0x1.d1b48fd866eaap-2, -0x1.2d0ea46ba3c3ep-4, 0x1.ad36ae24027ebp-3},
+      {0x1.05175d98103f8p-2, -0x1.723ec14c421ebp-4, 0x1.147a06c2b4db4p-1},
+      {0x1.f74946986dfc9p-2, -0x1.00ed1ac084223p+0, -0x1.6a93a30d3edaap-2},
+      {0x1.dce5e8b083928p-1, 0x1.599d8c8b4b62p-4, -0x1.07dbcdeda268cp-1},
+      {0x1.3b53b56260239p-2, 0x1.8919ef423a583p-1, -0x1.c08d4a815d0d6p-4},
+      {-0x1.1ef2286ceb1bcp-2, -0x1.bbbdb86172d1fp-3, 0x1.700e15a732f8dp-2},
+      {0x1.04c5dbc603edcp-4, -0x1.dd9ca84908aeep-2, 0x1.53316af45cd65p-1},
+      {-0x1.c4591bf4dd53dp-2, -0x1.9134253757143p-3, 0x1.4a4cd3d0df332p-1},
+      {0x1.8c60d57976f31p-5, 0x1.4ebb7b2c007cfp-2, 0x1.80cff6f370d0fp-4},
+      {0x1.5b9cb1297893p-2, 0x1.35c2625699411p-1, -0x1.00d6608dd9752p-2},
+      {-0x1.8034f972d2e6cp-3, -0x1.9bcd76d8df8a3p-1, -0x1.d5b2ecc00d9d2p-4},
+      {0x1.55113043cae55p-3, 0x1.92599625c4fffp-1, 0x1.1fc85bfa51b52p-3},
+      {-0x1.555610bebd35dp-4, 0x1.3b4ecd0d5cddcp-1, 0x1.e4e2fb6ecdb62p-2},
+      {-0x1.062224db6bb2ep-3, 0x1.6ee6cc08618adp-1, 0x1.351bce5b9221dp-1},
+      {0x1.b41cb562e51b4p-3, -0x1.352974a3ff22p-2, 0x1.fd632a39ac61p-2},
+      {-0x1.3f3f273b545fp-3, -0x1.3b4451957473bp-1, 0x1.e9017ab8da8bp-1},
+      {0x1.2d8bd662edc93p-2, -0x1.3333c45521e0dp+0, -0x1.000e02aad1e07p-3},
+      {0x1.62f2ad9098cep-4, -0x1.d96ffc7e9bb32p-4, 0x1.9fff7eb8b9eeap-1},
+      {0x1.05506b0320875p-4, -0x1.e252d2cf97443p-3, -0x1.e1ee5c1dc238cp-3},
+      {-0x1.b4d3b32b298acp-2, -0x1.40e1100277a3ep-3, 0x1.47ef4549f39b7p-1},
+      {0x1.033a00dfaa3eep-7, 0x1.d6dfb456c7d74p-1, 0x1.edca253e2669dp-2},
+      {0x1.24334ff32f938p-1, 0x1.b0071c376bbe3p-4, -0x1.d370893020ab7p-1},
+      {-0x1.6adacb253102fp-2, -0x1.434684edfc0e3p-1, 0x1.0c2bdf51e3041p-2},
+      {0x1.7453817927abbp-1, -0x1.1d99482a6e6ffp-2, -0x1.74cab4a7ec4d8p-2},
+      {0x1.01c0814153071p+0, 0x1.365644030626p-8, -0x1.5f69c557d030dp-1},
+      {0x1.0ebcd890d8644p-1, 0x1.1528f56fdf3a4p-1, -0x1.36b66c01d7e4bp-1},
+      {0x1.abc4587a1f9eap-3, -0x1.18ac0e8dfedaap-1, 0x1.7c938f0a81111p-2},
+  };
+  for (const double scale : {0.25, 1.0, 8.0}) {
+    SCOPED_TRACE(scale);
+    std::vector<vec3> scaled;
+    for (const vec3& point : points) scaled.push_back(point * scale);
+    const Manifold hull = Manifold::Hull(scaled);
+    ASSERT_EQ(hull.Status(), Manifold::Error::NoError);
+    EXPECT_NEAR(hull.Volume(), 1.306532766530369 * scale * scale * scale,
+                1e-6 * scale * scale * scale);
+    EXPECT_TRUE(isMeshConvex(hull, 2e-6 * scale));
+    EXPECT_TRUE(isEveryPointInside(hull, scaled, 2e-6 * scale));
+  }
+}
+
+TEST(Hull, NearCoplanarHorizonRemainsConvex) {
+  // Regression from #2190: recovering an outside point left 17 hull vertices
+  // above a face by up to 0.012.
+  const std::vector<vec3> points = {
+      {0x1.57d944199458cp-2, -0x1.e3e8261d1b273p-2, -0x1.ac9bb620d3e1cp-5},
+      {0x1.437b1f9a22a07p-1, 0x1.41d5b9e6a9502p-1, -0x1.204875c149e29p-3},
+      {-0x1.bf1f36b878432p-13, 0x1.3abafe0b7f96cp-4, 0x1.f0acdc6326d9ap-4},
+      {0x1.aa5db857eb9p-4, -0x1.e47d04f4ab91p-1, -0x1.88757f71c0dfcp-2},
+      {0x1.0de5fdd63d2bp-4, -0x1.34c8f6a2288f9p-2, -0x1.2f337a98d488ep-1},
+      {-0x1.27fce780163bcp-1, -0x1.e2431aea1c0f6p-3, 0x1.5389d9cefce45p-1},
+      {0x1.cb46c04dbc46ap-1, -0x1.28c2a26b368p-4, -0x1.b49d518ac9da1p-2},
+      {0x1.cc8c0743ef5e2p-1, -0x1.65e31cab62d4p-3, -0x1.2ef32189ec911p-1},
+      {-0x1.ab7578e82f939p-2, -0x1.f4b00a0d5a064p-2, -0x1.7629938959a78p-6},
+      {0x1.c9b085e6a934fp-1, 0x1.5098b1c7fbc5p-4, -0x1.6b9bc4b445006p-3},
+      {0x1.69f10b729c848p-1, 0x1.8ece36b6957eep-2, 0x1.47c9e21e19802p-1},
+      {-0x1.588e1c7095092p-1, -0x1.311d8b3c1b02ep-1, 0x1.101a1aa9b795ep-2},
+      {0x1.81940b0ae129p-4, -0x1.678b028b71ed9p-1, 0x1.2fab12f1086e8p-6},
+      {0x1.62f015b27f382p-2, 0x1.940d79aa6a72p-2, 0x1.06ef4760ff4c4p-10},
+      {0x1.1d33cd7e7c919p-1, -0x1.3a805351e370ap-1, -0x1.5772f1df636fep-1},
+      {0x1.c47bfc18d2346p-1, -0x1.0cf91f5abb47ep-3, -0x1.fb2d70e6e4e2ap-2},
+      {0x1.9d24cb50896c6p-1, -0x1.441d348790a78p-2, -0x1.4c62283cbdb7bp-1},
+      {-0x1.97f8ef86fa0bp-6, -0x1.02014814b0554p+0, -0x1.feee85fc817a7p-3},
+      {-0x1.4af6ab6769ec9p-2, -0x1.91b0bf912301dp-1, 0x1.452e5125b2263p-1},
+      {-0x1.6b0107edf451bp-1, -0x1.26c1c0ca0a9fap-2, 0x1.a12d8b21d4fe7p-1},
+      {0x1.39cce6ce05de4p-2, -0x1.1629b01c74028p-2, -0x1.f351e77a3b52fp-1},
+      {0x1.946c89679f115p-4, 0x1.e8a32a38f2b13p-2, 0x1.25f629d0e546p-1},
+      {0x1.0491ae6a08dabp-1, 0x1.2b896bca0006ep-1, 0x1.556144774e7c3p-7},
+      {0x1.19ccc0854e8c8p-2, -0x1.35a8e8d14de5dp-2, 0x1.4b7a1e9aa2b31p-2},
+      {-0x1.42d7f121f9a39p-4, 0x1.a7ab023737506p-5, 0x1.c73b6479039bp-3},
+      {0x1.856ff481ac5p-6, 0x1.c74dfa406e8ffp-5, 0x1.701d1976c072dp-5},
+      {-0x1.0eb3a2bec07aap-1, -0x1.e1b2be045f6a7p-1, -0x1.11ba516189fd4p-1},
+      {-0x1.0ef9c72235f99p-2, -0x1.2f05e77030fadp-1, 0x1.aac5e6da536ddp-1},
+      {-0x1.1a6f9475d8abp-2, -0x1.519652a1c79dep-2, 0x1.4416b55176897p+0},
+      {-0x1.be812dc25f124p-2, -0x1.8a17b62727bcep-1, -0x1.b99b109623ecdp-2},
+      {0x1.04bc351fae23ep+0, 0x1.2d610801e4dfap-1, 0x1.95f89893623eap-2},
+      {0x1.3ccdd2242dee9p-2, 0x1.76e882e73d2c6p-2, 0x1.75c1880d1a33fp-6},
+      {-0x1.00b12fdd8f83ap-4, -0x1.f64c370d67c73p-2, -0x1.51b917072d8cdp-1},
+      {0x1.4b8e69d1f4939p-2, 0x1.7a3d15883c26fp-1, 0x1.2a9f319e00523p-1},
+      {0x1.80ca2606ed96fp-3, 0x1.dd65c1481b498p-8, -0x1.4c411580fa84cp-2},
+      {-0x1.b7f32b4751d84p-2, -0x1.73287e4bcfcdfp-2, 0x1.95753774ecde8p-3},
+      {-0x1.fc5141cdf42fep-3, -0x1.35ac672c0089p+0, -0x1.5732a2d09d986p-3},
+      {0x1.62d9f532693b6p-3, -0x1.84fbba8422387p-2, -0x1.d0931759c27d2p-1},
+      {-0x1.c59fb6068d7a8p-5, -0x1.2bf343c07416p-1, 0x1.e01bb762a808ep-2},
+      {0x1.887542d71f899p-1, -0x1.6b20b36cf201dp-2, -0x1.46161c69ddf2p-1},
+      {-0x1.621cad7142144p-2, -0x1.d1fd976ec89b2p-4, 0x1.c1dbfcbabdc72p-2},
+      {0x1.5b9d9cb6a14bfp-1, 0x1.8e0483bc22908p-3, 0x1.887f3ec0e7435p-2},
+      {0x1.7d82973e127dp-5, -0x1.3f1ecdd5e468p-5, 0x1.259bd1d360502p+0},
+  };
+  for (const double scale : {0.25, 1.0, 8.0}) {
+    SCOPED_TRACE(scale);
+    std::vector<vec3> scaled;
+    for (const vec3& point : points) scaled.push_back(point * scale);
+    const Manifold hull = Manifold::Hull(scaled);
+    ASSERT_EQ(hull.Status(), Manifold::Error::NoError);
+    EXPECT_NEAR(hull.Volume(), 1.4262858824616125 * scale * scale * scale,
+                1e-6 * scale * scale * scale);
+    EXPECT_TRUE(isMeshConvex(hull, 2e-6 * scale));
+    EXPECT_TRUE(isEveryPointInside(hull, scaled, 2e-6 * scale));
+  }
+}

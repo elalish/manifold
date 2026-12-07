@@ -335,6 +335,7 @@ void QuickHull::createConvexHalfedgeMesh() {
 
   // Process faces until the face list is empty.
   size_t iter = 0;
+  bool hasNearCoplanarFaces = false;
   while (!faceList.empty()) {
     iter++;
     if (iter == std::numeric_limits<size_t>::max()) {
@@ -387,8 +388,26 @@ void QuickHull::createConvexHalfedgeMesh() {
       // the point is above it at all, or if it is nearly parallel to the face
       // across the edge: a convex hull rules this out below the plane, so the
       // edge is slightly concave from earlier rounding.
+      const bool aboveTolerance =
+          d > 0 && d * d > epsilonSquared * P.sqrNLength;
+      hasNearCoplanarFaces |= d * d <= epsilonSquared * P.sqrNLength;
       const auto isVisible = [&]() {
-        if (d > 0 && d * d > epsilonSquared * P.sqrNLength) return true;
+        if (aboveTolerance) return true;
+        // A point within this face's tolerance can create a thin new face
+        // that puts the kept face's vertices far outside. Include the kept
+        // face in the horizon traversal before that error is amplified.
+        if (entry >= 0 && d > 0) {
+          const auto edge =
+              mesh.getVertexIndicesOfHalfEdge(mesh.halfedges[entry]);
+          const vec3 normal =
+              getTriangleNormal(originalVertexData[edge[0]],
+                                originalVertexData[edge[1]], activePoint);
+          for (const int vertex : mesh.getVertexIndicesOfFace(pvf)) {
+            if (la::dot(normal, originalVertexData[vertex] - activePoint) >
+                m_epsilon)
+              return true;
+          }
+        }
         if (!foldsOver(entry, P.N, activePoint)) return false;
         const vec3& entryNormal = mesh.faces[mesh.halfedgeToFace[entry]].P.N;
         return d > 0 || la::dot(entryNormal, P.N) > kNearlyParallel;
@@ -549,8 +568,26 @@ void QuickHull::createConvexHalfedgeMesh() {
         if (point == activePointIndex) {
           continue;
         }
+        bool assigned = false;
         for (size_t j = 0; j < horizonEdgeCount; j++) {
           if (addPointToFace(mesh.faces[newFaceIndices[j]], point)) {
+            assigned = true;
+            break;
+          }
+        }
+        if (!assigned && hasNearCoplanarFaces) {
+          // Near-coplanar visibility decisions can leave a slightly nonconvex
+          // intermediate hull. A point rejected by all new faces can still
+          // lie outside a retained face, so keep it in that face's work list.
+          for (size_t faceIndex = 0; faceIndex < mesh.faces.size();
+               ++faceIndex) {
+            auto& face = mesh.faces[faceIndex];
+            if (face.isDisabled()) continue;
+            if (!addPointToFace(face, point)) continue;
+            if (!face.inFaceStack) {
+              faceList.push_back(faceIndex);
+              face.inFaceStack = 1;
+            }
             break;
           }
         }
