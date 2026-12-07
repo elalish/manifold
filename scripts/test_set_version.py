@@ -144,3 +144,53 @@ def test_every_carrier_follows(repo, version):
     assert f"MANIFOLD_VERSION_NUMBER({packed})" in cmake
     pc = (repo / "scripts/test-pkgconfig.sh").read_text()
     assert f"MANIFOLD_VERSION_NUMBER({packed})" in pc
+
+
+def test_repo_versions_agree(repo):
+    # The repo as committed: re-applying its own version changes nothing.
+    version = read_versions(repo)["npm"]
+    result = run(repo, version)
+    assert result.stdout.startswith("Already at"), result.stdout + result.stderr
+
+
+def check_tags(root, tags):
+    lines = "".join(f"0123abcd\trefs/tags/{t}\n" for t in tags)
+    return subprocess.run(
+        [sys.executable, SCRIPT, "--check-tags", "--root", root],
+        input=lines,
+        capture_output=True,
+        text=True,
+    )
+
+
+@pytest.mark.parametrize(
+    "version, newest, passes",
+    [
+        ("4.0.0-alpha.0", "3.5.5", True),
+        ("4.0.0", "4.0.0", True),
+        ("4.1.0-alpha.0", "4.0.0", True),
+        ("4.0.0-alpha.0", "4.0.0", False),
+        ("3.5.1", "3.5.5", False),
+        ("9.9.9", "10.0.0", False),
+        ("4.9.0", "4.10.0", False),
+        ("4.0.9", "4.0.10", False),
+        ("4.0.0-alpha.0", "4.0.0-alpha.1", False),
+        ("4.10.0-alpha.0", "4.9.1", True),
+    ],
+)
+def test_check_tags(repo, version, newest, passes):
+    assert run(repo, version).returncode == 0
+    tags = ["v1.0.0", f"v{newest}", "v2.3.1a", "v99.0.0-beta.1", "a/v99.0.0", "latest"]
+    result = check_tags(repo, tags)
+    assert (result.returncode == 0) == passes, result.stdout + result.stderr
+
+
+def test_check_tags_finds_the_newest(repo):
+    # Neither the last tag nor the greatest string is the newest release.
+    assert run(repo, "4.9.1").returncode == 0
+    assert check_tags(repo, ["v4.10.0", "v4.9.0", "v4.2.0"]).returncode != 0
+
+
+def test_check_tags_needs_a_release(repo):
+    assert check_tags(repo, []).returncode != 0
+    assert check_tags(repo, ["v2.3.1a"]).returncode != 0
