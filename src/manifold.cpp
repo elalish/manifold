@@ -1226,7 +1226,7 @@ ExecutionParams& ManifoldParams() { return manifoldParams; }
  */
 Manifold Manifold::Hull(const std::vector<vec3>& points) {
   std::shared_ptr<Impl> impl = std::make_shared<Impl>();
-  impl->Hull(Vec<vec3>(points));
+  impl->Hull(VecView<const vec3>(points));
   return Manifold(std::make_shared<CsgLeafNode>(impl));
 }
 
