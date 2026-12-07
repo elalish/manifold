@@ -22,11 +22,38 @@
 
 #include "../src/atomic_compat.h"
 #include "../src/collider.h"
+#include "../src/disjoint_sets.h"
 #include "../src/shared.h"
 #include "../src/tree2d.h"
 #include "gtest/gtest.h"
 
 using namespace manifold;
+
+TEST(Utils, ComponentLabelsFollowFirstMember) {
+  DisjointSets sets(11);
+  for (const auto edge : {ivec2(8, 2), ivec2(10, 8), ivec2(0, 6), ivec2(7, 4),
+                          ivec2(4, 9), ivec2(6, 0)}) {
+    sets.unite(edge.x, edge.y);
+  }
+  const std::vector<int> expected = {0, 1, 2, 3, 4, 5, 0, 4, 2, 4, 2};
+  std::vector<int> labels(11, 99);
+  for (int repeat = 0; repeat < 2; ++repeat) {
+    EXPECT_EQ(sets.connectedComponents(labels), 6);
+    EXPECT_EQ(labels, expected);
+  }
+
+  // Reusing the output after further unions must discard the old root labels.
+  sets.unite(2, 0);
+  EXPECT_EQ(sets.connectedComponents(labels), 5);
+  EXPECT_EQ(labels, (std::vector<int>{0, 1, 0, 2, 3, 4, 0, 3, 0, 3, 0}));
+
+  DisjointSets singletons(4);
+  EXPECT_EQ(singletons.connectedComponents(labels), 4);
+  EXPECT_EQ(labels, (std::vector<int>{0, 1, 2, 3}));
+  DisjointSets empty(0);
+  EXPECT_EQ(empty.connectedComponents(labels), 0);
+  EXPECT_TRUE(labels.empty());
+}
 
 TEST(Utils, TransformReflectionUnscalableColumn) {
   const double large = std::ldexp(1.0, 900);
