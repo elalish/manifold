@@ -572,3 +572,64 @@ TEST(Hull, NearParallelPlanesContainEveryInput) {
     EXPECT_TRUE(isEveryPointInside(hull, scaled, 2e-6 * scale));
   }
 }
+
+TEST(Hull, NearCoplanarHorizonRemainsConvex) {
+  // Regression from #2190: recovering an outside point left 17 hull vertices
+  // above a face by up to 0.012.
+  const std::vector<vec3> points = {
+      {0x1.57d944199458cp-2, -0x1.e3e8261d1b273p-2, -0x1.ac9bb620d3e1cp-5},
+      {0x1.437b1f9a22a07p-1, 0x1.41d5b9e6a9502p-1, -0x1.204875c149e29p-3},
+      {-0x1.bf1f36b878432p-13, 0x1.3abafe0b7f96cp-4, 0x1.f0acdc6326d9ap-4},
+      {0x1.aa5db857eb9p-4, -0x1.e47d04f4ab91p-1, -0x1.88757f71c0dfcp-2},
+      {0x1.0de5fdd63d2bp-4, -0x1.34c8f6a2288f9p-2, -0x1.2f337a98d488ep-1},
+      {-0x1.27fce780163bcp-1, -0x1.e2431aea1c0f6p-3, 0x1.5389d9cefce45p-1},
+      {0x1.cb46c04dbc46ap-1, -0x1.28c2a26b368p-4, -0x1.b49d518ac9da1p-2},
+      {0x1.cc8c0743ef5e2p-1, -0x1.65e31cab62d4p-3, -0x1.2ef32189ec911p-1},
+      {-0x1.ab7578e82f939p-2, -0x1.f4b00a0d5a064p-2, -0x1.7629938959a78p-6},
+      {0x1.c9b085e6a934fp-1, 0x1.5098b1c7fbc5p-4, -0x1.6b9bc4b445006p-3},
+      {0x1.69f10b729c848p-1, 0x1.8ece36b6957eep-2, 0x1.47c9e21e19802p-1},
+      {-0x1.588e1c7095092p-1, -0x1.311d8b3c1b02ep-1, 0x1.101a1aa9b795ep-2},
+      {0x1.81940b0ae129p-4, -0x1.678b028b71ed9p-1, 0x1.2fab12f1086e8p-6},
+      {0x1.62f015b27f382p-2, 0x1.940d79aa6a72p-2, 0x1.06ef4760ff4c4p-10},
+      {0x1.1d33cd7e7c919p-1, -0x1.3a805351e370ap-1, -0x1.5772f1df636fep-1},
+      {0x1.c47bfc18d2346p-1, -0x1.0cf91f5abb47ep-3, -0x1.fb2d70e6e4e2ap-2},
+      {0x1.9d24cb50896c6p-1, -0x1.441d348790a78p-2, -0x1.4c62283cbdb7bp-1},
+      {-0x1.97f8ef86fa0bp-6, -0x1.02014814b0554p+0, -0x1.feee85fc817a7p-3},
+      {-0x1.4af6ab6769ec9p-2, -0x1.91b0bf912301dp-1, 0x1.452e5125b2263p-1},
+      {-0x1.6b0107edf451bp-1, -0x1.26c1c0ca0a9fap-2, 0x1.a12d8b21d4fe7p-1},
+      {0x1.39cce6ce05de4p-2, -0x1.1629b01c74028p-2, -0x1.f351e77a3b52fp-1},
+      {0x1.946c89679f115p-4, 0x1.e8a32a38f2b13p-2, 0x1.25f629d0e546p-1},
+      {0x1.0491ae6a08dabp-1, 0x1.2b896bca0006ep-1, 0x1.556144774e7c3p-7},
+      {0x1.19ccc0854e8c8p-2, -0x1.35a8e8d14de5dp-2, 0x1.4b7a1e9aa2b31p-2},
+      {-0x1.42d7f121f9a39p-4, 0x1.a7ab023737506p-5, 0x1.c73b6479039bp-3},
+      {0x1.856ff481ac5p-6, 0x1.c74dfa406e8ffp-5, 0x1.701d1976c072dp-5},
+      {-0x1.0eb3a2bec07aap-1, -0x1.e1b2be045f6a7p-1, -0x1.11ba516189fd4p-1},
+      {-0x1.0ef9c72235f99p-2, -0x1.2f05e77030fadp-1, 0x1.aac5e6da536ddp-1},
+      {-0x1.1a6f9475d8abp-2, -0x1.519652a1c79dep-2, 0x1.4416b55176897p+0},
+      {-0x1.be812dc25f124p-2, -0x1.8a17b62727bcep-1, -0x1.b99b109623ecdp-2},
+      {0x1.04bc351fae23ep+0, 0x1.2d610801e4dfap-1, 0x1.95f89893623eap-2},
+      {0x1.3ccdd2242dee9p-2, 0x1.76e882e73d2c6p-2, 0x1.75c1880d1a33fp-6},
+      {-0x1.00b12fdd8f83ap-4, -0x1.f64c370d67c73p-2, -0x1.51b917072d8cdp-1},
+      {0x1.4b8e69d1f4939p-2, 0x1.7a3d15883c26fp-1, 0x1.2a9f319e00523p-1},
+      {0x1.80ca2606ed96fp-3, 0x1.dd65c1481b498p-8, -0x1.4c411580fa84cp-2},
+      {-0x1.b7f32b4751d84p-2, -0x1.73287e4bcfcdfp-2, 0x1.95753774ecde8p-3},
+      {-0x1.fc5141cdf42fep-3, -0x1.35ac672c0089p+0, -0x1.5732a2d09d986p-3},
+      {0x1.62d9f532693b6p-3, -0x1.84fbba8422387p-2, -0x1.d0931759c27d2p-1},
+      {-0x1.c59fb6068d7a8p-5, -0x1.2bf343c07416p-1, 0x1.e01bb762a808ep-2},
+      {0x1.887542d71f899p-1, -0x1.6b20b36cf201dp-2, -0x1.46161c69ddf2p-1},
+      {-0x1.621cad7142144p-2, -0x1.d1fd976ec89b2p-4, 0x1.c1dbfcbabdc72p-2},
+      {0x1.5b9d9cb6a14bfp-1, 0x1.8e0483bc22908p-3, 0x1.887f3ec0e7435p-2},
+      {0x1.7d82973e127dp-5, -0x1.3f1ecdd5e468p-5, 0x1.259bd1d360502p+0},
+  };
+  for (const double scale : {0.25, 1.0, 8.0}) {
+    SCOPED_TRACE(scale);
+    std::vector<vec3> scaled;
+    for (const vec3& point : points) scaled.push_back(point * scale);
+    const Manifold hull = Manifold::Hull(scaled);
+    ASSERT_EQ(hull.Status(), Manifold::Error::NoError);
+    EXPECT_NEAR(hull.Volume(), 1.4262858824616125 * scale * scale * scale,
+                1e-6 * scale * scale * scale);
+    EXPECT_TRUE(isMeshConvex(hull, 2e-6 * scale));
+    EXPECT_TRUE(isEveryPointInside(hull, scaled, 2e-6 * scale));
+  }
+}

@@ -393,6 +393,21 @@ void QuickHull::createConvexHalfedgeMesh() {
       hasNearCoplanarFaces |= d * d <= epsilonSquared * P.sqrNLength;
       const auto isVisible = [&]() {
         if (aboveTolerance) return true;
+        // A point within this face's tolerance can create a thin new face
+        // that puts the kept face's vertices far outside. Include the kept
+        // face in the horizon traversal before that error is amplified.
+        if (entry >= 0 && d > 0) {
+          const auto edge =
+              mesh.getVertexIndicesOfHalfEdge(mesh.halfedges[entry]);
+          const vec3 normal =
+              getTriangleNormal(originalVertexData[edge[0]],
+                                originalVertexData[edge[1]], activePoint);
+          for (const int vertex : mesh.getVertexIndicesOfFace(pvf)) {
+            if (la::dot(normal, originalVertexData[vertex] - activePoint) >
+                m_epsilon)
+              return true;
+          }
+        }
         if (!foldsOver(entry, P.N, activePoint)) return false;
         const vec3& entryNormal = mesh.faces[mesh.halfedgeToFace[entry]].P.N;
         return d > 0 || la::dot(entryNormal, P.N) > kNearlyParallel;
