@@ -35,6 +35,24 @@ TEST(Properties, Measurements) {
   EXPECT_FLOAT_EQ(cube.SurfaceArea(), 6.0);
 }
 
+TEST(Properties, SurfaceAreaExtremeScales) {
+  for (const double scale : {1e-100, 1e-80, 1.0, 1e80, 1e100}) {
+    SCOPED_TRACE(scale);
+    for (const bool rotate : {false, true}) {
+      SCOPED_TRACE(rotate);
+      Manifold box = Manifold::Cube({1, 2, 3}, true);
+      if (rotate) box = box.Rotate(17, 23, 31);
+      box = box.Scale(vec3(scale));
+      ASSERT_EQ(box.Status(), Manifold::Error::NoError);
+      EXPECT_TRUE(std::isfinite(box.SurfaceArea()));
+      EXPECT_NEAR(box.SurfaceArea() / (scale * scale), 22.0, 1e-12);
+    }
+  }
+  // Zero-area triangles must remain zero without a normalization by zero.
+  EXPECT_DOUBLE_EQ(Manifold::Cube({0, 0, 1}).SurfaceArea(), 0.0);
+  EXPECT_DOUBLE_EQ(Manifold().SurfaceArea(), 0.0);
+}
+
 TEST(Properties, BooleanBarycentricWeightsRemainFinite) {
   const double height = std::sqrt(3.0);
   const Manifold prism =

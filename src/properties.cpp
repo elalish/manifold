@@ -325,9 +325,22 @@ double Manifold::Impl::GetProperty(Property prop) const {
 
   auto Area = [this](size_t tri) {
     const vec3 v = vertPos_[halfedge_.Start(3 * tri)];
-    return la::length(la::cross(vertPos_[halfedge_.Start(3 * tri + 1)] - v,
-                                vertPos_[halfedge_.Start(3 * tri + 2)] - v)) /
-           2.0;
+    const vec3 crossP =
+        la::cross(vertPos_[halfedge_.Start(3 * tri + 1)] - v,
+                  vertPos_[halfedge_.Start(3 * tri + 2)] - v);
+    const double squared = la::length2(crossP);
+    if (std::isnormal(squared)) return std::sqrt(squared) / 2.0;
+
+    // Squaring a finite cross product can overflow or lose precision through
+    // underflow. Exact power-of-two scaling keeps the norm in a safe range,
+    // while retaining the original arithmetic for ordinary triangles.
+    const double scale = la::maxelem(la::abs(crossP));
+    if (scale == 0.0 || !std::isfinite(scale)) return std::sqrt(squared) / 2.0;
+    int exponent;
+    std::frexp(scale, &exponent);
+    const vec3 scaled = la::map(
+        crossP, [exponent](double x) { return std::scalbn(x, -exponent); });
+    return std::scalbn(la::length(scaled), exponent - 1);
   };
 
   // Kahan summation
