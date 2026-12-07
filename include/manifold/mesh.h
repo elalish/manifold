@@ -18,6 +18,10 @@
 #include <type_traits>
 #include <vector>
 
+#ifndef MANIFOLD_NO_IOSTREAM
+#include <iosfwd>
+#endif
+
 #include "manifold/common.h"
 
 namespace manifold {
