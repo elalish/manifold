@@ -1133,6 +1133,80 @@ TEST(CrossSectionComplex, DecomposeContainmentToleranceIsSizeScaledOffOrigin) {
   EXPECT_EQ(comps[0].size(), 1);  // hole sticks out past the size-scaled eps
 }
 
+namespace {
+
+SimplePolygon RegularRing(vec2 center, double radius, int n, bool hole) {
+  SimplePolygon ring(n);
+  for (int i = 0; i < n; ++i) {
+    const double angle = (hole ? -2 : 2) * kPi * i / n;
+    ring[i] = center + radius * vec2(std::cos(angle), std::sin(angle));
+  }
+  return ring;
+}
+
+// The weekly benchmark suite also times these. Fixed repetitions make Decompose
+// time measurable without machine-dependent timing assertions.
+void ExpectDecomposeConserves(const Polygons& polys, size_t numComponents,
+                              int repetitions) {
+  const double area = TotalSignedArea(polys);
+  for (int i = 0; i < repetitions; ++i) {
+    const std::vector<Polygons> comps = DecomposeByContainment(polys);
+    ASSERT_EQ(comps.size(), numComponents);
+    double sum = 0;
+    size_t rings = 0;
+    for (const Polygons& c : comps) {
+      sum += TotalSignedArea(c);
+      rings += c.size();
+    }
+    ASSERT_EQ(rings, polys.size());
+    ASSERT_NEAR(sum, area, 1e-9 * area);
+  }
+}
+
+}  // namespace
+
+// Many small parts with disjoint bounding boxes, like a page of "o"s.
+TEST(CrossSectionComplex, DecomposeContainmentManyHoledParts) {
+  Polygons polys;
+  for (int i = 0; i < 64; ++i) {
+    for (int j = 0; j < 64; ++j) {
+      const vec2 center(3.0 * i, 3.0 * j);
+      polys.push_back(RegularRing(center, 1.0, 32, false));
+      polys.push_back(RegularRing(center, 0.5, 32, true));
+    }
+  }
+  ExpectDecomposeConserves(polys, 64 * 64, 16);
+}
+
+// Every hole lies inside one outline with many vertices: a 1024-vertex star
+// whose points alternate between radii 150 and 140.
+TEST(CrossSectionComplex, DecomposeContainmentPerforatedPlate) {
+  SimplePolygon star(1024);
+  for (int i = 0; i < 1024; ++i) {
+    const double angle = 2 * kPi * i / 1024, radius = i % 2 ? 140.0 : 150.0;
+    star[i] = radius * vec2(std::cos(angle), std::sin(angle));
+  }
+  Polygons polys = {star};
+  for (int i = 0; i < 64; ++i) {
+    for (int j = 0; j < 64; ++j) {
+      const vec2 center(3.0 * i - 96.0, 3.0 * j - 96.0);
+      polys.push_back(RegularRing(center, 0.5, 16, true));
+    }
+  }
+  ExpectDecomposeConserves(polys, 1, 8);
+}
+
+// Every ring's bounding box contains all the smaller rings' boxes.
+TEST(CrossSectionComplex, DecomposeContainmentConcentricRings) {
+  Polygons polys;
+  for (int i = 0; i < 128; ++i) {
+    const double r = 4.0 * (128 - i);
+    polys.push_back(RegularRing(vec2(0.0, 0.0), r, 64, false));
+    polys.push_back(RegularRing(vec2(0.0, 0.0), r - 1, 64, true));
+  }
+  ExpectDecomposeConserves(polys, 128, 4);
+}
+
 // Output topology balance check fails after Add on raw
 // multi-contour, near-duplicate-heavy polygons.
 TEST(CrossSectionComplex, BooleanRobustnessMergeTopologyBalance) {

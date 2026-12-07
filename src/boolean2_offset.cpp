@@ -16,7 +16,6 @@
 #include <cmath>
 #include <limits>
 #include <numeric>
-#include <optional>
 #include <vector>
 
 #include "boolean2.h"
@@ -386,25 +385,21 @@ bool PointOnSegment(vec2 p, vec2 a, vec2 b, double eps) {
 }
 
 // Standard ray-cast point-in-polygon: cast +x ray from `p`, count
-// crossings of `ring`'s edges. Returns true when `p` is inside `ring`
-// or on its boundary. Boundary inclusion matters for containment
-// grouping: boolean output can contain a hole ring touching its outer
-// ring at a vertex, and that hole still belongs to the outer component.
-// `eps` is `ring`'s scale-derived tolerance, hoisted in by the caller so it
-// is computed once per ring rather than once per query point.
-bool PointInRing(vec2 p, const SimplePolygon& ring, double eps,
-                 bool includeBoundary = true) {
+// crossings of `ring`'s edges. Returns +1 when `p` is inside `ring`, -1 when
+// it is outside, and 0 when it is within `eps` (`ring`'s scale-derived
+// tolerance) of the boundary.
+int PointInRing(vec2 p, const SimplePolygon& ring, double eps) {
   bool inside = false;
   const int n = static_cast<int>(ring.size());
   for (int i = 0, j = n - 1; i < n; j = i++) {
     const vec2 a = ring[i], b = ring[j];
-    if (PointOnSegment(p, a, b, eps)) return includeBoundary;
+    if (PointOnSegment(p, a, b, eps)) return 0;
     if (((a.y > p.y) != (b.y > p.y)) &&
         (p.x < (b.x - a.x) * (p.y - a.y) / (b.y - a.y) + a.x)) {
       inside = !inside;
     }
   }
-  return inside;
+  return inside ? 1 : -1;
 }
 
 // Half the larger bbox extent: the length scale feeding EpsilonFromScale.
@@ -419,23 +414,7 @@ struct RingInfo {
   Rect box;     // bbox
   double area;  // signed; CCW > 0, CW (hole) < 0
   double eps;   // scale-derived tolerance, EpsilonFromScale(BoxScale(box))
-  std::optional<bool> convex;
 };
-
-bool StrictlyConvex(const SimplePolygon& ring, double area) {
-  const double orientation = area > 0 ? 1.0 : -1.0;
-  const double turnEps = EpsilonFromScale(1.0, /*k_budget=*/0);
-  vec2 prev = UnitFromScaled(ring.front() - ring.back()).unit;
-  for (size_t i = 0; i < ring.size(); ++i) {
-    const vec2 next =
-        UnitFromScaled(ring[(i + 1) % ring.size()] - ring[i]).unit;
-    // Normalized edges avoid squaring the coordinate scale. Collinear or
-    // numerically ambiguous turns use the general containment test.
-    if (orientation * CCW(vec2(0.0), prev, next, turnEps) <= 0) return false;
-    prev = next;
-  }
-  return true;
-}
 
 RingInfo Summarize(const SimplePolygon& ring) {
   RingInfo r;
@@ -454,24 +433,17 @@ bool BoxInside(const RingInfo& a, const RingInfo& b) {
          la::all(la::lequal(a.box.max, b.box.max + vec2(eps)));
 }
 
-bool RingInside(const SimplePolygon& a, const RingInfo& aInfo,
-                const SimplePolygon& b, RingInfo& bInfo) {
-  // A convex ring containing all four box corners contains every point in
-  // the box. Require strict interior corners so boundary tolerances cannot
-  // make this shortcut more permissive than testing the original vertices.
-  if (a.size() > 4 && !bInfo.convex.has_value())
-    bInfo.convex = StrictlyConvex(b, bInfo.area);
-  if (a.size() > 4 && *bInfo.convex) {
-    const vec2 low = aInfo.box.min, high = aInfo.box.max;
-    if (PointInRing(low, b, bInfo.eps, false) &&
-        PointInRing(high, b, bInfo.eps, false) &&
-        PointInRing(vec2(low.x, high.y), b, bInfo.eps, false) &&
-        PointInRing(vec2(high.x, low.y), b, bInfo.eps, false))
-      return true;
+// Is ring `a` inside ring `b`? Regularized rings never cross, so this returns
+// the result for the first vertex of `a` that is not on b's boundary. It skips
+// boundary vertices because boolean output can contain a hole that touches its
+// outer ring at a vertex, and that hole still belongs to the outer component.
+// If every vertex of `a` is on b's boundary, `a` counts as inside.
+bool RingInside(const SimplePolygon& a, const SimplePolygon& b, double bEps) {
+  for (const vec2& p : a) {
+    const int side = PointInRing(p, b, bEps);
+    if (side != 0) return side > 0;
   }
-  return std::all_of(a.begin(), a.end(), [&](const vec2& p) {
-    return PointInRing(p, b, bInfo.eps);
-  });
+  return true;
 }
 
 }  // namespace
@@ -479,11 +451,12 @@ bool RingInside(const SimplePolygon& a, const RingInfo& aInfo,
 // Decompose regularized simple loops into outer-ring components with their
 // directly contained holes.
 std::vector<Polygons> DecomposeByContainment(const Polygons& polys) {
-  Polygons rings;
+  std::vector<int> src;  // index into polys of each kept ring
   std::vector<RingInfo> info;
-  rings.reserve(polys.size());
+  src.reserve(polys.size());
   info.reserve(polys.size());
-  for (const auto& r : polys) {
+  for (size_t i = 0; i < polys.size(); ++i) {
+    const SimplePolygon& r = polys[i];
     if (r.size() < 3) continue;  // sub-3 rings bound no area
     RingInfo ri = Summarize(r);
     // Drop near-zero-area (collinear/sliver) rings before they leak as
@@ -492,111 +465,101 @@ std::vector<Polygons> DecomposeByContainment(const Polygons& polys) {
     // area-drop idiom rather than comparing an area against a length eps.
     const vec2 size = ri.box.Size();
     if (std::fabs(ri.area) <= la::maxelem(size) * ri.eps) continue;
-    rings.push_back(r);
+    src.push_back(static_cast<int>(i));
     info.push_back(ri);
   }
-  const int n = static_cast<int>(rings.size());
+  const int n = static_cast<int>(src.size());
   if (n == 0) return {};
+  auto ring = [&](int i) -> const SimplePolygon& { return polys[src[i]]; };
 
-  // For each ring, find its smallest-area containing parent. A possible
-  // parent's epsilon-expanded box must contain the child's lower-left corner.
-  // Index that necessary condition for large collections, while retaining the
-  // exact box and ring predicates below as the authority on containment.
-  std::vector<int> parent(n, -1);
-  auto consider = [&](int i, int j, double& bestParentArea) {
-    if (i == j || !BoxInside(info[i], info[j])) return;
-    if (!RingInside(rings[i], info[i], rings[j], info[j])) return;
-    const double area = std::fabs(info[j].area);
-    // Tree traversal need not follow input order. Preserve the original
-    // lowest-index choice when multiple containing rings have equal area.
-    if (area < bestParentArea || (area == bestParentArea && j < parent[i])) {
-      bestParentArea = area;
-      parent[i] = j;
-    }
+  // Each positive (outer) ring starts a component, even one nested in another
+  // outer ring in raw input. Each hole joins the component of the smallest
+  // outer ring that contains it, or the lowest-index one among equal areas.
+  std::vector<int> outers, holes;
+  for (int i = 0; i < n; ++i) (info[i].area > 0 ? outers : holes).push_back(i);
+  std::stable_sort(outers.begin(), outers.end(),
+                   [&](int a, int b) { return info[a].area < info[b].area; });
+  std::vector<int> outerOf(n, -1);
+  auto consider = [&](int h, int o) {
+    const int best = outerOf[h];
+    if (best >= 0 && (info[o].area > info[best].area ||
+                      (info[o].area == info[best].area && o > best)))
+      return;
+    if (BoxInside(info[h], info[o]) &&
+        RingInside(ring(h), ring(o), info[o].eps))
+      outerOf[h] = o;
   };
+
+  // An outer ring can contain a hole only if its epsilon-expanded box contains
+  // the hole's lower-left corner.
+  const int numOuters = static_cast<int>(outers.size());
   bool indexed = false;
-  if (n >= 256) {
-    Vec<Box> boxes(n);
+  if (n >= 256 && !holes.empty()) {
+    Vec<Box> boxes(numOuters);
     Box bounds;
     vec2 overlapMin(-std::numeric_limits<double>::infinity());
     vec2 overlapMax(std::numeric_limits<double>::infinity());
     bool finite = true;
-    for (int i = 0; i < n; ++i) {
-      const vec2 low = info[i].box.min - vec2(info[i].eps);
-      const vec2 high = info[i].box.max + vec2(info[i].eps);
-      boxes[i] = Box(vec3(low, 0), vec3(high, 0));
-      finite &= boxes[i].IsFinite();
-      bounds = bounds.Union(boxes[i]);
+    for (int k = 0; k < numOuters; ++k) {
+      const RingInfo& oi = info[outers[k]];
+      const vec2 low = oi.box.min - vec2(oi.eps);
+      const vec2 high = oi.box.max + vec2(oi.eps);
+      boxes[k] = Box(vec3(low, 0), vec3(high, 0));
+      finite &= boxes[k].IsFinite();
+      bounds = bounds.Union(boxes[k]);
       overlapMin = la::max(overlapMin, low);
       overlapMax = la::min(overlapMax, high);
     }
     // Non-finite expanded bounds or extents cannot be safely Morton-coded.
-    // When all boxes share a point (e.g. deeply nested rings), retain the scan
-    // instead of paying for a tree that offers little spatial separation.
+    // If all boxes share a point (deeply nested rings, or a single outer
+    // ring), a tree can't rule out any candidates, so use the scan.
     if (finite && la::all(la::isfinite(bounds.Size())) &&
         (overlapMin.x > overlapMax.x || overlapMin.y > overlapMax.y) &&
         bounds.Size().x > 0 && bounds.Size().y > 0) {
       bounds.max.z = 1;
-      std::vector<int> order(n);
+      std::vector<int> order(numOuters);
       std::iota(order.begin(), order.end(), 0);
-      Vec<uint32_t> codes(n);
-      for (int i = 0; i < n; ++i)
-        codes[i] = Collider::MortonCode(boxes[i].min * 0.5 + boxes[i].max * 0.5,
+      Vec<uint32_t> codes(numOuters);
+      for (int k = 0; k < numOuters; ++k)
+        codes[k] = Collider::MortonCode(boxes[k].min * 0.5 + boxes[k].max * 0.5,
                                         bounds);
       std::stable_sort(order.begin(), order.end(),
                        [&](int a, int b) { return codes[a] < codes[b]; });
-      Vec<Box> leaves(n);
-      Vec<uint32_t> sortedCodes(n);
-      for (int i = 0; i < n; ++i) {
-        leaves[i] = boxes[order[i]];
-        sortedCodes[i] = codes[order[i]];
+      Vec<Box> leaves(numOuters);
+      Vec<uint32_t> sortedCodes(numOuters);
+      for (int k = 0; k < numOuters; ++k) {
+        leaves[k] = boxes[order[k]];
+        sortedCodes[k] = codes[order[k]];
       }
       const Collider tree(leaves, sortedCodes);
-      std::vector<double> bestArea(n, std::numeric_limits<double>::infinity());
-      auto record = [&](int i, int leaf) {
-        consider(i, order[leaf], bestArea[i]);
+      auto record = [&](int q, int leaf) {
+        consider(holes[q], outers[order[leaf]]);
       };
       auto recorder = MakeSimpleRecorder(record);
       tree.Collisions(
-          recorder, [&](int i) { return vec3(info[i].box.min, 0); }, n, false);
+          recorder, [&](int q) { return vec3(info[holes[q]].box.min, 0); },
+          static_cast<int>(holes.size()), false);
       indexed = true;
     }
   }
   if (!indexed) {
-    for (int i = 0; i < n; ++i) {
-      double bestArea = std::numeric_limits<double>::infinity();
-      for (int j = 0; j < n; ++j) consider(i, j, bestArea);
-    }
+    // `outers` is sorted by area, so the first match is the smallest.
+    for (const int h : holes)
+      for (const int o : outers) consider(h, o);
   }
-  // Every positive ring seeds a component, regardless of its parent's sign.
-  // For regularized Positive input a positive ring never nests directly in
-  // another positive ring, so this is the ordinary even-odd nesting; for raw
-  // input it makes positive-in-positive a deliberate double-region rather than
-  // a silent area drop.
+
+  // Only invalid input has a hole that no outer ring contains. Decompose drops
+  // such a hole, because a lone hole is not a valid CrossSection.
   std::vector<int> compOf(n, -1);
   std::vector<Polygons> components;
   for (int i = 0; i < n; ++i) {
     if (info[i].area <= 0) continue;
     compOf[i] = static_cast<int>(components.size());
-    components.emplace_back();
-    components.back().push_back(rings[i]);
+    components.push_back({ring(i)});
   }
-  // Hole rings attach to the component of their nearest positive ancestor.
   for (int i = 0; i < n; ++i) {
-    if (info[i].area > 0) continue;  // skip outers
-    int p = parent[i];
-    // Walk up until we find a positive ring; that's the containing component.
-    // Bounded by the ring count in case a malformed parent chain loops.
-    for (int hops = 0; p >= 0 && info[p].area < 0 && hops <= n; ++hops) {
-      p = parent[p];
-    }
-    if (p < 0 || compOf[p] < 0) continue;  // orphan hole; drop
-    components[compOf[p]].push_back(rings[i]);
-  }
-  // Seeding every positive ring above leaves none without a component.
-  for (int i = 0; i < n; ++i) {
-    DEBUG_ASSERT(info[i].area <= 0 || compOf[i] >= 0, logicErr,
-                 "positive ring left without a component");
+    if (info[i].area > 0 || outerOf[i] < 0) continue;
+    components[compOf[outerOf[i]]].push_back(ring(i));
   }
   return components;
 }
