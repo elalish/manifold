@@ -427,19 +427,23 @@ std::shared_ptr<CsgLeafNode> CsgLeafNode::Compose(
         // Since the nodes may be copies containing the same meshIDs, it is
         // important to add an offset so that each node instance gets
         // unique meshIDs.
-        const int offset = i * meshIDCounterSnapshot;
+        const uint32_t offset =
+            static_cast<uint32_t>(i) * meshIDCounterSnapshot;
         transform(node->pImpl_->meshRelation_.triRef.begin(),
                   node->pImpl_->meshRelation_.triRef.end(),
                   combined.meshRelation_.triRef.begin() + triIndices[i],
                   [offset](TriRef ref) {
-                    ref.meshID += offset;
+                    ref.meshID = static_cast<int>(
+                        static_cast<uint32_t>(ref.meshID) + offset);
                     return ref;
                   });
       });
 
+  uint32_t nextMeshID = 1;
   for (size_t i = 0; i < nodes.size(); i++) {
     auto& node = nodes[i];
-    const int offset = i * meshIDCounterSnapshot;
+    const uint32_t offset = static_cast<uint32_t>(i) * meshIDCounterSnapshot;
+    std::map<int, int> replacements;
 
     for (const auto& pair : node->pImpl_->meshRelation_.meshIDtransform) {
       Manifold::Impl::Relation rel = pair.second;
@@ -449,7 +453,34 @@ std::shared_ptr<CsgLeafNode> CsgLeafNode::Compose(
       if (node->transform_ != mat3x4(la::identity)) {
         rel.transform = node->transform_ * Mat4(rel.transform);
       }
-      combined.meshRelation_.meshIDtransform[pair.first + offset] = rel;
+      auto& relations = combined.meshRelation_.meshIDtransform;
+      const int shifted =
+          static_cast<int>(static_cast<uint32_t>(pair.first) + offset);
+      if (!relations.emplace(shifted, rel).second) {
+        // Multiplying a valid counter by the instance index can wrap. Keep
+        // each instance's relation separate until IncrementMeshIDs reserves
+        // the result's final IDs below.
+        while (relations.count(static_cast<int>(nextMeshID))) ++nextMeshID;
+        const int replacement = static_cast<int>(nextMeshID++);
+        relations.emplace(replacement, rel);
+        replacements.emplace(pair.first, replacement);
+      }
+    }
+    if (!replacements.empty()) {
+      // Read the original references: a replacement can equal another
+      // original's shifted ID within this node.
+      transform(node->pImpl_->meshRelation_.triRef.begin(),
+                node->pImpl_->meshRelation_.triRef.end(),
+                combined.meshRelation_.triRef.begin() + triIndices[i],
+                [&replacements, offset](TriRef ref) {
+                  const auto found = replacements.find(ref.meshID);
+                  ref.meshID =
+                      found == replacements.end()
+                          ? static_cast<int>(static_cast<uint32_t>(ref.meshID) +
+                                             offset)
+                          : found->second;
+                  return ref;
+                });
     }
   }
 

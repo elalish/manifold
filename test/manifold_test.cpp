@@ -2656,6 +2656,66 @@ TEST(Manifold, MeshRelation) {
   RelatedGL(gyroid, {gyroidMeshGL});
 }
 
+TEST(Manifold, ComposePreservesInstancesAfterLargeIDReservation) {
+  const Manifold original = Manifold::Cube().CalculateNormals().AsOriginal();
+  const Manifold other = Manifold::Cube().AsOriginal().Translate({0, 3, 0});
+  const std::vector<Manifold> sources = {original, original + other};
+  constexpr size_t count = 513;
+  for (const Manifold& source : sources) {
+    const MeshGL64 input = source.GetMeshGL64();
+    for (bool evaluate : {false, true}) {
+      SCOPED_TRACE(testing::Message() << input.NumRun() << ", " << evaluate);
+      std::vector<Manifold> instances;
+      for (size_t i = 0; i < count; ++i) {
+        instances.push_back(source.Scale({i % 2 ? -1.0 : 1.0, 1, 1})
+                                .Translate({3.0 * i, 0, 0}));
+        if (evaluate)
+          ASSERT_EQ(instances.back().Status(), Manifold::Error::NoError);
+      }
+      // Reserve a valid range without exhausting the ID namespace. At a
+      // multiple of 2^23, multiplying by instance 512 wraps a uint32_t to 0.
+      constexpr uint32_t alignment = 1u << 23;
+      const uint32_t next = Manifold::ReserveIDs(0);
+      Manifold::ReserveIDs((0u - next) & (alignment - 1));
+
+      const Manifold joined = Manifold::BatchBoolean(instances, OpType::Add);
+      ASSERT_EQ(joined.Status(), Manifold::Error::NoError);
+      EXPECT_EQ(joined.NumTri(), count * source.NumTri());
+      EXPECT_NEAR(joined.Volume(), count * source.Volume(), 1e-9);
+      const MeshGL64 mesh = joined.GetMeshGL64();
+      ASSERT_EQ(mesh.NumRun(), count * input.NumRun());
+      std::vector<bool> seen(count * input.NumRun(), false);
+      for (size_t run = 0; run < mesh.NumRun(); ++run) {
+        const auto found =
+            std::find(input.runOriginalID.begin(), input.runOriginalID.end(),
+                      mesh.runOriginalID[run]);
+        ASSERT_NE(found, input.runOriginalID.end());
+        const size_t sourceRun = found - input.runOriginalID.begin();
+        EXPECT_EQ(mesh.runIndex[run + 1] - mesh.runIndex[run],
+                  input.runIndex[sourceRun + 1] - input.runIndex[sourceRun]);
+        EXPECT_EQ(mesh.runFlags[run], input.runFlags[sourceRun]);
+        const mat3x4 transform = mesh.GetRunTransform(run);
+        ASSERT_GE(transform[3].x, 0);
+        ASSERT_LE(transform[3].x, 3.0 * (count - 1));
+        const size_t instance = std::llround(transform[3].x / 3);
+        const size_t index = instance * input.NumRun() + sourceRun;
+        EXPECT_FALSE(seen[index]);
+        seen[index] = true;
+        mat3x4 expected = input.GetRunTransform(sourceRun);
+        for (int col : {0, 1, 2, 3})
+          expected[col].x *= instance % 2 ? -1.0 : 1.0;
+        expected[3].x += 3.0 * instance;
+        for (int col : {0, 1, 2, 3})
+          for (int row : {0, 1, 2})
+            EXPECT_DOUBLE_EQ(transform[col][row], expected[col][row]);
+      }
+      EXPECT_TRUE(
+          std::all_of(seen.begin(), seen.end(), [](bool v) { return v; }));
+      EXPECT_TRUE(SameMeshPayload(source.GetMeshGL64(), input));
+    }
+  }
+}
+
 TEST(Manifold, MeshRelationTransform) {
   const Manifold cube = Manifold::Cube();
   const MeshGL cubeGL = cube.GetMeshGL();
