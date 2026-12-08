@@ -1787,6 +1787,24 @@ TEST(CrossSectionComplex, SweepThreeWayCrossingsExactEdges) {
   }
 }
 
+TEST(CrossSectionComplex, SweepGivesEqualPointsOneIndex) {
+  // Vertex 4 equals vertex 0 under ==, but has -0 where vertex 0 has +0. The
+  // output refers to the point by the first of the two indices and adds no
+  // vertex.
+  std::vector<vec2> verts = {{0.0, 0.0}, {1, 0}, {1, 1}, {0, 1}, {-0.0, -0.0}};
+  const std::vector<EdgeM> edges = {{0, 1}, {1, 2}, {2, 3}, {3, 4}};
+  const std::vector<OutEdge> out = SweepWinding(edges, verts, WindRule::Add);
+  EXPECT_EQ(out.size(), 4);
+  EXPECT_EQ(verts.size(), 5);
+  int atOrigin = 0;
+  for (const OutEdge& e : out) {
+    EXPECT_NE(e.v0, 4);
+    EXPECT_NE(e.v1, 4);
+    atOrigin += (e.v0 == 0) + (e.v1 == 0);
+  }
+  EXPECT_EQ(atOrigin, 2);
+}
+
 TEST(CrossSectionComplex, SweepPreservesSignedZeroRepresentative) {
   // Preserve the first live map-key representative when +0 and -0 compare
   // equal.
