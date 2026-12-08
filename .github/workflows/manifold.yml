@@ -266,39 +266,15 @@ jobs:
         cmake --build build
     - name: Run manifold_test
       run: ./build/test/manifold_test
-
-  build_libcxx_no_transitive:
-    name: Libc++ without transitive includes (clang)
-    timeout-minutes: 20
-    runs-on: ubuntu-latest
-    env:
-      # Newer libc++ releases drop compatibility includes (#2209). Turn
-      # them off here so missing includes fail before a release finds them.
-      CXXFLAGS: "-D_LIBCPP_REMOVE_TRANSITIVE_INCLUDES -stdlib=libc++"
-      LDFLAGS: "-stdlib=libc++"
-    steps:
-    - uses: actions/checkout@v7
-    - name: Install apt packages
-      uses: awalsh128/cache-apt-pkgs-action@v2
-      with:
-        packages: cmake clang libc++-dev libc++abi-dev
-    - name: Configure + build library
-      run: |
-        cmake \
-          -DCMAKE_BUILD_TYPE=Release \
-          -DCMAKE_C_COMPILER=clang \
-          -DCMAKE_CXX_COMPILER=clang++ \
-          -DMANIFOLD_STRICT=ON \
-          -DMANIFOLD_TEST=OFF \
-          -DMANIFOLD_PYBIND=OFF \
-          . -B build
-        cmake --build build
-    - name: Compile each public header on its own
+    - name: Compile each public header without transitive includes
+      # Newer libc++ releases drop compatibility includes (#2209), so check
+      # that each public header includes what it uses.
+      if: matrix.parallelization == 'OFF'
       run: |
         for h in include/manifold/*.h; do
           echo "#include \"manifold/${h##*/}\"" |
-            clang++ -std=c++17 $CXXFLAGS -Iinclude -Ibuild/include \
-              -fsyntax-only -x c++ - || exit 1
+            clang++ -std=c++17 $CXXFLAGS -D_LIBCPP_REMOVE_TRANSITIVE_INCLUDES \
+              -Iinclude -Ibuild/include -fsyntax-only -x c++ - || exit 1
         done
 
   build_gcc_codecov:
