@@ -321,6 +321,26 @@ TEST(Measurement, MinGapRetessellatedOperands) {
   }
 }
 
+TEST(Measurement, MinGapTransformedFaceBounds) {
+  const Manifold source = Manifold::Cube({1, 2, 3}, true).Refine(2);
+  for (const vec3 scale : {vec3(1.5, 0.5, 2), vec3(-1.5, 0.5, 2)}) {
+    for (const vec3 rotation : {vec3(0.0), vec3(90, 0, 90), vec3(23, 37, 51)}) {
+      const auto transform = [&](const Manifold& mesh) {
+        return mesh.Scale(scale)
+            .Rotate(rotation.x, rotation.y, rotation.z)
+            .Translate({10, -20, 30});
+      };
+      const Manifold a = transform(source);
+      const Manifold b = transform(source.Translate({1.25, 0, 0}));
+      for (double limit : {0.2, 0.4, 1.0}) {
+        const double expected = std::min(0.375, limit);
+        EXPECT_NEAR(a.MinGap(b, limit), expected, 1e-10);
+        EXPECT_NEAR(b.MinGap(a, limit), expected, 1e-10);
+      }
+    }
+  }
+}
+
 TEST(Measurement, MinGapAcrossSeparatedComponents) {
   const Manifold cube = Manifold::Cube(vec3(1), true).Refine(2);
   std::vector<Manifold> first, second;
