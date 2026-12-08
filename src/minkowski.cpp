@@ -88,7 +88,7 @@ Manifold Manifold::Impl::Minkowski(const Impl& other, bool inset,
   auto hull = [relPrecision](const std::vector<vec3>& pts) {
     auto impl = std::make_shared<Impl>();
     impl->relPrecision_ = relPrecision;
-    impl->Hull(Vec<vec3>(pts));
+    impl->Hull(VecView<const vec3>(pts));
     return Manifold(impl);
   };
 
