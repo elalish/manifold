@@ -1,6 +1,6 @@
 {
   "name": "manifold-cad",
-  "version": "4.0.0-alpha.0",
+  "version": "4.0.0",
   "description": "ManifoldCAD: scripted CAD and a command line tool built on manifold-3d",
   "bin": {
     "manifold-cad": "bin/manifold-cad"
@@ -111,6 +111,6 @@
     "fast-xml-parser": "^5.4.2",
     "fflate": "^0.8.0",
     "magic-string": "^0.30.21",
-    "manifold-3d": "4.0.0-alpha.0"
+    "manifold-3d": "4.0.0"
   }
 }
