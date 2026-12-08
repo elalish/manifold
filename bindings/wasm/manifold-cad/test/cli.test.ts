@@ -44,6 +44,13 @@ suite('When executed, the CLI will', () => {
         .rejects.toThrow('Manifold is not defined');
   });
 
+  test('Say the input file is missing instead of fetching it', async () => {
+    await expect(execCLI('missing.ts')).rejects.toMatchObject({
+      code: 1,
+      stderr: expect.stringMatching(/Cannot find .*missing\.ts/)
+    });
+  });
+
   test.each(['manifoldErrorEager.mjs', 'manifoldErrorLazy.mjs'])(
       'Exit with an error when %s has a ManifoldError', async infile => {
         await expect(execCLI(infile)).rejects.toMatchObject({

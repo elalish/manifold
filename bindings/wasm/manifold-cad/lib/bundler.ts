@@ -199,6 +199,11 @@ export const esbuildManifoldPlugin = (options: BundlerOptions = {}):
         return result;
       }
 
+      // An entry point is a local file, never a package.
+      if (args.kind === 'entry-point') {
+        return {errors: [{text: `Cannot find ${args.path}`}]};
+      }
+
       // Built in resolver failed.  Are we fetching remote packages?
       if (options.fetchRemotePackages !== false && options.jsCDN) {
         return {
