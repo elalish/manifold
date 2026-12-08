@@ -463,7 +463,7 @@ model-viewer {
 }
 
 .alpha {
-  font-family: 'Inter';
+  font-family: 'Inter', serif;
   font-style: italic; 
   font-size: 22px;
 }
