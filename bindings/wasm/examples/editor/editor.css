@@ -203,6 +203,7 @@ model-viewer {
 .header .margin {
   font-size: 16px;
   margin: 8px;
+  margin-left: 0px;
 }
 
 /* The installed app draws the window controls over the header, so keep the
@@ -448,8 +449,23 @@ model-viewer {
   display: inline-block;
   position: relative;
   vertical-align: middle;
-  width: 80px;
   font-size: 16px;
+}
+
+.version-item {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  padding: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.alpha {
+  font-family: 'Inter';
+  font-style: italic; 
+  font-size: 22px;
 }
 
 #console-notes .link {

@@ -413,14 +413,17 @@ shareButton.onclick = () => {
 // cancels a switch still loading, and picking the one loading waits for it.
 const versionPicker = document.querySelector('#version');
 const versionDropdown = document.querySelector('#versionDropdown');
-const versionArrow = document.querySelector('#version .uparrow');
 const docsLink = document.querySelector('#docs');
 const pickerLabel = version =>
     version === 'alpha' ? '\u03b1' : versionLabel(version);
+const versionButtons = new Map();
 for (const version of runtimes.keys()) {
   const item = document.createElement('button');
   item.type = 'button';
-  item.classList.add('blue', 'item');
+  item.classList.add('blue', 'version-item');
+  if (version === 'alpha') {
+    item.classList.add('alpha');
+  }
   item.textContent = pickerLabel(version);
   item.dataset.version = version;
   item.onclick = () => {
@@ -430,6 +433,7 @@ for (const version of runtimes.keys()) {
       setRuntime(version);
     }
   };
+  versionButtons.set(version, item);
   versionDropdown.appendChild(item);
 }
 
@@ -468,7 +472,6 @@ function showConsoleNotes() {
 const fileButton = document.querySelector('#file');
 const currentFileElement = document.querySelector('#current');
 const currentEditElement = document.querySelector('#current-edit');
-const fileArrow = document.querySelector('#file .uparrow');
 const fileDropdown = document.querySelector('#fileDropdown');
 const saveContainer = document.querySelector('#save');
 const saveDropdown = document.querySelector('#saveDropdown');
@@ -478,15 +481,12 @@ const hideDropdown = function() {
   fileDropdown.classList.remove('show');
   saveDropdown.classList.remove('show');
   versionDropdown.classList.remove('show');
-  fileArrow.classList.remove('down');
   saveArrow.classList.remove('down');
-  versionArrow.classList.remove('down');
   versionPicker.setAttribute('aria-expanded', 'false');
 };
 const toggleFileDropdown = function(event) {
   event.stopPropagation();
   fileDropdown.classList.toggle('show');
-  fileArrow.classList.toggle('down');
 };
 const toggleSaveDropdown = function(event) {
   event.stopPropagation();
@@ -498,7 +498,6 @@ saveArrow.parentElement.onclick = toggleSaveDropdown;
 versionPicker.onclick = event => {
   event.stopPropagation();
   const shown = versionDropdown.classList.toggle('show');
-  versionArrow.classList.toggle('down', shown);
   versionPicker.setAttribute('aria-expanded', String(shown));
 };
 document.body.onclick = hideDropdown;
@@ -867,6 +866,18 @@ function useRuntime(
   document.querySelector('#version-current').textContent = pickerLabel(version);
   versionPicker.setAttribute(
       'aria-label', `ManifoldCAD version ${versionLabel(version)}`);
+  if (version === 'alpha') {
+    versionPicker.classList.add('alpha');
+  } else {
+    versionPicker.classList.remove('alpha');
+  }
+  for (const [v, button] of versionButtons) {
+    if (v === version) {
+      button.style.display = 'none';
+    } else {
+      button.style.display = '';
+    }
+  }
   docsLink.href = `./docs/${versionLabel(version)}/jsuser/`;
   // A release names its version. The editor's own runtime also names the
   // commit it was built from, and links to it.
