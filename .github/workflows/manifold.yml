@@ -266,6 +266,16 @@ jobs:
         cmake --build build
     - name: Run manifold_test
       run: ./build/test/manifold_test
+    - name: Compile each public header without transitive includes
+      # Newer libc++ releases drop compatibility includes (#2209), so check
+      # that each public header includes what it uses.
+      if: matrix.parallelization == 'OFF'
+      run: |
+        for h in include/manifold/*.h; do
+          echo "#include \"manifold/${h##*/}\"" |
+            clang++ -std=c++17 $CXXFLAGS -D_LIBCPP_REMOVE_TRANSITIVE_INCLUDES \
+              -Iinclude -Ibuild/include -fsyntax-only -x c++ - || exit 1
+        done
 
   build_gcc_codecov:
     name: code coverage
