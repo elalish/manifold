@@ -44,6 +44,22 @@ suite('When executed, the CLI will', () => {
         .rejects.toThrow('Manifold is not defined');
   });
 
+  test('Resolve paths from where npx was started', async () => {
+    // npx runs from the package root and leaves the start directory in
+    // INIT_CWD.
+    const root = path.resolve(import.meta.dirname, '..');
+    const args =
+        ['bin/manifold-cad', 'unitSphere.mjs', `${resultPath}/npx.glb`];
+    const env = {
+      ...process.env,
+      npm_command: 'exec',
+      npm_package_json: path.join(root, 'package.json'),
+      INIT_CWD: path.resolve(import.meta.dirname, './fixtures')
+    };
+    await expect(execFile(process.execPath, args, {cwd: root, env}))
+        .resolves.toBeDefined();
+  });
+
   test('Say the input file is missing instead of fetching it', async () => {
     await expect(execCLI('missing.ts')).rejects.toMatchObject({
       code: 1,
