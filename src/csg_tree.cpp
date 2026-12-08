@@ -580,28 +580,42 @@ std::shared_ptr<CsgLeafNode> BatchUnion(
     }
     // partition the children into a set of disjoint sets
     // each set contains a set of children that are pairwise disjoint
-    std::vector<Vec<size_t>> disjointSets;
+    struct DisjointSet {
+      Vec<size_t> members;
+      Box bounds;
+    };
+    std::vector<DisjointSet> disjointSets;
     for (size_t i = 0; i < boxes.size(); i++) {
-      auto lambda = [&boxes, &epsilons, i](const Vec<size_t>& set) {
-        return std::find_if(
-                   set.begin(), set.end(), [&boxes, &epsilons, i](size_t j) {
-                     // Children touching within the pair's tie tolerance
-                     // are booleaned, not composed.
-                     const double tol = std::min(epsilons[i], epsilons[j]);
-                     return Box(boxes[i].min - tol, boxes[i].max + tol)
-                         .DoesOverlap(boxes[j]);
-                   }) == set.end();
+      const Box query(boxes[i].min - epsilons[i], boxes[i].max + epsilons[i]);
+      auto lambda = [&boxes, &epsilons, &query, i](const DisjointSet& set) {
+        // Every pair's tolerance is at most this child's epsilon. Missing
+        // the whole set's bounds therefore also misses every member.
+        // Non-finite boxes must retain the original per-member grouping.
+        if (query.IsFinite() && set.bounds.IsFinite() &&
+            !query.DoesOverlap(set.bounds))
+          return true;
+        return std::find_if(set.members.begin(), set.members.end(),
+                            [&boxes, &epsilons, i](size_t j) {
+                              // Children touching within the pair's tie
+                              // tolerance are booleaned, not composed.
+                              const double tol =
+                                  std::min(epsilons[i], epsilons[j]);
+                              return Box(boxes[i].min - tol, boxes[i].max + tol)
+                                  .DoesOverlap(boxes[j]);
+                            }) == set.members.end();
       };
       auto it = std::find_if(disjointSets.begin(), disjointSets.end(), lambda);
       if (it == disjointSets.end()) {
-        disjointSets.push_back(std::vector<size_t>{i});
+        disjointSets.push_back({std::vector<size_t>{i}, boxes[i]});
       } else {
-        it->push_back(i);
+        it->members.push_back(i);
+        it->bounds = it->bounds.Union(boxes[i]);
       }
     }
     // compose each set of disjoint children
     std::vector<std::shared_ptr<CsgLeafNode>> impls;
-    for (auto& set : disjointSets) {
+    for (auto& disjoint : disjointSets) {
+      auto& set = disjoint.members;
       if (set.size() == 1) {
         impls.push_back(children[start + set[0]]);
       } else {

@@ -1495,6 +1495,53 @@ TEST(Boolean, BatchBooleanThrowingPair) {
 }
 #endif
 
+TEST(Boolean, BatchUnionExtendsGroupBounds) {
+  constexpr int count = 32;
+  for (int axis : {0, 1, 2}) {
+    for (bool reverse : {false, true}) {
+      SCOPED_TRACE(testing::Message() << axis << ", " << reverse);
+      std::vector<Manifold> input;
+      for (int i = 0; i < count; ++i) {
+        vec3 position(0.0);
+        position[axis] = 3.0 * (reverse ? count - 1 - i : i);
+        input.push_back(Manifold::Cube()
+                            .WithPrecision(i % 2 ? 1e-6 : 1e-9)
+                            .Translate(position));
+      }
+      input.push_back(Manifold());
+      vec3 position(0.0);
+      position[axis] = reverse ? -0.5 : 3.0 * (count - 1) + 0.5;
+      input.push_back(Manifold::Cube().Translate(position));
+      const Manifold joined = Manifold::BatchBoolean(input, OpType::Add);
+      EXPECT_EQ(joined.Status(), Manifold::Error::NoError);
+      EXPECT_NEAR(joined.Volume(), count + 0.5, 1e-8);
+      EXPECT_EQ(joined.Decompose().size(), count);
+    }
+  }
+}
+
+TEST(Boolean, BatchUnionEmptyInputKeepsPairGrouping) {
+  const Manifold empty;
+  const Manifold a = Manifold::Cube();
+  const Manifold b = Manifold::Cube().Translate({3, 0, 0});
+  const Manifold c = Manifold::Cube().Translate({0.5, 0, 0});
+  for (bool separated : {false, true}) {
+    SCOPED_TRACE(separated);
+    std::vector<Manifold> input = {a, empty};
+    if (separated) input.push_back(b);
+    input.push_back(c);
+    const Manifold joined = Manifold::BatchBoolean(input, OpType::Add);
+    ASSERT_EQ(joined.Status(), Manifold::Error::NoError);
+    EXPECT_NEAR(joined.Volume(), separated ? 2.5 : 1.5, 1e-12);
+    // An empty child's expanded box is non-finite. Taking the coarse
+    // shortcut changes the original grouping and removes a source run,
+    // even though the volume is unchanged.
+    EXPECT_EQ(joined.NumVert(), separated ? 20 : 12);
+    EXPECT_EQ(joined.NumTri(), separated ? 32 : 20);
+    EXPECT_EQ(joined.GetMeshGL64().runOriginalID.size(), separated ? 3 : 2);
+  }
+}
+
 // Regression: Compose() in csg_tree.cpp used to read the global atomic
 // Manifold::Impl::meshIDCounter_ twice — once when shifting `triRef.meshID`
 // values and once when shifting `meshIDtransform` keys. If another thread
