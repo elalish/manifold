@@ -174,6 +174,8 @@ struct Manifold::Impl {
   void ReindexVerts(const Vec<int>& vertNew2Old, size_t numOldVert,
                     ExecutionContext::Impl* ctx = nullptr);
   void CompactProps(ExecutionContext::Impl* ctx = nullptr);
+  void GatherProps(VecView<const double> oldProp,
+                   ExecutionContext::Impl* ctx = nullptr);
   void GetFaceBoxMorton(Vec<Box>& faceBox, Vec<uint32_t>& faceMorton,
                         ExecutionContext::Impl* ctx = nullptr) const;
   void SortFaces(Vec<Box>& faceBox, Vec<uint32_t>& faceMorton,
