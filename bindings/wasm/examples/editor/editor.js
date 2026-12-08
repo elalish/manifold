@@ -427,7 +427,9 @@ for (const version of runtimes.keys()) {
   item.textContent = pickerLabel(version);
   item.dataset.version = version;
   item.onclick = () => {
-    setRuntime(version);
+    if (version !== requestedVersion) {
+      setRuntime(version);
+    }
   };
   versionButtons.set(version, item);
   versionDropdown.appendChild(item);
