@@ -1,7 +1,7 @@
 var searchData=
 [
   ['about_20manifold_0',['About Manifold',['../index.html',1,'']]],
-  ['about_20the_20author_1',['About the author',['../index.html#autotoc_md18',1,'']]],
+  ['about_20the_20author_1',['About the author',['../index.html#autotoc_md17',1,'']]],
   ['algebra_2',['Vector Algebra',['../group__vec__algebra.html',1,'']]],
   ['angle_3',['angle',['../group__vec__algebra.html#ga91b164bccfb3fde27e8a2bb7ee378afb',1,'linalg']]],
   ['any_5fcompare_4',['any_compare',['../structlinalg_1_1detail_1_1any__compare.html',1,'linalg::detail']]],
@@ -34,5 +34,5 @@ var searchData=
   ['area_31',['Area',['../classmanifold_1_1_cross_section.html#ac84b151a969c68d662637e8245548666',1,'manifold::CrossSection::Area()'],['../structmanifold_1_1_rect.html#a755a612bb3ecc4b74662828545e0e442',1,'manifold::Rect::Area()']]],
   ['array_32',['Array',['../group__array.html',1,'']]],
   ['asoriginal_33',['AsOriginal',['../classmanifold_1_1_manifold.html#a9b4bbbc5b70a0d1f6b07c91f1684fb57',1,'manifold::Manifold']]],
-  ['author_34',['About the author',['../index.html#autotoc_md18',1,'']]]
+  ['author_34',['About the author',['../index.html#autotoc_md17',1,'']]]
 ];

@@ -115,9 +115,6 @@ var annotated_dup =
       [ "converter&lt; std::array&lt; T, 4 &gt;, vec&lt; T, 4 &gt; &gt;", "structlinalg_1_1converter_3_01std_1_1array_3_01_t_00_014_01_4_00_01vec_3_01_t_00_014_01_4_01_4.html", null ]
     ] ],
     [ "manifold", null, [
-      [ "PolygonTriangulator", null, [
-        [ "Impl", "structmanifold_1_1_polygon_triangulator_1_1_impl.html", null ]
-      ] ],
       [ "Box", "structmanifold_1_1_box.html", "structmanifold_1_1_box" ],
       [ "CrossSection", "classmanifold_1_1_cross_section.html", "classmanifold_1_1_cross_section" ],
       [ "ExecutionContext", "classmanifold_1_1_execution_context.html", "classmanifold_1_1_execution_context" ],

@@ -74,11 +74,5 @@ var group___structs =
     [ "manifold::PolygonsIdx", "group___structs.html#ga92d9998d052288cbed5f13396261e3ee", null ],
     [ "manifold::SimplePolygon", "group___structs.html#gac63dd7235f7caf5698ab44acb83ba362", null ],
     [ "manifold::Polygons", "group___structs.html#ga60a66d8ddacc086bb45d8afc37f646d1", null ],
-    [ "manifold::OpType", "group___structs.html#ga0ed30505d756fcdf62b6492ae1c57ed6", null ],
-    [ "manifold::JoinType", "group___structs.html#gaef400c43b34e3ecc3f7b342aa821395d", [
-      [ "manifold::JoinType::Square", "group___structs.html#ggaef400c43b34e3ecc3f7b342aa821395daceb46ca115d05c51aa5a16a8867c3304", null ],
-      [ "manifold::JoinType::Round", "group___structs.html#ggaef400c43b34e3ecc3f7b342aa821395dab7f41fc1412ad2ee75e9b2635d3b9d5c", null ],
-      [ "manifold::JoinType::Miter", "group___structs.html#ggaef400c43b34e3ecc3f7b342aa821395dae4396f81cd926bb129ccf3c147c64514", null ],
-      [ "manifold::JoinType::Bevel", "group___structs.html#ggaef400c43b34e3ecc3f7b342aa821395da1b9ae4ca6d43fc984af318046e1e7bb5", null ]
-    ] ]
+    [ "manifold::OpType", "group___structs.html#ga0ed30505d756fcdf62b6492ae1c57ed6", null ]
 ];

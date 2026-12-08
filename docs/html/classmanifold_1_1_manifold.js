@@ -31,7 +31,6 @@ var classmanifold_1_1_manifold =
     [ "Volume", "classmanifold_1_1_manifold.html#a678f606b1ff10c8959240d2985e022ad", null ],
     [ "MinGap", "classmanifold_1_1_manifold.html#a1b7ab47f4da039eb3dff5b46ba71658b", null ],
     [ "RayCast", "classmanifold_1_1_manifold.html#a0fdce550ba71de0ee95ae6068f167c0c", null ],
-    [ "WindingNumber", "classmanifold_1_1_manifold.html#ac1aa0d3ad229052aa208348fd8cbc7c7", null ],
     [ "OriginalID", "classmanifold_1_1_manifold.html#a65b3ff79efc694738a4f56270cc608e6", null ],
     [ "AsOriginal", "classmanifold_1_1_manifold.html#a9b4bbbc5b70a0d1f6b07c91f1684fb57", null ],
     [ "ReserveIDs", "classmanifold_1_1_manifold.html#a1d7e7e674ce7bd9954dc0d54ec6ebc8c", null ],

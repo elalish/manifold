@@ -12,14 +12,14 @@ var index =
       [ "3D Formats", "index.html#autotoc_md8", null ]
     ] ],
     [ "Building", "index.html#autotoc_md9", [
-      [ "WASM", "index.html#autotoc_md11", null ],
-      [ "Python", "index.html#autotoc_md12", null ],
-      [ "Windows Shenanigans", "index.html#autotoc_md13", null ]
+      [ "WASM", "index.html#autotoc_md10", null ],
+      [ "Python", "index.html#autotoc_md11", null ],
+      [ "Windows Shenanigans", "index.html#autotoc_md12", null ]
     ] ],
-    [ "Contributing", "index.html#autotoc_md14", [
-      [ "Formatting", "index.html#autotoc_md15", null ],
-      [ "Profiling", "index.html#autotoc_md16", null ],
-      [ "Fuzzing", "index.html#autotoc_md17", null ]
+    [ "Contributing", "index.html#autotoc_md13", [
+      [ "Formatting", "index.html#autotoc_md14", null ],
+      [ "Profiling", "index.html#autotoc_md15", null ],
+      [ "Fuzzing", "index.html#autotoc_md16", null ]
     ] ],
-    [ "About the author", "index.html#autotoc_md18", null ]
+    [ "About the author", "index.html#autotoc_md17", null ]
 ];

@@ -1,8 +1,8 @@
 var searchData=
 [
   ['backside_0',['Backside',['../structmanifold_1_1_mesh_g_l_p.html#a17dc7f36c3535a024e5ca4745d772466',1,'manifold::MeshGLP']]],
-  ['batchboolean_1',['BatchBoolean',['../classmanifold_1_1_manifold.html#a1b30c42e224bda7e71a3ed3cf02319c1',1,'manifold::Manifold::BatchBoolean()'],['../classmanifold_1_1_cross_section.html#a8543728360bc7dda5472d5aa8647b36e',1,'manifold::CrossSection::BatchBoolean()']]],
-  ['bevel_2',['Bevel',['../group___structs.html#ggaef400c43b34e3ecc3f7b342aa821395da1b9ae4ca6d43fc984af318046e1e7bb5',1,'manifold']]],
+  ['batchboolean_1',['BatchBoolean',['../classmanifold_1_1_manifold.html#a1b30c42e224bda7e71a3ed3cf02319c1',1,'manifold::Manifold::BatchBoolean()'],['../classmanifold_1_1_cross_section.html#a8543728360bc7dda5472d5aa8647b36e',1,'manifold::CrossSection::BatchBoolean(const std::vector&lt; CrossSection &gt; &amp;crossSections, OpType op)']]],
+  ['bevel_2',['Bevel',['../classmanifold_1_1_cross_section.html#aef400c43b34e3ecc3f7b342aa821395da1b9ae4ca6d43fc984af318046e1e7bb5',1,'manifold::CrossSection']]],
   ['binary_5fops_3',['Binary_ops',['../group__binary__ops.html',1,'']]],
   ['binary_5fstl_4',['Binary_STL',['../group__binary___s_t_l.html',1,'']]],
   ['bindings_20packages_5',['Bindings &amp;amp; Packages',['../index.html#autotoc_md2',1,'']]],

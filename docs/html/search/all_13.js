@@ -2,7 +2,7 @@ var searchData=
 [
   ['tetpuzzle_0',['TetPuzzle',['../group___samples.html#gaa69f000001c833bf1534f35c19a7e8b0',1,'manifold']]],
   ['tetrahedron_1',['Tetrahedron',['../classmanifold_1_1_manifold.html#afbd42733f05fb87dec1b3dae9ff9f582',1,'manifold::Manifold']]],
-  ['the_20author_2',['About the author',['../index.html#autotoc_md18',1,'']]],
+  ['the_20author_2',['About the author',['../index.html#autotoc_md17',1,'']]],
   ['timer_3',['Timer',['../structmanifold_1_1_timer.html',1,'manifold']]],
   ['tolerance_4',['tolerance',['../structmanifold_1_1_mesh_g_l_p.html#ab47a93bffcbb73ec3769de2cc6c695f2',1,'manifold::MeshGLP']]],
   ['topologyerr_5',['topologyErr',['../structtopology_err.html',1,'']]],

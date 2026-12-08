@@ -61,7 +61,6 @@ var hierarchy =
     [ "hash&lt; linalg::vec&lt; T, 3 &gt; &gt;", "structstd_1_1hash_3_01linalg_1_1vec_3_01_t_00_013_01_4_01_4.html", null ],
     [ "hash&lt; linalg::vec&lt; T, 4 &gt; &gt;", "structstd_1_1hash_3_01linalg_1_1vec_3_01_t_00_014_01_4_01_4.html", null ],
     [ "identity_t", "structlinalg_1_1identity__t.html", null ],
-    [ "Impl", "structmanifold_1_1_polygon_triangulator_1_1_impl.html", null ],
     [ "lerp", "structlinalg_1_1detail_1_1lerp.html", null ],
     [ "make_seq_impl&lt; A, N &gt;", "structlinalg_1_1detail_1_1make__seq__impl.html", null ],
     [ "make_seq_impl&lt; A, 0 &gt;", "structlinalg_1_1detail_1_1make__seq__impl_3_01_a_00_010_01_4.html", null ],
