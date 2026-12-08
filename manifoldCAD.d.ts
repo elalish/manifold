@@ -1,9 +1,9 @@
 /**
- * {@include ../README.md#IncludeInUserGuide}
+ * {@include ../../README.md#IncludeInUserGuide}
  *
- * {@include ../documents/using-manifoldcad.md}
+ * {@include ../../documents/using-manifoldcad.md}
  *
- * {@include ../documents/tips.md}
+ * {@include ../../documents/tips.md}
  *
  * @packageDocumentation
  * @module manifoldCAD
@@ -59,6 +59,26 @@ export declare type Box = {
 };
 
 /**
+ * Controls how circular shapes are quantized on construction. A number sets
+ * `segments`. Missing fields use their defaults.
+ *
+ * If segments is greater than two (for a sphere, positive), it takes
+ * precedence. Otherwise the minimum is used of the segments calculated based on
+ * edge length and angle, rounded up to the nearest multiple of four.
+ *
+ * - `segments`: Number of segments in a full 360-degree circle, the same as
+ *   passing a number. Partial revolves use the matching fraction of it,
+ *   rounded up, ignoring an excess of one unit in the last place so
+ *   floating-point error cannot add a division. A sphere rounds it up to a
+ *   multiple of four. Default is 0, meaning no constraint is applied.
+ * - `minAngle`: Minimum angle in degrees between consecutive segments. Default
+ *   is 10.
+ * - `minEdgeLength`: Minimum length of segments. Default is 1.
+ */
+export declare type CircularQuality =
+number|{segments?: number, minAngle?: number, minEdgeLength?: number};
+
+/**
  * Two-dimensional cross sections guaranteed to be without self-intersections,
  * or overlaps between polygons (from construction onwards). Polygon clipping
  * (boolean) and offsetting use Manifold's own robust floating-point predicates.
@@ -84,7 +104,8 @@ export declare class CrossSection {
     /**
      * Constructs a square with the given XY dimensions. By default it is
      * positioned in the first quadrant, touching the origin. If any dimensions in
-     * size are negative, or if all are zero, an empty Manifold will be returned.
+     * size are negative or non-finite, or if all are zero, an empty CrossSection
+     * will be returned.
      *
      * @param size The X, and Y dimensions of the square.
      * @param center Set to true to shift the center to the origin.
@@ -96,16 +117,19 @@ export declare class CrossSection {
      * Constructs a circle of a given radius.
      *
      * @param radius Radius of the circle. Must be positive.
-     * @param circularSegments Number of segments along its diameter. Default is
-     * calculated by the static Quality defaults according to the radius.
+     * @param quality Number of segments in a full circle, see
+     * {@link CircularQuality}.
      * @group Constructors
      */
-    static circle(radius: number, circularSegments?: number): CrossSection;
+    static circle(radius: number, quality?: CircularQuality): CrossSection;
 
     // Extrusions (2d to 3d manifold)
 
     /**
-     * Constructs a manifold by extruding the cross-section along Z-axis.
+     * Constructs a manifold by extruding the cross-section along Z-axis. Throws a
+     * ManifoldError with code 'InvalidConstruction' for an invalid parameter or a
+     * non-finite vertex. An empty cross-section gives an empty Manifold with no
+     * error.
      *
      * @param height Z-extent of extrusion.
      * @param nDivisions Number of extra copies of the crossSection to insert into
@@ -113,9 +137,9 @@ export declare class CrossSection {
      * avoid interpolation artifacts. Default is none.
      * @param twistDegrees Amount to twist the top crossSection relative to the
      * bottom, interpolated linearly for the divisions in between.
-     * @param scaleTop Amount to scale the top (independently in X and Y). If the
-     * scale is {0, 0}, a pure cone is formed with only a single vertex at the
-     * top. Default {1, 1}.
+     * @param scaleTop Amount to scale the top (independently in X and Y). A
+     * single number scales X and Y equally. If the scale is {0, 0}, a pure cone
+     * is formed with only a single vertex at the top. Default {1, 1}.
      * @param center If true, the extrusion is centered on the z-axis through the
      *     origin
      * as opposed to resting on the XY plane as is default.
@@ -130,12 +154,19 @@ export declare class CrossSection {
      * then setting this as the Z-axis of the resulting manifold. If the contours
      * cross the Y-axis, only the part on the positive X side is used.
      * Geometrically valid input will result in geometrically valid output.
+     * Throws a ManifoldError with code 'InvalidConstruction' for an invalid angle
+     * or a non-finite vertex. An empty cross-section gives an empty Manifold with
+     * no error.
      *
-     * @param circularSegments Number of segments along its diameter. Default is
-     * calculated by the static Defaults.
+     * @param quality Number of segments in a full circle, see
+     * {@link CircularQuality}. A partial revolve uses the matching fraction of
+     * it, rounded up, ignoring an excess of one unit in the last place. For an
+     * exact number of divisions, use {@link forDivisions}.
+     * @param revolveDegrees Number of degrees to revolve. Must be finite and
+     * nonzero. A negative value revolves the other way. Default is 360 degrees.
      * @group Transformations
      */
-    revolve(circularSegments?: number, revolveDegrees?: number): Manifold;
+    revolve(quality?: CircularQuality, revolveDegrees?: number): Manifold;
 
     // Transformations
 
@@ -179,15 +210,14 @@ export declare class CrossSection {
 
 
     /**
-     * Mirror this CrossSection over the arbitrary axis described by the unit form
-     * of the given vector. If the length of the vector is zero, an empty
-     * CrossSection is returned. This operation can be chained. Transforms are
-     * combined and applied lazily.
+     * Mirror this CrossSection over the line with the given normal. A zero
+     * vector, or one with a non-finite component, gives an empty CrossSection.
+     * This operation can be chained. Transforms are combined and applied lazily.
      *
-     * @param ax the axis to be mirrored over
+     * @param normal the normal of the mirror line
      * @group Transformations
      */
-    mirror(ax: Readonly<Vec2>): CrossSection;
+    mirror(normal: Readonly<Vec2>): CrossSection;
 
     /**
      * Move the vertices of this CrossSection (creating a new one) according to
@@ -199,6 +229,17 @@ export declare class CrossSection {
      * @group Transformations
      */
     warp(warpFunc: (vert: Vec2) => void): CrossSection;
+
+    /**
+     * Batch version of warp(). The callback receives the vertices of all
+     * contours, in contour order, as a flat array of xyxy... (length = count *
+     * 2) and may modify it in-place. Rethrows any error from warpFunc.
+     *
+     * @param warpFunc A function that modifies the given vertex positions.
+     * @group Transformations
+     */
+    warpBatch(warpFunc: (verts: Float64Array, count: number) => void):
+    CrossSection;
 
     /**
      * Inflate the contours in CrossSection by the specified delta, handling
@@ -215,15 +256,14 @@ export declare class CrossSection {
      * minimum allowed). See the [Clipper2
      * MiterLimit](http://www.angusj.com/clipper2/Docs/Units/Clipper.Offset/Classes/ClipperOffset/Properties/MiterLimit.htm)
      * page for a visual example.
-     * @param circularSegments Number of segments per 360 degrees of
+     * @param quality Number of segments per 360 degrees of
      * <B>JoinType::Round</B> corners (roughly, the number of vertices that
-     * will be added to each contour). Default is calculated by the static Quality
-     * defaults according to the radius.
+     * will be added to each contour), see {@link CircularQuality}.
      * @group Transformations
      */
     offset(
     delta: number, joinType?: JoinType, miterLimit?: number,
-    circularSegments?: number): CrossSection;
+    quality?: CircularQuality): CrossSection;
 
     /**
      * Remove vertices from the contours in this CrossSection that are less than
@@ -239,15 +279,12 @@ export declare class CrossSection {
      *
      * @param tolerance minimum distance vertices must diverge from the
      *     hypothetical outline without them in order to be included in the
-     *     output. Default 0 uses the cross-section's own tolerance (from
-     *     tolerance()), which is geometry-scale-derived and may be larger than a
-     *     fixed epsilon for large-coordinate geometry. Pass an explicit value to
-     *     override.
+     *     output. Default 0 uses the cross-section's own tolerance, which is
+     *     geometry-scale-derived and may be larger than a fixed epsilon for
+     *     large-coordinate geometry. Pass an explicit value to override.
      * @group Transformations
      */
     simplify(tolerance?: number): CrossSection;
-    tolerance(): number;
-    setTolerance(tolerance: number): CrossSection;
 
     // Clipping Operations
 
@@ -335,18 +372,6 @@ export declare class CrossSection {
     // Polygon Conversion
 
     /**
-     * Create a 2d cross-section from a set of contours (complex polygons). A
-     * boolean union operation (with the Positive filling rule) is performed to
-     * combine overlapping polygons and ensure the resulting CrossSection is free
-     * of intersections.
-     *
-     * @param contours A set of closed paths describing zero or more complex
-     * polygons.
-     * @group Input & Output
-     */
-    static ofPolygons(contours: Polygons): CrossSection;
-
-    /**
      * Create a 2d cross-section from a set of contours, reading them by the
      * even-odd rule: a sub-region is filled when its winding number is odd, so
      * overlapping an odd number of contours fills and overlapping an even number
@@ -359,6 +384,20 @@ export declare class CrossSection {
      * @group Input & Output
      */
     static evenOdd(contours: Polygons): CrossSection;
+
+    /**
+     * Create a 2d cross-section from a set of contours, reading them by the
+     * nonzero rule: a sub-region is filled when its signed winding number is
+     * not zero. Both clockwise and counter-clockwise contours can enclose solid
+     * regions; opposite windings cancel where their sum is zero. Unlike even-odd
+     * fill, a winding of two remains filled. The result is regularized like any
+     * other CrossSection, so every later operation behaves the same.
+     *
+     * @param contours A set of closed paths describing zero or more complex
+     * polygons.
+     * @group Input & Output
+     */
+    static nonZero(contours: Polygons): CrossSection;
 
     /**
      * Return the contours of this CrossSection as a list of simple polygons.
@@ -374,6 +413,18 @@ export declare class CrossSection {
      * @group Information
      */
     area(): number;
+
+    /**
+     * Returns the winding number of this CrossSection around each of the given
+     * points: 1 for points inside and 0 for points outside, including in holes.
+     * A point on or within rounding of the boundary may give either value. A
+     * non-finite point gives 0.
+     *
+     * @param points The 2D query points.
+     *
+     * @group Information
+     */
+    windingNumber(points: Vec2[]): number[];
 
     /**
      * Does the CrossSection (not) have any contours?
@@ -454,13 +505,16 @@ export declare type ErrorStatus = 'NoError'|'NonFiniteVertex'|'NotManifold'|
 /**
  * Observe and control a long-running Manifold evaluation. Attach to a
  * Manifold via Manifold.withContext(); the next eager op invoked on the
- * result (status(), one of the refine* family, hull(), or minkowskiSum() /
- * minkowskiDifference()) snapshots the ctx and reports progress / observes
- * cancellation through it. Deferred ops (Boolean, transforms, batch ops)
- * ignore any attached ctx. Safe to read/write from any thread/worker.
+ * result (status(), withPrecision(), getPrecision(), one of the refine*
+ * family, hull(), or minkowskiSum() / minkowskiDifference()) snapshots the ctx
+ * and reports progress / observes cancellation through it. Deferred ops
+ * (Boolean, transforms, batch ops) ignore any attached ctx. Safe to read/write
+ * from any thread/worker.
  *
  * Cancellation is permanent for a Manifold: once cancelled and detected,
- * the Manifold's status becomes 'Cancelled' and stays 'Cancelled'.
+ * the Manifold's status becomes 'Cancelled' and stays 'Cancelled'. The eager
+ * ops above, other than status(), and the factories below then throw a
+ * ManifoldError with code 'Cancelled'. Queries don't observe a cancel.
  */
 export declare interface ExecutionContext {
     /** Request cancellation. Can be called from any context. Idempotent. */
@@ -474,15 +528,20 @@ export declare interface ExecutionContext {
      */
     progress(): number;
 
-    // ctx-aware static factories: like Manifold.ofMesh / smooth / levelSet, but
+    // ctx-aware static factories: like new Manifold / levelSet, but
     // run under this context so progress / cancellation are observed (these ops
     // have no source Manifold to attach via Manifold.withContext).
 
-    /** Like {@link Manifold.ofMesh}, observed/cancellable via this context. */
-    fromMesh(mesh: Mesh): Manifold;
-    /** Like {@link Manifold.smooth}, observed/cancellable via this context. */
-    smooth(mesh: Mesh, sharpenedEdges?: readonly Smoothness[]): Manifold;
-    /** Like {@link Manifold.levelSet}, observed/cancellable via this context. */
+    /**
+     * Like `new Manifold`, observed/cancellable via this context.
+     * Throws a ManifoldError for an invalid mesh, and with code 'Cancelled' on
+     * cancel.
+     */
+    fromMesh(mesh: Mesh|Mesh64): Manifold;
+    /**
+     * Like {@link Manifold.levelSet}, observed/cancellable via this context.
+     * Throws a ManifoldError with code 'Cancelled' on cancel.
+     */
     levelSet(
     sdf: (point: Vec3) => number, bounds: Box, edgeLength: number,
     level?: number, tolerance?: number): Manifold;
@@ -496,6 +555,21 @@ export declare interface ExecutionContext {
      */
     delete(): void;
 }
+
+/**
+ * Returns a quality that makes {@link Manifold.revolve} divide the given angle
+ * into exactly this many divisions. Like revolve, it uses the angle's
+ * magnitude, clamped to 360 degrees. A revolve of more than 120 degrees needs
+ * at least two divisions, and of more than 240 degrees at least three, and a
+ * tiny angle cannot get more divisions than the largest int count allows.
+ * Past those limits it returns the closest count revolve allows. A non-finite
+ * or zero angle, which revolve rejects, gives the default quality.
+ *
+ * @param divisions Number of divisions. Values below 1 are treated as 1.
+ * @param degrees Angle revolve will sweep.
+ */
+export declare function forDivisions(divisions: number, degrees: number):
+    {segments: number, minAngle: number, minEdgeLength: number};
 
 /**
  * Get the current duruation of the animation, in seconds.
@@ -513,14 +587,6 @@ export declare function getAnimationFPS(): number;
 export declare function getAnimationMode(): AnimationMode;
 
 /**
- * Determine the appropriate number of segments for a given radius.
- *
- * @param radius For a given radius of circle, determine how many default
- * segments there will be.
- */
-export declare function getCircularSegments(radius: number): number;
-
-/**
  * Get a list of GLTF nodes that have been created in this model.
  *
  * This function only works in scripts directly evaluated by the manifoldCAD
@@ -532,23 +598,6 @@ export declare function getCircularSegments(radius: number): number;
  * @returns An array of GLTFNodes.
  */
 export declare function getGLTFNodes(): BaseGLTFNode[];
-
-/**
- * Get the current angle constraint.
- *
- * @returns The minimum angle in degrees between consecutive segments. The
- * angle will increase if the the segments hit the minimum edge length.
- * Default is 10 degrees.
- */
-export declare function getMinCircularAngle(): number;
-
-/**
- * Get the current edge length constraint.
- *
- * @returns The minimum length of segments. The length will
- * increase if the the segments hit the minimum angle. Default is 1.0.
- */
-export declare function getMinCircularEdgeLength(): number;
 
 /**
  * @inline
@@ -571,11 +620,16 @@ export declare interface GLTFMaterial {
      * Every vertex in a glTF Mesh has a set of attributes.
      * `POSITION` cannot be specified -- ManifoldCAD will set it internally.
      *
-     * This array specifies how vertex properties are arranged in memory.
-     * For example, a value of `['TEXCOORD_0', 'NORMAL', 'SKIP_2', 'COLOR_0']`
-     * would implicitly use property channels 0-2 for position, followed by
-     * channels 3-4 for texture, 5-7 for surface normal, ignore 8-9, and 10-12 for
-     * color.
+     * This array specifies how vertex properties are arranged in memory. If it
+     * includes `NORMAL`, ManifoldCAD reads it from the channels directly after
+     * position. For
+     * example, `['TEXCOORD_0', 'NORMAL', 'SKIP_2', 'COLOR_0']` uses channels
+     * 0-2 for position, 3-5 for surface normal, 6-7 for texture, ignores 8-9,
+     * and uses 10-12 for color.
+     *
+     * Normals follow transforms only when they come from `calculateNormals()` or
+     * a Mesh input whose corresponding runFlags bit 1 is set. Values supplied
+     * by `setProperties()` remain ordinary properties.
      *
      * Some properties such as `TEXCOORD_0` or `COLOR_0` may be set when importing
      * a model that has a texture or material.
@@ -674,6 +728,9 @@ export declare class GLTFNode extends BaseGLTFNode {
  * and then union the results together.  If a child node has no mesh, the mesh
  * has no geometry, or the mesh is not manifold, that child node will be
  * silently excluded.
+ *
+ * The result has float relative precision, since the file does not store a
+ * precision. Use `withPrecision()` to change it.
  */
 export declare function importManifold(source: string | Blob | URL | ArrayBuffer, options?: ImportOptions): Promise<Manifold>;
 
@@ -695,7 +752,7 @@ export declare interface ImportOptions {
     mimetype?: string;
     /**
      * When an imported model is not manifold, try closing gaps smaller than
-     * tolerance in an effort to make it manifold.
+     * tolerance, in millimeters, in an effort to make it manifold.
      */
     tolerance?: number;
 }
@@ -713,8 +770,7 @@ export declare type JoinType = 'Square'|'Round'|'Miter'|'Bevel';
 /**
  * This library's internal representation of an oriented, 2-manifold, triangle
  * mesh - a simple boundary-representation of a solid object. Use this class to
- * store and operate on solids, and use MeshGL for input and output, or
- * potentially Mesh if only basic geometry is required.
+ * store and operate on solids, and use Mesh for input and output.
  *
  * In addition to storing geometric data, a Manifold can also store an arbitrary
  * number of vertex properties. These could be anything, e.g. normals, UV
@@ -728,11 +784,21 @@ export declare type JoinType = 'Square'|'Round'|'Miter'|'Bevel';
  * sacrificing manifoldness.
  *
  * Manifolds also keep track of their relationships to their inputs, via
- * OriginalIDs and the faceIDs and transforms accessible through MeshGL. This
+ * OriginalIDs and the faceIDs and transforms accessible through Mesh. This
  * allows object-level properties to be re-associated with the output after many
  * operations, particularly useful for materials. Since separate object's
  * properties are not mixed, there is no requirement that channels have
  * consistent meaning between different inputs.
+ *
+ * Booleans and transforms are lazy: they never throw, and an error in their
+ * input or result shows up when the Manifold is next evaluated. Calls that
+ * evaluate a Manifold throw a {@link ManifoldError} when it has an error, but
+ * never evaluate one just to check. Calls that return Manifolds check their
+ * results, and other calls, such as queries and getMesh(), check their Manifold
+ * inputs. Invalid parameters, such as a negative size, give
+ * 'InvalidConstruction'. Empty input, such as an empty CrossSection, gives an
+ * empty Manifold with no error. Use {@link status} to check a lazy result
+ * without an exception.
  *
  * @see {@link https://manifoldcad.org/docs/html/classmanifold_1_1_manifold.html | C++ API: Manifold Class Reference}
  * @group Basics
@@ -740,18 +806,29 @@ export declare type JoinType = 'Square'|'Round'|'Miter'|'Bevel';
 export declare class Manifold {
     /**
      * Convert a Mesh into a Manifold, retaining its properties and merging only
-     * the positions according to the merge vectors. Will throw an error if the
-     * result is not an oriented 2-manifold. Will collapse degenerate triangles
-     * and unnecessary vertices.
+     * the positions according to the merge vectors. Throws a ManifoldError, with
+     * the error status as its code, if the mesh is invalid or the result is not
+     * an oriented 2-manifold. Triangles with a repeated vertex after merging are
+     * dropped. Other degenerate triangles are kept. Use removeDegenerates() to
+     * collapse them. For cancellable ingest that reports progress, use
+     * {@link ExecutionContext.fromMesh}.
      *
      * All fields are read, making this structure suitable for a lossless
      * round-trip of data from getMesh(). For multi-material input, use
      * reserveIDs() to set a unique originalID for each material, and sort the
      * materials into triangle runs.
      *
+     * A Mesh64 is read in double precision, so the input positions are not
+     * rounded to float. A plain object is read as a Mesh. To read a plain object
+     * in double precision, wrap it with new Mesh64(obj).
+     *
+     * The result has relative precision float epsilon, about 1.2e-7, for a Mesh
+     * and {@link MIN_RELATIVE_PRECISION} (1e-12) for a Mesh64. Precision is not
+     * stored in the mesh, so use {@link withPrecision} to change it.
+     *
      * @group Basics
      */
-    constructor(mesh: Mesh);
+    constructor(mesh: Mesh|Mesh64);
 
     // Shapes
 
@@ -780,28 +857,28 @@ export declare class Manifold {
      * @param radiusLow Radius of bottom circle. Must be positive.
      * @param radiusHigh Radius of top circle. Can equal zero. Default is equal to
      * radiusLow.
-     * @param circularSegments How many line segments to use around the circle.
-     * Default is calculated by the static Defaults.
+     * @param quality How many line segments to use around the circle, see
+     * {@link CircularQuality}.
      * @param center Set to true to shift the center to the origin. Default is
      * origin at the bottom.
      * @group Constructors
      */
     static cylinder(
     height: number, radiusLow: number, radiusHigh?: number,
-    circularSegments?: number, center?: boolean): Manifold;
+    quality?: CircularQuality, center?: boolean): Manifold;
 
     /**
      * Constructs a geodesic sphere of a given radius.
      *
      * @param radius Radius of the sphere. Must be positive.
-     * @param circularSegments Number of segments along its
-     * diameter. This number will always be rounded up to the nearest factor of
-     * four, as this sphere is constructed by refining an octahedron. This means
-     * there are a circle of vertices on all three of the axis planes. Default is
-     * calculated by the static Defaults.
+     * @param quality Number of segments in a full circle, see
+     * {@link CircularQuality}. This number will always be rounded up to the
+     * nearest factor of four, as this sphere is constructed by refining an
+     * octahedron. This means there are a circle of vertices on all three of the
+     * axis planes.
      * @group Constructors
      */
-    static sphere(radius: number, circularSegments?: number): Manifold;
+    static sphere(radius: number, quality?: CircularQuality): Manifold;
 
     // Extrusions from 2d shapes
 
@@ -816,9 +893,9 @@ export declare class Manifold {
      * avoid interpolation artifacts. Default is none.
      * @param twistDegrees Amount to twist the top crossSection relative to the
      * bottom, interpolated linearly for the divisions in between.
-     * @param scaleTop Amount to scale the top (independently in X and Y). If the
-     * scale is {0, 0}, a pure cone is formed with only a single vertex at the
-     * top. Default {1, 1}.
+     * @param scaleTop Amount to scale the top (independently in X and Y). A
+     * single number scales X and Y equally. If the scale is {0, 0}, a pure cone
+     * is formed with only a single vertex at the top. Default {1, 1}.
      * @param center If true, the extrusion is centered on the z-axis through the
      *     origin
      * as opposed to resting on the XY plane as is default.
@@ -837,72 +914,28 @@ export declare class Manifold {
      * output.
      *
      * @param polygons A set of non-overlapping polygons to revolve.
-     * @param circularSegments Number of segments along its diameter. Default is
-     * calculated by the static Defaults.
-     * @param revolveDegrees Number of degrees to revolve. Default is 360 degrees.
+     * @param quality Number of segments in a full circle, see
+     * {@link CircularQuality}. A partial revolve uses the matching fraction of
+     * it, rounded up, ignoring an excess of one unit in the last place. For an
+     * exact number of divisions, use {@link forDivisions}.
+     * @param revolveDegrees Number of degrees to revolve. Must be finite and
+     * nonzero. A negative value revolves the other way. Default is 360 degrees.
      * @group Polygons
      */
     static revolve(
-    polygons: CrossSection|Polygons, circularSegments?: number,
+    polygons: CrossSection|Polygons, quality?: CircularQuality,
     revolveDegrees?: number): Manifold;
-
-    // Mesh Conversion
-
-    /**
-     * Convert a Mesh into a Manifold, retaining its properties and merging only
-     * the positions according to the merge vectors. Will throw an error if the
-     * result is not an oriented 2-manifold. Will collapse degenerate triangles
-     * and unnecessary vertices.
-     *
-     * All fields are read, making this structure suitable for a lossless
-     * round-trip of data from getMesh(). For multi-material input, use
-     * reserveIDs() to set a unique originalID for each material, and sort the
-     * materials into triangle runs.
-     * @group Input & Output
-     */
-    static ofMesh(mesh: Mesh): Manifold;
-
-    /**
-     * Constructs a smooth version of the input mesh by creating tangents; this
-     * method will throw if you have supplied tangents with your mesh already. The
-     * actual triangle resolution is unchanged; use the Refine() method to
-     * interpolate to a higher-resolution curve.
-     *
-     * By default, every edge is calculated for maximum smoothness (very much
-     * approximately), attempting to minimize the maximum mean Curvature
-     * magnitude. No higher-order derivatives are considered, as the interpolation
-     * is independent per triangle, only sharing constraints on their boundaries.
-     *
-     * @param mesh input Mesh.
-     * @param sharpenedEdges If desired, you can supply a vector of sharpened
-     * halfedges, which should in general be a small subset of all halfedges.
-     * Order of entries doesn't matter, as each one specifies the desired
-     * smoothness (between zero and one, with one the default for all unspecified
-     * halfedges) and the halfedge index (3 * triangle index + [0,1,2] where 0 is
-     * the edge between triVert 0 and 1, etc).
-     *
-     * At a smoothness value of zero, a sharp crease is made. The smoothness is
-     * interpolated along each edge, so the specified value should be thought of
-     * as an average. Where exactly two sharpened edges meet at a vertex, their
-     * tangents are rotated to be colinear so that the sharpened edge can be
-     * continuous. Vertices with only one sharpened edge are completely smooth,
-     * allowing sharpened edges to smoothly vanish at termination. A single vertex
-     * can be sharpened by sharping all edges that are incident on it, allowing
-     * cones to be formed.
-     *
-     * @group Smoothing
-     */
-    static smooth(mesh: Mesh, sharpenedEdges?: readonly Smoothness[]): Manifold;
 
     // Signed Distance Functions
 
     /**
-     * Constructs a level-set Mesh from the input Signed-Distance Function (SDF).
-     * This uses a form of Marching Tetrahedra (akin to Marching Cubes, but better
-     * for manifoldness). Instead of using a cubic grid, it uses a body-centered
-     * cubic grid (two shifted cubic grids). This means if your function's
-     * interior exceeds the given bounds, you will see a kind of egg-crate shape
-     * closing off the manifold, which is due to the underlying grid.
+     * Constructs a level-set manifold from the input Signed-Distance Function
+     * (SDF). This uses a form of Marching Tetrahedra (akin to Marching Cubes, but
+     * better for manifoldness). Instead of using a cubic grid, it uses a
+     * body-centered cubic grid (two shifted cubic grids). This means if your
+     * function's interior exceeds the given bounds, you will see a kind of
+     * egg-crate shape closing off the manifold, which is due to the underlying
+     * grid.
      *
      * @param sdf The signed-distance function which returns the signed distance
      *     of
@@ -977,9 +1010,9 @@ export declare class Manifold {
 
     /**
      * Mirror this Manifold over the plane described by the unit form of the given
-     * normal vector. If the length of the normal is zero, an empty Manifold is
-     * returned. This operation can be chained. Transforms are combined and
-     * applied lazily.
+     * normal vector. A zero or non-finite normal gives status
+     * 'InvalidConstruction'. This operation can be chained. Transforms are
+     * combined and applied lazily.
      *
      * @param normal The normal vector of the plane to be mirrored over
      * @group Transformations
@@ -991,7 +1024,15 @@ export declare class Manifold {
      * moved according to any arbitrary input function. It is easy to create a
      * function that warps a geometrically valid object into one which overlaps,
      * but that is not checked here, so it is up to the user to choose their
-     * function with discretion.
+     * function with discretion. Throws a ManifoldError if the result has an
+     * error status, such as a non-finite vertex, and rethrows any error from
+     * warpFunc.
+     *
+     * Clears smoothing tangents and recorded-normal flags. Preserves all property
+     * values, including previous normals, which may no longer match the warped
+     * surface. Call calculateNormals()
+     * and smoothByNormals() again to smooth the warped geometry, or use
+     * transform() to preserve smoothing under an affine change.
      *
      * @param warpFunc A function that modifies a given vertex position.
      * @group Transformations
@@ -1000,51 +1041,29 @@ export declare class Manifold {
 
     /**
      * Batch version of warp(). The callback receives a flat array of xyzxyz...
-     * (length = count * 3) and may modify it in-place.
+     * (length = count * 3) and may modify it in-place. Clears smoothing tangents
+     * and recorded-normal flags while preserving property values, and throws
+     * like warp().
      */
     warpBatch(warpFunc: (verts: Float64Array, count: number) => void): Manifold;
 
     /**
      * Smooths out the Manifold by filling in the halfedgeTangent vectors. The
-     * geometry will remain unchanged until Refine or RefineToLength is called to
-     * interpolate the surface. This version uses the supplied vertex normal
-     * properties to define the tangent vectors.
-     *
-     * @param normalIdx The first property channel of the normals. NumProp must be
-     * at least normalIdx + 3. Any vertex where multiple normals exist and don't
-     * agree will result in a sharp edge. Default is 0, the standard slot.
-     * Non-zero values are retained for compatibility and will not be supported
-     * in a future release.
+     * geometry will remain unchanged until refine(), refineToLength() or
+     * refineToTolerance() is called to interpolate the surface. This version
+     * uses standard vertex normal properties to define the tangent vectors. Fewer
+     * than three properties count as missing normals. Any vertex where multiple
+     * normals exist and don't agree will result in a sharp edge.
      * @group Smoothing
      */
-    smoothByNormals(normalIdx?: number): Manifold;
-
-    /**
-     * Smooths out the Manifold by filling in the halfedgeTangent vectors. The
-     * geometry will remain unchanged until Refine or RefineToLength is called to
-     * interpolate the surface. This version uses the geometry of the triangles
-     * and pseudo-normals to define the tangent vectors.
-     *
-     * @param minSharpAngle degrees, default 52.5. Any edges with angles greater
-     * than this value will remain sharp. The rest will be smoothed to G1
-     * continuity, with the caveat that flat faces of three or more triangles will
-     * always remain flat. With a value of zero, the model is faceted, but in this
-     * case there is no point in smoothing.
-     *
-     * @param minSmoothness range: 0 - 1, default 0. The smoothness applied to
-     * sharp angles. The default gives a hard edge, while values > 0 will give a
-     * small fillet on these sharp edges. A value of 1 is equivalent to a
-     * minSharpAngle of 180 - all edges will be smooth.
-     * @group Smoothing
-     */
-    smoothOut(minSharpAngle?: number, minSmoothness?: number): Manifold;
+    smoothByNormals(): Manifold;
 
     /**
      * Increase the density of the mesh by splitting every edge into n pieces. For
      * instance, with n = 2, each triangle will be split into 4 triangles. These
      * will all be coplanar (and will not be immediately collapsed) unless the
-     * Mesh/Manifold has halfedgeTangents specified (e.g. from the Smooth()
-     * constructor), in which case the new vertices will be moved to the
+     * Mesh/Manifold has halfedgeTangents specified (e.g. from
+     * smoothByNormals()), in which case the new vertices will be moved to the
      * interpolated surface according to their barycentric coordinates.
      *
      * @param n The number of pieces to split every edge into. Must be > 1.
@@ -1056,11 +1075,12 @@ export declare class Manifold {
      * Increase the density of the mesh by splitting each edge into pieces of
      * roughly the input length. Interior verts are added to keep the rest of the
      * triangulation edges also of roughly the same length. If halfedgeTangents
-     * are present (e.g. from the Smooth() constructor), the new vertices will be
+     * are present (e.g. from smoothByNormals()), the new vertices will be
      * moved to the interpolated surface according to their barycentric
      * coordinates.
      *
-     * @param length The length that edges will be broken down to.
+     * @param length The length that edges will be broken down to. Its sign is
+     * ignored, and zero or NaN is an error.
      * @group Smoothing
      */
     refineToLength(length: number): Manifold;
@@ -1075,7 +1095,8 @@ export declare class Manifold {
      *
      * @param tolerance The desired maximum distance between the faceted mesh
      * produced and the exact smoothly curving surface. All vertices are exactly
-     * on the surface, within rounding error.
+     * on the surface, within rounding error. Its sign is ignored, and zero or NaN
+     * is an error.
      * @group Smoothing
      */
     refineToTolerance(tolerance: number): Manifold;
@@ -1121,23 +1142,20 @@ export declare class Manifold {
      * Fills in vertex properties for normal vectors, calculated from the mesh
      * geometry. Flat faces composed of three or more triangles will remain flat.
      *
-     * @param normalIdx The property channel in which to store the X values of the
-     * normals. The X, Y, and Z channels will be sequential. The property set will
-     * be automatically expanded to include up through normalIdx + 2. Default is
-     * 0, the standard slot; in that case the Manifold records the recording so
-     * a subsequent getMesh() without an explicit normalIdx returns solid-frame
-     * normals. Non-zero values are retained for compatibility and will not be
-     * supported in a future release.
+     * Normals are stored in the first three extra property channels. The
+     * Manifold records them so a subsequent getMesh() returns world-frame
+     * normals. Normals supplied by setProperties() are not recorded; use this
+     * instead of setProperties() on every operand when normals must follow
+     * transforms.
      *
      * @param minSharpAngle Any edges with angles greater than this value will
      * remain sharp, getting different normal vector properties on each side of
-     * the edge. By default, no edges are sharp and all normals are shared. With a
-     * value of zero, the model is faceted and all normals match their triangle
-     * normals, but in this case it would be better not to calculate normals at
-     * all.
+     * the edge. Default is 52.5 degrees. With a value of zero, the model is
+     * faceted and all normals match their triangle normals, but in this case it
+     * would be better not to calculate normals at all.
      * @group Properties
      */
-    calculateNormals(normalIdx?: number, minSharpAngle?: number): Manifold;
+    calculateNormals(minSharpAngle?: number): Manifold;
 
     // Boolean Operations
 
@@ -1215,17 +1233,17 @@ export declare class Manifold {
     split(cutter: Manifold): [Manifold, Manifold];
 
     /**
-     * Convenient version of Split() for a half-space.
+     * Convenient version of split() for a half-space.
      *
      * @param normal This vector is normal to the cutting plane and its length
      *     does
      * not matter. The first result is in the direction of this vector, the second
      * result is on the opposite side.
      * @param originOffset The distance of the plane from the origin in the
-     * direction of the normal vector.
+     * direction of the normal vector. Default 0.
      * @group Boolean
      */
-    splitByPlane(normal: Readonly<Vec3>, originOffset: number):
+    splitByPlane(normal: Readonly<Vec3>, originOffset?: number):
     [Manifold, Manifold];
 
     /**
@@ -1235,11 +1253,11 @@ export declare class Manifold {
      *     does not matter. The result is in the direction of this vector from the
      *     plane.
      * @param originOffset The distance of the plane from the origin in the
-     *     direction of the normal vector.
+     *     direction of the normal vector. Default 0.
      *
      * @group Boolean
      */
-    trimByPlane(normal: Readonly<Vec3>, originOffset: number): Manifold;
+    trimByPlane(normal: Readonly<Vec3>, originOffset?: number): Manifold;
 
     /**
      * Compute the minkowski sum of this manifold with another.
@@ -1265,10 +1283,10 @@ export declare class Manifold {
      * of the bounding box will return the bottom faces, while using a height
      * equal to the top of the bounding box will return empty.
      *
-     * @param height Z-level of slice.
+     * @param height Z-level of slice. Default 0.
      * @group Polygons
      */
-    slice(height: number): CrossSection;
+    slice(height?: number): CrossSection;
 
     /**
      * Returns a cross section representing the projected outline of this object
@@ -1289,7 +1307,8 @@ export declare class Manifold {
 
     /**
      * Compute the convex hull of all points contained within a set of Manifolds
-     * and point vectors.
+     * and point vectors. The hull uses the smallest precision among the
+     * non-empty input Manifolds.
      *
      * @group Convex Hull
      */
@@ -1298,21 +1317,9 @@ export declare class Manifold {
     // Topological Operations
 
     /**
-     * Constructs a new manifold from a list of other manifolds. This is a purely
-     * topological operation, so care should be taken to avoid creating
-     * overlapping results. It is the inverse operation of Decompose().
-     *
-     * @param manifolds A list of Manifolds to lazy-union together.
-     * @deprecated Please use {@link add} or {@link union} instead.
-     * @group Constructors
-     */
-    static compose(manifolds: readonly Manifold[]): Manifold;
-
-    /**
      * This operation returns a vector of Manifolds that are topologically
      * disconnected. If everything is connected, the vector is length one,
-     * containing a copy of the original. It is the inverse operation of
-     * Compose().
+     * containing a copy of the original.
      *
      * @group Constructors
      */
@@ -1321,7 +1328,9 @@ export declare class Manifold {
     // Property Access
 
     /**
-     * Does the Manifold have any triangles?
+     * Does the Manifold have any triangles? An errored Manifold is invalid, not
+     * empty, so this throws a ManifoldError for it, like the other queries. Use
+     * {@link status} to check for an error without throwing.
      * @group Information
      */
     isEmpty(): boolean;
@@ -1365,39 +1374,28 @@ export declare class Manifold {
     boundingBox(): Box;
 
     /**
-     * Returns the tolerance of this Manifold's vertices, which tracks the
-     * approximate rounding error over all the transforms and operations that have
-     * led to this state. Any triangles that are colinear within this tolerance
-     * are considered degenerate and removed. This is the value of &epsilon;
-     * defining
-     * [&epsilon;-valid](https://github.com/elalish/manifold/wiki/Manifold-Library#definition-of-%CE%B5-valid).
-     * @group Information
-     */
-    tolerance(): number;
-
-    /**
-     * Return a copy of the manifold with the set tolerance value.
-     * This performs mesh simplification when the tolerance value is increased.
-     * @group Transformations
-     */
-    setTolerance(tolerance: number): Manifold;
-
-    /**
-     * Return a copy of the manifold simplified to the given tolerance, but with
-     * its actual tolerance value unchanged. The result will contain a subset of
-     * the original verts and all surfaces will have moved by less than tolerance.
+     * Return a simplified copy of the manifold. The tolerance controls the local
+     * error when collapsing edges, measured relative to nearby face planes.
+     * Simplification tends to remove features thinner than the tolerance.
      *
-     * @param tolerance The maximum distance between the original and simplified
-     *     meshes. If not given or is less than the current tolerance, the current
-     *     tolerance is used.
+     * @param tolerance Simplification tolerance, lower-bounded by the manifold's
+     *     epsilon.
      * @group Transformations
      */
     simplify(tolerance?: number): Manifold;
 
     /**
+     * Returns a copy of the manifold with all degenerate triangles removed, as
+     * well as collapsing coplanar edges that are not important boundaries.
+     *
+     * @group Transformations
+     */
+    removeDegenerates(): Manifold;
+
+    /**
      * The genus is a topological property of the manifold, representing the
      * number of "handles". A sphere is 0, torus 1, etc. It is only meaningful for
-     * a single mesh, so it is best to call Decompose() first.
+     * a single mesh, so it is best to call decompose() first.
      * @group Information
      */
     genus(): number;
@@ -1410,7 +1408,8 @@ export declare class Manifold {
     surfaceArea(): number;
 
     /**
-     * Returns the volume of the manifold.
+     * Returns the volume of the manifold. Negative volume is considered a class
+     * of overlapped geometry and should be avoided as much as self-intersection.
      *
      * @group Measurement
      */
@@ -1437,9 +1436,9 @@ export declare class Manifold {
 
     /**
      * Returns the winding number of this manifold around each of the given
-     * points. Returns 0 for points outside and a non-zero value (typically ±1)
-     * for points inside a simple closed surface. May exceed ±1 in magnitude for
-     * manifolds with overlapping regions.
+     * points. Returns 0 for points outside and 1 for points
+     * inside a non-overlapped manifold. Any other values indicate overlapping
+     * regions, e.g. -1 for inverted regions, 2 for double-enclosed regions.
      *
      * @param points The 3D query points.
      *
@@ -1450,10 +1449,13 @@ export declare class Manifold {
 
 
     /**
-     * Returns the reason for an input Mesh producing an empty Manifold. This
-     * Status will carry on through operations like NaN propogation, ensuring an
-     * errored mesh doesn't get mysteriously lost. Empty meshes may still show
-     * NoError, for instance the intersection of non-overlapping meshes.
+     * Returns the reason for an error that made this Manifold empty, evaluating
+     * it under its attached context. This is the way to check a lazy result,
+     * such as a Boolean or transform, without an exception, and it never throws.
+     * The status carries on through later operations like NaN propagation, so an
+     * error doesn't get mysteriously lost. A cancelled evaluation gives
+     * 'Cancelled'. Empty Manifolds may still show NoError, for instance the
+     * intersection of non-overlapping meshes.
      *
      * @group Information
      */
@@ -1462,8 +1464,9 @@ export declare class Manifold {
     /**
      * Returns a copy of this Manifold with the given ExecutionContext attached.
      * The attachment is consumed by the next eager op invoked on the result:
-     * status() for a deferred CSG tree, refine() / refineToLength() /
-     * refineToTolerance(), hull(), or minkowskiSum() / minkowskiDifference().
+     * status(), withPrecision() or getPrecision() for a deferred CSG tree,
+     * refine() / refineToLength() / refineToTolerance(), hull(), or
+     * minkowskiSum() / minkowskiDifference().
      * Deferred ops (Boolean operators, transforms, batch ops) ignore any
      * attached ctx and produce a result with no attached ctx. See
      * ExecutionContext for the full model.
@@ -1471,6 +1474,34 @@ export declare class Manifold {
      * @group Information
      */
     withContext(ctx: ExecutionContext): Manifold;
+
+    /**
+     * Evaluates this Manifold and returns it with the given relative precision,
+     * which defines what counts as coplanar or degenerate. The geometry is not
+     * recomputed: the precision applies only to later operations. Booleans and
+     * other operations on several Manifolds use the smallest precision among
+     * their non-empty inputs.
+     *
+     * @param relPrecision The relative precision. 0, negative values, NaN and
+     * infinity give float epsilon. Positive values below
+     * {@link MIN_RELATIVE_PRECISION} (1e-12) are raised to it, so pass it for the
+     * finest.
+     * @group Information
+     */
+    withPrecision(relPrecision: number): Manifold;
+
+    /**
+     * Returns the relative precision of this Manifold. A Manifold made from a
+     * Mesh or built by a factory such as cube(), extrude(), levelSet() or hull()
+     * of points has float epsilon, about 1.2e-7. One made from a Mesh64 has
+     * {@link MIN_RELATIVE_PRECISION} (1e-12). withPrecision() sets it, other
+     * operations on one Manifold keep it, and operations on several take the
+     * smallest among their non-empty inputs. An empty Boolean or Minkowski result
+     * takes the smallest among all its inputs.
+     *
+     * @group Information
+     */
+    getPrecision(): number;
 
     // Export
 
@@ -1480,35 +1511,44 @@ export declare class Manifold {
      * includes relations to all the input meshes that form a part of this result
      * and the transforms applied to each.
      *
-     * @param normalIdx If the original MeshGL inputs that formed this manifold
-     * had properties corresponding to normal vectors, you can specify the first
-     * of the three consecutive property channels forming the (x, y, z) normals,
-     * which will cause this output MeshGL to automatically update these normals
-     * according to the applied transforms and front/back side. normalIdx + 3 must
-     * be <= numProp, and all original MeshGLs must use the same channels for
-     * their normals.
+     * For each run that records normals (runFlags bit 1), the first three extra
+     * property channels contain world-frame normals. Non-original results
+     * normalize them for graphics output. Unflagged values in those channels are
+     * ordinary properties. To have normals follow transforms, call
+     * calculateNormals() on every operand or import a Mesh with runFlags bit 1
+     * set.
      * @group Input & Output
      */
-    getMesh(normalIdx?: number): Mesh;
+    getMesh(): Mesh;
+
+    /**
+     * Like getMesh(), but returns the full double precision used internally
+     * (MeshGL64): vertProperties, runTransform and halfedgeTangent are
+     * Float64Array.
+     * @group Input & Output
+     */
+    getMesh64(): Mesh64;
 
     // ID Management
 
     /**
-     * If you copy a manifold, but you want this new copy to have new properties
-     * (e.g. a different UV mapping), you can reset its IDs to a new original,
-     * meaning it will now be referenced by its descendants instead of the meshes
-     * it was built from, allowing you to differentiate the copies when applying
-     * your properties to the final result.
+     * This removes all relations (originalID, faceID, transform) to ancestor
+     * meshes and this new Manifold is marked an original. It also recreates faces
+     * - these don't get joined at boundaries where originalID changes, so the
+     * reset may allow triangles of flat faces to be further collapsed with
+     * removeDegenerates().
      *
-     * This function also condenses all coplanar faces in the relation, and
-     * collapses those edges. If you want to have inconsistent properties across
-     * these faces, meaning you want to preserve some of these edges, you should
-     * instead call GetMesh(), calculate your properties and use these to
-     * construct a new manifold.
+     * If only some of the input recorded normals, the result keeps two runs
+     * with this ID, one for the triangles with normals and one for the rest.
      *
-     * @group Mesh ID
+     * @param id The ID to assign to this manifold. If negative (the default), a
+     *     new ID is assigned. Use zero to match all default-constructed
+     *     manifolds, thus not keeping track of the joints between input
+     *     manifolds. Ensure separate IDs are used for mesh inputs containing
+     *     properties, generally by calling this function without arguments just
+     *     after construction.
      */
-    asOriginal(): Manifold;
+    asOriginal(id?: number): Manifold;
 
     /**
      * If this mesh is an original, this returns its ID that can be referenced
@@ -1536,6 +1576,35 @@ export declare class Manifold {
      * @group Basics
      */
     delete(): void;
+}
+
+/**
+ * The error thrown when a call evaluates a Manifold that has an error status.
+ * Constructors and calls that return Manifolds throw for an errored result, for
+ * example the Manifold constructor on an invalid mesh, cube() with a negative
+ * size, or warp() when the result has a non-finite vertex. Queries throw for an
+ * errored input. Booleans, transforms, trimByPlane(), withContext(), status()
+ * and CrossSection operations other than extrude() and revolve() never throw.
+ * A detected cancel throws with code 'Cancelled'. Its message is a short
+ * description of the status.
+ *
+ * @group Basics
+ */
+export declare class ManifoldError extends Error {
+    /**
+     * @param code The error status.
+     */
+    constructor(code: ErrorStatus);
+
+    /**
+     * Always 'ManifoldError'.
+     */
+    name: 'ManifoldError';
+
+    /**
+     * The error status that caused this error.
+     */
+    code: ErrorStatus;
 }
 
 /**
@@ -1576,8 +1645,8 @@ number,
 ];
 
 /**
- * An alternative to Mesh for output suitable for pushing into graphics
- * libraries directly. This may not be manifold since the verts are duplicated
+ * A mesh for input and output, suitable for pushing into graphics libraries
+ * directly. This may not be manifold since the verts are duplicated
  * along property boundaries that do not match. The additional merge vectors
  * store this missing information, allowing the manifold to be reconstructed.
  *
@@ -1586,7 +1655,7 @@ number,
  * @internal
  */
 export declare class Mesh {
-    constructor(options: MeshOptions);
+    constructor(options?: MeshOptions);
 
     /**
      * Number of properties per vertex, always >= 3.
@@ -1634,8 +1703,8 @@ export declare class Mesh {
      * Optional: The OriginalID of the mesh this triangle run came from. This ID
      * is ideal for reapplying materials to the output mesh. Multiple runs may
      * have the same ID, e.g. representing different copies of the same input
-     * mesh. If you create an input MeshGL that you want to be able to reference
-     * as one or more originals, be sure to set unique values from ReserveIDs().
+     * mesh. If you create an input Mesh that you want to be able to reference
+     * as one or more originals, be sure to set unique values from reserveIDs().
      */
     runOriginalID: Uint32Array;
 
@@ -1643,7 +1712,9 @@ export declare class Mesh {
      * Optional: For each run, a 3x4 transform is stored representing how the
      * corresponding original mesh was transformed to create this triangle run.
      * This matrix is stored in column-major order and the length of the overall
-     * vector is 12 * runOriginalID.size().
+     * vector is either 12 * runOriginalID.size() or 0. It is empty in the output
+     * of a Manifold that is an original (see originalID()), and every run then
+     * has the identity transform.
      */
     runTransform: Float32Array;
 
@@ -1658,27 +1729,18 @@ export declare class Mesh {
     /**
      * Optional: Length NumTri, contains the source face ID this triangle comes
      * from. Simplification will maintain all edges between triangles with
-     * different faceIDs. Input faceIDs will be maintained to the outputs, but if
-     * none are given, they will be filled in with Manifold's coplanar face
-     * calculation based on mesh tolerance.
+     * different faceIDs. Input faceIDs will be maintained to the outputs,
+     * otherwise this vector will be empty.
      */
     faceID: Uint32Array;
 
     /**
-     * Optional: The X-Y-Z-W weighted tangent vectors for smooth Refine(). If
+     * Optional: The X-Y-Z-W weighted tangent vectors for smooth refine(). If
      * non-empty, must be exactly four times as long as Mesh.triVerts. Indexed
      * as 4 * (3 * tri + i) + j, i < 3, j < 4, representing the tangent value
      * Mesh.triVerts[tri][i] along the CCW edge. If empty, mesh is faceted.
      */
     halfedgeTangent: Float32Array;
-
-    /**
-     * Tolerance for mesh simplification. When creating a Manifold, the tolerance
-     * used will be the maximum of this and a baseline tolerance from the size of
-     * the bounding box. Any edge shorter than tolerance may be collapsed.
-     * Tolerance may be enlarged when floating point error accumulates.
-     */
-    tolerance: number;
 
     /**
      * Number of triangles
@@ -1697,20 +1759,23 @@ export declare class Mesh {
     get numRun(): number;
 
     /**
-     * Updates the mergeFromVert and mergeToVert vectors in order to create a
-     * manifold solid. If the MeshGL is already manifold, no change will occur and
-     * the function will return false. Otherwise, this will merge verts along open
-     * edges within tolerance (the maximum of the MeshGL tolerance and the
-     * baseline bounding-box tolerance), keeping any from the existing merge
-     * vectors.
+     * Returns a copy with mergeFromVert and mergeToVert vectors updated in order
+     * to create a manifold solid. If the Mesh is already manifold, the merge
+     * vectors are unchanged. Otherwise, verts along open edges are merged within
+     * tolerance (the maximum of the specified tolerance and the baseline
+     * bounding-box tolerance), keeping any from the existing merge vectors. The
+     * baseline is the bounding box scale times float epsilon, the precision a
+     * Manifold made from this mesh gets.
      *
      * There is no guarantee the result will be manifold - this is a best-effort
      * helper function designed primarily to aid in the case where a manifold
-     * multi-material MeshGL was produced, but its merge vectors were lost due to
+     * multi-material Mesh was produced, but its merge vectors were lost due to
      * a round-trip through a file format. Constructing a Manifold from the result
-     * will report a Status if it is not manifold.
+     * throws a ManifoldError if it is not manifold.
+     *
+     * @param tolerance Default 0, with a bounding-box and precision-based floor.
      */
-    merge(): boolean;
+    merge(tolerance?: number): Mesh;
 
     /**
      * Gets the three vertex indices of this triangle in CCW order.
@@ -1743,7 +1808,7 @@ export declare class Mesh {
 
     /**
      * Gets the column-major 4x4 matrix transform from the original mesh to these
-     * related triangles.
+     * related triangles, or the identity if runTransform does not hold one.
      *
      * @param run triangle run index.
      */
@@ -1761,7 +1826,7 @@ export declare class Mesh {
 
     /**
      * Returns true if the first three extra-property channels of this run
-     * carry world-frame vertex normals (set by `calculateNormals(0)` and
+     * carry world-frame vertex normals (set by `calculateNormals()` and
      * round-tripped via `runFlags` bit 1). Consumers should treat the slot
      * as normals and skip re-applying `runTransform` to it.
      *
@@ -1769,12 +1834,82 @@ export declare class Mesh {
      * Behavior is undefined when a single propVert is shared by triangles
      * from runs that disagree - the slot has one interpretation, and a
      * transform rotates it for hasNormals=true and clobbers any
-     * hasNormals=false sharer. Standard `calculateNormals` / boolean /
-     * compose outputs never produce that shape.
+     * hasNormals=false sharer. Standard `calculateNormals` and boolean
+     * outputs never produce that shape.
      *
      * @param run triangle run index.
      */
     hasNormals(run: number): boolean;
+}
+
+/**
+ * The double-precision version of Mesh, matching MeshGL64 in C++: the vertex
+ * properties, run transforms and tangents are Float64Array. Indices are
+ * Uint32Array, as in Mesh. See Mesh for the meaning of each field and method.
+ *
+ * @see {@link https://manifoldcad.org/docs/html/structmanifold_1_1_mesh_g_l_p.html | C++ API: MeshGLP< Precision, I > Struct Template Reference}
+ * @group Input & Output
+ * @internal
+ */
+export declare class Mesh64 {
+    constructor(options?: Mesh64Options);
+
+    numProp: number;
+    vertProperties: Float64Array;
+    triVerts: Uint32Array;
+    mergeFromVert: Uint32Array;
+    mergeToVert: Uint32Array;
+    runIndex: Uint32Array;
+    runOriginalID: Uint32Array;
+    runTransform: Float64Array;
+    runFlags: Uint8Array;
+    faceID: Uint32Array;
+    halfedgeTangent: Float64Array;
+
+    get numTri(): number;
+    get numVert(): number;
+    get numRun(): number;
+
+    /**
+     * Like Mesh.merge(), in double precision. The baseline is the bounding box
+     * scale times 1e-12, the precision a Manifold made from a Mesh64 gets.
+     *
+     * @param tolerance Default 0, with a bounding-box and precision-based floor.
+     */
+    merge(tolerance?: number): Mesh64;
+
+    verts(tri: number): SealedUint32Array<3>;
+
+    /** Gets the x, y, z position of this vertex in double precision. */
+    position(vert: number): SealedFloat64Array<3>;
+
+    /** Gets any other properties of this vertex in double precision. */
+    extras(vert: number): Float64Array;
+
+    /** Like Mesh.tangent(), in double precision. */
+    tangent(halfedge: number): SealedFloat64Array<4>;
+
+    transform(run: number): Mat4;
+    backside(run: number): boolean;
+    hasNormals(run: number): boolean;
+}
+
+/**
+ * @group Input & Output
+ * @internal
+ */
+export declare interface Mesh64Options {
+    numProp: number;
+    vertProperties: Float64Array;
+    triVerts: Uint32Array;
+    mergeFromVert?: Uint32Array;
+    mergeToVert?: Uint32Array;
+    runIndex?: Uint32Array;
+    runOriginalID?: Uint32Array;
+    runTransform?: Float64Array;
+    runFlags?: Uint8Array;
+    faceID?: Uint32Array;
+    halfedgeTangent?: Float64Array;
 }
 
 /**
@@ -1790,10 +1925,16 @@ export declare interface MeshOptions {
     runIndex?: Uint32Array;
     runOriginalID?: Uint32Array;
     runTransform?: Float32Array;
+    runFlags?: Uint8Array;
     faceID?: Uint32Array;
     halfedgeTangent?: Float32Array;
-    tolerance?: number;
 }
+
+/**
+ * The finest relative precision a Manifold can have, 1e-12. Pass it to
+ * {@link Manifold.withPrecision} to request the finest.
+ */
+export declare const MIN_RELATIVE_PRECISION: number;
 
 /**
  * Wrap any shape object with this method to display it and any copies as the
@@ -1807,11 +1948,30 @@ export declare function only(manifold: Manifold): Manifold;
 
 export declare type Polygons = SimplePolygon|SimplePolygon[];
 
+/**
+ * One hit of {@link Manifold.rayCast}.
+ *
+ * @property originalID The originalID of the input mesh the hit triangle came
+ * from, as in Mesh.runOriginalID. It is 0 if that mesh was not tracked, e.g. a
+ * primitive that never went through asOriginal().
+ * @property faceID The faceID the hit triangle got from its input mesh, as in
+ * Mesh.faceID. It is 0 if that mesh had no faceID.
+ * @property distance The parametric distance along the ray segment, in [0, 1],
+ * where 0 is the origin and 1 is the endpoint.
+ * @property position The hit point.
+ * @property normal The geometric face normal at the hit.
+ * @property crossing +1 if the ray enters the solid here, -1 if it exits.
+ * Summing these along the ray gives the change in winding number from origin
+ * to endpoint. Prefer this over the sign of the normal along the ray, which
+ * can disagree in degenerate cases.
+ */
 export declare type RayHit = {
+    originalID: number,
     faceID: number,
     distance: number,
     position: Vec3,
-    normal: Vec3
+    normal: Vec3,
+    crossing: number
 };
 
 /**
@@ -1844,13 +2004,34 @@ export declare interface SealedFloat32Array<N extends number> extends Float32Arr
  * @inline
  * @hidden
  */
+export declare interface SealedFloat64Array<N extends number> extends Float64Array {
+    length: N;
+}
+
+/**
+ * @inline
+ * @hidden
+ */
 export declare interface SealedUint32Array<N extends number> extends Uint32Array {
     length: N;
 }
 
 /**
+ * Returns the number of segments a circle of this radius gets with this
+ * quality.
+ *
+ * @param radius For a given radius of circle, determine how many segments
+ * there will be.
+ * @param quality The circular quality, see {@link CircularQuality}. Omit it
+ * for the defaults.
+ */
+export declare function segmentsFor(radius: number, quality?: CircularQuality): number;
+
+/**
  * Return a shallow copy of the input manifold with the given material
  * properties applied. They will be carried along through operations.
+ * This uses asOriginal(), which keeps the recorded normals of the operands that
+ * had them.
  *
  * @param manifold The input object.
  * @param material A set of material properties to apply to this manifold.
@@ -1891,13 +2072,8 @@ export declare function show(manifold: Manifold): Manifold;
 
 export declare type SimplePolygon = Vec2[];
 
-export declare type Smoothness = {
-    halfedge: number,
-    smoothness: number
-};
-
 /**
- * Triangulates a set of /epsilon-valid polygons.
+ * Triangulates a set of epsilon-valid polygons.
  *
  * @param polygons The set of polygons, wound CCW and representing multiple
  * polygons and/or holes.
@@ -1922,6 +2098,13 @@ export declare type Vec2 = [number, number];
  * A vector in three dimensional space.
  */
 export declare type Vec3 = [number, number, number];
+
+/**
+ * Returns the version of the Manifold library.
+ *
+ * @return Version as [major, minor, patch].
+ */
+export declare function version(): Vec3;
 
 /**
  * Include an imported model for visualization purposes.
