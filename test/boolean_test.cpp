@@ -1520,6 +1520,28 @@ TEST(Boolean, BatchUnionExtendsGroupBounds) {
   }
 }
 
+TEST(Boolean, BatchUnionEmptyInputKeepsPairGrouping) {
+  const Manifold empty;
+  const Manifold a = Manifold::Cube();
+  const Manifold b = Manifold::Cube().Translate({3, 0, 0});
+  const Manifold c = Manifold::Cube().Translate({0.5, 0, 0});
+  for (bool separated : {false, true}) {
+    SCOPED_TRACE(separated);
+    std::vector<Manifold> input = {a, empty};
+    if (separated) input.push_back(b);
+    input.push_back(c);
+    const Manifold joined = Manifold::BatchBoolean(input, OpType::Add);
+    ASSERT_EQ(joined.Status(), Manifold::Error::NoError);
+    EXPECT_NEAR(joined.Volume(), separated ? 2.5 : 1.5, 1e-12);
+    // An empty child's expanded box is non-finite. Taking the coarse
+    // shortcut changes the original grouping and removes a source run,
+    // even though the volume is unchanged.
+    EXPECT_EQ(joined.NumVert(), separated ? 20 : 12);
+    EXPECT_EQ(joined.NumTri(), separated ? 32 : 20);
+    EXPECT_EQ(joined.GetMeshGL64().runOriginalID.size(), separated ? 3 : 2);
+  }
+}
+
 // Regression: Compose() in csg_tree.cpp used to read the global atomic
 // Manifold::Impl::meshIDCounter_ twice — once when shifting `triRef.meshID`
 // values and once when shifting `meshIDtransform` keys. If another thread

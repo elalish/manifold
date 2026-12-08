@@ -590,7 +590,10 @@ std::shared_ptr<CsgLeafNode> BatchUnion(
       auto lambda = [&boxes, &epsilons, &query, i](const DisjointSet& set) {
         // Every pair's tolerance is at most this child's epsilon. Missing
         // the whole set's bounds therefore also misses every member.
-        if (!query.DoesOverlap(set.bounds)) return true;
+        // Non-finite boxes must retain the original per-member grouping.
+        if (query.IsFinite() && set.bounds.IsFinite() &&
+            !query.DoesOverlap(set.bounds))
+          return true;
         return std::find_if(set.members.begin(), set.members.end(),
                             [&boxes, &epsilons, i](size_t j) {
                               // Children touching within the pair's tie
