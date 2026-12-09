@@ -20,7 +20,9 @@
     "@google/model-viewer": "^4.2.0",
     "manifold-3d": "file:../..",
     "manifold-3d-v3": "npm:manifold-3d@3.5.5",
+    "manifold-3d-v4": "npm:manifold-3d@4.0.0",
     "manifold-cad": "file:../../manifold-cad",
+    "manifold-cad-v4": "npm:manifold-cad@4.0.0",
     "monaco-editor": "^0.53.0",
     "monaco-editor-auto-typings": "^0.4.6"
   },

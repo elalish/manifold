@@ -30,6 +30,12 @@ const runtimes = {
     'manifold-3d-v3/dist/manifoldCAD.d.ts',
     'manifold-3d-v3/dist/manifoldCADGlobals.d.ts',
   ],
+  4: [
+    'manifold-cad-v4/dist/worker.bundled.js',
+    'manifold-3d-v4/manifold.wasm',
+    'manifold-cad-v4/dist/manifoldCAD.d.ts',
+    'manifold-cad-v4/dist/manifoldCADGlobals.d.ts',
+  ],
 };
 
 // Every runtime uses the editor's esbuild.wasm, which esbuild only accepts
