@@ -301,11 +301,9 @@ const browser = await puppeteer.launch({
 try {
   const page = await newPage(browser.defaultBrowserContext());
   await firstVisit(page);
-  // With one release, none is about to retire. The rehearsal with two covers
-  // the note itself.
   check(
       !(await consoleNotes(page)).includes('retired'),
-      'the only release says it will be retired');
+      'the newest release says it will be retired');
 
   const cdp = await page.createCDPSession();
   const manifest = await cdp.send('Page.getAppManifest');
@@ -321,7 +319,8 @@ try {
   // A first visit opens Intro on the newest release, and runs it.
   const versions = await page.$$eval(
       '#versionDropdown button', items => items.map(i => i.dataset.version));
-  const newest = versions.filter(version => version !== 'alpha').at(-1);
+  const releases = versions.filter(version => version !== 'alpha');
+  const newest = releases.at(-1);
   check(
       versions.includes('3') && versions.at(-1) === 'alpha',
       `picker lists ${versions}`);
@@ -376,6 +375,14 @@ try {
         api => document.querySelector('#editor .view-lines')
                    .textContent.includes(api),
         {timeout: 10000}, api);
+    // The oldest release, while a newer one is here too, says it will retire
+    // and names the newest.
+    const notes = await consoleNotes(page);
+    const retiring = releases.length > 1 && version === releases[0];
+    check(
+        notes.includes('will be retired') === retiring &&
+            notes.includes(`Move scripts on it to v${newest}.`) === retiring,
+        `the console notes on ${version}: ${notes}`);
     const magic = await exportMagic(page);
     check(
         magic.glb === 'glTF' && magic.threeMF.startsWith('PK'),
