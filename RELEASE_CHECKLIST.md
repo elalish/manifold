@@ -91,25 +91,40 @@ runtime copied from npm at build time:
   `manifold-3d-vX` from 4.0 on.
 - `runtimes` in `bindings/wasm/examples/editor/vite.config.js` lists the files
   copied into `runtime/vX/` on the site.
-- `bindings/wasm/examples/editor/runtimes/vX/` holds its examples, copied from
-  the release's tag, and `examples.js`, which lists them in the order of the
-  tag's `editor-examples.js`.
+- Its examples are the `examples/` folder of its worker's package. That
+  folder's `examples.json` lists the menu in order. `manifold-cad` ships them
+  from 4.1 on. Releases from before that have theirs in
+  `bindings/wasm/examples/editor/runtimes/vX/examples/`, copied from the
+  release's tag, with an `examples.json` in the order of the tag's editor.
 
-To move a major version's runtime to a new release, change the aliases to it
-with `npm install --save-exact --ignore-scripts`, and copy the examples from
-its tag. The build fails if the runtime bundles a different esbuild version
-than the editor's `esbuild-wasm`, since all runtimes share one `esbuild.wasm`.
+To move a major version's runtime to a new release X.Y.Z, change its aliases:
 
-A new major version adds all three. The picker then lists it, and the editor
-opens on it for visitors with nothing saved. The oldest release runtime then
-says in the console that it will be retired. Removing all three retires a
-runtime. The editor does not yet handle retired runtimes the way we want, so
-that PR also makes a saved script or link for one run on the newest runtime,
-with a console line saying it was written for a version no longer available, keeping
-its record until the user saves. Retiring v3 does the same for links made
-before links named a version. Update `offline-test.mjs`, which runs
-scripts on v3 by name. The root deploys in place, so also delete
-`runtime/vX/` from `gh-pages` by hand.
+```
+cd bindings/wasm/examples/editor
+npx npm@11 install --save-exact --ignore-scripts \
+  manifold-cad-vX@npm:manifold-cad@X.Y.Z manifold-3d-vX@npm:manifold-3d@X.Y.Z
+```
+
+For 3.x, only `manifold-3d-vX@npm:manifold-3d@X.Y.Z`. npm 11 matches CI, so
+the lock does not churn. If the new release ships its examples, delete
+`runtimes/vX/`. If it does not, as for a 4.0.x patch, copy its examples from
+its tag into `runtimes/vX/examples/` and keep their `examples.json` in the
+order of the tag's editor. The build fails if the runtime bundles a different
+esbuild version than the editor's `esbuild-wasm`, since all runtimes share one
+`esbuild.wasm`. It also fails if its menu is empty, has an entry without a name
+or a file, names an example twice or lists a missing file.
+
+A new major version adds its aliases and its `runtimes` entry. The picker then
+lists it, and the editor opens on its first example for visitors with nothing
+saved. The oldest release runtime then says in the console that it will be
+retired. Removing its aliases, its `runtimes` entry and its `runtimes/vX/`, if
+any, retires a runtime. The editor does not yet handle retired runtimes the
+way we want, so that PR also makes a saved script or link for one run on the
+newest runtime, with a console line saying it was written for a version no
+longer available, keeping its record until the user saves. Retiring v3 does
+the same for links made before links named a version. Update
+`offline-test.mjs`, which runs scripts on v3 by name. The root deploys in
+place, so also delete `runtime/vX/` from `gh-pages` by hand.
 
 ## Deploying manually
 

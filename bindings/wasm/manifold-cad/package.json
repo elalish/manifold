@@ -23,7 +23,9 @@
     "types/manifoldCADGlobals.d.ts",
     "dist/manifoldCAD.d.ts",
     "dist/manifoldCADGlobals.d.ts",
-    "dist/worker.bundled.js"
+    "dist/worker.bundled.js",
+    "examples/",
+    "!examples/models/"
   ],
   "exports": {
     "./manifoldCAD.d.ts": "./dist/manifoldCAD.d.ts",
