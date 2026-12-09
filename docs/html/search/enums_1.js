@@ -1,4 +1,4 @@
 var searchData=
 [
-  ['jointype_0',['JoinType',['../classmanifold_1_1_cross_section.html#aef400c43b34e3ecc3f7b342aa821395d',1,'manifold::CrossSection']]]
+  ['optype_0',['OpType',['../group___structs.html#ga0ed30505d756fcdf62b6492ae1c57ed6',1,'manifold']]]
 ];

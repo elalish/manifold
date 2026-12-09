@@ -1,5 +1,6 @@
 var searchData=
 [
-  ['verbose_0',['verbose',['../group___debug.html#a0b2caeb4b6f130be43e5a2f0267dd453',1,'manifold::ExecutionParams']]],
-  ['vertproperties_1',['vertProperties',['../structmanifold_1_1_mesh_g_l_p.html#a46f72e2c73b83104e4a089142cb033d7',1,'manifold::MeshGLP']]]
+  ['segments_0',['segments',['../structmanifold_1_1_circular_quality.html#a32e4172d8952ac9f1db668982da57128',1,'manifold::CircularQuality']]],
+  ['selfintersectionchecks_1',['selfIntersectionChecks',['../group___debug.html#aca3506c8f5774ba33cd774fd54b20d4a',1,'manifold::ExecutionParams']]],
+  ['suppresserrors_2',['suppressErrors',['../group___debug.html#a48b673772893c29c426e98f8c84f0206',1,'manifold::ExecutionParams']]]
 ];

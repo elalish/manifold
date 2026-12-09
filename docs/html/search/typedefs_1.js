@@ -1,5 +1,5 @@
 var searchData=
 [
-  ['simplepolygon_0',['SimplePolygon',['../group___structs.html#gac63dd7235f7caf5698ab44acb83ba362',1,'manifold']]],
-  ['simplepolygonidx_1',['SimplePolygonIdx',['../group___structs.html#gae59111461370c22408ad3690c1844555',1,'manifold']]]
+  ['polygons_0',['Polygons',['../group___structs.html#ga60a66d8ddacc086bb45d8afc37f646d1',1,'manifold']]],
+  ['polygonsidx_1',['PolygonsIdx',['../group___structs.html#ga92d9998d052288cbed5f13396261e3ee',1,'manifold']]]
 ];

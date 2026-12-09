@@ -1,16 +1,12 @@
 var searchData=
 [
-  ['halfedge_0',['halfedge',['../group___structs.html#aac5709f1a46385ba2978c8184909a8f9',1,'manifold::Smoothness']]],
-  ['halfedgetangent_1',['halfedgeTangent',['../structmanifold_1_1_mesh_g_l_p.html#a987ae155e6c5981adb174a4898bfdfab',1,'manifold::MeshGLP']]],
-  ['hash_2',['Hash',['../group__hash.html',1,'']]],
-  ['hash_3c_20linalg_3a_3amat_3c_20t_2c_20m_2c_201_20_3e_20_3e_3',['hash&lt; linalg::mat&lt; T, M, 1 &gt; &gt;',['../structstd_1_1hash_3_01linalg_1_1mat_3_01_t_00_01_m_00_011_01_4_01_4.html',1,'std']]],
-  ['hash_3c_20linalg_3a_3amat_3c_20t_2c_20m_2c_202_20_3e_20_3e_4',['hash&lt; linalg::mat&lt; T, M, 2 &gt; &gt;',['../structstd_1_1hash_3_01linalg_1_1mat_3_01_t_00_01_m_00_012_01_4_01_4.html',1,'std']]],
-  ['hash_3c_20linalg_3a_3amat_3c_20t_2c_20m_2c_203_20_3e_20_3e_5',['hash&lt; linalg::mat&lt; T, M, 3 &gt; &gt;',['../structstd_1_1hash_3_01linalg_1_1mat_3_01_t_00_01_m_00_013_01_4_01_4.html',1,'std']]],
-  ['hash_3c_20linalg_3a_3amat_3c_20t_2c_20m_2c_204_20_3e_20_3e_6',['hash&lt; linalg::mat&lt; T, M, 4 &gt; &gt;',['../structstd_1_1hash_3_01linalg_1_1mat_3_01_t_00_01_m_00_014_01_4_01_4.html',1,'std']]],
-  ['hash_3c_20linalg_3a_3avec_3c_20t_2c_201_20_3e_20_3e_7',['hash&lt; linalg::vec&lt; T, 1 &gt; &gt;',['../structstd_1_1hash_3_01linalg_1_1vec_3_01_t_00_011_01_4_01_4.html',1,'std']]],
-  ['hash_3c_20linalg_3a_3avec_3c_20t_2c_202_20_3e_20_3e_8',['hash&lt; linalg::vec&lt; T, 2 &gt; &gt;',['../structstd_1_1hash_3_01linalg_1_1vec_3_01_t_00_012_01_4_01_4.html',1,'std']]],
-  ['hash_3c_20linalg_3a_3avec_3c_20t_2c_203_20_3e_20_3e_9',['hash&lt; linalg::vec&lt; T, 3 &gt; &gt;',['../structstd_1_1hash_3_01linalg_1_1vec_3_01_t_00_013_01_4_01_4.html',1,'std']]],
-  ['hash_3c_20linalg_3a_3avec_3c_20t_2c_204_20_3e_20_3e_10',['hash&lt; linalg::vec&lt; T, 4 &gt; &gt;',['../structstd_1_1hash_3_01linalg_1_1vec_3_01_t_00_014_01_4_01_4.html',1,'std']]],
-  ['hasnormals_11',['HasNormals',['../structmanifold_1_1_mesh_g_l_p.html#a9db29f4256cf903c09bfa209d76b65a1',1,'manifold::MeshGLP']]],
-  ['hull_12',['Hull',['../classmanifold_1_1_manifold.html#a9dc9e00112e2b063cfa6fe8482b1afe8',1,'manifold::Manifold::Hull() const'],['../classmanifold_1_1_manifold.html#a0b45afc24015963e82745f1f83f3f310',1,'manifold::Manifold::Hull(const std::vector&lt; Manifold &gt; &amp;manifolds)'],['../classmanifold_1_1_manifold.html#ab0a6fa5c97e3e47118ee69b741e64ad0',1,'manifold::Manifold::Hull(const std::vector&lt; vec3 &gt; &amp;pts)'],['../classmanifold_1_1_cross_section.html#aa5ea1caf54ddac72d939a00d13763ace',1,'manifold::CrossSection::Hull() const'],['../classmanifold_1_1_cross_section.html#a49d6309921d09ab4e9874f1987f3b487',1,'manifold::CrossSection::Hull(const std::vector&lt; CrossSection &gt; &amp;crossSections)'],['../classmanifold_1_1_cross_section.html#a42f2fdad750ed2fbf4c9ff5e99177101',1,'manifold::CrossSection::Hull(const SimplePolygon pts)'],['../classmanifold_1_1_cross_section.html#a800d15ed35b3f430a11f1fdc4dfe79a6',1,'manifold::CrossSection::Hull(const Polygons polys)']]]
+  ['faceid_0',['faceID',['../structmanifold_1_1_mesh_g_l_p.html#ad1ba52e9b88c6ad61e719a7ae1b0f66b',1,'manifold::MeshGLP::faceID'],['../group___structs.html#a43667640aa9749bc6c610638e01b0bc8',1,'manifold::RayHit::faceID']]],
+  ['fold_1',['Fold',['../group__fold.html',1,'']]],
+  ['for_20automated_20upgrades_2',['For automated upgrades',['../md_docs_2migrating.html#for-automated-upgrades',1,'']]],
+  ['fordivisions_3',['ForDivisions',['../structmanifold_1_1_circular_quality.html#a7fcc9a3d95af2f779174bb3b2d1aab71',1,'manifold::CircularQuality']]],
+  ['formats_4',['3D Formats',['../index.html#autotoc_md3d-formats',1,'']]],
+  ['formatting_5',['Formatting',['../index.html#formatting',1,'']]],
+  ['frommeshgl_6',['FromMeshGL',['../classmanifold_1_1_execution_context.html#a64b616f0231c55d69a904e8173c3b6b0',1,'manifold::ExecutionContext']]],
+  ['frontend_20sandboxes_7',['Frontend Sandboxes',['../index.html#frontend-sandboxes',1,'']]],
+  ['fuzzing_8',['Fuzzing',['../index.html#fuzzing',1,'']]]
 ];

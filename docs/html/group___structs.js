@@ -4,22 +4,19 @@ var group___structs =
       [ "pos", "group___structs.html#a8b2c7ec938814a57e13bd292f12f3a40", null ],
       [ "idx", "group___structs.html#ae40354a1051342eb5a9db005715dcfa9", null ]
     ] ],
-    [ "Smoothness", "group___structs.html#structmanifold_1_1_smoothness", [
-      [ "halfedge", "group___structs.html#aac5709f1a46385ba2978c8184909a8f9", null ],
-      [ "smoothness", "group___structs.html#af27647008768bbb6d067a4342dad9001", null ]
-    ] ],
     [ "RayHit", "group___structs.html#structmanifold_1_1_ray_hit", [
-      [ "faceID", "group___structs.html#a46de78de02bc26b0f04d09b055b9ff4c", null ],
+      [ "originalID", "group___structs.html#af1ad6bcae23c39b0b181b4ab163f70c4", null ],
+      [ "faceID", "group___structs.html#a43667640aa9749bc6c610638e01b0bc8", null ],
       [ "distance", "group___structs.html#a79b8e036dca6911e3295a47d99f21f43", null ],
       [ "position", "group___structs.html#a2807b9fb4b79e01dfde022b613d2575f", null ],
-      [ "normal", "group___structs.html#a7f9900a7305f0a389e52eb9aef7b1f13", null ]
+      [ "normal", "group___structs.html#a7f9900a7305f0a389e52eb9aef7b1f13", null ],
+      [ "crossing", "group___structs.html#af0ce4c760b3a1b6642b4c67f02108b14", null ]
     ] ],
     [ "ExecutionContext", "classmanifold_1_1_execution_context.html", [
       [ "Cancel", "classmanifold_1_1_execution_context.html#a98fd5d588027adeb8d4545c78347cd26", null ],
       [ "Cancelled", "classmanifold_1_1_execution_context.html#a7b9d2d5a6c6b3639b65a808c0e1cfc75", null ],
       [ "Progress", "classmanifold_1_1_execution_context.html#aa480c2bfebb7c2cf5613eccc969dcd02", null ],
       [ "FromMeshGL", "classmanifold_1_1_execution_context.html#a64b616f0231c55d69a904e8173c3b6b0", null ],
-      [ "Smooth", "classmanifold_1_1_execution_context.html#aa625ea3f52879a06d16fe6d7d35eacba", null ],
       [ "LevelSet", "classmanifold_1_1_execution_context.html#a098fe7bfec8a178d3d2113ba33b09d26", null ]
     ] ],
     [ "Box", "structmanifold_1_1_box.html", [
@@ -63,16 +60,22 @@ var group___structs =
       [ "operator*=", "structmanifold_1_1_rect.html#a02fcd8a4fd938f130493a48349dcbabe", null ],
       [ "Transform", "structmanifold_1_1_rect.html#a9e0b6af248c25d0154dbf0d0b1cddb1c", null ]
     ] ],
-    [ "Quality", "classmanifold_1_1_quality.html", [
-      [ "SetMinCircularAngle", "classmanifold_1_1_quality.html#a0c2040a91412e38387568d9886dc0a0d", null ],
-      [ "SetMinCircularEdgeLength", "classmanifold_1_1_quality.html#a83bab95001e6106324ec1da89b916518", null ],
-      [ "SetCircularSegments", "classmanifold_1_1_quality.html#a6333f6c738389041fd0fe9ac6575dc3e", null ],
-      [ "GetCircularSegments", "classmanifold_1_1_quality.html#a76616b17d51c30b88fabe3d66cdb2aa1", null ],
-      [ "ResetToDefaults", "classmanifold_1_1_quality.html#a44e4d5610bee38664e43a437892aa0c0", null ]
+    [ "CircularQuality", "structmanifold_1_1_circular_quality.html", [
+      [ "SegmentsFor", "structmanifold_1_1_circular_quality.html#a92192ebb955898b1948cf906d21694bf", null ],
+      [ "ForDivisions", "structmanifold_1_1_circular_quality.html#a7fcc9a3d95af2f779174bb3b2d1aab71", null ],
+      [ "segments", "structmanifold_1_1_circular_quality.html#a32e4172d8952ac9f1db668982da57128", null ],
+      [ "minAngle", "structmanifold_1_1_circular_quality.html#a289eb8988776f812f50ee3e8d9cbbad2", null ],
+      [ "minEdgeLength", "structmanifold_1_1_circular_quality.html#aa03b4243ac640556600e2357551db20f", null ]
     ] ],
     [ "manifold::SimplePolygonIdx", "group___structs.html#gae59111461370c22408ad3690c1844555", null ],
     [ "manifold::PolygonsIdx", "group___structs.html#ga92d9998d052288cbed5f13396261e3ee", null ],
     [ "manifold::SimplePolygon", "group___structs.html#gac63dd7235f7caf5698ab44acb83ba362", null ],
     [ "manifold::Polygons", "group___structs.html#ga60a66d8ddacc086bb45d8afc37f646d1", null ],
-    [ "manifold::OpType", "group___structs.html#ga0ed30505d756fcdf62b6492ae1c57ed6", null ]
+    [ "manifold::OpType", "group___structs.html#ga0ed30505d756fcdf62b6492ae1c57ed6", null ],
+    [ "manifold::JoinType", "group___structs.html#gaef400c43b34e3ecc3f7b342aa821395d", [
+      [ "manifold::JoinType::Square", "group___structs.html#ggaef400c43b34e3ecc3f7b342aa821395daceb46ca115d05c51aa5a16a8867c3304", null ],
+      [ "manifold::JoinType::Round", "group___structs.html#ggaef400c43b34e3ecc3f7b342aa821395dab7f41fc1412ad2ee75e9b2635d3b9d5c", null ],
+      [ "manifold::JoinType::Miter", "group___structs.html#ggaef400c43b34e3ecc3f7b342aa821395dae4396f81cd926bb129ccf3c147c64514", null ],
+      [ "manifold::JoinType::Bevel", "group___structs.html#ggaef400c43b34e3ecc3f7b342aa821395da1b9ae4ca6d43fc984af318046e1e7bb5", null ]
+    ] ]
 ];

@@ -90,23 +90,14 @@ document.addEventListener('DOMContentLoaded',() => { initNavTree('classmanifold_
 </div><!--header-->
 <div class="contents">
 
-<p>Two-dimensional cross sections guaranteed to be without self-intersections, or overlaps between polygons (from construction onwards). This class makes use of the <a href="http://www.angusj.com/clipper2/Docs/Overview.htm">Clipper2</a> library for polygon clipping (boolean) and offsetting operations.  
+<p>Two-dimensional cross sections guaranteed to be without self-intersections, or overlaps between polygons (from construction onwards). Polygon clipping (boolean) and offsetting use <a class="el" href="classmanifold_1_1_manifold.html" title="This library&#39;s internal representation of an oriented, 2-manifold, triangle mesh - a simple boundary-...">Manifold</a>'s own robust floating-point predicates.  
  <a href="#details">More...</a></p>
 
 <p><code>#include &lt;<a class="el" href="cross__section_8h_source.html">cross_section.h</a>&gt;</code></p>
 <table class="memberdecls">
 <tr class="heading"><td colspan="2"><h2 id="header-pub-types" class="groupheader"><a id="pub-types" name="pub-types"></a>
 Public Types</h2></td></tr>
-<tr class="memitem:a9a534b0377c9ca41983d53b0dae0d5a4" id="r_a9a534b0377c9ca41983d53b0dae0d5a4"><td class="memItemLeft">enum class &#160;</td><td class="memItemRight"><a class="el" href="#a9a534b0377c9ca41983d53b0dae0d5a4">FillRule</a> { <a class="el" href="#a9a534b0377c9ca41983d53b0dae0d5a4a8e586e4bd2c45e86222301f2e6e0e390">EvenOdd</a>
-, <a class="el" href="#a9a534b0377c9ca41983d53b0dae0d5a4a3d0365a27a39c0af183445fc4d932a8a">NonZero</a>
-, <a class="el" href="#a9a534b0377c9ca41983d53b0dae0d5a4a3289297424e01eda5b788c083bbf3147">Positive</a>
-, <a class="el" href="#a9a534b0377c9ca41983d53b0dae0d5a4affb9356ff2b7da85c75c92fa7ea03b8b">Negative</a>
- }</td></tr>
-<tr class="memitem:aef400c43b34e3ecc3f7b342aa821395d" id="r_aef400c43b34e3ecc3f7b342aa821395d"><td class="memItemLeft">enum class &#160;</td><td class="memItemRight"><a class="el" href="#aef400c43b34e3ecc3f7b342aa821395d">JoinType</a> { <a class="el" href="#aef400c43b34e3ecc3f7b342aa821395daceb46ca115d05c51aa5a16a8867c3304">Square</a>
-, <a class="el" href="#aef400c43b34e3ecc3f7b342aa821395dab7f41fc1412ad2ee75e9b2635d3b9d5c">Round</a>
-, <a class="el" href="#aef400c43b34e3ecc3f7b342aa821395dae4396f81cd926bb129ccf3c147c64514">Miter</a>
-, <a class="el" href="#aef400c43b34e3ecc3f7b342aa821395da1b9ae4ca6d43fc984af318046e1e7bb5">Bevel</a>
- }</td></tr>
+<tr class="memitem:a3de0b8bb2916af0d22b796454534e602" id="r_a3de0b8bb2916af0d22b796454534e602"><td class="memItemLeft">using&#160;</td><td class="memItemRight"><a class="el" href="#a3de0b8bb2916af0d22b796454534e602">JoinType</a> = <a class="el" href="group___structs.html#gaef400c43b34e3ecc3f7b342aa821395d">::manifold::JoinType</a></td></tr>
 </table><table class="memberdecls">
 <tr class="heading"><td colspan="2"><h2 id="header-member-group" class="groupheader"><a id="member-group" name="member-group"></a>
 Basics</h2></td></tr>
@@ -123,19 +114,22 @@ Basics</h2></td></tr>
 </table><table class="memberdecls">
 <tr class="heading"><td colspan="2"><h2 id="header-member-group" class="groupheader"><a id="member-group" name="member-group"></a>
 Input &amp; Output</h2></td></tr>
-<tr class="memitem:aca5659d6e02ee4583791b54285d682a2" id="r_aca5659d6e02ee4583791b54285d682a2"><td class="memItemLeft">&#160;</td><td class="memItemRight"><a class="el" href="#aca5659d6e02ee4583791b54285d682a2">CrossSection</a> (const <a class="el" href="group___structs.html#gac63dd7235f7caf5698ab44acb83ba362">SimplePolygon</a> &amp;contour, <a class="el" href="#a9a534b0377c9ca41983d53b0dae0d5a4">FillRule</a> fillrule=<a class="el" href="#a9a534b0377c9ca41983d53b0dae0d5a4a3289297424e01eda5b788c083bbf3147">FillRule::Positive</a>)</td></tr>
-<tr class="memitem:a885334a617ae0eea9402f74a20f4408e" id="r_a885334a617ae0eea9402f74a20f4408e"><td class="memItemLeft">&#160;</td><td class="memItemRight"><a class="el" href="#a885334a617ae0eea9402f74a20f4408e">CrossSection</a> (const <a class="el" href="group___structs.html#ga60a66d8ddacc086bb45d8afc37f646d1">Polygons</a> &amp;contours, <a class="el" href="#a9a534b0377c9ca41983d53b0dae0d5a4">FillRule</a> fillrule=<a class="el" href="#a9a534b0377c9ca41983d53b0dae0d5a4a3289297424e01eda5b788c083bbf3147">FillRule::Positive</a>)</td></tr>
+<tr class="memitem:a16421dadc9d862585dcc19b7e261428c" id="r_a16421dadc9d862585dcc19b7e261428c"><td class="memItemLeft">&#160;</td><td class="memItemRight"><a class="el" href="#a16421dadc9d862585dcc19b7e261428c">CrossSection</a> (const <a class="el" href="group___structs.html#gac63dd7235f7caf5698ab44acb83ba362">SimplePolygon</a> &amp;contour)</td></tr>
+<tr class="memitem:a239f843b2534c080f70389386143f355" id="r_a239f843b2534c080f70389386143f355"><td class="memItemLeft">&#160;</td><td class="memItemRight"><a class="el" href="#a239f843b2534c080f70389386143f355">CrossSection</a> (const <a class="el" href="group___structs.html#ga60a66d8ddacc086bb45d8afc37f646d1">Polygons</a> &amp;contours)</td></tr>
 <tr class="memitem:ad2f60f6e1e3d45e773a595a1be246cf2" id="r_ad2f60f6e1e3d45e773a595a1be246cf2"><td class="memItemLeft">&#160;</td><td class="memItemRight"><a class="el" href="#ad2f60f6e1e3d45e773a595a1be246cf2">CrossSection</a> (const <a class="el" href="structmanifold_1_1_rect.html">Rect</a> &amp;rect)</td></tr>
 <tr class="memitem:a209a83b1c39a84e094da9e854a7b8bc2" id="r_a209a83b1c39a84e094da9e854a7b8bc2"><td class="memItemLeft"><a class="el" href="group___structs.html#ga60a66d8ddacc086bb45d8afc37f646d1">Polygons</a>&#160;</td><td class="memItemRight"><a class="el" href="#a209a83b1c39a84e094da9e854a7b8bc2">ToPolygons</a> () const</td></tr>
+<tr class="memitem:a8d48930c2ec556f849d6928de3230ed5" id="r_a8d48930c2ec556f849d6928de3230ed5"><td class="memItemLeft">static <a class="el" href="#acbed403d82ee8d55f3be2c9a5f963ec0">CrossSection</a>&#160;</td><td class="memItemRight"><a class="el" href="#a8d48930c2ec556f849d6928de3230ed5">EvenOdd</a> (const <a class="el" href="group___structs.html#gac63dd7235f7caf5698ab44acb83ba362">SimplePolygon</a> &amp;contour)</td></tr>
+<tr class="memitem:aa79faa30389f6e084f1ee72a1a464c72" id="r_aa79faa30389f6e084f1ee72a1a464c72"><td class="memItemLeft">static <a class="el" href="#acbed403d82ee8d55f3be2c9a5f963ec0">CrossSection</a>&#160;</td><td class="memItemRight"><a class="el" href="#aa79faa30389f6e084f1ee72a1a464c72">EvenOdd</a> (const <a class="el" href="group___structs.html#ga60a66d8ddacc086bb45d8afc37f646d1">Polygons</a> &amp;contours)</td></tr>
+<tr class="memitem:ad21052ac7d3a5be98b390d9272c7260d" id="r_ad21052ac7d3a5be98b390d9272c7260d"><td class="memItemLeft">static <a class="el" href="#acbed403d82ee8d55f3be2c9a5f963ec0">CrossSection</a>&#160;</td><td class="memItemRight"><a class="el" href="#ad21052ac7d3a5be98b390d9272c7260d">NonZero</a> (const <a class="el" href="group___structs.html#gac63dd7235f7caf5698ab44acb83ba362">SimplePolygon</a> &amp;contour)</td></tr>
+<tr class="memitem:a0b9def787f533eeefd35c84564012204" id="r_a0b9def787f533eeefd35c84564012204"><td class="memItemLeft">static <a class="el" href="#acbed403d82ee8d55f3be2c9a5f963ec0">CrossSection</a>&#160;</td><td class="memItemRight"><a class="el" href="#a0b9def787f533eeefd35c84564012204">NonZero</a> (const <a class="el" href="group___structs.html#ga60a66d8ddacc086bb45d8afc37f646d1">Polygons</a> &amp;contours)</td></tr>
 </table><table class="memberdecls">
 <tr class="heading"><td colspan="2"><h2 id="header-member-group" class="groupheader"><a id="member-group" name="member-group"></a>
 Constructors</h2></td></tr>
 <tr><td class="ititle" colspan="2"><p>Topological ops and primitives </p>
 </td></tr>
 <tr class="memitem:a48f77ce6390caee13a94f681893fb65c" id="r_a48f77ce6390caee13a94f681893fb65c"><td class="memItemLeft">std::vector&lt; <a class="el" href="#acbed403d82ee8d55f3be2c9a5f963ec0">CrossSection</a> &gt;&#160;</td><td class="memItemRight"><a class="el" href="#a48f77ce6390caee13a94f681893fb65c">Decompose</a> () const</td></tr>
-<tr class="memitem:ae38f6f5be772be55ebfa3c37db9e27dd" id="r_ae38f6f5be772be55ebfa3c37db9e27dd"><td class="memItemLeft">static <a class="el" href="#acbed403d82ee8d55f3be2c9a5f963ec0">CrossSection</a>&#160;</td><td class="memItemRight"><a class="el" href="#ae38f6f5be772be55ebfa3c37db9e27dd">Compose</a> (const std::vector&lt; <a class="el" href="#acbed403d82ee8d55f3be2c9a5f963ec0">CrossSection</a> &gt; &amp;)</td></tr>
 <tr class="memitem:a43e92332e827adee0914baf746fa677b" id="r_a43e92332e827adee0914baf746fa677b"><td class="memItemLeft">static <a class="el" href="#acbed403d82ee8d55f3be2c9a5f963ec0">CrossSection</a>&#160;</td><td class="memItemRight"><a class="el" href="#a43e92332e827adee0914baf746fa677b">Square</a> (const vec2 dims, bool center=false)</td></tr>
-<tr class="memitem:af9c4ae1a5b602abdd9d9d41cfda32ecf" id="r_af9c4ae1a5b602abdd9d9d41cfda32ecf"><td class="memItemLeft">static <a class="el" href="#acbed403d82ee8d55f3be2c9a5f963ec0">CrossSection</a>&#160;</td><td class="memItemRight"><a class="el" href="#af9c4ae1a5b602abdd9d9d41cfda32ecf">Circle</a> (double radius, int circularSegments=0)</td></tr>
+<tr class="memitem:aefd23d6f50d8950751583180d4867a44" id="r_aefd23d6f50d8950751583180d4867a44"><td class="memItemLeft">static <a class="el" href="#acbed403d82ee8d55f3be2c9a5f963ec0">CrossSection</a>&#160;</td><td class="memItemRight"><a class="el" href="#aefd23d6f50d8950751583180d4867a44">Circle</a> (double radius, <a class="el" href="structmanifold_1_1_circular_quality.html">CircularQuality</a> quality={})</td></tr>
 </table><table class="memberdecls">
 <tr class="heading"><td colspan="2"><h2 id="header-member-group" class="groupheader"><a id="member-group" name="member-group"></a>
 Information</h2></td></tr>
@@ -146,18 +140,19 @@ Information</h2></td></tr>
 <tr class="memitem:a87c531d99cd313aeb513cd8cfee1641c" id="r_a87c531d99cd313aeb513cd8cfee1641c"><td class="memItemLeft">size_t&#160;</td><td class="memItemRight"><a class="el" href="#a87c531d99cd313aeb513cd8cfee1641c">NumContour</a> () const</td></tr>
 <tr class="memitem:ae69af2b193a98c4adc6f613a7463482c" id="r_ae69af2b193a98c4adc6f613a7463482c"><td class="memItemLeft"><a class="el" href="structmanifold_1_1_rect.html">Rect</a>&#160;</td><td class="memItemRight"><a class="el" href="#ae69af2b193a98c4adc6f613a7463482c">Bounds</a> () const</td></tr>
 <tr class="memitem:ac84b151a969c68d662637e8245548666" id="r_ac84b151a969c68d662637e8245548666"><td class="memItemLeft">double&#160;</td><td class="memItemRight"><a class="el" href="#ac84b151a969c68d662637e8245548666">Area</a> () const</td></tr>
+<tr class="memitem:a117b843d29530acfab0ee7e6d8b5112b" id="r_a117b843d29530acfab0ee7e6d8b5112b"><td class="memItemLeft">std::vector&lt; int &gt;&#160;</td><td class="memItemRight"><a class="el" href="#a117b843d29530acfab0ee7e6d8b5112b">WindingNumber</a> (const std::vector&lt; vec2 &gt; &amp;points) const</td></tr>
 </table><table class="memberdecls">
 <tr class="heading"><td colspan="2"><h2 id="header-member-group" class="groupheader"><a id="member-group" name="member-group"></a>
 Transformation</h2></td></tr>
 <tr class="memitem:a38bcb89b28140acbceca56f0bbda67b9" id="r_a38bcb89b28140acbceca56f0bbda67b9"><td class="memItemLeft"><a class="el" href="#acbed403d82ee8d55f3be2c9a5f963ec0">CrossSection</a>&#160;</td><td class="memItemRight"><a class="el" href="#a38bcb89b28140acbceca56f0bbda67b9">Translate</a> (const vec2 v) const</td></tr>
 <tr class="memitem:a794f36c935736ecf71806fb3ccd46956" id="r_a794f36c935736ecf71806fb3ccd46956"><td class="memItemLeft"><a class="el" href="#acbed403d82ee8d55f3be2c9a5f963ec0">CrossSection</a>&#160;</td><td class="memItemRight"><a class="el" href="#a794f36c935736ecf71806fb3ccd46956">Rotate</a> (double degrees) const</td></tr>
-<tr class="memitem:ad0f8a0ea9c4e2394bc4808dfb7ae1c69" id="r_ad0f8a0ea9c4e2394bc4808dfb7ae1c69"><td class="memItemLeft"><a class="el" href="#acbed403d82ee8d55f3be2c9a5f963ec0">CrossSection</a>&#160;</td><td class="memItemRight"><a class="el" href="#ad0f8a0ea9c4e2394bc4808dfb7ae1c69">Scale</a> (const vec2 s) const</td></tr>
-<tr class="memitem:a3bdcbaf979a769af24a9d61624e639e8" id="r_a3bdcbaf979a769af24a9d61624e639e8"><td class="memItemLeft"><a class="el" href="#acbed403d82ee8d55f3be2c9a5f963ec0">CrossSection</a>&#160;</td><td class="memItemRight"><a class="el" href="#a3bdcbaf979a769af24a9d61624e639e8">Mirror</a> (const vec2 ax) const</td></tr>
+<tr class="memitem:a8671be06f6286268b5df477d69d3e2be" id="r_a8671be06f6286268b5df477d69d3e2be"><td class="memItemLeft"><a class="el" href="#acbed403d82ee8d55f3be2c9a5f963ec0">CrossSection</a>&#160;</td><td class="memItemRight"><a class="el" href="#a8671be06f6286268b5df477d69d3e2be">Scale</a> (const vec2 v) const</td></tr>
+<tr class="memitem:af93c39e19b8fd185989b9015b58bcc08" id="r_af93c39e19b8fd185989b9015b58bcc08"><td class="memItemLeft"><a class="el" href="#acbed403d82ee8d55f3be2c9a5f963ec0">CrossSection</a>&#160;</td><td class="memItemRight"><a class="el" href="#af93c39e19b8fd185989b9015b58bcc08">Mirror</a> (const vec2 normal) const</td></tr>
 <tr class="memitem:a4c84b6c8b521f867f7fa7416d36909de" id="r_a4c84b6c8b521f867f7fa7416d36909de"><td class="memItemLeft"><a class="el" href="#acbed403d82ee8d55f3be2c9a5f963ec0">CrossSection</a>&#160;</td><td class="memItemRight"><a class="el" href="#a4c84b6c8b521f867f7fa7416d36909de">Transform</a> (const mat2x3 &amp;m) const</td></tr>
 <tr class="memitem:ac50618697f91880859f4d536f2569b5e" id="r_ac50618697f91880859f4d536f2569b5e"><td class="memItemLeft"><a class="el" href="#acbed403d82ee8d55f3be2c9a5f963ec0">CrossSection</a>&#160;</td><td class="memItemRight"><a class="el" href="#ac50618697f91880859f4d536f2569b5e">Warp</a> (std::function&lt; void(vec2 &amp;)&gt; warpFunc) const</td></tr>
 <tr class="memitem:a2d4ae264fded90c78cf750ad0dbea33a" id="r_a2d4ae264fded90c78cf750ad0dbea33a"><td class="memItemLeft"><a class="el" href="#acbed403d82ee8d55f3be2c9a5f963ec0">CrossSection</a>&#160;</td><td class="memItemRight"><a class="el" href="#a2d4ae264fded90c78cf750ad0dbea33a">WarpBatch</a> (std::function&lt; void(<a class="el" href="classmanifold_1_1_vec_view.html">VecView</a>&lt; vec2 &gt;)&gt; warpFunc) const</td></tr>
-<tr class="memitem:aa46f202c1b92251f77fd497dc8fd9daf" id="r_aa46f202c1b92251f77fd497dc8fd9daf"><td class="memItemLeft"><a class="el" href="#acbed403d82ee8d55f3be2c9a5f963ec0">CrossSection</a>&#160;</td><td class="memItemRight"><a class="el" href="#aa46f202c1b92251f77fd497dc8fd9daf">Simplify</a> (double epsilon=1e-6) const</td></tr>
-<tr class="memitem:a762b51c6a17e5a5f03e09ab79b4ad2ef" id="r_a762b51c6a17e5a5f03e09ab79b4ad2ef"><td class="memItemLeft"><a class="el" href="#acbed403d82ee8d55f3be2c9a5f963ec0">CrossSection</a>&#160;</td><td class="memItemRight"><a class="el" href="#a762b51c6a17e5a5f03e09ab79b4ad2ef">Offset</a> (double delta, <a class="el" href="#aef400c43b34e3ecc3f7b342aa821395d">JoinType</a> jt=<a class="el" href="#aef400c43b34e3ecc3f7b342aa821395dab7f41fc1412ad2ee75e9b2635d3b9d5c">JoinType::Round</a>, double miter_limit=2.0, int circularSegments=0) const</td></tr>
+<tr class="memitem:aa98324971640547bf6f056c0ae1c4909" id="r_aa98324971640547bf6f056c0ae1c4909"><td class="memItemLeft"><a class="el" href="#acbed403d82ee8d55f3be2c9a5f963ec0">CrossSection</a>&#160;</td><td class="memItemRight"><a class="el" href="#aa98324971640547bf6f056c0ae1c4909">Simplify</a> (double tolerance=0) const</td></tr>
+<tr class="memitem:a8f30a6fe3351a8a1a7fec6c7b3cb7c1f" id="r_a8f30a6fe3351a8a1a7fec6c7b3cb7c1f"><td class="memItemLeft"><a class="el" href="#acbed403d82ee8d55f3be2c9a5f963ec0">CrossSection</a>&#160;</td><td class="memItemRight"><a class="el" href="#a8f30a6fe3351a8a1a7fec6c7b3cb7c1f">Offset</a> (double delta, <a class="el" href="group___structs.html#gaef400c43b34e3ecc3f7b342aa821395d">JoinType</a> joinType=<a class="el" href="group___structs.html#ggaef400c43b34e3ecc3f7b342aa821395dab7f41fc1412ad2ee75e9b2635d3b9d5c">JoinType::Round</a>, double miter_limit=2.0, <a class="el" href="structmanifold_1_1_circular_quality.html">CircularQuality</a> quality={}) const</td></tr>
 </table><table class="memberdecls">
 <tr class="heading"><td colspan="2"><h2 id="header-member-group" class="groupheader"><a id="member-group" name="member-group"></a>
 Boolean</h2></td></tr>
@@ -176,75 +171,24 @@ Boolean</h2></td></tr>
 Convex Hull</h2></td></tr>
 <tr class="memitem:aa5ea1caf54ddac72d939a00d13763ace" id="r_aa5ea1caf54ddac72d939a00d13763ace"><td class="memItemLeft"><a class="el" href="#acbed403d82ee8d55f3be2c9a5f963ec0">CrossSection</a>&#160;</td><td class="memItemRight"><a class="el" href="#aa5ea1caf54ddac72d939a00d13763ace">Hull</a> () const</td></tr>
 <tr class="memitem:a49d6309921d09ab4e9874f1987f3b487" id="r_a49d6309921d09ab4e9874f1987f3b487"><td class="memItemLeft">static <a class="el" href="#acbed403d82ee8d55f3be2c9a5f963ec0">CrossSection</a>&#160;</td><td class="memItemRight"><a class="el" href="#a49d6309921d09ab4e9874f1987f3b487">Hull</a> (const std::vector&lt; <a class="el" href="#acbed403d82ee8d55f3be2c9a5f963ec0">CrossSection</a> &gt; &amp;crossSections)</td></tr>
-<tr class="memitem:a42f2fdad750ed2fbf4c9ff5e99177101" id="r_a42f2fdad750ed2fbf4c9ff5e99177101"><td class="memItemLeft">static <a class="el" href="#acbed403d82ee8d55f3be2c9a5f963ec0">CrossSection</a>&#160;</td><td class="memItemRight"><a class="el" href="#a42f2fdad750ed2fbf4c9ff5e99177101">Hull</a> (const <a class="el" href="group___structs.html#gac63dd7235f7caf5698ab44acb83ba362">SimplePolygon</a> pts)</td></tr>
-<tr class="memitem:a800d15ed35b3f430a11f1fdc4dfe79a6" id="r_a800d15ed35b3f430a11f1fdc4dfe79a6"><td class="memItemLeft">static <a class="el" href="#acbed403d82ee8d55f3be2c9a5f963ec0">CrossSection</a>&#160;</td><td class="memItemRight"><a class="el" href="#a800d15ed35b3f430a11f1fdc4dfe79a6">Hull</a> (const <a class="el" href="group___structs.html#ga60a66d8ddacc086bb45d8afc37f646d1">Polygons</a> polys)</td></tr>
+<tr class="memitem:aa3c7e59e8caf361c9a6e55b9b7a8902f" id="r_aa3c7e59e8caf361c9a6e55b9b7a8902f"><td class="memItemLeft">static <a class="el" href="#acbed403d82ee8d55f3be2c9a5f963ec0">CrossSection</a>&#160;</td><td class="memItemRight"><a class="el" href="#aa3c7e59e8caf361c9a6e55b9b7a8902f">Hull</a> (const <a class="el" href="group___structs.html#gac63dd7235f7caf5698ab44acb83ba362">SimplePolygon</a> &amp;points)</td></tr>
+<tr class="memitem:a5865c2f6a986e043ca8e91bfb0f284d1" id="r_a5865c2f6a986e043ca8e91bfb0f284d1"><td class="memItemLeft">static <a class="el" href="#acbed403d82ee8d55f3be2c9a5f963ec0">CrossSection</a>&#160;</td><td class="memItemRight"><a class="el" href="#a5865c2f6a986e043ca8e91bfb0f284d1">Hull</a> (const <a class="el" href="group___structs.html#ga60a66d8ddacc086bb45d8afc37f646d1">Polygons</a> &amp;polys)</td></tr>
 </table>
 <a name="details" id="details"></a><h2 id="header-details" class="groupheader">Detailed Description</h2>
-<div class="textblock"><p>Two-dimensional cross sections guaranteed to be without self-intersections, or overlaps between polygons (from construction onwards). This class makes use of the <a href="http://www.angusj.com/clipper2/Docs/Overview.htm">Clipper2</a> library for polygon clipping (boolean) and offsetting operations. </p>
-</div><a name="doc-enum-members" id="doc-enum-members"></a><h2 id="header-doc-enum-members" class="groupheader">Member Enumeration Documentation</h2>
-<a id="a9a534b0377c9ca41983d53b0dae0d5a4" name="a9a534b0377c9ca41983d53b0dae0d5a4"></a>
-<h2 class="memtitle"><span class="permalink"><a href="#a9a534b0377c9ca41983d53b0dae0d5a4">&#9670;&#160;</a></span>FillRule</h2>
+<div class="textblock"><p>Two-dimensional cross sections guaranteed to be without self-intersections, or overlaps between polygons (from construction onwards). Polygon clipping (boolean) and offsetting use <a class="el" href="classmanifold_1_1_manifold.html" title="This library&#39;s internal representation of an oriented, 2-manifold, triangle mesh - a simple boundary-...">Manifold</a>'s own robust floating-point predicates. </p>
+</div><a name="doc-typedef-members" id="doc-typedef-members"></a><h2 id="header-doc-typedef-members" class="groupheader">Member Typedef Documentation</h2>
+<a id="a3de0b8bb2916af0d22b796454534e602" name="a3de0b8bb2916af0d22b796454534e602"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a3de0b8bb2916af0d22b796454534e602">&#9670;&#160;</a></span>JoinType</h2>
 
 <div class="memitem">
 <div class="memproto">
-<table class="mlabels">
-  <tr>
-  <td class="mlabels-left">
       <table class="memname">
         <tr>
-          <td class="memname">enum class <a class="el" href="#a9a534b0377c9ca41983d53b0dae0d5a4">FillRule</a></td>
+          <td class="memname">using <a class="el" href="group___structs.html#gaef400c43b34e3ecc3f7b342aa821395d">JoinType</a> = <a class="el" href="group___structs.html#gaef400c43b34e3ecc3f7b342aa821395d">::manifold::JoinType</a></td>
         </tr>
       </table>
-  </td>
-  <td class="mlabels-right">
-<span class="mlabels"><span class="mlabel strong">strong</span></span>  </td>
-  </tr>
-</table>
 </div><div class="memdoc">
-<p>Filling rules defining which polygon sub-regions are considered to be inside a given polygon, and which sub-regions will not (based on winding numbers). See the <a href="http://www.angusj.com/clipper2/Docs/Units/Clipper/Types/FillRule.htm">Clipper2 docs</a> for a detailed explaination with illusrations. </p>
-<table class="fieldtable">
-<tr><th colspan="2">Enumerator</th></tr><tr><td class="fieldname"><a id="a9a534b0377c9ca41983d53b0dae0d5a4a8e586e4bd2c45e86222301f2e6e0e390" name="a9a534b0377c9ca41983d53b0dae0d5a4a8e586e4bd2c45e86222301f2e6e0e390"></a>EvenOdd&#160;</td><td class="fielddoc"><p>Only odd numbered sub-regions are filled. </p>
-</td></tr>
-<tr><td class="fieldname"><a id="a9a534b0377c9ca41983d53b0dae0d5a4a3d0365a27a39c0af183445fc4d932a8a" name="a9a534b0377c9ca41983d53b0dae0d5a4a3d0365a27a39c0af183445fc4d932a8a"></a>NonZero&#160;</td><td class="fielddoc"><p>Only non-zero sub-regions are filled. </p>
-</td></tr>
-<tr><td class="fieldname"><a id="a9a534b0377c9ca41983d53b0dae0d5a4a3289297424e01eda5b788c083bbf3147" name="a9a534b0377c9ca41983d53b0dae0d5a4a3289297424e01eda5b788c083bbf3147"></a>Positive&#160;</td><td class="fielddoc"><p>Only sub-regions with winding counts &gt; 0 are filled. </p>
-</td></tr>
-<tr><td class="fieldname"><a id="a9a534b0377c9ca41983d53b0dae0d5a4affb9356ff2b7da85c75c92fa7ea03b8b" name="a9a534b0377c9ca41983d53b0dae0d5a4affb9356ff2b7da85c75c92fa7ea03b8b"></a>Negative&#160;</td><td class="fielddoc"><p>Only sub-regions with winding counts &lt; 0 are filled. </p>
-</td></tr>
-</table>
-
-</div>
-</div>
-<a id="aef400c43b34e3ecc3f7b342aa821395d" name="aef400c43b34e3ecc3f7b342aa821395d"></a>
-<h2 class="memtitle"><span class="permalink"><a href="#aef400c43b34e3ecc3f7b342aa821395d">&#9670;&#160;</a></span>JoinType</h2>
-
-<div class="memitem">
-<div class="memproto">
-<table class="mlabels">
-  <tr>
-  <td class="mlabels-left">
-      <table class="memname">
-        <tr>
-          <td class="memname">enum class <a class="el" href="#aef400c43b34e3ecc3f7b342aa821395d">JoinType</a></td>
-        </tr>
-      </table>
-  </td>
-  <td class="mlabels-right">
-<span class="mlabels"><span class="mlabel strong">strong</span></span>  </td>
-  </tr>
-</table>
-</div><div class="memdoc">
-<p>Specifies the treatment of path/contour joins (corners) when offseting CrossSections. See the <a href="http://www.angusj.com/clipper2/Docs/Units/Clipper/Types/JoinType.htm">Clipper2 doc</a> for illustrations. </p>
-<table class="fieldtable">
-<tr><th colspan="2">Enumerator</th></tr><tr><td class="fieldname"><a id="aef400c43b34e3ecc3f7b342aa821395daceb46ca115d05c51aa5a16a8867c3304" name="aef400c43b34e3ecc3f7b342aa821395daceb46ca115d05c51aa5a16a8867c3304"></a>Square&#160;</td><td class="fielddoc"><p>Squaring is applied uniformly at all joins where the internal join angle is less that 90 degrees. The squared edge will be at exactly the offset distance from the join vertex. </p>
-</td></tr>
-<tr><td class="fieldname"><a id="aef400c43b34e3ecc3f7b342aa821395dab7f41fc1412ad2ee75e9b2635d3b9d5c" name="aef400c43b34e3ecc3f7b342aa821395dab7f41fc1412ad2ee75e9b2635d3b9d5c"></a>Round&#160;</td><td class="fielddoc"><p>Rounding is applied to all joins that have convex external angles, and it maintains the exact offset distance from the join vertex. </p>
-</td></tr>
-<tr><td class="fieldname"><a id="aef400c43b34e3ecc3f7b342aa821395dae4396f81cd926bb129ccf3c147c64514" name="aef400c43b34e3ecc3f7b342aa821395dae4396f81cd926bb129ccf3c147c64514"></a>Miter&#160;</td><td class="fielddoc"><p>There's a necessary limit to mitered joins (to avoid narrow angled joins producing excessively long and narrow <a href="http://www.angusj.com/clipper2/Docs/Units/Clipper.Offset/Classes/ClipperOffset/Properties/MiterLimit.htm">spikes</a>). So where mitered joins would exceed a given maximum miter distance (relative to the offset distance), these are 'squared' instead. </p>
-</td></tr>
-<tr><td class="fieldname"><a id="aef400c43b34e3ecc3f7b342aa821395da1b9ae4ca6d43fc984af318046e1e7bb5" name="aef400c43b34e3ecc3f7b342aa821395da1b9ae4ca6d43fc984af318046e1e7bb5"></a>Bevel&#160;</td><td class="fielddoc"><p>Bevelled joins are similar to 'squared' joins except that squaring won't occur at a fixed distance. While bevelled joins may not be as pretty as squared joins, bevelling is much easier (ie faster) than squaring. And perhaps this is why bevelling rather than squaring is preferred in numerous graphics display formats (including <a href="https://developer.mozilla.org/en-US/docs/Web/SVG/Attribute/stroke-linejoin">SVG</a> and <a href="https://helpx.adobe.com/indesign/using/applying-line-stroke-settings.html">PDF</a> document formats). </p>
-</td></tr>
-</table>
+<p>Specifies the treatment of path/contour joins (corners) when offseting CrossSections; alias of <a class="el" href="group___structs.html#gaef400c43b34e3ecc3f7b342aa821395d">manifold::JoinType</a> (see <a class="el" href="common_8h_source.html">common.h</a>), shared with the polygon offset implementation. </p>
 
 </div>
 </div>
@@ -285,8 +229,8 @@ Convex Hull</h2></td></tr>
 
 </div>
 </div>
-<a id="aca5659d6e02ee4583791b54285d682a2" name="aca5659d6e02ee4583791b54285d682a2"></a>
-<h2 class="memtitle"><span class="permalink"><a href="#aca5659d6e02ee4583791b54285d682a2">&#9670;&#160;</a></span>CrossSection() <span class="overload">[3/5]</span></h2>
+<a id="a16421dadc9d862585dcc19b7e261428c" name="a16421dadc9d862585dcc19b7e261428c"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a16421dadc9d862585dcc19b7e261428c">&#9670;&#160;</a></span>CrossSection() <span class="overload">[3/5]</span></h2>
 
 <div class="memitem">
 <div class="memproto">
@@ -294,28 +238,23 @@ Convex Hull</h2></td></tr>
         <tr>
           <td class="memname">CrossSection </td>
           <td>(</td>
-          <td class="paramtype">const <a class="el" href="group___structs.html#gac63dd7235f7caf5698ab44acb83ba362">SimplePolygon</a> &amp;</td>          <td class="paramname"><span class="paramname"><em>contour</em></span>, </td>
-        </tr>
-        <tr>
-          <td class="paramkey"></td>
+          <td class="paramtype">const <a class="el" href="group___structs.html#gac63dd7235f7caf5698ab44acb83ba362">SimplePolygon</a> &amp;</td>          <td class="paramname"><span class="paramname"><em>contour</em></span></td><td>)</td>
           <td></td>
-          <td class="paramtype"><a class="el" href="#a9a534b0377c9ca41983d53b0dae0d5a4">FillRule</a></td>          <td class="paramname"><span class="paramname"><em>fillrule</em></span><span class="paramdefsep"> = </span><span class="paramdefval"><a class="el" href="#a9a534b0377c9ca41983d53b0dae0d5a4a3289297424e01eda5b788c083bbf3147">FillRule::Positive</a></span>&#160;)</td>
         </tr>
       </table>
 </div><div class="memdoc">
-<p>Create a 2d cross-section from a single contour. A boolean union operation (with Positive filling rule by default) is performed to ensure the resulting <a class="el" href="classmanifold_1_1_cross_section.html" title="Two-dimensional cross sections guaranteed to be without self-intersections, or overlaps between polyg...">CrossSection</a> is free of self-intersections.</p>
+<p>Create a 2d cross-section from a single contour. A boolean union operation is performed to ensure the resulting <a class="el" href="classmanifold_1_1_cross_section.html" title="Two-dimensional cross sections guaranteed to be without self-intersections, or overlaps between polyg...">CrossSection</a> is free of self-intersections.</p>
 <dl class="params"><dt>Parameters</dt><dd>
   <table class="params">
     <tr><td class="paramname">contour</td><td>A closed path outlining the desired cross-section. </td></tr>
-    <tr><td class="paramname">fillrule</td><td>The filling rule used to interpret polygon sub-regions created by self-intersections in contour. </td></tr>
   </table>
   </dd>
 </dl>
 
 </div>
 </div>
-<a id="a885334a617ae0eea9402f74a20f4408e" name="a885334a617ae0eea9402f74a20f4408e"></a>
-<h2 class="memtitle"><span class="permalink"><a href="#a885334a617ae0eea9402f74a20f4408e">&#9670;&#160;</a></span>CrossSection() <span class="overload">[4/5]</span></h2>
+<a id="a239f843b2534c080f70389386143f355" name="a239f843b2534c080f70389386143f355"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a239f843b2534c080f70389386143f355">&#9670;&#160;</a></span>CrossSection() <span class="overload">[4/5]</span></h2>
 
 <div class="memitem">
 <div class="memproto">
@@ -323,20 +262,15 @@ Convex Hull</h2></td></tr>
         <tr>
           <td class="memname">CrossSection </td>
           <td>(</td>
-          <td class="paramtype">const <a class="el" href="group___structs.html#ga60a66d8ddacc086bb45d8afc37f646d1">Polygons</a> &amp;</td>          <td class="paramname"><span class="paramname"><em>contours</em></span>, </td>
-        </tr>
-        <tr>
-          <td class="paramkey"></td>
+          <td class="paramtype">const <a class="el" href="group___structs.html#ga60a66d8ddacc086bb45d8afc37f646d1">Polygons</a> &amp;</td>          <td class="paramname"><span class="paramname"><em>contours</em></span></td><td>)</td>
           <td></td>
-          <td class="paramtype"><a class="el" href="#a9a534b0377c9ca41983d53b0dae0d5a4">FillRule</a></td>          <td class="paramname"><span class="paramname"><em>fillrule</em></span><span class="paramdefsep"> = </span><span class="paramdefval"><a class="el" href="#a9a534b0377c9ca41983d53b0dae0d5a4a3289297424e01eda5b788c083bbf3147">FillRule::Positive</a></span>&#160;)</td>
         </tr>
       </table>
 </div><div class="memdoc">
-<p>Create a 2d cross-section from a set of contours (complex polygons). A boolean union operation (with Positive filling rule by default) is performed to combine overlapping polygons and ensure the resulting <a class="el" href="classmanifold_1_1_cross_section.html" title="Two-dimensional cross sections guaranteed to be without self-intersections, or overlaps between polyg...">CrossSection</a> is free of intersections.</p>
+<p>Create a 2d cross-section from a set of contours (complex polygons). A boolean union operation (with the Positive filling rule) is performed to combine overlapping polygons and ensure the resulting <a class="el" href="classmanifold_1_1_cross_section.html" title="Two-dimensional cross sections guaranteed to be without self-intersections, or overlaps between polyg...">CrossSection</a> is free of intersections.</p>
 <dl class="params"><dt>Parameters</dt><dd>
   <table class="params">
     <tr><td class="paramname">contours</td><td>A set of closed paths describing zero or more complex polygons. </td></tr>
-    <tr><td class="paramname">fillrule</td><td>The filling rule used to interpret polygon sub-regions in contours. </td></tr>
   </table>
   </dd>
 </dl>
@@ -357,7 +291,7 @@ Convex Hull</h2></td></tr>
         </tr>
       </table>
 </div><div class="memdoc">
-<p>Create a 2d cross-section from an axis-aligned rectangle (bounding box).</p>
+<p>Create a 2d cross-section from an axis-aligned rectangle (bounding box). Empty or non-finite bounds produce an empty <a class="el" href="classmanifold_1_1_cross_section.html" title="Two-dimensional cross sections guaranteed to be without self-intersections, or overlaps between polyg...">CrossSection</a>.</p>
 <dl class="params"><dt>Parameters</dt><dd>
   <table class="params">
     <tr><td class="paramname">rect</td><td>An axis-aligned rectangular bounding box. </td></tr>
@@ -368,6 +302,136 @@ Convex Hull</h2></td></tr>
 </div>
 </div>
 <a name="doc-func-members" id="doc-func-members"></a><h2 id="header-doc-func-members" class="groupheader">Member Function Documentation</h2>
+<a id="a8d48930c2ec556f849d6928de3230ed5" name="a8d48930c2ec556f849d6928de3230ed5"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a8d48930c2ec556f849d6928de3230ed5">&#9670;&#160;</a></span>EvenOdd() <span class="overload">[1/2]</span></h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname"><a class="el" href="#acbed403d82ee8d55f3be2c9a5f963ec0">CrossSection</a> EvenOdd </td>
+          <td>(</td>
+          <td class="paramtype">const <a class="el" href="group___structs.html#gac63dd7235f7caf5698ab44acb83ba362">SimplePolygon</a> &amp;</td>          <td class="paramname"><span class="paramname"><em>contour</em></span></td><td>)</td>
+          <td></td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel static">static</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+<p>Create a 2d cross-section from a single contour, reading it by the even-odd rule rather than the positive rule the constructors use. See <a class="el" href="#aa79faa30389f6e084f1ee72a1a464c72">CrossSection::EvenOdd(const Polygons&amp;)</a>.</p>
+<dl class="params"><dt>Parameters</dt><dd>
+  <table class="params">
+    <tr><td class="paramname">contour</td><td>A closed path outlining the desired cross-section. </td></tr>
+  </table>
+  </dd>
+</dl>
+
+</div>
+</div>
+<a id="aa79faa30389f6e084f1ee72a1a464c72" name="aa79faa30389f6e084f1ee72a1a464c72"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#aa79faa30389f6e084f1ee72a1a464c72">&#9670;&#160;</a></span>EvenOdd() <span class="overload">[2/2]</span></h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname"><a class="el" href="#acbed403d82ee8d55f3be2c9a5f963ec0">CrossSection</a> EvenOdd </td>
+          <td>(</td>
+          <td class="paramtype">const <a class="el" href="group___structs.html#ga60a66d8ddacc086bb45d8afc37f646d1">Polygons</a> &amp;</td>          <td class="paramname"><span class="paramname"><em>contours</em></span></td><td>)</td>
+          <td></td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel static">static</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+<p>Create a 2d cross-section from a set of contours, reading them by the even-odd rule: a sub-region is filled when its winding number is odd, so overlapping an odd number of contours fills and overlapping an even number leaves a hole. The constructors instead use the positive rule (filled where the winding number is greater than zero), which ignores contour count and only cares about direction. Use this to take input authored for an even-odd tool such as OpenSCAD.</p>
+<p>The rule only decides how these contours are read. The result is regularized and normal-oriented like any other <a class="el" href="classmanifold_1_1_cross_section.html" title="Two-dimensional cross sections guaranteed to be without self-intersections, or overlaps between polyg...">CrossSection</a>, so every later operation behaves the same. Note that <a class="el" href="classmanifold_1_1_manifold.html#a37da082109050d748421069e22eff876">Manifold::Extrude</a> and <a class="el" href="classmanifold_1_1_manifold.html#a8d93a51d679579e50af9b5a6d6f3a58f">Manifold::Revolve</a> take raw contours straight to the triangulator without applying any fill rule, so even-odd input has to be regularized here first, by passing EvenOdd(contours).<a class="el" href="#a209a83b1c39a84e094da9e854a7b8bc2">ToPolygons()</a> to them.</p>
+<dl class="params"><dt>Parameters</dt><dd>
+  <table class="params">
+    <tr><td class="paramname">contours</td><td>A set of closed paths describing zero or more complex polygons. </td></tr>
+  </table>
+  </dd>
+</dl>
+
+</div>
+</div>
+<a id="ad21052ac7d3a5be98b390d9272c7260d" name="ad21052ac7d3a5be98b390d9272c7260d"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#ad21052ac7d3a5be98b390d9272c7260d">&#9670;&#160;</a></span>NonZero() <span class="overload">[1/2]</span></h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname"><a class="el" href="#acbed403d82ee8d55f3be2c9a5f963ec0">CrossSection</a> NonZero </td>
+          <td>(</td>
+          <td class="paramtype">const <a class="el" href="group___structs.html#gac63dd7235f7caf5698ab44acb83ba362">SimplePolygon</a> &amp;</td>          <td class="paramname"><span class="paramname"><em>contour</em></span></td><td>)</td>
+          <td></td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel static">static</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+<p>Create a 2d cross-section from a single contour using the nonzero winding rule. See <a class="el" href="#a0b9def787f533eeefd35c84564012204">CrossSection::NonZero(const Polygons&amp;)</a>.</p>
+<dl class="params"><dt>Parameters</dt><dd>
+  <table class="params">
+    <tr><td class="paramname">contour</td><td>A closed path outlining the desired cross-section. </td></tr>
+  </table>
+  </dd>
+</dl>
+
+</div>
+</div>
+<a id="a0b9def787f533eeefd35c84564012204" name="a0b9def787f533eeefd35c84564012204"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a0b9def787f533eeefd35c84564012204">&#9670;&#160;</a></span>NonZero() <span class="overload">[2/2]</span></h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname"><a class="el" href="#acbed403d82ee8d55f3be2c9a5f963ec0">CrossSection</a> NonZero </td>
+          <td>(</td>
+          <td class="paramtype">const <a class="el" href="group___structs.html#ga60a66d8ddacc086bb45d8afc37f646d1">Polygons</a> &amp;</td>          <td class="paramname"><span class="paramname"><em>contours</em></span></td><td>)</td>
+          <td></td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel static">static</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+<p>Create a 2d cross-section from a set of contours using the nonzero winding rule: a sub-region is filled whenever its signed winding number is not zero. Both clockwise and counter-clockwise contours can enclose solid regions; oppositely wound overlapping contours cancel where their windings sum to zero. Unlike even-odd fill, a winding of two is still filled.</p>
+<p>The rule only controls how the input contours are read. The result has normal-oriented boundaries like any other <a class="el" href="classmanifold_1_1_cross_section.html" title="Two-dimensional cross sections guaranteed to be without self-intersections, or overlaps between polyg...">CrossSection</a>, so later operations retain their usual behavior. <a class="el" href="classmanifold_1_1_manifold.html#a37da082109050d748421069e22eff876">Manifold::Extrude</a> and <a class="el" href="classmanifold_1_1_manifold.html#a8d93a51d679579e50af9b5a6d6f3a58f">Manifold::Revolve</a> take raw contours without applying a fill rule; regularize nonzero input here first and pass NonZero(contours).<a class="el" href="#a209a83b1c39a84e094da9e854a7b8bc2">ToPolygons()</a> to them.</p>
+<dl class="params"><dt>Parameters</dt><dd>
+  <table class="params">
+    <tr><td class="paramname">contours</td><td>A set of closed paths describing zero or more complex polygons. </td></tr>
+  </table>
+  </dd>
+</dl>
+
+</div>
+</div>
 <a id="a209a83b1c39a84e094da9e854a7b8bc2" name="a209a83b1c39a84e094da9e854a7b8bc2"></a>
 <h2 class="memtitle"><span class="permalink"><a href="#a209a83b1c39a84e094da9e854a7b8bc2">&#9670;&#160;</a></span>ToPolygons()</h2>
 
@@ -404,32 +468,6 @@ Convex Hull</h2></td></tr>
 
 </div>
 </div>
-<a id="ae38f6f5be772be55ebfa3c37db9e27dd" name="ae38f6f5be772be55ebfa3c37db9e27dd"></a>
-<h2 class="memtitle"><span class="permalink"><a href="#ae38f6f5be772be55ebfa3c37db9e27dd">&#9670;&#160;</a></span>Compose()</h2>
-
-<div class="memitem">
-<div class="memproto">
-<table class="mlabels">
-  <tr>
-  <td class="mlabels-left">
-      <table class="memname">
-        <tr>
-          <td class="memname"><a class="el" href="#acbed403d82ee8d55f3be2c9a5f963ec0">CrossSection</a> Compose </td>
-          <td>(</td>
-          <td class="paramtype">const std::vector&lt; <a class="el" href="#acbed403d82ee8d55f3be2c9a5f963ec0">CrossSection</a> &gt; &amp;</td>          <td class="paramname"><span class="paramname"><em>crossSections</em></span></td><td>)</td>
-          <td></td>
-        </tr>
-      </table>
-  </td>
-  <td class="mlabels-right">
-<span class="mlabels"><span class="mlabel static">static</span></span>  </td>
-  </tr>
-</table>
-</div><div class="memdoc">
-<p>Construct a <a class="el" href="classmanifold_1_1_cross_section.html" title="Two-dimensional cross sections guaranteed to be without self-intersections, or overlaps between polyg...">CrossSection</a> from a vector of other CrossSections (batch boolean union). </p>
-
-</div>
-</div>
 <a id="a43e92332e827adee0914baf746fa677b" name="a43e92332e827adee0914baf746fa677b"></a>
 <h2 class="memtitle"><span class="permalink"><a href="#a43e92332e827adee0914baf746fa677b">&#9670;&#160;</a></span>Square()</h2>
 
@@ -456,7 +494,7 @@ Convex Hull</h2></td></tr>
   </tr>
 </table>
 </div><div class="memdoc">
-<p>Constructs a square with the given XY dimensions. By default it is positioned in the first quadrant, touching the origin. If any dimensions in size are negative, or if all are zero, an empty <a class="el" href="classmanifold_1_1_manifold.html" title="This library&#39;s internal representation of an oriented, 2-manifold, triangle mesh - a simple boundary-...">Manifold</a> will be returned.</p>
+<p>Constructs a square with the given XY dimensions. By default it is positioned in the first quadrant, touching the origin. If any dimensions in size are negative or non-finite, or if all are zero, an empty <a class="el" href="classmanifold_1_1_cross_section.html" title="Two-dimensional cross sections guaranteed to be without self-intersections, or overlaps between polyg...">CrossSection</a> will be returned.</p>
 <dl class="params"><dt>Parameters</dt><dd>
   <table class="params">
     <tr><td class="paramname">size</td><td>The X, and Y dimensions of the square. </td></tr>
@@ -467,8 +505,8 @@ Convex Hull</h2></td></tr>
 
 </div>
 </div>
-<a id="af9c4ae1a5b602abdd9d9d41cfda32ecf" name="af9c4ae1a5b602abdd9d9d41cfda32ecf"></a>
-<h2 class="memtitle"><span class="permalink"><a href="#af9c4ae1a5b602abdd9d9d41cfda32ecf">&#9670;&#160;</a></span>Circle()</h2>
+<a id="aefd23d6f50d8950751583180d4867a44" name="aefd23d6f50d8950751583180d4867a44"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#aefd23d6f50d8950751583180d4867a44">&#9670;&#160;</a></span>Circle()</h2>
 
 <div class="memitem">
 <div class="memproto">
@@ -484,7 +522,7 @@ Convex Hull</h2></td></tr>
         <tr>
           <td class="paramkey"></td>
           <td></td>
-          <td class="paramtype">int</td>          <td class="paramname"><span class="paramname"><em>circularSegments</em></span><span class="paramdefsep"> = </span><span class="paramdefval">0</span>&#160;)</td>
+          <td class="paramtype"><a class="el" href="structmanifold_1_1_circular_quality.html">CircularQuality</a></td>          <td class="paramname"><span class="paramname"><em>quality</em></span><span class="paramdefsep"> = </span><span class="paramdefval">{}</span>&#160;)</td>
         </tr>
       </table>
   </td>
@@ -496,8 +534,8 @@ Convex Hull</h2></td></tr>
 <p>Constructs a circle of a given radius.</p>
 <dl class="params"><dt>Parameters</dt><dd>
   <table class="params">
-    <tr><td class="paramname">radius</td><td>Radius of the circle. Must be positive. </td></tr>
-    <tr><td class="paramname">circularSegments</td><td>Number of segments along its diameter. Default is calculated by the static <a class="el" href="classmanifold_1_1_quality.html" title="These static properties control how circular shapes are quantized by default on construction.">Quality</a> defaults according to the radius. </td></tr>
+    <tr><td class="paramname">radius</td><td>Radius of the circle. Must be positive and finite; otherwise returns an empty <a class="el" href="classmanifold_1_1_cross_section.html" title="Two-dimensional cross sections guaranteed to be without self-intersections, or overlaps between polyg...">CrossSection</a>. </td></tr>
+    <tr><td class="paramname">quality</td><td>Number of segments in a full circle, see <a class="el" href="structmanifold_1_1_circular_quality.html" title="Controls how circular shapes are quantized on construction. Pass one to CrossSection::Circle(),...">CircularQuality</a>. </td></tr>
   </table>
   </dd>
 </dl>
@@ -594,6 +632,30 @@ Convex Hull</h2></td></tr>
 
 </div>
 </div>
+<a id="a117b843d29530acfab0ee7e6d8b5112b" name="a117b843d29530acfab0ee7e6d8b5112b"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a117b843d29530acfab0ee7e6d8b5112b">&#9670;&#160;</a></span>WindingNumber()</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname">std::vector&lt; int &gt; WindingNumber </td>
+          <td>(</td>
+          <td class="paramtype">const std::vector&lt; vec2 &gt; &amp;</td>          <td class="paramname"><span class="paramname"><em>points</em></span></td><td>)</td>
+          <td> const</td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+<p>Returns the winding number of this <a class="el" href="classmanifold_1_1_cross_section.html" title="Two-dimensional cross sections guaranteed to be without self-intersections, or overlaps between polyg...">CrossSection</a> around each of the given points: 1 for points inside and 0 for points outside, including in holes. A point on or within rounding of the boundary may give either value. A non-finite point gives 0.</p>
+<dl class="params"><dt>Parameters</dt><dd>
+  <table class="params">
+    <tr><td class="paramname">points</td><td>The 2D query points. </td></tr>
+  </table>
+  </dd>
+</dl>
+
+</div>
+</div>
 <a id="a38bcb89b28140acbceca56f0bbda67b9" name="a38bcb89b28140acbceca56f0bbda67b9"></a>
 <h2 class="memtitle"><span class="permalink"><a href="#a38bcb89b28140acbceca56f0bbda67b9">&#9670;&#160;</a></span>Translate()</h2>
 
@@ -642,8 +704,8 @@ Convex Hull</h2></td></tr>
 
 </div>
 </div>
-<a id="ad0f8a0ea9c4e2394bc4808dfb7ae1c69" name="ad0f8a0ea9c4e2394bc4808dfb7ae1c69"></a>
-<h2 class="memtitle"><span class="permalink"><a href="#ad0f8a0ea9c4e2394bc4808dfb7ae1c69">&#9670;&#160;</a></span>Scale()</h2>
+<a id="a8671be06f6286268b5df477d69d3e2be" name="a8671be06f6286268b5df477d69d3e2be"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a8671be06f6286268b5df477d69d3e2be">&#9670;&#160;</a></span>Scale()</h2>
 
 <div class="memitem">
 <div class="memproto">
@@ -651,7 +713,7 @@ Convex Hull</h2></td></tr>
         <tr>
           <td class="memname"><a class="el" href="#acbed403d82ee8d55f3be2c9a5f963ec0">CrossSection</a> Scale </td>
           <td>(</td>
-          <td class="paramtype">const vec2</td>          <td class="paramname"><span class="paramname"><em>scale</em></span></td><td>)</td>
+          <td class="paramtype">const vec2</td>          <td class="paramname"><span class="paramname"><em>v</em></span></td><td>)</td>
           <td> const</td>
         </tr>
       </table>
@@ -659,15 +721,15 @@ Convex Hull</h2></td></tr>
 <p>Scale this <a class="el" href="classmanifold_1_1_cross_section.html" title="Two-dimensional cross sections guaranteed to be without self-intersections, or overlaps between polyg...">CrossSection</a> in space. This operation can be chained. Transforms are combined and applied lazily.</p>
 <dl class="params"><dt>Parameters</dt><dd>
   <table class="params">
-    <tr><td class="paramname">scale</td><td>The vector to multiply every vertex by per component. </td></tr>
+    <tr><td class="paramname">v</td><td>The vector to multiply every vertex by per component. </td></tr>
   </table>
   </dd>
 </dl>
 
 </div>
 </div>
-<a id="a3bdcbaf979a769af24a9d61624e639e8" name="a3bdcbaf979a769af24a9d61624e639e8"></a>
-<h2 class="memtitle"><span class="permalink"><a href="#a3bdcbaf979a769af24a9d61624e639e8">&#9670;&#160;</a></span>Mirror()</h2>
+<a id="af93c39e19b8fd185989b9015b58bcc08" name="af93c39e19b8fd185989b9015b58bcc08"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#af93c39e19b8fd185989b9015b58bcc08">&#9670;&#160;</a></span>Mirror()</h2>
 
 <div class="memitem">
 <div class="memproto">
@@ -675,15 +737,15 @@ Convex Hull</h2></td></tr>
         <tr>
           <td class="memname"><a class="el" href="#acbed403d82ee8d55f3be2c9a5f963ec0">CrossSection</a> Mirror </td>
           <td>(</td>
-          <td class="paramtype">const vec2</td>          <td class="paramname"><span class="paramname"><em>ax</em></span></td><td>)</td>
+          <td class="paramtype">const vec2</td>          <td class="paramname"><span class="paramname"><em>normal</em></span></td><td>)</td>
           <td> const</td>
         </tr>
       </table>
 </div><div class="memdoc">
-<p>Mirror this <a class="el" href="classmanifold_1_1_cross_section.html" title="Two-dimensional cross sections guaranteed to be without self-intersections, or overlaps between polyg...">CrossSection</a> over the arbitrary axis whose normal is described by the unit form of the given vector. If the length of the vector is zero, an empty <a class="el" href="classmanifold_1_1_cross_section.html" title="Two-dimensional cross sections guaranteed to be without self-intersections, or overlaps between polyg...">CrossSection</a> is returned. This operation can be chained. Transforms are combined and applied lazily.</p>
+<p>Mirror this <a class="el" href="classmanifold_1_1_cross_section.html" title="Two-dimensional cross sections guaranteed to be without self-intersections, or overlaps between polyg...">CrossSection</a> over the arbitrary axis whose normal is described by the unit form of the given vector. A zero vector, or one with a non-finite component, gives an empty <a class="el" href="classmanifold_1_1_cross_section.html" title="Two-dimensional cross sections guaranteed to be without self-intersections, or overlaps between polyg...">CrossSection</a>. This operation can be chained. Transforms are combined and applied lazily.</p>
 <dl class="params"><dt>Parameters</dt><dd>
   <table class="params">
-    <tr><td class="paramname">ax</td><td>the axis to be mirrored over </td></tr>
+    <tr><td class="paramname">normal</td><td>The normal vector of the axis to be mirrored over </td></tr>
   </table>
   </dd>
 </dl>
@@ -762,8 +824,8 @@ Convex Hull</h2></td></tr>
 
 </div>
 </div>
-<a id="aa46f202c1b92251f77fd497dc8fd9daf" name="aa46f202c1b92251f77fd497dc8fd9daf"></a>
-<h2 class="memtitle"><span class="permalink"><a href="#aa46f202c1b92251f77fd497dc8fd9daf">&#9670;&#160;</a></span>Simplify()</h2>
+<a id="aa98324971640547bf6f056c0ae1c4909" name="aa98324971640547bf6f056c0ae1c4909"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#aa98324971640547bf6f056c0ae1c4909">&#9670;&#160;</a></span>Simplify()</h2>
 
 <div class="memitem">
 <div class="memproto">
@@ -771,18 +833,24 @@ Convex Hull</h2></td></tr>
         <tr>
           <td class="memname"><a class="el" href="#acbed403d82ee8d55f3be2c9a5f963ec0">CrossSection</a> Simplify </td>
           <td>(</td>
-          <td class="paramtype">double</td>          <td class="paramname"><span class="paramname"><em>epsilon</em></span><span class="paramdefsep"> = </span><span class="paramdefval">1e-6</span></td><td>)</td>
+          <td class="paramtype">double</td>          <td class="paramname"><span class="paramname"><em>tolerance</em></span><span class="paramdefsep"> = </span><span class="paramdefval">0</span></td><td>)</td>
           <td> const</td>
         </tr>
       </table>
 </div><div class="memdoc">
-<p>Remove vertices from the contours in this <a class="el" href="classmanifold_1_1_cross_section.html" title="Two-dimensional cross sections guaranteed to be without self-intersections, or overlaps between polyg...">CrossSection</a> that are less than the specified distance epsilon from an imaginary line that passes through its two adjacent vertices. Near duplicate vertices and collinear points will be removed at lower epsilons, with elimination of line segments becoming increasingly aggressive with larger epsilons.</p>
-<p>It is recommended to apply this function following Offset, in order to clean up any spurious tiny line segments introduced that do not improve quality in any meaningful way. This is particularly important if further offseting operations are to be performed, which would compound the issue. </p>
+<p>Remove vertices from the contours in this <a class="el" href="classmanifold_1_1_cross_section.html" title="Two-dimensional cross sections guaranteed to be without self-intersections, or overlaps between polyg...">CrossSection</a> that are less than the specified distance tolerance from an imaginary line that passes through its two adjacent vertices. Near duplicate vertices and collinear points will be removed at lower tolerances, with elimination of line segments becoming increasingly aggressive with larger tolerances.</p>
+<p>It is recommended to apply this function following Offset, in order to clean up any spurious tiny line segments introduced that do not improve quality in any meaningful way. This is particularly important if further offseting operations are to be performed, which would compound the issue.</p>
+<dl class="params"><dt>Parameters</dt><dd>
+  <table class="params">
+    <tr><td class="paramname">tolerance</td><td>Default 0 uses the cross-section's own tolerance, which is geometry-scale-derived and may be larger than a fixed epsilon for large-coordinate geometry. Pass an explicit value to override. </td></tr>
+  </table>
+  </dd>
+</dl>
 
 </div>
 </div>
-<a id="a762b51c6a17e5a5f03e09ab79b4ad2ef" name="a762b51c6a17e5a5f03e09ab79b4ad2ef"></a>
-<h2 class="memtitle"><span class="permalink"><a href="#a762b51c6a17e5a5f03e09ab79b4ad2ef">&#9670;&#160;</a></span>Offset()</h2>
+<a id="a8f30a6fe3351a8a1a7fec6c7b3cb7c1f" name="a8f30a6fe3351a8a1a7fec6c7b3cb7c1f"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a8f30a6fe3351a8a1a7fec6c7b3cb7c1f">&#9670;&#160;</a></span>Offset()</h2>
 
 <div class="memitem">
 <div class="memproto">
@@ -795,27 +863,27 @@ Convex Hull</h2></td></tr>
         <tr>
           <td class="paramkey"></td>
           <td></td>
-          <td class="paramtype"><a class="el" href="#aef400c43b34e3ecc3f7b342aa821395d">JoinType</a></td>          <td class="paramname"><span class="paramname"><em>jointype</em></span><span class="paramdefsep"> = </span><span class="paramdefval"><a class="el" href="#aef400c43b34e3ecc3f7b342aa821395dab7f41fc1412ad2ee75e9b2635d3b9d5c">JoinType::Round</a></span>, </td>
+          <td class="paramtype"><a class="el" href="group___structs.html#gaef400c43b34e3ecc3f7b342aa821395d">JoinType</a></td>          <td class="paramname"><span class="paramname"><em>joinType</em></span><span class="paramdefsep"> = </span><span class="paramdefval"><a class="el" href="group___structs.html#ggaef400c43b34e3ecc3f7b342aa821395dab7f41fc1412ad2ee75e9b2635d3b9d5c">JoinType::Round</a></span>, </td>
         </tr>
         <tr>
           <td class="paramkey"></td>
           <td></td>
-          <td class="paramtype">double</td>          <td class="paramname"><span class="paramname"><em>miter_limit</em></span><span class="paramdefsep"> = </span><span class="paramdefval">2.0</span>, </td>
+          <td class="paramtype">double</td>          <td class="paramname"><span class="paramname"><em>miterLimit</em></span><span class="paramdefsep"> = </span><span class="paramdefval">2.0</span>, </td>
         </tr>
         <tr>
           <td class="paramkey"></td>
           <td></td>
-          <td class="paramtype">int</td>          <td class="paramname"><span class="paramname"><em>circularSegments</em></span><span class="paramdefsep"> = </span><span class="paramdefval">0</span>&#160;) const</td>
+          <td class="paramtype"><a class="el" href="structmanifold_1_1_circular_quality.html">CircularQuality</a></td>          <td class="paramname"><span class="paramname"><em>quality</em></span><span class="paramdefsep"> = </span><span class="paramdefval">{}</span>&#160;) const</td>
         </tr>
       </table>
 </div><div class="memdoc">
-<p>Inflate the contours in <a class="el" href="classmanifold_1_1_cross_section.html" title="Two-dimensional cross sections guaranteed to be without self-intersections, or overlaps between polyg...">CrossSection</a> by the specified delta, handling corners according to the given <a class="el" href="#aef400c43b34e3ecc3f7b342aa821395d">JoinType</a>.</p>
+<p>Inflate the contours in <a class="el" href="classmanifold_1_1_cross_section.html" title="Two-dimensional cross sections guaranteed to be without self-intersections, or overlaps between polyg...">CrossSection</a> by the specified delta, handling corners according to the given <a class="el" href="#a3de0b8bb2916af0d22b796454534e602">JoinType</a>.</p>
 <dl class="params"><dt>Parameters</dt><dd>
   <table class="params">
     <tr><td class="paramname">delta</td><td>Positive deltas will cause the expansion of outlining contours to expand, and retraction of inner (hole) contours. Negative deltas will have the opposite effect. </td></tr>
-    <tr><td class="paramname">jointype</td><td>The join type specifying the treatment of contour joins (corners). Defaults to Round. </td></tr>
+    <tr><td class="paramname">join_type</td><td>The join type specifying the treatment of contour joins (corners). Defaults to Round. </td></tr>
     <tr><td class="paramname">miter_limit</td><td>The maximum distance in multiples of delta that vertices can be offset from their original positions with before squaring is applied, <b>when the join type is Miter</b> (default is 2, which is the minimum allowed). See the <a href="http://www.angusj.com/clipper2/Docs/Units/Clipper.Offset/Classes/ClipperOffset/Properties/MiterLimit.htm">Clipper2 MiterLimit</a> page for a visual example. </td></tr>
-    <tr><td class="paramname">circularSegments</td><td>Number of segments per 360 degrees of <b><a class="el" href="#aef400c43b34e3ecc3f7b342aa821395dab7f41fc1412ad2ee75e9b2635d3b9d5c">JoinType::Round</a></b> corners (roughly, the number of vertices that will be added to each contour). Default is calculated by the static <a class="el" href="classmanifold_1_1_quality.html" title="These static properties control how circular shapes are quantized by default on construction.">Quality</a> defaults according to the radius. </td></tr>
+    <tr><td class="paramname">quality</td><td>Number of segments per 360 degrees of <b><a class="el" href="group___structs.html#ggaef400c43b34e3ecc3f7b342aa821395dab7f41fc1412ad2ee75e9b2635d3b9d5c">JoinType::Round</a></b> corners (roughly, the number of vertices that will be added to each contour), see <a class="el" href="structmanifold_1_1_circular_quality.html" title="Controls how circular shapes are quantized on construction. Pass one to CrossSection::Circle(),...">CircularQuality</a>. </td></tr>
   </table>
   </dd>
 </dl>
@@ -1032,8 +1100,8 @@ Convex Hull</h2></td></tr>
 
 </div>
 </div>
-<a id="a42f2fdad750ed2fbf4c9ff5e99177101" name="a42f2fdad750ed2fbf4c9ff5e99177101"></a>
-<h2 class="memtitle"><span class="permalink"><a href="#a42f2fdad750ed2fbf4c9ff5e99177101">&#9670;&#160;</a></span>Hull() <span class="overload">[3/4]</span></h2>
+<a id="aa3c7e59e8caf361c9a6e55b9b7a8902f" name="aa3c7e59e8caf361c9a6e55b9b7a8902f"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#aa3c7e59e8caf361c9a6e55b9b7a8902f">&#9670;&#160;</a></span>Hull() <span class="overload">[3/4]</span></h2>
 
 <div class="memitem">
 <div class="memproto">
@@ -1044,7 +1112,7 @@ Convex Hull</h2></td></tr>
         <tr>
           <td class="memname"><a class="el" href="#acbed403d82ee8d55f3be2c9a5f963ec0">CrossSection</a> Hull </td>
           <td>(</td>
-          <td class="paramtype">const <a class="el" href="group___structs.html#gac63dd7235f7caf5698ab44acb83ba362">SimplePolygon</a></td>          <td class="paramname"><span class="paramname"><em>pts</em></span></td><td>)</td>
+          <td class="paramtype">const <a class="el" href="group___structs.html#gac63dd7235f7caf5698ab44acb83ba362">SimplePolygon</a> &amp;</td>          <td class="paramname"><span class="paramname"><em>points</em></span></td><td>)</td>
           <td></td>
         </tr>
       </table>
@@ -1057,15 +1125,15 @@ Convex Hull</h2></td></tr>
 <p>Compute the convex hull of a set of points. If the given points are fewer than 3, an empty <a class="el" href="classmanifold_1_1_cross_section.html" title="Two-dimensional cross sections guaranteed to be without self-intersections, or overlaps between polyg...">CrossSection</a> will be returned.</p>
 <dl class="params"><dt>Parameters</dt><dd>
   <table class="params">
-    <tr><td class="paramname">pts</td><td>A vector of 2-dimensional points over which to compute a convex hull. </td></tr>
+    <tr><td class="paramname">points</td><td>A vector of 2-dimensional points over which to compute a convex hull. </td></tr>
   </table>
   </dd>
 </dl>
 
 </div>
 </div>
-<a id="a800d15ed35b3f430a11f1fdc4dfe79a6" name="a800d15ed35b3f430a11f1fdc4dfe79a6"></a>
-<h2 class="memtitle"><span class="permalink"><a href="#a800d15ed35b3f430a11f1fdc4dfe79a6">&#9670;&#160;</a></span>Hull() <span class="overload">[4/4]</span></h2>
+<a id="a5865c2f6a986e043ca8e91bfb0f284d1" name="a5865c2f6a986e043ca8e91bfb0f284d1"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a5865c2f6a986e043ca8e91bfb0f284d1">&#9670;&#160;</a></span>Hull() <span class="overload">[4/4]</span></h2>
 
 <div class="memitem">
 <div class="memproto">
@@ -1076,7 +1144,7 @@ Convex Hull</h2></td></tr>
         <tr>
           <td class="memname"><a class="el" href="#acbed403d82ee8d55f3be2c9a5f963ec0">CrossSection</a> Hull </td>
           <td>(</td>
-          <td class="paramtype">const <a class="el" href="group___structs.html#ga60a66d8ddacc086bb45d8afc37f646d1">Polygons</a></td>          <td class="paramname"><span class="paramname"><em>polys</em></span></td><td>)</td>
+          <td class="paramtype">const <a class="el" href="group___structs.html#ga60a66d8ddacc086bb45d8afc37f646d1">Polygons</a> &amp;</td>          <td class="paramname"><span class="paramname"><em>polys</em></span></td><td>)</td>
           <td></td>
         </tr>
       </table>

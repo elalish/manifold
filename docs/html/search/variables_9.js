@@ -1,6 +1,6 @@
 var searchData=
 [
-  ['selfintersectionchecks_0',['selfIntersectionChecks',['../group___debug.html#aca3506c8f5774ba33cd774fd54b20d4a',1,'manifold::ExecutionParams']]],
-  ['smoothness_1',['smoothness',['../group___structs.html#af27647008768bbb6d067a4342dad9001',1,'manifold::Smoothness']]],
-  ['suppresserrors_2',['suppressErrors',['../group___debug.html#a48b673772893c29c426e98f8c84f0206',1,'manifold::ExecutionParams']]]
+  ['pos_0',['pos',['../group___structs.html#a8b2c7ec938814a57e13bd292f12f3a40',1,'manifold::PolyVert']]],
+  ['position_1',['position',['../group___structs.html#a2807b9fb4b79e01dfde022b613d2575f',1,'manifold::RayHit']]],
+  ['processoverlaps_2',['processOverlaps',['../group___debug.html#a7166fd3caef3744f7241075f21f76af3',1,'manifold::ExecutionParams']]]
 ];

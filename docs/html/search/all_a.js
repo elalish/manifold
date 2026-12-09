@@ -1,4 +1,16 @@
 var searchData=
 [
-  ['jointype_0',['JoinType',['../classmanifold_1_1_cross_section.html#aef400c43b34e3ecc3f7b342aa821395d',1,'manifold::CrossSection']]]
+  ['halfedgetangent_0',['halfedgeTangent',['../structmanifold_1_1_mesh_g_l_p.html#a987ae155e6c5981adb174a4898bfdfab',1,'manifold::MeshGLP']]],
+  ['hash_1',['Hash',['../group__hash.html',1,'']]],
+  ['hash_3c_20linalg_3a_3amat_3c_20t_2c_20m_2c_201_20_3e_20_3e_2',['hash&lt; linalg::mat&lt; T, M, 1 &gt; &gt;',['../structstd_1_1hash_3_01linalg_1_1mat_3_01_t_00_01_m_00_011_01_4_01_4.html',1,'std']]],
+  ['hash_3c_20linalg_3a_3amat_3c_20t_2c_20m_2c_202_20_3e_20_3e_3',['hash&lt; linalg::mat&lt; T, M, 2 &gt; &gt;',['../structstd_1_1hash_3_01linalg_1_1mat_3_01_t_00_01_m_00_012_01_4_01_4.html',1,'std']]],
+  ['hash_3c_20linalg_3a_3amat_3c_20t_2c_20m_2c_203_20_3e_20_3e_4',['hash&lt; linalg::mat&lt; T, M, 3 &gt; &gt;',['../structstd_1_1hash_3_01linalg_1_1mat_3_01_t_00_01_m_00_013_01_4_01_4.html',1,'std']]],
+  ['hash_3c_20linalg_3a_3amat_3c_20t_2c_20m_2c_204_20_3e_20_3e_5',['hash&lt; linalg::mat&lt; T, M, 4 &gt; &gt;',['../structstd_1_1hash_3_01linalg_1_1mat_3_01_t_00_01_m_00_014_01_4_01_4.html',1,'std']]],
+  ['hash_3c_20linalg_3a_3avec_3c_20t_2c_201_20_3e_20_3e_6',['hash&lt; linalg::vec&lt; T, 1 &gt; &gt;',['../structstd_1_1hash_3_01linalg_1_1vec_3_01_t_00_011_01_4_01_4.html',1,'std']]],
+  ['hash_3c_20linalg_3a_3avec_3c_20t_2c_202_20_3e_20_3e_7',['hash&lt; linalg::vec&lt; T, 2 &gt; &gt;',['../structstd_1_1hash_3_01linalg_1_1vec_3_01_t_00_012_01_4_01_4.html',1,'std']]],
+  ['hash_3c_20linalg_3a_3avec_3c_20t_2c_203_20_3e_20_3e_8',['hash&lt; linalg::vec&lt; T, 3 &gt; &gt;',['../structstd_1_1hash_3_01linalg_1_1vec_3_01_t_00_013_01_4_01_4.html',1,'std']]],
+  ['hash_3c_20linalg_3a_3avec_3c_20t_2c_204_20_3e_20_3e_9',['hash&lt; linalg::vec&lt; T, 4 &gt; &gt;',['../structstd_1_1hash_3_01linalg_1_1vec_3_01_t_00_014_01_4_01_4.html',1,'std']]],
+  ['hasnormals_10',['HasNormals',['../structmanifold_1_1_mesh_g_l_p.html#a9db29f4256cf903c09bfa209d76b65a1',1,'manifold::MeshGLP']]],
+  ['hassimpleprops_11',['HasSimpleProps',['../classmanifold_1_1_manifold.html#a229504ceeba4cfe69d815e46496090f7',1,'manifold::Manifold']]],
+  ['hull_12',['Hull',['../classmanifold_1_1_manifold.html#a9dc9e00112e2b063cfa6fe8482b1afe8',1,'manifold::Manifold::Hull() const'],['../classmanifold_1_1_manifold.html#a0b45afc24015963e82745f1f83f3f310',1,'manifold::Manifold::Hull(const std::vector&lt; Manifold &gt; &amp;manifolds)'],['../classmanifold_1_1_manifold.html#ad2105eb6a66e3d42817925ceb0b7b424',1,'manifold::Manifold::Hull(const std::vector&lt; vec3 &gt; &amp;points)'],['../classmanifold_1_1_cross_section.html#aa5ea1caf54ddac72d939a00d13763ace',1,'manifold::CrossSection::Hull() const'],['../classmanifold_1_1_cross_section.html#a49d6309921d09ab4e9874f1987f3b487',1,'manifold::CrossSection::Hull(const std::vector&lt; CrossSection &gt; &amp;crossSections)'],['../classmanifold_1_1_cross_section.html#aa3c7e59e8caf361c9a6e55b9b7a8902f',1,'manifold::CrossSection::Hull(const SimplePolygon &amp;points)'],['../classmanifold_1_1_cross_section.html#a5865c2f6a986e043ca8e91bfb0f284d1',1,'manifold::CrossSection::Hull(const Polygons &amp;polys)']]]
 ];

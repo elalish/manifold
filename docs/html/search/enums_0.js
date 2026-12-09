@@ -1,4 +1,4 @@
 var searchData=
 [
-  ['fillrule_0',['FillRule',['../classmanifold_1_1_cross_section.html#a9a534b0377c9ca41983d53b0dae0d5a4',1,'manifold::CrossSection']]]
+  ['jointype_0',['JoinType',['../group___structs.html#gaef400c43b34e3ecc3f7b342aa821395d',1,'manifold']]]
 ];

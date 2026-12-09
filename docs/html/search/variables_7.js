@@ -1,6 +1,5 @@
 var searchData=
 [
-  ['pos_0',['pos',['../group___structs.html#a8b2c7ec938814a57e13bd292f12f3a40',1,'manifold::PolyVert']]],
-  ['position_1',['position',['../group___structs.html#a2807b9fb4b79e01dfde022b613d2575f',1,'manifold::RayHit']]],
-  ['processoverlaps_2',['processOverlaps',['../group___debug.html#a7166fd3caef3744f7241075f21f76af3',1,'manifold::ExecutionParams']]]
+  ['normal_0',['normal',['../group___structs.html#a7f9900a7305f0a389e52eb9aef7b1f13',1,'manifold::RayHit']]],
+  ['numprop_1',['numProp',['../structmanifold_1_1_mesh_g_l_p.html#aed2b741b3f096c286368a79060823c2d',1,'manifold::MeshGLP']]]
 ];
