@@ -13,7 +13,7 @@ cat <<EOT > testing.cpp
 #include <manifold/manifold.h>
 #include <manifold/version.h>
 
-#if MANIFOLD_VERSION < MANIFOLD_VERSION_NUMBER(4, 0, 0)
+#if MANIFOLD_VERSION < MANIFOLD_VERSION_NUMBER(4, 1, 0)
 # error "Unexpected: minimum version number not available"
 #endif
 
