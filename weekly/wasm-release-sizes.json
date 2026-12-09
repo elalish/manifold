@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-06T10:29:28Z",
+  "generated_at": "2026-12-09T05:21:16Z",
   "releases": [
     {
       "date": "2022-10-23",
@@ -140,6 +140,11 @@
       "date": "2026-11-13",
       "gzip_bytes": 205293,
       "version": "3.5.5"
+    },
+    {
+      "date": "2026-12-09",
+      "gzip_bytes": 225584,
+      "version": "4.0.0"
     }
   ],
   "schema_version": 2
