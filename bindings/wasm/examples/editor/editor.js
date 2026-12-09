@@ -148,11 +148,14 @@ if (navigator.serviceWorker) {
             if (!window.sessionStorage.getItem(key)) {
               // One-time marker for this tab to avoid a reload loop.
               window.sessionStorage.setItem(key, '1');
-              // A run this reload cuts short did not fail.
-              if (document.querySelector('#compile')
-                      .classList.contains('cancel')) {
-                window.localStorage.setItem('ManifoldCADsafe', 'true');
-              }
+              // A run this reload cuts short did not fail. The page keeps
+              // running until it unloads, so a run can still start.
+              window.addEventListener('pagehide', () => {
+                if (document.querySelector('#compile')
+                        .classList.contains('cancel')) {
+                  window.localStorage.setItem('ManifoldCADsafe', 'true');
+                }
+              }, {once: true});
               window.location.reload();
               return;
             }
