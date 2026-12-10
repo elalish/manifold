@@ -11,7 +11,8 @@
       "toolchainFile": "${sourceDir}/cmake/toolchain-wasm32.cmake",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "MinSizeRel",
-        "WASM_CXX_SHIM_BUILD_TESTS": "ON"
+        "WASM_CXX_SHIM_BUILD_TESTS": "ON",
+        "WASM_CXX_SHIM_BUILD_MANIFOLD_LINK": "ON"
       }
     },
     {

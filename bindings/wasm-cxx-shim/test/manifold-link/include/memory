@@ -2,7 +2,7 @@
 // the std::atomic_*(shared_ptr*) free function family.
 //
 // libc++ gates these free functions behind `#if _LIBCPP_HAS_THREADS`,
-// which the shim's __config_site sets to 0. Manifold v3.5.0 attaches
+// which the shim's __config_site sets to 0. Manifold attaches
 // an ExecutionContext via `std::shared_ptr<ExecutionContext> ctx_`
 // and accesses it through `std::atomic_load/store(&ctx_, ...)`.
 // Without these stubs, the build fails with "no matching function

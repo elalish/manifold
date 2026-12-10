@@ -77,30 +77,27 @@ if [[ ! -e "${consumer_wasm}" ]]; then
     exit 1
 fi
 
-# Imports check (skipped silently if wasm-objdump isn't installed —
-# the build succeeding is itself a strong signal).
+# Imports check.
 #
 # wasm-objdump exits 1 when the requested section is absent, which is
 # our happy path. Capture with `|| true` so pipefail doesn't propagate
 # the exit code.
-if command -v wasm-objdump >/dev/null 2>&1; then
-    imports_out=$(wasm-objdump -x -j Import "${consumer_wasm}" 2>&1 || true)
-    if printf '%s\n' "${imports_out}" | grep -q 'Section not found: Import'; then
-        echo "  imports check OK (no Import section)"
-    else
-        echo "consumer test FAIL: consumer.wasm has unexpected imports:"
-        printf '%s\n' "${imports_out}"
-        exit 1
-    fi
+imports_out=$(wasm-objdump -x -j Import "${consumer_wasm}" 2>&1 || true)
+if printf '%s\n' "${imports_out}" | grep -q 'Section not found: Import'; then
+    echo "  imports check OK (no Import section)"
+else
+    echo "consumer test FAIL: consumer.wasm has unexpected imports:"
+    printf '%s\n' "${imports_out}"
+    exit 1
+fi
 
-    exports_out=$(wasm-objdump -x -j Export "${consumer_wasm}" 2>&1 || true)
-    if printf '%s\n' "${exports_out}" | grep -q '"probe_run"'; then
-        echo "  exports include probe_run OK"
-    else
-        echo "consumer test FAIL: probe_run not exported:"
-        printf '%s\n' "${exports_out}"
-        exit 1
-    fi
+exports_out=$(wasm-objdump -x -j Export "${consumer_wasm}" 2>&1 || true)
+if printf '%s\n' "${exports_out}" | grep -q '"probe_run"'; then
+    echo "  exports include probe_run OK"
+else
+    echo "consumer test FAIL: probe_run not exported:"
+    printf '%s\n' "${exports_out}"
+    exit 1
 fi
 
 echo "consumer test PASS"

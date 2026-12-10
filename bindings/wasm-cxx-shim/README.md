@@ -75,33 +75,29 @@ instead of pulling ours).
 
 ## Building manifold against the shim
 
-For the common case — building [manifold](https://github.com/elalish/manifold)
-against the shim — the package config ships a helper:
+`cmake/WasmCxxShimManifold.cmake` has a helper that adds the manifold
+source tree this directory lives in to a wasm32 build:
 
 ```cmake
-find_package(wasm-cxx-shim REQUIRED COMPONENTS libc libm libcxx)
-wasm_cxx_shim_add_manifold()  # uses the tested-pin defaults
+include(<shim>/cmake/WasmCxxShimManifold.cmake)
+wasm_cxx_shim_add_manifold()
 
 target_link_libraries(my-wasm PRIVATE
     wasm-cxx-shim::libc wasm-cxx-shim::libm wasm-cxx-shim::libcxx
-    manifoldc manifold   # plus Clipper2 if you pin a manifold 3.x tag
+    manifoldc manifold
     my-libcxx-extras)  # consumer-provided; see test/manifold-link/
 ```
 
-The helper does FetchContent for manifold, sets
-`MANIFOLD_NO_IOSTREAM=ON` so manifold propagates
-`MANIFOLD_NO_FILESYSTEM` (and `CLIPPER2_NO_IOSTREAM` on 3.x pins, where
-manifold still declares Clipper2), and flips manifold's CMake options to disable the
-bits the shim doesn't support (Python/JS bindings, threading,
-googletest pulls, etc.). No carry-patches are needed at the default
-pin. The tested-pin combination for each shim release is documented
-in [`CHANGELOG.md`](CHANGELOG.md); overrides for arbitrary refs +
-custom patch sets are supported via the helper's named arguments — see
-[`cmake/WasmCxxShimManifold.cmake`](cmake/WasmCxxShimManifold.cmake)
-for the full API.
+It sets `MANIFOLD_NO_IOSTREAM=ON`, which makes manifold define
+`MANIFOLD_NO_FILESYSTEM` too, and turns off the parts the shim doesn't
+support (Python/JS bindings, the parallel backend, the test suite). To
+build a different manifold tree, set `FETCHCONTENT_SOURCE_DIR_MANIFOLD`
+to it. See the file for what the caller still has to provide.
 
 The shim's [`test/manifold-link/`](test/manifold-link/) is a worked
-example that consumes this helper.
+example that uses this helper, and
+[`test/manifold-tests/`](test/manifold-tests/) runs a slice of
+manifold's test suite on top of it.
 
 ## Why three components, not one
 

@@ -1,13 +1,11 @@
-# test/manifold-tests — manifold's own test suite, on the shim
+# test/manifold-tests - manifold's own test suite, on the shim
 
-Phase 7-B2: take a portion of upstream manifold's CI and run it under
-the shim. Validates end-to-end correctness of the full stack
-(libc + libm + libcxx + libcxx-extras + manifold) via a
-real consumer's tests, not just a probe.
+Runs a slice of this repo's GoogleTest suite (`test/`) on the shim
+under Node. Validates the full stack (libc + libm + libcxx +
+libcxx-extras + manifold) with manifold's own tests, not just a probe.
 
-Currently runs six test files from upstream manifold at the default pin
-(manifold master `2cac6b03`) — **274/274 tests pass**. Three of them
-cannot do what their names say here:
+It runs six test files. Three of their tests cannot do what their
+names say here:
 
 - `CrossSection.ConcurrentConstAccessorsAreRaceFree` and
   `CrossSection.ConcurrentInformationAndMaterialization`: the
@@ -33,8 +31,7 @@ cannot do what their names say here:
   filesystem-based fixture I/O. Provides `Options options;` and the
   helpers (`ExpectMeshes`, `RelatedGL`, `CheckGL`, `CheckStrictly`,
   `CubeSTL`, `CubeUV`, ...) that consumer test files call.
-- The test files (`boolean_test.cpp`, `sdf_test.cpp`,
-  `cross_section_test.cpp`) compiled against the gtest-shim adapter
+- The test files compiled against the gtest-shim adapter
   at `tools/wasm-test-harness/adapters/gtest/` — `TEST(...)`,
   `EXPECT_*`, and `ASSERT_*` macros expand to `WCS_*` calls in the
   harness.
@@ -68,8 +65,9 @@ cannot do what their names say here:
            wcs_run_tests()   (wasm export, called from Node)
 ```
 
-The adapter is on the include path BEFORE manifold's vendored
-GoogleTest, so `#include "gtest/gtest.h"` resolves to it. Test sources
+The adapter is the only `gtest/gtest.h` on the include path (manifold
+is built with `MANIFOLD_TEST=OFF`, so it never fetches GoogleTest), so
+`#include "gtest/gtest.h"` resolves to it. Test sources
 compile unmodified.
 
 ## Adding more test files
@@ -104,10 +102,10 @@ Things that may need extending when you do:
   manifold/samples helper library + sample-geometry sources wired in.
   Manifold gates `samples` on `MANIFOLD_TEST=ON` which we have OFF, so
   it's not currently built.
-- **Direct `<set>` use**: tests like `manifold_test.cpp` reference
-  `std::set` without a direct `#include <set>`, relying on transitive
-  pulls from headers our libcxx subset doesn't ship. Adding such a test
-  means either patching the test source or extending the libcxx subset.
+- **`manifold_test.cpp`** was left out when it relied on transitive
+  `<set>`/`<thread>` includes. It now includes `<thread>` directly and
+  has not been tried with the current stubs (see the skip list in
+  `CMakeLists.txt`).
 
 ## Test-only stand-in headers
 
@@ -127,18 +125,18 @@ libc++:
 
 ## Iostream/filesystem stripping
 
-This directory's tests build with `MANIFOLD_NO_IOSTREAM=ON` (set by
-the helper, native upstream option as of manifold#1690). That
-transitively strips iostream/filesystem-using bits from manifold's
-library code and its `test/test_main.cpp` fixture helpers (and, on
-3.x pins, the bundled Clipper2 headers). No carry-patches needed at v0.4.0+;
-documented further in `test/manifold-link/README.md`.
+manifold is built with `MANIFOLD_NO_IOSTREAM=ON` (set by
+`wasm_cxx_shim_add_manifold()`), and the test sources are compiled with
+`-DMANIFOLD_NO_IOSTREAM=1 -DMANIFOLD_NO_FILESYSTEM=1`. That strips the
+iostream- and filesystem-using bits from manifold's library code and
+from `test/test_main.cpp`'s fixture helpers. See
+`test/manifold-link/README.md`.
 
 ## Build & run
 
 ```sh
-# Configure with manifold ON (heavyweight)
-cmake --preset wasm32 -DWASM_CXX_SHIM_BUILD_MANIFOLD_LINK=ON
+# Configure (the wasm32 preset builds manifold)
+cmake --preset wasm32
 
 # Build
 cmake --build --preset wasm32 --target manifold-tests
@@ -151,14 +149,10 @@ node tools/wasm-test-harness/run.mjs \
     build/wasm32/test/manifold-tests/manifold-tests.wasm
 ```
 
-Expected output ends with: `wasm-test-harness: 274 passed, 0 failed, 274 total`.
+Expected output ends with `wasm-test-harness: N passed, 0 failed, N total`.
 
 ## Why this exists
 
-The "shim works for real C++ kernels" argument is more convincing
-when you can point at a consumer's own test suite running green on
-top of it, vs. a probe that exercises one code path. As we add more
-upstream consumers (manifold-csg, future others), the same harness
-mechanism applies: drop a small adapter for whichever test framework
-the consumer uses, point `_manifold_test_files`-equivalent at their
-sources, get the same kind of confidence cheaply.
+A probe exercises one code path. manifold's own tests exercise the
+whole library, so a change to manifold that needs something the shim
+does not provide, or that the shim gets wrong, fails here.

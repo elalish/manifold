@@ -6,7 +6,7 @@
 # notably alternate-rounding paths gated out of __rem_pio2.c via
 # __wasilibc_unmodified_upstream.
 #
-# Run from anywhere; resolves project root via git-rev-parse.
+# Run from anywhere; resolves the shim root from the script's location.
 #
 # Defaults to the wasi-libc commit the tree was last vendored from, so a
 # re-run reproduces the same bytes. To move to a newer snapshot on
@@ -17,8 +17,8 @@
 
 set -euo pipefail
 
-REPO_ROOT="$(git -C "$(dirname "$0")" rev-parse --show-toplevel)"
-LIBM_DIR="${REPO_ROOT}/libm"
+SHIM_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+LIBM_DIR="${SHIM_ROOT}/libm"
 WASI_LIBC_REF="${WASI_LIBC_REF:-4ec32c50873163d0d8f863393bc0a1d3a4475c24}"
 BASE="https://raw.githubusercontent.com/WebAssembly/wasi-libc/${WASI_LIBC_REF}/libc-top-half/musl"
 

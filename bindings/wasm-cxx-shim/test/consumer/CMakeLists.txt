@@ -12,10 +12,6 @@
 # missing INSTALL_INTERFACE generator expressions, header dirs that
 # don't exist post-install, etc.).
 
-# Locate the runner. test/smoke and test/consumer share the imports check.
-find_program(NODE_EXECUTABLE NAMES node nodejs)
-find_program(WASM_OBJDUMP_EXECUTABLE wasm-objdump)
-
 set(_consumer_test_src "${CMAKE_CURRENT_SOURCE_DIR}/external")
 set(_consumer_test_run "${CMAKE_CURRENT_SOURCE_DIR}/run-consumer-test.sh")
 
@@ -35,17 +31,3 @@ add_test(
 
 # Don't make this test depend on smoke artifacts — it runs install
 # itself, which depends on the build artifacts via CMake's normal rules.
-
-# Source-tree API smoke for the wasm_cxx_shim_add_manifold() helper.
-# Loads cmake/WasmCxxShimManifold.cmake via cmake -P and asserts the
-# command is registered, defaults are populated, and the shipped
-# patch files resolve. Doesn't FetchContent (the default-args path is
-# exercised by the manifold matrix); this catches "file moved",
-# "captured the wrong CMAKE_CURRENT_LIST_DIR", "default tag nuked"
-# regressions cheaply on the lightweight matrix too.
-add_test(
-  NAME wasm_cxx_shim_helper_api_smoke
-  COMMAND
-    ${CMAKE_COMMAND} -P ${CMAKE_SOURCE_DIR}/cmake/check-manifold-helper.cmake
-    ${CMAKE_SOURCE_DIR}/cmake/WasmCxxShimManifold.cmake
-)

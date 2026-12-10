@@ -49,20 +49,12 @@ add_custom_command(
 
 add_custom_target(libm-check ALL DEPENDS ${_libm_check_wasm})
 
-# Re-find wasm-objdump locally rather than relying on the smoke test's
-# CMakeLists having populated the cache first. find_program with a
-# cache variable is idempotent across calls; this keeps libm-check
-# robust against future subdir reordering that would otherwise
-# silently drop the imports-check entry.
-find_program(WASM_OBJDUMP_EXECUTABLE wasm-objdump)
-if(WASM_OBJDUMP_EXECUTABLE)
-  add_test(
-    NAME libm_check_imports_check
-    COMMAND
-      bash ${CMAKE_SOURCE_DIR}/test/smoke/check-imports.sh
-      ${WASM_OBJDUMP_EXECUTABLE} ${_libm_check_wasm}
-  )
-endif()
+add_test(
+  NAME libm_check_imports_check
+  COMMAND
+    bash ${CMAKE_SOURCE_DIR}/test/smoke/check-imports.sh
+    ${WASM_OBJDUMP_EXECUTABLE} ${_libm_check_wasm}
+)
 
 # Size budget. Current ~17 KB (libm itself is ~10 KB; the test
 # harness + per-test thunks add the rest). Budget 24 KB allows for
@@ -73,12 +65,9 @@ add_test(
     bash ${CMAKE_SOURCE_DIR}/test/smoke/check-size.sh ${_libm_check_wasm} 24576
 )
 
-find_program(_libm_check_node NAMES node nodejs)
-if(_libm_check_node)
-  add_test(
-    NAME libm_check_run
-    COMMAND
-      ${_libm_check_node} ${CMAKE_SOURCE_DIR}/tools/wasm-test-harness/run.mjs
-      ${_libm_check_wasm}
-  )
-endif()
+add_test(
+  NAME libm_check_run
+  COMMAND
+    ${NODE_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/wasm-test-harness/run.mjs
+    ${_libm_check_wasm}
+)

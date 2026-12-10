@@ -42,14 +42,9 @@ set(CMAKE_FIND_ROOT_PATH_MODE_PACKAGE ONLY)
 # Versions to probe in homebrew/apt-style paths. Newest first; first match wins.
 # Includes one version ahead of current LLVM stable (22 at time of writing) so
 # the toolchain transparently picks up new LLVM releases without code changes.
-set(
-  _wasm_cxx_shim_llvm_versions
-  22
-  21
-  20
-  19
-  18
-)
+# 20 is the floor: test/smoke/include/__config_site uses LLVM 20's numeric
+# _LIBCPP_HAS_* macros, which older libc++ headers do not understand.
+set(_wasm_cxx_shim_llvm_versions 22 21 20)
 
 # Collect candidate bin directories in priority order.
 set(_wasm_cxx_shim_bin_hints "")
@@ -134,15 +129,7 @@ elseif(WASM_CXX_SHIM_CLANG)
 else()
   # Try hint dirs first.
   foreach(_dir IN LISTS _wasm_cxx_shim_bin_hints)
-    foreach(
-      _name
-      clang
-      clang-22
-      clang-21
-      clang-20
-      clang-19
-      clang-18
-    )
+    foreach(_name clang clang-22 clang-21 clang-20)
       if(EXISTS "${_dir}/${_name}")
         _wasm_cxx_shim_check_clang_wasm("${_dir}/${_name}" _ok)
         if(_ok)
@@ -157,15 +144,7 @@ else()
   endforeach()
   # Then try PATH lookup.
   if(NOT _wasm_cxx_shim_clang)
-    foreach(
-      _name
-      clang
-      clang-22
-      clang-21
-      clang-20
-      clang-19
-      clang-18
-    )
+    foreach(_name clang clang-22 clang-21 clang-20)
       find_program(_path_clang "${_name}")
       if(_path_clang)
         _wasm_cxx_shim_check_clang_wasm("${_path_clang}" _ok)
@@ -275,7 +254,7 @@ if(NOT _wasm_cxx_shim_wasm_ld OR NOT EXISTS "${_wasm_cxx_shim_wasm_ld}")
     "Found clang at: ${_wasm_cxx_shim_clang}\n"
     "Set WASM_CXX_SHIM_WASM_LD to a wasm-ld binary.\n"
     "On Homebrew macOS, wasm-ld lives in lld@N, which is a separate formula:\n"
-    "  brew install lld@${_wasm_cxx_shim_default_lld_version}\n"
+    "  brew install lld@<N>  (the same N as your llvm@N)\n"
     "On Debian-family Linux, it ships in the lld-N package:\n"
     "  apt install lld-20"
   )
@@ -300,10 +279,7 @@ else()
     endif()
   endforeach()
   if(NOT _wasm_cxx_shim_ar)
-    find_program(
-      _path_ar
-      NAMES llvm-ar llvm-ar-22 llvm-ar-21 llvm-ar-20 llvm-ar-19 llvm-ar-18
-    )
+    find_program(_path_ar NAMES llvm-ar llvm-ar-22 llvm-ar-21 llvm-ar-20)
     if(_path_ar)
       set(_wasm_cxx_shim_ar "${_path_ar}")
     endif()
@@ -335,13 +311,7 @@ else()
   if(NOT _wasm_cxx_shim_ranlib)
     find_program(
       _path_ranlib
-      NAMES
-        llvm-ranlib
-        llvm-ranlib-22
-        llvm-ranlib-21
-        llvm-ranlib-20
-        llvm-ranlib-19
-        llvm-ranlib-18
+      NAMES llvm-ranlib llvm-ranlib-22 llvm-ranlib-21 llvm-ranlib-20
     )
     if(_path_ranlib)
       set(_wasm_cxx_shim_ranlib "${_path_ranlib}")

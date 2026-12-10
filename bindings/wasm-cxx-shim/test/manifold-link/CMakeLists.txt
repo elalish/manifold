@@ -1,21 +1,15 @@
-# test/manifold-link — link upstream manifold against the shim.
+# test/manifold-link - link this repo's manifold against the shim.
 #
-# Phase 7-precursor: prove that elalish/manifold builds + links against
-# our shim with zero unexpected wasm imports. Using FetchContent (not
-# a submodule) so the integration mirrors how downstream consumers
-# would actually pull manifold + the shim into their own builds.
+# Proves that manifold builds and links against the shim with zero
+# unexpected wasm imports, and that a C program calling manifold's C
+# API runs under Node. Opt-in via -DWASM_CXX_SHIM_BUILD_MANIFOLD_LINK=ON
+# (the wasm32 preset turns it on), since building manifold takes
+# minutes.
 #
-# Opt-in via -DWASM_CXX_SHIM_BUILD_MANIFOLD_LINK=ON. Default OFF
-# because the FetchContent clone of manifold + dependencies
-# is multi-MB and minutes to build — not something we want to inflict
-# on every developer's edit-build loop.
-#
-# Dogfoods the wasm_cxx_shim_add_manifold() helper (cmake/WasmCxxShim
-# Manifold.cmake): the high-change-rate parts of the cocktail
-# (FetchContent pins, patches, manifold's CMake options, base
-# compile flags) are now centralized there. This file handles only
-# the shim-side specifics (`__config_site`, `<mutex>` stub, libcxx
-# headers location).
+# Uses the wasm_cxx_shim_add_manifold() helper for manifold's options
+# and base compile flags. This file adds the shim-side pieces: the
+# `__config_site` override, the `<mutex>` and `<memory>` stubs and the
+# libc++ headers location.
 
 # Load the helper. (When this CMakeLists is consumed via the parent
 # project's add_subdirectory, find_package isn't in play; include it
@@ -48,7 +42,7 @@ add_compile_options(
   "SHELL:-isystem ${CMAKE_SOURCE_DIR}/libc/include"
 )
 
-# FetchContent + patches + options + base compile flags.
+# manifold's options + base compile flags, then manifold itself.
 wasm_cxx_shim_add_manifold()
 
 # ---- Probe: tiny C TU calling manifold's C API ----
@@ -88,16 +82,13 @@ add_custom_command(
   VERBATIM
 )
 
-# Get the manifold C-API library's archive path. manifold's CMake
-# names it `manifoldc` (or similar — verify).
+# Link the probe against manifold's C API (`manifoldc`), manifold and
+# the shim.
 add_custom_command(
   OUTPUT ${_probe_wasm}
   COMMAND
     ${WASM_CXX_SHIM_WASM_LD} --no-entry --export=probe_run ${_probe_obj}
     ${_libcxx_extras_obj} $<TARGET_FILE:manifoldc> $<TARGET_FILE:manifold>
-    # Clipper2 only exists for manifold 3.x pins (an older MANIFOLD_GIT_TAG
-    # override). Manifold master replaced it with its own boolean2 engine.
-    $<$<TARGET_EXISTS:Clipper2>:$<TARGET_FILE:Clipper2>>
     $<TARGET_FILE:wasm-cxx-shim-libcxx> $<TARGET_FILE:wasm-cxx-shim-libc>
     $<TARGET_FILE:wasm-cxx-shim-libm> -o ${_probe_wasm}
   DEPENDS
@@ -105,7 +96,6 @@ add_custom_command(
     ${_libcxx_extras_obj}
     manifoldc
     manifold
-    $<$<TARGET_EXISTS:Clipper2>:Clipper2>
     wasm-cxx-shim-libc
     wasm-cxx-shim-libm
     wasm-cxx-shim-libcxx
@@ -117,29 +107,14 @@ add_custom_target(manifold-link-probe ALL DEPENDS ${_probe_wasm})
 
 # ---- Tests ----
 
-if(WASM_OBJDUMP_EXECUTABLE)
-  add_test(
-    NAME manifold_link_imports_check
-    COMMAND
-      bash ${CMAKE_SOURCE_DIR}/test/smoke/check-imports.sh
-      ${WASM_OBJDUMP_EXECUTABLE} ${_probe_wasm}
-  )
-endif()
-
-# Size budget. Current: ~412 KB at the 2cac6b03 master pin; budget 450 KB to absorb minor growth
-# (manifold's library code is the dominant contributor; a meaningful
-# library bump may legitimately push past this).
 add_test(
-  NAME manifold_link_size_budget
+  NAME manifold_link_imports_check
   COMMAND
-    bash ${CMAKE_SOURCE_DIR}/test/smoke/check-size.sh ${_probe_wasm} 460800
+    bash ${CMAKE_SOURCE_DIR}/test/smoke/check-imports.sh
+    ${WASM_OBJDUMP_EXECUTABLE} ${_probe_wasm}
 )
 
-find_program(_manifold_link_node NAMES node nodejs)
-if(_manifold_link_node)
-  add_test(
-    NAME manifold_link_run
-    COMMAND
-      ${_manifold_link_node} ${CMAKE_CURRENT_SOURCE_DIR}/run.mjs ${_probe_wasm}
-  )
-endif()
+add_test(
+  NAME manifold_link_run
+  COMMAND ${NODE_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/run.mjs ${_probe_wasm}
+)

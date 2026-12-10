@@ -29,19 +29,6 @@ if(NOT EXISTS "${_libcxx_headers}/vector")
 endif()
 message(STATUS "smoke test: libc++ headers at ${_libcxx_headers}")
 
-find_program(NODE_EXECUTABLE NAMES node nodejs)
-if(NOT NODE_EXECUTABLE)
-  message(WARNING "smoke test: node not found; smoke_run test will be skipped.")
-endif()
-
-find_program(WASM_OBJDUMP_EXECUTABLE wasm-objdump)
-if(NOT WASM_OBJDUMP_EXECUTABLE)
-  message(
-    WARNING
-    "smoke test: wasm-objdump not found; smoke_imports_check will be skipped. (Install wabt: brew/apt install wabt)"
-  )
-endif()
-
 set(_smoke_obj "${CMAKE_CURRENT_BINARY_DIR}/smoke.cpp.obj")
 set(_smoke_wasm "${CMAKE_CURRENT_BINARY_DIR}/smoke.wasm")
 
@@ -87,14 +74,12 @@ add_custom_command(
 
 add_custom_target(smoke ALL DEPENDS ${_smoke_wasm})
 
-if(WASM_OBJDUMP_EXECUTABLE)
-  add_test(
-    NAME smoke_imports_check
-    COMMAND
-      bash ${CMAKE_CURRENT_SOURCE_DIR}/check-imports.sh
-      ${WASM_OBJDUMP_EXECUTABLE} ${_smoke_wasm}
-  )
-endif()
+add_test(
+  NAME smoke_imports_check
+  COMMAND
+    bash ${CMAKE_CURRENT_SOURCE_DIR}/check-imports.sh ${WASM_OBJDUMP_EXECUTABLE}
+    ${_smoke_wasm}
+)
 
 # Size budget. Current: ~13.5 KB; budget 20 KB to absorb minor growth.
 add_test(
@@ -102,10 +87,7 @@ add_test(
   COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/check-size.sh ${_smoke_wasm} 20480
 )
 
-if(NODE_EXECUTABLE)
-  add_test(
-    NAME smoke_run
-    COMMAND
-      ${NODE_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/run.mjs ${_smoke_wasm}
-  )
-endif()
+add_test(
+  NAME smoke_run
+  COMMAND ${NODE_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/run.mjs ${_smoke_wasm}
+)

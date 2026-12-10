@@ -14,19 +14,16 @@ project(
   LANGUAGES C CXX
 )
 
-# Force-clear the auto-detected implicit include directories AFTER
-# project() — the toolchain file's pre-project() setting gets stomped
-# by compiler detection (which writes CMakeCXXCompiler.cmake with the
-# auto-detected `${clang_resource_dir}/include`). CMake then injects
-# that path via `-isystem` BEFORE every user `-isystem`, breaking
-# libc++'s `<cstddef>` → `<stddef.h>` resolution chain
-# (libc++'s own stddef.h wrapper gets shadowed by clang's freestanding
-# one). Surfaced when integrating manifold via FetchContent
-# (manifold uses standard add_library which goes through CMake's
-# compile-rule machinery; the smoke test bypassed it via
-# add_custom_command).
-set(CMAKE_C_IMPLICIT_INCLUDE_DIRECTORIES "")
-set(CMAKE_CXX_IMPLICIT_INCLUDE_DIRECTORIES "")
+# The __config_site override uses LLVM 20's numeric _LIBCPP_HAS_* macros.
+# Older libc++ headers misread it, so stop here rather than fail later
+# with libc++ configuration errors.
+if(CMAKE_CXX_COMPILER_VERSION VERSION_LESS 20)
+  message(
+    FATAL_ERROR
+    "wasm-cxx-shim needs clang 20 or later, found ${CMAKE_CXX_COMPILER_VERSION} "
+    "at ${CMAKE_CXX_COMPILER}. Set WASM_CXX_SHIM_LLVM_BIN_DIR to an LLVM 20+ bin dir."
+  )
+endif()
 
 # Always emit compile_commands.json so LSPs (clangd, ccls) get the right
 # target triple and headers. Without this, an LSP using Apple clang at the
@@ -58,11 +55,12 @@ option(WASM_CXX_SHIM_BUILD_LIBC "Build the libc component" ON)
 option(WASM_CXX_SHIM_BUILD_LIBM "Build the libm component" ON)
 option(WASM_CXX_SHIM_BUILD_LIBCXX "Build the libcxx component" ON)
 option(WASM_CXX_SHIM_BUILD_TESTS "Build the smoke tests" OFF)
-# Heavy / opt-in: clones manifold + Clipper2 + dependencies (multi-MB,
-# minutes to build). See test/manifold-link/README.md.
+# Builds this repo's manifold for wasm32 and runs its link test and gtest
+# slice. Minutes to build, so off by default. The wasm32 preset turns it
+# on. See test/manifold-link/README.md.
 option(
   WASM_CXX_SHIM_BUILD_MANIFOLD_LINK
-  "Build the upstream-manifold link test (Phase 7 precursor)"
+  "Build and test this repo's manifold against the shim"
   OFF
 )
 
@@ -88,6 +86,11 @@ endif()
 # beforehand.
 if(WASM_CXX_SHIM_BUILD_TESTS OR WASM_CXX_SHIM_BUILD_MANIFOLD_LINK)
   enable_testing()
+  # The tests run their wasms under Node and check imports with wabt's
+  # wasm-objdump. Required, so a missing tool fails the configure
+  # instead of quietly dropping the tests that need it.
+  find_program(NODE_EXECUTABLE NAMES node nodejs REQUIRED)
+  find_program(WASM_OBJDUMP_EXECUTABLE wasm-objdump REQUIRED)
 endif()
 
 # Test harness lives under tools/ — built when tests are on, since
@@ -129,7 +132,6 @@ install(
   FILES
     ${CMAKE_CURRENT_BINARY_DIR}/wasm-cxx-shimConfig.cmake
     ${CMAKE_CURRENT_BINARY_DIR}/wasm-cxx-shimConfigVersion.cmake
-    ${CMAKE_CURRENT_SOURCE_DIR}/cmake/WasmCxxShimManifold.cmake
   DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/wasm-cxx-shim
 )
 
