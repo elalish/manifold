@@ -35,7 +35,9 @@ C++ runtime support (libc++ territory):
   `new_delete_resource`. Traps on failure.
 - `operator delete(void*)`, `operator delete(void*, size_t)` (the sized
   form clang emits for C++14 and later), `operator delete(void*,
-  align_val_t)` (`libcxx-extras.cpp`). All forward to `free()`.
+  align_val_t)` (`libcxx-extras.cpp`) and `operator delete(void*,
+  size_t, align_val_t)` (every `std::allocator` at -O0, where libc++
+  keeps its over-alignment branch). All forward to `free()`.
 - `std::__1::__next_prime` — hash-bucket sizing for unordered
   containers. Referenced by `boolean3`, `edge_op`, `face_op`,
   `polygon`, `quickhull`, `subdivision` and the smoke test.
@@ -54,8 +56,8 @@ C++ runtime support (libc++ territory):
   Consumers compile `-fno-rtti`.
 - Thread-local storage (`__tls_*`). No threads on default
   `wasm32-unknown-unknown`.
-- The array forms of `new` and `delete`, and the other aligned, sized
-  and nothrow variants. Nothing references them. Add by demand.
+- The array forms of `new` and `delete`, and the nothrow aligned
+  variants. Nothing references them. Add by demand.
 
 ### Symbols you may need to provide yourself
 

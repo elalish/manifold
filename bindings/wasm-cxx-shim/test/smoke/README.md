@@ -9,6 +9,11 @@ linking against the three shim components, and getting both:
 
 is the signal that the shim is doing its job.
 
+It is built twice, at `-Os` like the other tests and at `-O0`
+(`smoke_O0_imports_check`, `smoke_O0_run`). At `-O0` libc++ keeps
+branches that `-Os` folds away, so a Debug consumer references more of
+the runtime, such as the sized aligned `operator delete`.
+
 ## What this exercises
 
 `smoke.cpp` exercises the canonical STL path through real libc++
@@ -23,7 +28,7 @@ headers:
 - `std::sqrt` (the `f64.sqrt` instruction) and `std::fmod` from
   `<cmath>` → libm
 
-Resulting wasm: **zero imports**, `run()` returns 109.
+Resulting wasm: **zero imports**, `run()` returns 111.
 
 ## How libc++'s headers are made to compile
 
@@ -91,9 +96,9 @@ sum(1..5)           = 15
 sum(1²..5²)         = 1 + 4 + 9 + 16 + 25 = 55
 Impl(7).compute()   = 7
 sqrt(1024.0)        = 32
-fmod(8.0, 2.0)      = 0
+fmod(8.0, 3.0)      = 2
 ─────────────────────────
-total               = 109
+total               = 111
 ```
 
 ## When this test fails

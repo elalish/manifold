@@ -9,7 +9,12 @@
 //   operator new(size_t, nothrow_t)   manifold (libc++'s temporary
 //                                     buffer for std::stable_sort)
 //   operator new(size_t, align_val_t) libcxx-extras.cpp (pmr)
-//   operator delete(void*), (void*, size_t), (void*, align_val_t)
+//   operator delete(void*), (void*, size_t), (void*, align_val_t),
+//                   (void*, size_t, align_val_t)
+//
+// The sized aligned delete is referenced only at -O0: there every
+// std::allocator<T>::deallocate keeps libc++'s run-time
+// over-alignment branch, which -Os folds away.
 //
 // The array forms and the other aligned, sized or nothrow variants
 // are not provided, since nothing references them. Add by demand.
@@ -87,3 +92,4 @@ void* operator new(size_t size, const std::nothrow_t&) noexcept {
 void operator delete(void* p) noexcept { free(p); }
 void operator delete(void* p, size_t) noexcept { free(p); }
 void operator delete(void* p, std::align_val_t) noexcept { free(p); }
+void operator delete(void* p, size_t, std::align_val_t) noexcept { free(p); }
