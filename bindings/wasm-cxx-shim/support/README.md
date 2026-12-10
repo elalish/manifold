@@ -61,6 +61,8 @@ unnecessary.
 
 `libcxx-extras.cpp` provides the libc++ source-file symbols that the
 main libcxx component intentionally doesn't ship: `std::nothrow`,
+the `std::placeholders` globals (which the C bindings reference at
+`-O0`),
 `std::__1::__shared_count::~__shared_count`,
 `std::__1::__shared_weak_count::~__shared_weak_count` /
 `__release_weak` / `lock` / `__get_deleter`, `std::__hash_memory` (which LLVM 21's headers need), and

@@ -73,12 +73,16 @@ source tree alongside the consumer's own code:
 | [`libcxx/src/memory.cpp`](https://github.com/llvm/llvm-project/blob/main/libcxx/src/memory.cpp) | `std::shared_ptr` reference-count atomics, `__shared_count::~__shared_count`, `bad_weak_ptr::~bad_weak_ptr` |
 | [`libcxx/src/new_helpers.cpp`](https://github.com/llvm/llvm-project/blob/main/libcxx/src/new_helpers.cpp) | the `std::nothrow` global, `std::__throw_bad_alloc()` |
 
-The smoke test in this repo replaces the `hash.cpp` dependency with a
+This libcxx component replaces the `hash.cpp` dependency with a
 ~15-line trial-division `__next_prime` stub in `libcxx/src/stubs.cpp`,
-which is sufficient for `std::unordered_map` to link. **The other
-three files' symbols are NOT stubbed.** A consumer using `std::bind`
-placeholders, `std::shared_ptr`, or `std::nothrow` (the global, not the
-type) will surface new missing symbols at link time and either:
+which is sufficient for `std::unordered_map` to link. It does not ship
+the other three files' symbols. For manifold,
+[`support/libcxx-extras.cpp`](../support/libcxx-extras.cpp), which a
+consumer compiles with its own libc++ headers, provides the subset
+manifold uses: the placeholders, `std::nothrow` and the `shared_ptr`
+reference counts. Another consumer using `std::bind` placeholders,
+`std::shared_ptr`, or `std::nothrow` (the global, not the type) without
+that file will surface missing symbols at link time and either:
 
 1. Compile the missing libc++ TU(s) into their own build (cleanest;
    they need libc++ source available, e.g. via FetchContent against

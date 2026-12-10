@@ -5,6 +5,7 @@
 //   * std::__1::__shared_count / __shared_weak_count out-of-line
 //     methods (from libc++'s src/memory.cpp)
 //   * the std::nothrow global (from libc++'s src/new_helpers.cpp)
+//   * the std::placeholders globals (from libc++'s src/bind.cpp)
 //   * std::pmr default resources and unsynchronized_pool_resource
 //     (adapted from libc++'s src/memory_resource.cpp; see below)
 //
@@ -33,7 +34,9 @@
 // References (the upstream files we're emulating):
 //   https://github.com/llvm/llvm-project/blob/llvmorg-20.1.8/libcxx/src/memory.cpp
 //   https://github.com/llvm/llvm-project/blob/llvmorg-20.1.8/libcxx/src/new_helpers.cpp
+//   https://github.com/llvm/llvm-project/blob/llvmorg-20.1.8/libcxx/src/bind.cpp
 
+#include <functional>
 #include <memory>
 #include <new>
 #include <typeinfo>
@@ -123,6 +126,31 @@ _LIBCPP_EXPORTED_FROM_ABI size_t __hash_memory(_LIBCPP_NOESCAPE const void* key,
   return h;
 }
 
+}  // namespace __1
+}  // namespace std
+
+// ---- std::placeholders (from bind.cpp) ----
+//
+// <functional> declares _1 to _10 extern const. The C bindings'
+// std::bind calls reference them at -O0. At -Os the references to
+// these empty objects fold away.
+
+namespace std {
+inline namespace __1 {
+namespace placeholders {
+
+const __ph<1> _1{};
+const __ph<2> _2{};
+const __ph<3> _3{};
+const __ph<4> _4{};
+const __ph<5> _5{};
+const __ph<6> _6{};
+const __ph<7> _7{};
+const __ph<8> _8{};
+const __ph<9> _9{};
+const __ph<10> _10{};
+
+}  // namespace placeholders
 }  // namespace __1
 }  // namespace std
 
