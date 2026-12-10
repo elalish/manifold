@@ -38,6 +38,7 @@ sdist.exclude = [
     ".github",
     "bindings/c",
     "bindings/wasm",
+    "bindings/wasm-cxx-shim",
     "docs",
     "extras",
     "samples",

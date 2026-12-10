@@ -41,8 +41,9 @@ set(CMAKE_FIND_ROOT_PATH_MODE_PACKAGE ONLY)
 
 # Versions to probe in homebrew/apt-style paths. Newest first; first match wins.
 # Add a version here when LLVM releases one.
-# 20 is the floor: support/include/__config_site uses LLVM 20's numeric
-# _LIBCPP_HAS_* macros, which older libc++ headers do not understand.
+# Nothing older than 20 can work: support/include/__config_site uses LLVM
+# 20's numeric _LIBCPP_HAS_* macros. The top-level CMakeLists then
+# requires 20.1.8.
 set(_wasm_cxx_shim_llvm_versions 22 21 20)
 
 # Collect candidate bin directories in priority order.
@@ -174,8 +175,8 @@ if(NOT _wasm_cxx_shim_clang OR NOT EXISTS "${_wasm_cxx_shim_clang}")
     "wasm-cxx-shim: could not find a clang that targets wasm32.\n"
     "Set WASM_CXX_SHIM_CLANG to a clang binary, or LLVM_ROOT to an LLVM install dir.\n"
     "Install hints:\n"
-    "  Linux (Debian/Ubuntu):  apt install clang-20 lld-20 llvm-20\n"
-    "  Linux (apt.llvm.org):   curl -fsSL https://apt.llvm.org/llvm.sh | sudo bash -s 21\n"
+    "  Linux (Debian/Ubuntu):  apt install clang-20 lld-20 llvm-20 libc++-20-dev (20.1.8 or later:\n"
+    "                          Ubuntu 26.04's archive, or apt.llvm.org up to 24.04. Ubuntu 24.04's own 20.1.2 is too old)\n"
     "  macOS:                  brew install llvm@20 lld@20\n"
     "  Windows:                winget install LLVM.LLVM  (or download installer from llvm.org)\n"
     "  Cross-platform:         use Emscripten's bundled LLVM if already installed (set EMSDK).\n"

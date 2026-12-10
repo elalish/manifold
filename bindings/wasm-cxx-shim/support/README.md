@@ -27,11 +27,12 @@ is a worked example.
 filesystem, localization, wide characters, the monotonic clock and the
 time-zone database, so libc++'s headers don't reach for symbols the
 shim does not and should not provide. It uses LLVM 20's numeric
-`_LIBCPP_HAS_*` macros, so LLVM 20 is the minimum. It sets hardening
-mode none, libc++'s default, so libc++'s own `__assertion_handler` is
-never reached. It derives from libc++ and from pca006132's
-manifold-on-wasm experiment (see its header and
-`../LICENSES/README.md`).
+`_LIBCPP_HAS_*` macros, which need LLVM 20. The shim as a whole needs
+20.1.8 or later, which the configure step checks (see the README's
+build section). It sets hardening mode none, libc++'s default, so
+libc++'s own `__assertion_handler` is never reached. It derives from
+libc++ and from pca006132's manifold-on-wasm experiment (see its header
+and `../LICENSES/README.md`).
 
 ## `include/mutex` and `include/memory`
 

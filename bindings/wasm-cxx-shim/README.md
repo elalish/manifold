@@ -66,7 +66,10 @@ instead of pulling ours).
 ## Build and test
 
 Needs a clang with the wasm32 target, `wasm-ld`, `llvm-ar` and libc++
-headers from LLVM 20 or later, plus CMake 3.25, Ninja, Node 20 or
+headers from LLVM 20.1.8 or later (CI tests 20.1.8 only). The configure
+step checks the version: libc++ 20.1.2, which is what Ubuntu 24.04's
+archive ships, breaks with localization off. Ubuntu 26.04's archive has
+20.1.8, and so does apt.llvm.org for 24.04 and older. Also needed: CMake 3.25, Ninja, Node 20 or
 later and wabt (`wasm-objdump`). `cmake/toolchain-wasm32.cmake` finds
 the LLVM tools. Set `WASM_CXX_SHIM_LLVM_BIN_DIR` to point it at a
 specific install.

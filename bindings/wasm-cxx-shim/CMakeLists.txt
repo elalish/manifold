@@ -12,14 +12,16 @@ project(
   LANGUAGES C CXX
 )
 
-# The __config_site override uses LLVM 20's numeric _LIBCPP_HAS_* macros.
-# Older libc++ headers misread it, so stop here rather than fail later
-# with libc++ configuration errors.
-if(CMAKE_CXX_COMPILER_VERSION VERSION_LESS 20)
+# The __config_site override uses LLVM 20's numeric _LIBCPP_HAS_* macros,
+# which older libc++ headers misread. libc++ 20.1.2's headers also pull in
+# the locale API with localization off, which the shim leaves out. 20.1.8
+# is the oldest release known to work, so stop here rather than fail
+# later with libc++ errors.
+if(CMAKE_CXX_COMPILER_VERSION VERSION_LESS 20.1.8)
   message(
     FATAL_ERROR
-    "wasm-cxx-shim needs clang 20 or later, found ${CMAKE_CXX_COMPILER_VERSION} "
-    "at ${CMAKE_CXX_COMPILER}. Set WASM_CXX_SHIM_LLVM_BIN_DIR to an LLVM 20+ bin dir."
+    "wasm-cxx-shim needs clang 20.1.8 or later, found ${CMAKE_CXX_COMPILER_VERSION} "
+    "at ${CMAKE_CXX_COMPILER}. Set WASM_CXX_SHIM_LLVM_BIN_DIR to the bin dir of a newer LLVM."
   )
 endif()
 

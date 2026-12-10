@@ -436,6 +436,40 @@ jobs:
         retention-days: 90
         overwrite: true
 
+  # Builds this checkout's manifold for bare wasm32-unknown-unknown (no
+  # WASI, no Emscripten) on bindings/wasm-cxx-shim, then runs the shim's
+  # tests: zero wasm imports on every module it links, libm values, a
+  # link that must fail on an unimplemented symbol, and a slice of
+  # test/ under Node.
+  build_wasm_unknown:
+    name: WASM (wasm32-unknown-unknown, wasm-cxx-shim)
+    timeout-minutes: 30
+    # 26.04 because its archive has LLVM 20.1.8. 24.04's 20.1.2 libc++
+    # headers include the locale API even with localization off, which
+    # the shim's __config_site turns off, so manifold fails to compile.
+    runs-on: ubuntu-26.04
+    steps:
+    - uses: actions/checkout@v7
+    - uses: actions/setup-node@v7
+      with:
+        node-version: 24
+    - name: Install apt packages
+      uses: awalsh128/cache-apt-pkgs-action@v2
+      with:
+        packages: clang-20 lld-20 llvm-20 libc++-20-dev wabt ninja-build
+        version: ubuntu-26.04
+    - name: Configure
+      working-directory: bindings/wasm-cxx-shim
+      run: cmake --preset wasm32
+      env:
+        WASM_CXX_SHIM_LLVM_BIN_DIR: /usr/lib/llvm-20/bin
+    - name: Build
+      working-directory: bindings/wasm-cxx-shim
+      run: cmake --build --preset wasm32
+    - name: Test
+      working-directory: bindings/wasm-cxx-shim
+      run: ctest --preset wasm32
+
   build_fuzzer:
     name: fuzzer
     timeout-minutes: 30
