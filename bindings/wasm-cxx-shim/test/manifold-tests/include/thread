@@ -1,0 +1,54 @@
+// test/manifold-tests/include/thread — stub <thread> for no-thread builds.
+//
+// Test-only, like the <mutex> stub in test/manifold-link/include/. With
+// _LIBCPP_HAS_THREADS=0, libc++'s <thread> declares no std::thread, but
+// manifold's cross_section_test.cpp starts threads in a test gated only
+// on `#ifndef __EMSCRIPTEN__`. This std::thread stores its function and
+// runs it to completion in join() (or detach(), or the destructor if
+// neither was called). Deferring to join() matters: a test may start its
+// threads spinning on a flag the main thread sets only after starting all
+// of them. The test still exercises the code; it just cannot race on a
+// single thread. std::this_thread::yield() does nothing.
+//
+// On the include path for manifold-tests only, BEFORE libc++'s headers.
+#ifndef _WASM_CXX_SHIM_MANIFOLD_TESTS_THREAD
+#define _WASM_CXX_SHIM_MANIFOLD_TESTS_THREAD
+
+#include <__config>
+#include <functional>
+#include <utility>
+
+_LIBCPP_BEGIN_NAMESPACE_STD
+
+class thread {
+public:
+    thread() noexcept = default;
+    template <class _Fp, class... _Args>
+    explicit thread(_Fp&& __f, _Args&&... __args)
+        : __fn_([__f = std::forward<_Fp>(__f), __args...]() mutable { __f(__args...); }) {}
+    thread(const thread&) = delete;
+    thread& operator=(const thread&) = delete;
+    thread(thread&&) noexcept = default;
+    thread& operator=(thread&&) noexcept = default;
+    ~thread() { __run(); }
+    bool joinable() const noexcept { return static_cast<bool>(__fn_); }
+    void join() { __run(); }
+    void detach() { __run(); }
+
+private:
+    void __run() {
+        if (!__fn_) return;
+        function<void()> __f = std::move(__fn_);
+        __fn_ = nullptr;
+        __f();
+    }
+    function<void()> __fn_;
+};
+
+namespace this_thread {
+inline void yield() noexcept {}
+}  // namespace this_thread
+
+_LIBCPP_END_NAMESPACE_STD
+
+#endif

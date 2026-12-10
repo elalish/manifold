@@ -1,0 +1,66 @@
+// test/manifold-link/include/mutex — stub <mutex> for no-thread builds.
+//
+// libc++ gates std::mutex / std::recursive_mutex etc. behind
+// `#if _LIBCPP_HAS_THREADS`. We compile manifold with
+// `_LIBCPP_HAS_THREADS=0` (via __config_site override), so libc++'s
+// <mutex> doesn't declare those types. Manifold's source still
+// references them — the upstream-friendly fix is to ifdef the mutex
+// usage out, but the smaller intervention is to provide stub
+// implementations here so manifold compiles unchanged. With threads
+// off, all mutex operations are trivially correct as no-ops.
+//
+// On the include path BEFORE libc++'s <mutex>; libc++'s gets shadowed.
+//
+// Smoke-test-companion only; consumers use real libc++ <mutex> in
+// threaded builds.
+#ifndef _WASM_CXX_SHIM_MANIFOLD_LINK_MUTEX
+#define _WASM_CXX_SHIM_MANIFOLD_LINK_MUTEX
+
+#include <__config>
+
+// libc++ defines lock_guard, unique_lock and the defer/try_to/adopt lock
+// tags in internal headers that are not gated on _LIBCPP_HAS_THREADS, and
+// other standard headers (<memory_resource>, for one) pull them in. Use
+// those definitions rather than our own, or a translation unit that sees
+// both fails with redefinition errors. They only call lock()/unlock() on
+// the mutex, which the stubs below provide.
+#include <__mutex/lock_guard.h>
+#include <__mutex/tag_types.h>
+#include <__mutex/unique_lock.h>
+
+_LIBCPP_BEGIN_NAMESPACE_STD
+
+class mutex {
+public:
+    constexpr mutex() noexcept = default;
+    ~mutex() = default;
+    mutex(const mutex&) = delete;
+    mutex& operator=(const mutex&) = delete;
+    void lock()       {}
+    bool try_lock()   { return true; }
+    void unlock()     {}
+};
+
+class recursive_mutex {
+public:
+    recursive_mutex() = default;
+    ~recursive_mutex() = default;
+    recursive_mutex(const recursive_mutex&) = delete;
+    recursive_mutex& operator=(const recursive_mutex&) = delete;
+    void lock()       {}
+    bool try_lock()   { return true; }
+    void unlock()     {}
+};
+
+template <class... _MArgs>
+class scoped_lock {
+public:
+    explicit scoped_lock(_MArgs&...) {}
+    scoped_lock(const scoped_lock&) = delete;
+    scoped_lock& operator=(const scoped_lock&) = delete;
+};
+
+
+_LIBCPP_END_NAMESPACE_STD
+
+#endif
