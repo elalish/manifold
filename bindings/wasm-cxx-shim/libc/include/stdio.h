@@ -2,11 +2,11 @@
  * Source: https://github.com/ifduyue/musl/blob/5122f9f3c99fee366167c5de98b31546312921ab/include/stdio.h
  * License: MIT (see LICENSES/LICENSE-musl).
  *
- * Keeps only the declarations manifold, its C bindings, its tests and
- * libc++'s headers need to compile:
+ * Keeps what this libc implements, and the declarations manifold, its
+ * C bindings, its tests and libc++'s headers need to compile:
  *   - FILE, stdin/stdout/stderr, fprintf and vfprintf, which this libc
- *     implements as discarding stubs (src/stdio.c) and the C bindings
- *     call;
+ *     implements as discarding stubs (src/stdio.c). The C bindings call
+ *     fprintf on stderr;
  *   - EOF, which libc++'s char_traits uses;
  *   - remove, because libc++'s <cstdio> imports ::remove into std with
  *     using_if_exists, and if there is no ::remove, the unresolved

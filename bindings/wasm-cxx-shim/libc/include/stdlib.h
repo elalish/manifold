@@ -2,15 +2,14 @@
  * Source: https://github.com/ifduyue/musl/blob/5122f9f3c99fee366167c5de98b31546312921ab/include/stdlib.h
  * License: MIT (see LICENSES/LICENSE-musl).
  *
- * Keeps only the declarations manifold, its C bindings, its tests and
- * libc++'s headers need to compile:
- *   - the allocator and abort, which this libc implements
- *     (src/dlmalloc/, src/abort.c);
- *   - abs, labs and llabs, so a call to abs(int) is not ambiguous
- *     between libc++'s long and long long overloads;
+ * Keeps the allocator and abort, which this libc implements
+ * (src/dlmalloc/, src/abort.c), and the declarations manifold, its C
+ * bindings, its tests and libc++'s headers need to compile:
+ *   - abs, so a call to abs(int) is not ambiguous between libc++'s
+ *     long and long long overloads;
  *   - ldiv_t, lldiv_t, ldiv and lldiv, which libc++'s <stdlib.h>
  *     wrapper uses in its inline div() overloads.
- * Of those, abs, labs, llabs, ldiv and lldiv are not implemented.
+ * Of those, abs, ldiv and lldiv are not implemented.
  * Every other musl declaration is gone. libc++'s <cstdlib> imports
  * names with using_if_exists, so a missing one is only an error where
  * code uses it.
@@ -45,8 +44,6 @@ void *aligned_alloc(size_t, size_t);
 _Noreturn void abort (void);
 
 int abs (int);
-long labs (long);
-long long llabs (long long);
 
 typedef struct { long quot, rem; } ldiv_t;
 typedef struct { long long quot, rem; } lldiv_t;

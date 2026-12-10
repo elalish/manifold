@@ -39,7 +39,7 @@ compile against this shim:
 | `<endian.h>` | hand-written | wasm-cxx-shim's endian shim |
 | `<features.h>` | musl-derived | source-feature flags + `__restrict`, `__inline`, `_Noreturn` |
 | `<bits/alltypes.h>` | musl-derived (hand-written subset) | musl-style typedef provider keyed off `__NEED_*` macros (size_t, FILE, mbstate_t, …) |
-| `<stdlib.h>` | trimmed from upstream musl | allocator API, `abort`, `abs`/`labs`/`llabs`, `ldiv`/`lldiv` and their types |
+| `<stdlib.h>` | trimmed from upstream musl | allocator API, `abort`, `abs`, `ldiv`/`lldiv` and their types |
 | `<stdio.h>` | trimmed from upstream musl | `FILE`, `stdin`/`stdout`/`stderr`, `EOF`, `fprintf`/`vfprintf`, `printf`, `remove` |
 | `<assert.h>` | hand-written | `assert` traps unless `NDEBUG` |
 | `<time.h>` | hand-written | `time_t` only, for libc++'s `<chrono>`; no `time()`/`clock_gettime()` |
@@ -49,7 +49,7 @@ C bindings, its tests and libc++'s headers need to compile; each
 header's top comment says why each one is there. libc++'s `<cstdlib>`
 and `<cstdio>` import names with `using_if_exists`, so a name left out
 is an error only where code uses it. A few declared functions are not
-implemented (`abs`, `labs`, `llabs`, `ldiv`, `lldiv`, `printf`,
+implemented (`abs`, `ldiv`, `lldiv`, `printf`,
 `remove`). Calling one of those, or any function the headers leave
 out, fails to compile or link. That's intentional: the runtime
 symbols are explicitly *not* in scope.

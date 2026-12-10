@@ -17,7 +17,7 @@
 # Every function in EXPECTED_UNDEFINED below must appear in the link
 # errors by name. Checking only for "some undefined symbol" would miss a
 # partial regression: someone implementing (say) clock_gettime while
-# the other eight stay undefined. Keep the list in step with
+# the other nine stay undefined. Keep the list in step with
 # uses_unimplemented.c.
 
 set -uo pipefail

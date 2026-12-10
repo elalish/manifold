@@ -5,8 +5,9 @@ A **negative test**: success means the build deliberately fails.
 The shim's `<stdio.h>` declares `remove` and `printf` but provides no
 implementations, because libc++'s `<cstdio>` and manifold's test code
 name them. Most other libc functions are not declared at all. The
-README's promise to consumers is that calling any of them produces a
-link-time error, not a working wasm with a syscall they didn't expect.
+README's promise to consumers is that calling any of them fails to
+build: a compile error where no header declares it, a link error where
+one does. Never a working wasm with a syscall they didn't expect.
 
 This test makes that promise machine-verified instead of merely
 asserted-in-prose. If a future maintainer accidentally adds an
