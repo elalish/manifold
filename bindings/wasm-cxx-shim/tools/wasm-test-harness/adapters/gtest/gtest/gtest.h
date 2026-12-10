@@ -40,7 +40,7 @@
 // libc++'s localization off, those names only work if the include path
 // supplies a stand-in <iostream>, as test/manifold-tests/include/ does.
 #if __has_include(<iostream>)
-#  include <iostream>
+#include <iostream>
 #endif
 
 // ---- TEST(SuiteName, CaseName) ---------------------------------------------
@@ -63,14 +63,19 @@
 namespace wcs_gtest_detail {
 
 struct Message {
-    template <class T>
-    Message& operator<<(const T&) { return *this; }
-    // Manipulators such as std::endl are overload sets, which the template
-    // above cannot deduce from, so take them by their concrete type.
+  template <class T>
+  Message& operator<<(const T&) {
+    return *this;
+  }
+  // Manipulators such as std::endl are overload sets, which the template
+  // above cannot deduce from, so take them by their concrete type.
 #if defined(_WCS_TEST_IOSTREAM_SHADOW)
-    Message& operator<<(std::__wcs_discard_ostream& (*)(std::__wcs_discard_ostream&)) { return *this; }
+  Message& operator<<(
+      std::__wcs_discard_ostream& (*)(std::__wcs_discard_ostream&)) {
+    return *this;
+  }
 #elif !defined(_LIBCPP_HAS_LOCALIZATION) || _LIBCPP_HAS_LOCALIZATION
-    Message& operator<<(std::ostream& (*)(std::ostream&)) { return *this; }
+  Message& operator<<(std::ostream& (*)(std::ostream&)) { return *this; }
 #endif
 };
 
@@ -79,51 +84,59 @@ struct Message {
 // fails.
 template <class A, class B, class E>
 bool near(const A& a, const B& b, const E& eps) {
-    auto diff = a - b;
-    if (diff < 0) diff = -diff;
-    return diff <= eps;
+  auto diff = a - b;
+  if (diff < 0) diff = -diff;
+  return diff <= eps;
 }
 
 struct AssertHelper {
-    const char* file;
-    int line;
-    const char* expr;
-    void operator=(const Message&) const { wcs_record_failure(file, line, expr); }
+  const char* file;
+  int line;
+  const char* expr;
+  void operator=(const Message&) const { wcs_record_failure(file, line, expr); }
 };
 
 }  // namespace wcs_gtest_detail
 
-#define WCS_GTEST_CHECK_(cond, text)                                          \
-    switch (0) case 0: default:                                               \
-    if (cond) ; else                                                          \
-        ::wcs_gtest_detail::AssertHelper{__FILE__, __LINE__, text} =          \
-            ::wcs_gtest_detail::Message()
+#define WCS_GTEST_CHECK_(cond, text)                               \
+  switch (0)                                                       \
+  case 0:                                                          \
+  default:                                                         \
+    if (cond)                                                      \
+      ;                                                            \
+    else                                                           \
+      ::wcs_gtest_detail::AssertHelper{__FILE__, __LINE__, text} = \
+          ::wcs_gtest_detail::Message()
 
-#define WCS_GTEST_REQUIRE_(cond, text)                                        \
-    switch (0) case 0: default:                                               \
-    if (cond) ; else                                                          \
-        return ::wcs_gtest_detail::AssertHelper{__FILE__, __LINE__, text} =   \
-            ::wcs_gtest_detail::Message()
+#define WCS_GTEST_REQUIRE_(cond, text)                                    \
+  switch (0)                                                              \
+  case 0:                                                                 \
+  default:                                                                \
+    if (cond)                                                             \
+      ;                                                                   \
+    else                                                                  \
+      return ::wcs_gtest_detail::AssertHelper{__FILE__, __LINE__, text} = \
+                 ::wcs_gtest_detail::Message()
 
 // ---- Boolean / equality / relational ---------------------------------------
 
-#define EXPECT_TRUE(c)        WCS_GTEST_CHECK_((c), #c)
-#define EXPECT_FALSE(c)       WCS_GTEST_CHECK_(!(c), "!(" #c ")")
-#define EXPECT_EQ(a, b)       WCS_GTEST_CHECK_((a) == (b), #a " == " #b)
-#define EXPECT_NE(a, b)       WCS_GTEST_CHECK_((a) != (b), #a " != " #b)
-#define EXPECT_LT(a, b)       WCS_GTEST_CHECK_((a) <  (b), #a " < " #b)
-#define EXPECT_LE(a, b)       WCS_GTEST_CHECK_((a) <= (b), #a " <= " #b)
-#define EXPECT_GT(a, b)       WCS_GTEST_CHECK_((a) >  (b), #a " > " #b)
-#define EXPECT_GE(a, b)       WCS_GTEST_CHECK_((a) >= (b), #a " >= " #b)
+#define EXPECT_TRUE(c) WCS_GTEST_CHECK_((c), #c)
+#define EXPECT_FALSE(c) WCS_GTEST_CHECK_(!(c), "!(" #c ")")
+#define EXPECT_EQ(a, b) WCS_GTEST_CHECK_((a) == (b), #a " == " #b)
+#define EXPECT_NE(a, b) WCS_GTEST_CHECK_((a) != (b), #a " != " #b)
+#define EXPECT_LT(a, b) WCS_GTEST_CHECK_((a) < (b), #a " < " #b)
+#define EXPECT_LE(a, b) WCS_GTEST_CHECK_((a) <= (b), #a " <= " #b)
+#define EXPECT_GT(a, b) WCS_GTEST_CHECK_((a) > (b), #a " > " #b)
+#define EXPECT_GE(a, b) WCS_GTEST_CHECK_((a) >= (b), #a " >= " #b)
 
-#define ASSERT_TRUE(c)        WCS_GTEST_REQUIRE_((c), #c)
-#define ASSERT_FALSE(c)       WCS_GTEST_REQUIRE_(!(c), "!(" #c ")")
-#define ASSERT_EQ(a, b)       WCS_GTEST_REQUIRE_((a) == (b), #a " == " #b)
-#define ASSERT_NE(a, b)       WCS_GTEST_REQUIRE_((a) != (b), #a " != " #b)
-#define ASSERT_LT(a, b)       WCS_GTEST_REQUIRE_((a) <  (b), #a " < " #b)
-#define ASSERT_LE(a, b)       WCS_GTEST_REQUIRE_((a) <= (b), #a " <= " #b)
-#define ASSERT_GT(a, b)       WCS_GTEST_REQUIRE_((a) >  (b), #a " > " #b)
-#define ASSERT_GE(a, b)       WCS_GTEST_REQUIRE_((a) >= (b), #a " >= " #b)
+#define ASSERT_TRUE(c) WCS_GTEST_REQUIRE_((c), #c)
+#define ASSERT_FALSE(c) WCS_GTEST_REQUIRE_(!(c), "!(" #c ")")
+#define ASSERT_EQ(a, b) WCS_GTEST_REQUIRE_((a) == (b), #a " == " #b)
+#define ASSERT_NE(a, b) WCS_GTEST_REQUIRE_((a) != (b), #a " != " #b)
+#define ASSERT_LT(a, b) WCS_GTEST_REQUIRE_((a) < (b), #a " < " #b)
+#define ASSERT_LE(a, b) WCS_GTEST_REQUIRE_((a) <= (b), #a " <= " #b)
+#define ASSERT_GT(a, b) WCS_GTEST_REQUIRE_((a) > (b), #a " > " #b)
+#define ASSERT_GE(a, b) WCS_GTEST_REQUIRE_((a) >= (b), #a " >= " #b)
 
 // ---- Floating-point comparisons --------------------------------------------
 
@@ -132,13 +145,19 @@ struct AssertHelper {
 // evaluated once, as in real GoogleTest.
 #define WCS_GTEST_NEAR_(a, b, eps) ::wcs_gtest_detail::near((a), (b), (eps))
 
-#define EXPECT_FLOAT_EQ(a, b)   WCS_GTEST_CHECK_(::wcs::test::float_eq_4ulp((a), (b)), #a " ~= " #b)
-#define EXPECT_DOUBLE_EQ(a, b)  WCS_GTEST_CHECK_(::wcs::test::double_eq_4ulp((a), (b)), #a " ~= " #b)
-#define EXPECT_NEAR(a, b, eps)  WCS_GTEST_CHECK_(WCS_GTEST_NEAR_(a, b, eps), #a " ~= " #b " within " #eps)
+#define EXPECT_FLOAT_EQ(a, b) \
+  WCS_GTEST_CHECK_(::wcs::test::float_eq_4ulp((a), (b)), #a " ~= " #b)
+#define EXPECT_DOUBLE_EQ(a, b) \
+  WCS_GTEST_CHECK_(::wcs::test::double_eq_4ulp((a), (b)), #a " ~= " #b)
+#define EXPECT_NEAR(a, b, eps) \
+  WCS_GTEST_CHECK_(WCS_GTEST_NEAR_(a, b, eps), #a " ~= " #b " within " #eps)
 
-#define ASSERT_FLOAT_EQ(a, b)   WCS_GTEST_REQUIRE_(::wcs::test::float_eq_4ulp((a), (b)), #a " ~= " #b)
-#define ASSERT_DOUBLE_EQ(a, b)  WCS_GTEST_REQUIRE_(::wcs::test::double_eq_4ulp((a), (b)), #a " ~= " #b)
-#define ASSERT_NEAR(a, b, eps)  WCS_GTEST_REQUIRE_(WCS_GTEST_NEAR_(a, b, eps), #a " ~= " #b " within " #eps)
+#define ASSERT_FLOAT_EQ(a, b) \
+  WCS_GTEST_REQUIRE_(::wcs::test::float_eq_4ulp((a), (b)), #a " ~= " #b)
+#define ASSERT_DOUBLE_EQ(a, b) \
+  WCS_GTEST_REQUIRE_(::wcs::test::double_eq_4ulp((a), (b)), #a " ~= " #b)
+#define ASSERT_NEAR(a, b, eps) \
+  WCS_GTEST_REQUIRE_(WCS_GTEST_NEAR_(a, b, eps), #a " ~= " #b " within " #eps)
 
 // ---- SCOPED_TRACE(message) --------------------------------------------------
 //
@@ -155,8 +174,14 @@ struct AssertHelper {
 // whole run, so there is nothing to catch: run the statement. Variadic so
 // a braced statement with top-level commas stays one argument.
 
-#define EXPECT_NO_THROW(...) do { __VA_ARGS__; } while (0)
-#define ASSERT_NO_THROW(...) do { __VA_ARGS__; } while (0)
+#define EXPECT_NO_THROW(...) \
+  do {                       \
+    __VA_ARGS__;             \
+  } while (0)
+#define ASSERT_NO_THROW(...) \
+  do {                       \
+    __VA_ARGS__;             \
+  } while (0)
 
 // ---- EXPECT_DEATH / ASSERT_DEATH(statement, regex) --------------------------
 //
@@ -185,4 +210,4 @@ inline void InitGoogleTest() {}
 // provide a working symbol.
 inline int RUN_ALL_TESTS() { return wcs_run_tests(); }
 
-#endif // _WCS_GTEST_GTEST_H
+#endif  // _WCS_GTEST_GTEST_H

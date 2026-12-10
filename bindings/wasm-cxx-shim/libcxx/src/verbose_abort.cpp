@@ -24,12 +24,14 @@
 // std:: of std::exception::~exception. Get this wrong and the link
 // fails with a confusing missing-symbol error.
 
-namespace std { inline namespace __1 {
+namespace std {
+inline namespace __1 {
 
 [[noreturn]]
-__attribute__((__format__(__printf__, 1, 2)))
-void __libcpp_verbose_abort(const char* /*format*/, ...) noexcept {
-    __builtin_trap();
+__attribute__((__format__(__printf__, 1, 2))) void __libcpp_verbose_abort(
+    const char* /*format*/, ...) noexcept {
+  __builtin_trap();
 }
 
-}}  // namespace std::__1
+}  // namespace __1
+}  // namespace std

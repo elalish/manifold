@@ -26,15 +26,15 @@
 #include <stddef.h>  // size_t
 
 extern "C" {
-    void* malloc(size_t);
-    void  free(void*);
-    void* aligned_alloc(size_t alignment, size_t size);
+void* malloc(size_t);
+void free(void*);
+void* aligned_alloc(size_t alignment, size_t size);
 }
 
 namespace std {
-    struct nothrow_t {};
-    enum class align_val_t : size_t {};
-}
+struct nothrow_t {};
+enum class align_val_t : size_t {};
+}  // namespace std
 
 // ----------------------------------------------------------------------------
 // operator new — throwing variants. The standard says "throw bad_alloc on
@@ -44,27 +44,25 @@ namespace std {
 // ----------------------------------------------------------------------------
 
 void* operator new(size_t size) {
-    void* p = malloc(size);
-    if (!p) __builtin_trap();
-    return p;
+  void* p = malloc(size);
+  if (!p) __builtin_trap();
+  return p;
 }
 
-void* operator new[](size_t size) {
-    return ::operator new(size);
-}
+void* operator new[](size_t size) { return ::operator new(size); }
 
 void* operator new(size_t size, std::align_val_t align) {
-    // C11 aligned_alloc requires size to be a multiple of the alignment.
-    // Our libc's dlmalloc-backed version does not care, but a consumer
-    // may swap in a stricter libc, so round up here. Alignment is a power
-    // of two (the standard requires it of align_val_t). Trap on overflow
-    // rather than wrap to a short block.
-    size_t a = static_cast<size_t>(align);
-    if (size > static_cast<size_t>(-1) - (a - 1)) __builtin_trap();
-    size_t rounded = (size + (a - 1)) & ~(a - 1);
-    void* p = aligned_alloc(a, rounded);
-    if (!p) __builtin_trap();
-    return p;
+  // C11 aligned_alloc requires size to be a multiple of the alignment.
+  // Our libc's dlmalloc-backed version does not care, but a consumer
+  // may swap in a stricter libc, so round up here. Alignment is a power
+  // of two (the standard requires it of align_val_t). Trap on overflow
+  // rather than wrap to a short block.
+  size_t a = static_cast<size_t>(align);
+  if (size > static_cast<size_t>(-1) - (a - 1)) __builtin_trap();
+  size_t rounded = (size + (a - 1)) & ~(a - 1);
+  void* p = aligned_alloc(a, rounded);
+  if (!p) __builtin_trap();
+  return p;
 }
 
 // ----------------------------------------------------------------------------
@@ -73,7 +71,7 @@ void* operator new(size_t size, std::align_val_t align) {
 // ----------------------------------------------------------------------------
 
 void* operator new(size_t size, const std::nothrow_t&) noexcept {
-    return malloc(size);
+  return malloc(size);
 }
 
 // ----------------------------------------------------------------------------
@@ -87,13 +85,13 @@ void* operator new(size_t size, const std::nothrow_t&) noexcept {
 // ----------------------------------------------------------------------------
 
 // unsized
-void operator delete  (void* p) noexcept                                       { free(p); }
-void operator delete[](void* p) noexcept                                       { free(p); }
-void operator delete  (void* p,                std::align_val_t) noexcept      { free(p); }
-void operator delete[](void* p,                std::align_val_t) noexcept      { free(p); }
+void operator delete(void* p) noexcept { free(p); }
+void operator delete[](void* p) noexcept { free(p); }
+void operator delete(void* p, std::align_val_t) noexcept { free(p); }
+void operator delete[](void* p, std::align_val_t) noexcept { free(p); }
 
 // sized (C++14)
-void operator delete  (void* p, size_t)                          noexcept      { free(p); }
-void operator delete[](void* p, size_t)                          noexcept      { free(p); }
-void operator delete  (void* p, size_t,        std::align_val_t) noexcept      { free(p); }
-void operator delete[](void* p, size_t,        std::align_val_t) noexcept      { free(p); }
+void operator delete(void* p, size_t) noexcept { free(p); }
+void operator delete[](void* p, size_t) noexcept { free(p); }
+void operator delete(void* p, size_t, std::align_val_t) noexcept { free(p); }
+void operator delete[](void* p, size_t, std::align_val_t) noexcept { free(p); }

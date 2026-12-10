@@ -12,24 +12,23 @@
 # See README.md for the symbol list, ABI mangling reference, and the
 # `__cxa_throw` policy.
 
-set(WASM_CXX_SHIM_LIBCXX_SOURCES
-    src/cxa.cpp                    # __cxa_atexit, __cxa_pure_virtual,
-                                   # __cxa_throw (trap stub), __dso_handle
-    src/operator_new_delete.cpp    # 4 operator new + 3 operator delete
-    src/verbose_abort.cpp          # std::__1::__libcpp_verbose_abort
-    src/exception.cpp              # std::exception::~exception() + key fns
-    src/stubs.cpp                  # placeholder for follow-on adds
+set(
+  WASM_CXX_SHIM_LIBCXX_SOURCES
+  src/cxa.cpp # __cxa_atexit, __cxa_pure_virtual,
+  # __cxa_throw (trap stub), __dso_handle
+  src/operator_new_delete.cpp # 4 operator new + 3 operator delete
+  src/verbose_abort.cpp # std::__1::__libcpp_verbose_abort
+  src/exception.cpp # std::exception::~exception() + key fns
+  src/stubs.cpp # placeholder for follow-on adds
 )
 
 add_library(wasm-cxx-shim-libcxx STATIC ${WASM_CXX_SHIM_LIBCXX_SOURCES})
 add_library(wasm-cxx-shim::libcxx ALIAS wasm-cxx-shim-libcxx)
 set_target_properties(wasm-cxx-shim-libcxx PROPERTIES EXPORT_NAME libcxx)
 
-target_compile_options(wasm-cxx-shim-libcxx PRIVATE
-    -Os
-    -std=c++17
-    -fno-exceptions
-    -fno-rtti
+target_compile_options(
+  wasm-cxx-shim-libcxx
+  PRIVATE -Os -std=c++17 -fno-exceptions -fno-rtti
 )
 
 # ---- install ----
@@ -38,14 +37,16 @@ target_compile_options(wasm-cxx-shim-libcxx PRIVATE
 # (see test/smoke/CMakeLists.txt for the discovery pattern).
 # GNUInstallDirs included at top-level; CMAKE_INSTALL_* vars inherited.
 
-install(TARGETS wasm-cxx-shim-libcxx
-    EXPORT wasm-cxx-shim-libcxx-targets
-    ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
+install(
+  TARGETS wasm-cxx-shim-libcxx
+  EXPORT wasm-cxx-shim-libcxx-targets
+  ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
 )
 
-install(EXPORT wasm-cxx-shim-libcxx-targets
-    NAMESPACE   wasm-cxx-shim::
-    DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/wasm-cxx-shim
+install(
+  EXPORT wasm-cxx-shim-libcxx-targets
+  NAMESPACE wasm-cxx-shim::
+  DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/wasm-cxx-shim
 )
 
 # operator new/delete need an allocator. By default, expect the consumer

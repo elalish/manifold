@@ -23,20 +23,25 @@
 // __cxa_throw is a trap anyway, so the behavior is equivalent.
 // ----------------------------------------------------------------------------
 
-namespace std { inline namespace __1 {
+namespace std {
+inline namespace __1 {
 
 size_t __next_prime(size_t n) {
-    if (n <= 2) return 2;
-    if (n % 2 == 0) ++n;
-    while (true) {
-        bool prime = true;
-        for (size_t i = 3; i * i <= n; i += 2) {
-            if (n % i == 0) { prime = false; break; }
-        }
-        if (prime) return n;
-        n += 2;
-        if (n == 0) __builtin_trap();   // overflow → trap
+  if (n <= 2) return 2;
+  if (n % 2 == 0) ++n;
+  while (true) {
+    bool prime = true;
+    for (size_t i = 3; i * i <= n; i += 2) {
+      if (n % i == 0) {
+        prime = false;
+        break;
+      }
     }
+    if (prime) return n;
+    n += 2;
+    if (n == 0) __builtin_trap();  // overflow → trap
+  }
 }
 
-}}  // namespace std::__1
+}  // namespace __1
+}  // namespace std

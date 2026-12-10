@@ -23,40 +23,40 @@
 //   ───────────────────────────
 //   total                = 109
 
-#include <vector>
-#include <unordered_map>
 #include <cmath>
+#include <unordered_map>
+#include <vector>
 
 struct Base {
-    virtual ~Base() = default;
-    virtual int compute() const = 0;
+  virtual ~Base() = default;
+  virtual int compute() const = 0;
 };
 
 struct Impl : Base {
-    int v;
-    Impl(int v_) : v(v_) {}
-    int compute() const override { return v; }
+  int v;
+  Impl(int v_) : v(v_) {}
+  int compute() const override { return v; }
 };
 
 extern "C" int run() {
-    std::vector<int> nums;
-    for (int i = 1; i <= 5; ++i) {
-        nums.push_back(i);
-    }
-    int sum = 0;
-    for (int n : nums) sum += n;                  // 15
+  std::vector<int> nums;
+  for (int i = 1; i <= 5; ++i) {
+    nums.push_back(i);
+  }
+  int sum = 0;
+  for (int n : nums) sum += n;  // 15
 
-    std::unordered_map<int, int> squares;
-    for (int n : nums) squares[n] = n * n;
-    int sumsq = 0;
-    for (auto& kv : squares) sumsq += kv.second;  // 1+4+9+16+25 = 55
+  std::unordered_map<int, int> squares;
+  for (int n : nums) squares[n] = n * n;
+  int sumsq = 0;
+  for (auto& kv : squares) sumsq += kv.second;  // 1+4+9+16+25 = 55
 
-    Base* p = new Impl(7);
-    int x = p->compute();                         // 7
-    delete p;
+  Base* p = new Impl(7);
+  int x = p->compute();  // 7
+  delete p;
 
-    int s = static_cast<int>(std::sqrt(1024.0));  // 32
-    int z = static_cast<int>(std::sin(0.0) * 1000.0);  // 0
+  int s = static_cast<int>(std::sqrt(1024.0));       // 32
+  int z = static_cast<int>(std::sin(0.0) * 1000.0);  // 0
 
-    return sum + sumsq + x + s + z;               // 15 + 55 + 7 + 32 + 0 = 109
+  return sum + sumsq + x + s + z;  // 15 + 55 + 7 + 32 + 0 = 109
 }

@@ -24,12 +24,13 @@ set(_consumer_test_run "${CMAKE_CURRENT_SOURCE_DIR}/run-consumer-test.sh")
 #   shim build dir + config (so it can `cmake --install`)
 #   external consumer source dir
 #   wasm-objdump (for imports check; optional)
-add_test(NAME consumer_install_and_build
-    COMMAND bash ${_consumer_test_run}
-        ${CMAKE_BINARY_DIR}                    # shim build dir
-        ${_consumer_test_src}                  # external consumer source
-        ${CMAKE_BINARY_DIR}/test/consumer-out  # output dir
-        ${CMAKE_CURRENT_SOURCE_DIR}            # for fixtures (toolchain etc)
+add_test(
+  NAME consumer_install_and_build
+  COMMAND
+    bash ${_consumer_test_run} ${CMAKE_BINARY_DIR} # shim build dir
+    ${_consumer_test_src} # external consumer source
+    ${CMAKE_BINARY_DIR}/test/consumer-out # output dir
+    ${CMAKE_CURRENT_SOURCE_DIR} # for fixtures (toolchain etc)
 )
 
 # Don't make this test depend on smoke artifacts — it runs install
@@ -42,8 +43,9 @@ add_test(NAME consumer_install_and_build
 # exercised by the manifold matrix); this catches "file moved",
 # "captured the wrong CMAKE_CURRENT_LIST_DIR", "default tag nuked"
 # regressions cheaply on the lightweight matrix too.
-add_test(NAME wasm_cxx_shim_helper_api_smoke
-    COMMAND ${CMAKE_COMMAND} -P
-        ${CMAKE_SOURCE_DIR}/cmake/check-manifold-helper.cmake
-        ${CMAKE_SOURCE_DIR}/cmake/WasmCxxShimManifold.cmake
+add_test(
+  NAME wasm_cxx_shim_helper_api_smoke
+  COMMAND
+    ${CMAKE_COMMAND} -P ${CMAKE_SOURCE_DIR}/cmake/check-manifold-helper.cmake
+    ${CMAKE_SOURCE_DIR}/cmake/WasmCxxShimManifold.cmake
 )

@@ -12,13 +12,12 @@
 # slip into a release and a downstream consumer would be the one to
 # notice their wasm now has a syscall they didn't expect.
 
-add_test(NAME negative_link_unimplemented
-    COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/expect-link-failure.sh
-        ${CMAKE_C_COMPILER}
-        ${WASM_CXX_SHIM_WASM_LD}
-        ${CMAKE_CURRENT_SOURCE_DIR}/uses_unimplemented.c
-        ${CMAKE_SOURCE_DIR}/libc/include
-        $<TARGET_FILE:wasm-cxx-shim-libc>
+add_test(
+  NAME negative_link_unimplemented
+  COMMAND
+    bash ${CMAKE_CURRENT_SOURCE_DIR}/expect-link-failure.sh ${CMAKE_C_COMPILER}
+    ${WASM_CXX_SHIM_WASM_LD} ${CMAKE_CURRENT_SOURCE_DIR}/uses_unimplemented.c
+    ${CMAKE_SOURCE_DIR}/libc/include $<TARGET_FILE:wasm-cxx-shim-libc>
 )
 
 # The test itself doesn't produce a wasm artifact (its happy path is
