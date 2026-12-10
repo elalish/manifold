@@ -6,14 +6,10 @@
  * matters is that compile + link both succeed against our libc/libm/
  * libcxx and the resulting .wasm has zero unexpected imports.
  *
- * API pattern (manifold master, pre-4.0, after the C API stopped taking
- * caller-allocated memory):
+ * API pattern (manifold 4.x, where the C API returns new handles):
  *   ManifoldManifold *m = manifold_cube(1.0, 1.0, 1.0, 1); // returns a new handle
  *   ...                                                    // use m
  *   manifold_delete_manifold(m);                            // dtor + free
- *
- * manifold 3.x took a `void* mem` first argument from manifold_alloc_*()
- * instead. Pinning an older MANIFOLD_GIT_TAG needs the older probe.
  */
 
 #include <manifold/manifoldc.h>

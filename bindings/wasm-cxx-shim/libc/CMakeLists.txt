@@ -32,13 +32,10 @@ list(APPEND WASM_CXX_SHIM_LIBC_SOURCES src/dlmalloc/malloc.c)
 
 add_library(wasm-cxx-shim-libc STATIC ${WASM_CXX_SHIM_LIBC_SOURCES})
 add_library(wasm-cxx-shim::libc ALIAS wasm-cxx-shim-libc)
-# Exported as `wasm-cxx-shim::libc` (not ::wasm-cxx-shim-libc) so the
-# imported-target name matches the in-source ALIAS above.
-set_target_properties(wasm-cxx-shim-libc PROPERTIES EXPORT_NAME libc)
 
 target_include_directories(
   wasm-cxx-shim-libc
-  PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+  PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include
 )
 
 target_compile_options(
@@ -61,37 +58,4 @@ target_compile_options(
     -Wno-unused-but-set-variable
     -Wno-expansion-to-defined
     -Wno-pointer-sign
-)
-
-# ---- install ----
-# Consumers `find_package(wasm-cxx-shim COMPONENTS libc)` and link
-# wasm-cxx-shim::libc. The INTERFACE include directory points at the
-# per-component subdir under the install prefix (which is independent
-# of libm's and libcxx's include directories — keeps components
-# swappable). See top-level CMakeLists for the package config glue.
-target_include_directories(
-  wasm-cxx-shim-libc
-  INTERFACE $<INSTALL_INTERFACE:include/wasm-cxx-shim/libc>
-)
-
-# GNUInstallDirs is included once at the top-level CMakeLists; that's
-# inherited here. The variables (CMAKE_INSTALL_LIBDIR etc.) are set.
-
-install(
-  TARGETS wasm-cxx-shim-libc
-  EXPORT wasm-cxx-shim-libc-targets
-  ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
-)
-
-install(
-  DIRECTORY include/
-  DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/wasm-cxx-shim/libc
-  FILES_MATCHING
-  PATTERN "*.h"
-)
-
-install(
-  EXPORT wasm-cxx-shim-libc-targets
-  NAMESPACE wasm-cxx-shim::
-  DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/wasm-cxx-shim
 )

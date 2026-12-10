@@ -16,10 +16,10 @@ the failure modes the no-imports check doesn't:
 - A function silently disappears from the archive (the test
   wouldn't link, surfacing the loss).
 
-Coverage: 26 tests (one or more per function), exercising the 30
+Coverage: 19 tests (one or more per function), exercising the 23
 public libm symbols — sqrt, fabs, sin, cos, tan, asin, acos, atan,
-atan2, exp, log, log10, log2, pow, hypot, fma, fmax, fmin, ceil,
-floor, trunc, round, copysign, fmod, frexp, ldexp, nextafter, scalbn, ilogb, remquo.
+atan2, pow, fmax, fmin, ceil, floor, trunc, round, copysign, fmod,
+frexp, ldexp, nextafter, scalbn, remquo.
 
 ## Tolerances
 

@@ -41,18 +41,17 @@ compile against this shim:
 | `<bits/alltypes.h>` | hand-written | musl-style typedef provider keyed off `__NEED_*` macros (size_t, FILE, mbstate_t, …) |
 | `<stdlib.h>` | upstream musl verbatim | `abort`, `ldiv_t/lldiv_t`, allocator API, etc. |
 | `<stdio.h>` | upstream musl verbatim | `FILE`/`fpos_t`, `remove`/`rename`/`fopen`/...; **declarations only** — no implementations |
-| `<wchar.h>` | hand-written | minimal: only the type plumbing (`mbstate_t`, `wint_t`); no `wmemcpy`/`wcscpy`/etc. |
 | `<alloca.h>` | hand-written | `#define alloca __builtin_alloca` |
 | `<time.h>` | hand-written | type names only (`time_t`, `clock_t`, `tm`, `timespec`); no `time()`/`clock_gettime()` |
 
 Most stdio/stdlib **functions** declared above (all but the allocator, `abort`, `fprintf` and `vfprintf`) are unimplemented — calling
-`fopen`, `time`, `wcscpy` etc. produces a link-time error. That's
+`fopen`, `time`, `mbtowc` etc. produces a link-time error. That's
 intentional: the headers exist so libc++'s STL chain compiles; the
 runtime symbols are explicitly *not* in scope.
 
 ## Symbols NOT provided
 
-By demand only. Not in scope for v0.1:
+By demand only. Not in scope:
 
 - `posix_memalign`, `malloc_usable_size` — add when a consumer needs them.
 - `errno` global, `errno.h` macros — dlmalloc is configured with
@@ -100,8 +99,9 @@ MALLOC_FAILURE_ACTION=/* no-op */
 Plus `BULK_MEMORY_THRESHOLD=200` (passed to musl `mem*.c` from
 `libc/CMakeLists.txt`).
 
-Don't change a single value here without updating `CLAUDE.md`'s mirror
-of this table; the cocktail is load-bearing for wasm correctness.
+The authoritative copy is `src/dlmalloc/dlmalloc.c`. Don't change a
+single value there without updating this table. The cocktail is
+load-bearing for wasm correctness.
 
 ## What this depends on
 
@@ -126,8 +126,8 @@ without the others — say, a numeric Rust crate that only needs
 
 If you have a better allocator or memory routines (e.g., a custom
 arena allocator, or a future wasm-native allocator that beats
-dlmalloc's binary size), drop this component
-(`-DWASM_CXX_SHIM_BUILD_LIBC=OFF`) and provide the symbols yourself.
+dlmalloc's binary size), don't link this component's
+archive and provide the symbols yourself.
 The libm and libcxx components are unaffected.
 
 `libcxx`'s `operator new` calls `malloc()` directly; if you replace

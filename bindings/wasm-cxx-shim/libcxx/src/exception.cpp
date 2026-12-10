@@ -44,21 +44,4 @@ class exception {
 exception::~exception() noexcept {}
 const char* exception::what() const noexcept { return "std::exception"; }
 
-// bad_exception follows the same key-function rule and is in the same
-// header upstream; provide it now to forestall the next round of
-// missing-symbol churn. Tiny.
-class bad_exception : public exception {
- public:
-  bad_exception() noexcept = default;
-  bad_exception(const bad_exception&) noexcept = default;
-  bad_exception& operator=(const bad_exception&) noexcept = default;
-  ~bad_exception() noexcept override;
-  const char* what() const noexcept override;
-};
-
-bad_exception::~bad_exception() noexcept {}
-const char* bad_exception::what() const noexcept {
-  return "std::bad_exception";
-}
-
 }  // namespace std

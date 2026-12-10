@@ -29,13 +29,12 @@ C++ runtime support (libc++ territory):
   entry. Traps.
 - `std::exception::~exception()`, `std::exception::what()`. Defining
   the destructor out-of-line emits the vtable + typeinfo
-  automatically (Itanium "key function" rule). Sibling
-  `std::bad_exception` provided pre-emptively.
+  automatically (Itanium "key function" rule).
 
 ## Symbols NOT provided (and why)
 
-- A real `__cxa_throw` with stack unwinding. Out of scope; v0.x policy
-  per `docs/context.md`. Consumers compile `-fno-exceptions` so explicit
+- A real `__cxa_throw` with stack unwinding. Out of scope (see
+  the README's Non-goals). Consumers compile `-fno-exceptions` so explicit
   `throw expr;` paths are stripped at compile time. Implicit STL throws
   (`std::vector::resize` → `std::bad_alloc`, etc.) become unrecoverable
   traps — acceptable on wasm.
@@ -73,9 +72,8 @@ type) will surface new missing symbols at link time and either:
    single global), worse for the shared_ptr atomics (real
    functionality).
 
-This trade-off is deliberate for v0.1 to avoid making the shim's smoke
-build depend on a 100+ MB llvm-project checkout. See `docs/plan.md`
-Phase 4b decision log.
+This trade-off is deliberate, to avoid making the shim's smoke build
+depend on a 100+ MB llvm-project checkout.
 
 ## ABI mangling reference
 
@@ -140,13 +138,12 @@ indicate programming errors that should crash.
 
 If a future consumer needs a real exception runtime, that's a
 meaningfully larger project (port libc++abi's unwind machinery to wasm)
-and is explicit out-of-scope for v0.x.
+and is explicitly out of scope.
 
 ## Replacing this component
 
-CMake target: `wasm-cxx-shim::libcxx`. Drop it
-(`-DWASM_CXX_SHIM_BUILD_LIBCXX=OFF`) and provide your own runtime
-stubs. The libc and libm components are unaffected.
+CMake target: `wasm-cxx-shim::libcxx`. Don't link it and
+provide your own runtime stubs. The libc and libm components are unaffected.
 
 A future scenario where this becomes redundant: someone packages a
 real, full libc++ port for `wasm32-unknown-unknown`. At that point

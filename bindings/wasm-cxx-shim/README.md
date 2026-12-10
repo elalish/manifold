@@ -1,48 +1,32 @@
 # wasm-cxx-shim
 
-[![CI](https://github.com/zmerlynn/wasm-cxx-shim/actions/workflows/ci.yml/badge.svg)](https://github.com/zmerlynn/wasm-cxx-shim/actions/workflows/ci.yml)
-
-A minimal, CMake-installable C and C++ runtime shim for the
+A minimal C and C++ runtime shim, built with CMake, for the
 `wasm32-unknown-unknown` Rust/Clang target.
 
-`wasm32-unknown-unknown` ships with no libc, no libc++, no libc++abi —
-which makes it impossible to link C++ code against it out of the box. WASI
-SDK and Emscripten both fill the gap but bind you to their respective
-platforms (WASI imports, JS shims). This project provides the smaller,
-narrower thing you need to compile a self-contained C++ kernel and link
-it against `wasm-bindgen`-style wasm without dragging in either ecosystem.
+`wasm32-unknown-unknown` ships with no libc, no libc++, no libc++abi,
+which makes it impossible to link C++ code against it out of the box.
+WASI SDK and Emscripten both fill the gap but bind you to their
+respective platforms (WASI imports, JS shims). This project provides
+the smaller, narrower thing you need to compile a self-contained C++
+kernel and link it against `wasm-bindgen`-style wasm without dragging
+in either ecosystem.
 
-**Status:** All three components implemented; CI green on
-{Ubuntu, macOS} × {LLVM 20, 21}; the headline `wasm32-unknown-unknown`
-property (zero unexpected imports) is asserted on every wasm we ship.
-End-to-end validation: a slice of manifold's GoogleTest test suite
-(boolean / SDF / cross-section) runs on the shim under Node. The
-shim ships a `wasm_cxx_shim_add_manifold()` CMake helper to
-streamline the integration; `manifold-csg` (Rust bindings) builds +
-runs on `wasm32-unknown-unknown` against the shim. See
-[`CHANGELOG.md`](CHANGELOG.md) and
-[releases](https://github.com/zmerlynn/wasm-cxx-shim/releases) for
-per-version detail.
-
-See [`docs/context.md`](docs/context.md) for the design background and
-[`docs/plan.md`](docs/plan.md) for the phased implementation roadmap +
-decision log.
+It lives in manifold's tree so that manifold can build and run on bare
+wasm. CI builds this checkout's manifold against the shim, asserts
+zero unexpected imports on every wasm it links, and runs a slice of
+manifold's GoogleTest suite (boolean, SDF, cross-section, C API,
+smoothing) under Node. It was developed as a standalone project at
+[zmerlynn/wasm-cxx-shim](https://github.com/zmerlynn/wasm-cxx-shim)
+and imported from its v0.8.0 tag.
 
 ## Scope
 
-The first concrete target is unblocking
-[manifold-csg](https://github.com/zmerlynn/manifold-csg) (Rust bindings to
-the [manifold3d](https://github.com/elalish/manifold) CSG kernel) on
-`wasm32-unknown-unknown`. Today, manifold-csg supports
-`wasm32-unknown-emscripten`; this project aims to make
-`wasm32-unknown-unknown` viable so consumers using `wasm-bindgen` (Bevy,
-Leptos, Yew, etc.) can use it directly.
-
-The intent is to be useful beyond manifold-csg over time — any cmake-based
-C++ library facing the same gap (rust-skia, embedded-CSG/physics
-libraries, etc.) should be able to consume this. But the scope grows by
-demand: a symbol gets added when a real consumer reports it missing, not
-proactively for completeness.
+The first concrete consumer is manifold, through its Rust bindings on
+`wasm32-unknown-unknown`, so consumers using `wasm-bindgen` (Bevy,
+Leptos, Yew, etc.) can use it directly. Other CMake-based C++
+libraries facing the same gap could use it too. But the scope grows by
+demand: a symbol gets added when a real consumer reports it missing,
+not proactively for completeness.
 
 ## Structure
 
@@ -54,14 +38,16 @@ appears.
 | Subdirectory | Provides | Replaces / equivalent |
 |--------------|----------|------------------------|
 | [`libc/`](libc/) | malloc/free, memcpy/memmove/memset | musl libc subset, `walloc` for the allocator side |
-| [`libm/`](libm/) | sin, cos, pow, hypot, fma, etc. | musl libm, Rust's `libm` crate |
+| [`libm/`](libm/) | sin, cos, pow, atan2, round, etc. | musl libm, Rust's `libm` crate |
 | [`libcxx/`](libcxx/) | `__cxa_*`, `operator new`/`delete`, `__libcpp_verbose_abort`, virtual destructor stubs | LLVM's libc++ + libc++abi subset |
 
 Each subdirectory has its own `CMakeLists.txt` and is independently
-buildable. A consumer can do:
+buildable. A consumer configures this directory with
+`cmake/toolchain-wasm32.cmake` and links the archives from the build
+tree (`libc/libwasm-cxx-shim-libc.a` and so on), or adds the
+directory to its own wasm32 build and links the targets:
 
 ```cmake
-find_package(wasm-cxx-shim REQUIRED COMPONENTS libc libm libcxx)
 target_link_libraries(myproject PRIVATE
   wasm-cxx-shim::libc
   wasm-cxx-shim::libm
@@ -72,6 +58,27 @@ target_link_libraries(myproject PRIVATE
 …or pick individual components if they already have a better source for
 some of them (e.g., satisfying libm from Rust's `libm` crate via FFI
 instead of pulling ours).
+
+## Build and test
+
+Needs a clang with the wasm32 target, `wasm-ld`, `llvm-ar` and libc++
+headers from LLVM 20 or later, plus CMake 3.25, Ninja, Node 20 or
+later and wabt (`wasm-objdump`). `cmake/toolchain-wasm32.cmake` finds
+the LLVM tools. Set `WASM_CXX_SHIM_LLVM_BIN_DIR` to point it at a
+specific install.
+
+From this directory:
+
+```sh
+cmake --preset wasm32
+cmake --build --preset wasm32
+ctest --preset wasm32
+```
+
+The preset builds this checkout's manifold as well and runs its link
+test and test slice, which takes about a minute more. Add
+`-DWASM_CXX_SHIM_BUILD_MANIFOLD_LINK=OFF` to the first command to
+build and test only the shim.
 
 ## Building manifold against the shim
 
@@ -121,6 +128,40 @@ underneath libcxx underneath user code — but each layer here is a
   want WASI SDK.
 - Exceptions — release builds use `-fno-exceptions`. Implicit STL throws
   (`bad_alloc`, `regex_error`) abort.
+
+## Maintaining
+
+Rules the tests only partly enforce:
+
+- **No dependencies between components.** libcxx's `operator new`
+  calls `malloc`, but libcxx does not link libc. A consumer that gets
+  `malloc` elsewhere must be able to skip our libc.
+- **No imports.** Every linked wasm must have no Import section. The
+  `*_imports_check` tests assert it. Nothing may pull in syscalls,
+  clocks, files or threads.
+- **No threads and no exception runtime.** libc++ is configured with
+  `_LIBCPP_HAS_THREADS 0` (`test/smoke/include/__config_site`),
+  consumers compile `-fno-exceptions`, and `__cxa_throw` traps.
+- **Add symbols by demand.** A symbol is added when a real link needs
+  it, each in its own change. `wasm-ld --warn-unresolved-symbols`
+  lists what is missing. `test/manifold-link/README.md` says where
+  each kind of symbol goes.
+- **Vendored code stays as upstream wrote it.** Keep license headers
+  verbatim, record the source (a pinned commit where possible) in the
+  file's top comment or the component README, mark local changes with
+  `wasm-cxx-shim:` comments, and don't reformat it. libm comes from
+  wasi-libc's musl tree via `scripts/fetch-libm-sources.sh`. `libm/`
+  and `libc/include/` carry a `.clang-format` that turns formatting
+  off. check_format does not scan the `.c` files in `libc/src/musl/`.
+- **Only permissive licenses** (MIT, BSD, CC0, Apache-2.0 WITH
+  LLVM-exception). Add the license text to `LICENSES/` and list the
+  files in `LICENSES/README.md`.
+- **ABI stubs don't include libc++ headers.** `libcxx/src/` declares
+  what it defines locally and relies on Itanium mangling, so it does
+  not depend on libc++'s headers for a given LLVM version.
+  `libcxx/README.md` has the mangled names. `libcxx-extras.cpp` is
+  the exception: it includes `<memory>` and is tied to libc++'s class
+  layouts, which the manifold tests catch if they change.
 
 ## License
 

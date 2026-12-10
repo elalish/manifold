@@ -79,51 +79,11 @@ WCS_TEST(LibM, atan2) {
   WCS_CHECK_NEAR(atan2(-1.0, 1.0), -PI / 4, EPS);
 }
 
-WCS_TEST(LibM, exp) {
-  WCS_CHECK_NEAR(exp(0.0), 1.0, EPS);
-  WCS_CHECK_NEAR(exp(1.0), E, 1e-10);
-  WCS_CHECK_NEAR(exp(2.0), E * E, 1e-10);
-}
-
-WCS_TEST(LibM, log) {
-  WCS_CHECK_NEAR(log(1.0), 0.0, EPS);
-  WCS_CHECK_NEAR(log(E), 1.0, 1e-10);
-}
-
-WCS_TEST(LibM, log10) {
-  WCS_CHECK_NEAR(log10(1.0), 0.0, EPS);
-  WCS_CHECK_NEAR(log10(10.0), 1.0, EPS);
-  WCS_CHECK_NEAR(log10(100.0), 2.0, EPS);
-  WCS_CHECK_NEAR(log10(1000.0), 3.0, EPS);
-}
-
-WCS_TEST(LibM, log2) {
-  WCS_CHECK_NEAR(log2(1.0), 0.0, EPS);
-  WCS_CHECK_NEAR(log2(2.0), 1.0, EPS);
-  WCS_CHECK_NEAR(log2(1024.0), 10.0, EPS);
-}
-
 WCS_TEST(LibM, pow) {
   WCS_CHECK_NEAR(pow(2.0, 0.0), 1.0, EPS);
   WCS_CHECK_NEAR(pow(2.0, 10.0), 1024.0, EPS);
   WCS_CHECK_NEAR(pow(3.0, 2.0), 9.0, EPS);
   WCS_CHECK_NEAR(pow(2.0, -1.0), 0.5, EPS);
-}
-
-WCS_TEST(LibM, hypot) {
-  WCS_CHECK_NEAR(hypot(3.0, 4.0), 5.0, EPS);
-  WCS_CHECK_NEAR(hypot(0.0, 0.0), 0.0, EPS);
-  WCS_CHECK_NEAR(hypot(1.0, 1.0), 1.4142135623730951, EPS);
-}
-
-WCS_TEST(LibM, fma) {
-  WCS_CHECK_NEAR(fma(2.0, 3.0, 4.0), 10.0, EPS);
-  // Genuine fused-rounding case: 1e16 * 1.0 = 1e16 (exact), but
-  // adding 1.0 in double precision normally rounds it away (1e16
-  // and 1.0 differ by more than the mantissa width). fma rounds
-  // ONCE on the (exact) full-width product+addend, preserving the
-  // +1.0. A non-fused implementation returns 1e16 (wrong by 1).
-  WCS_CHECK_NEAR(fma(1e16, 1.0, 1.0), 1e16 + 1.0, EPS);
 }
 
 WCS_TEST(LibM, fmax_fmin) {
@@ -226,13 +186,6 @@ WCS_TEST(LibM, tanh) {
   WCS_CHECK_EQ(tanh_fn(30.0), 1.0);
   WCS_CHECK_EQ(tanh_fn(-30.0), -1.0);
   WCS_CHECK(isnan(tanh_fn(NAN)));
-}
-
-WCS_TEST(LibM, ilogb) {
-  WCS_CHECK_EQ(ilogb(1.0), 0);
-  WCS_CHECK_EQ(ilogb(2.0), 1);
-  WCS_CHECK_EQ(ilogb(1024.0), 10);
-  WCS_CHECK_EQ(ilogb(0.5), -1);
 }
 
 WCS_TEST(LibM, remquo) {

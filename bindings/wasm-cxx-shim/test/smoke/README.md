@@ -7,7 +7,7 @@ linking against the three shim components, and getting both:
 - a successful `run()` returning the expected integer
   (`smoke_run`)
 
-is the v0.1 acceptance signal that the shim is doing its job.
+is the signal that the shim is doing its job.
 
 ## What this exercises
 
@@ -28,7 +28,7 @@ Resulting wasm: **~14 KB, zero imports**, `run()` returns 109.
 
 Without configuration, libc++'s `<vector>` / `<unordered_map>` /
 `<cmath>` headers transitively pull in `<stdio.h>`, `<stdlib.h>`,
-`<wchar.h>`, `<time.h>`, `<bits/types/*.h>` — none of which
+`<time.h>`, `<bits/types/*.h>` — none of which
 `wasm32-unknown-unknown` clang ships out of the box, and most of which
 imply runtime symbols (`abort`, `clock_gettime`, etc.) we deliberately
 don't ship either.
@@ -36,7 +36,7 @@ don't ship either.
 This smoke makes the chain work via two mechanisms:
 
 1. **`libc/include/`** ships musl-style headers (`<stdio.h>`,
-   `<stdlib.h>`, `<wchar.h>`, `<time.h>`, etc.) that declare types
+   `<stdlib.h>`, `<time.h>`, etc.) that declare types
    and functions but mostly DO NOT implement them. Calling
    `fopen`/`time`/etc. produces a link-time error, which is correct —
    those operations are out of scope for the shim.

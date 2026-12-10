@@ -19,38 +19,13 @@ set(
   src/operator_new_delete.cpp # 4 operator new + 3 operator delete
   src/verbose_abort.cpp # std::__1::__libcpp_verbose_abort
   src/exception.cpp # std::exception::~exception() + key fns
-  src/stubs.cpp # placeholder for follow-on adds
+  src/stubs.cpp # std::__next_prime for unordered containers
 )
 
 add_library(wasm-cxx-shim-libcxx STATIC ${WASM_CXX_SHIM_LIBCXX_SOURCES})
 add_library(wasm-cxx-shim::libcxx ALIAS wasm-cxx-shim-libcxx)
-set_target_properties(wasm-cxx-shim-libcxx PROPERTIES EXPORT_NAME libcxx)
 
 target_compile_options(
   wasm-cxx-shim-libcxx
   PRIVATE -Os -std=c++17 -fno-exceptions -fno-rtti
 )
-
-# ---- install ----
-# libcxx ships no public headers — it's pure ABI/runtime stubs.
-# Consumers bring their own libc++ headers from their LLVM install
-# (see test/smoke/CMakeLists.txt for the discovery pattern).
-# GNUInstallDirs included at top-level; CMAKE_INSTALL_* vars inherited.
-
-install(
-  TARGETS wasm-cxx-shim-libcxx
-  EXPORT wasm-cxx-shim-libcxx-targets
-  ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
-)
-
-install(
-  EXPORT wasm-cxx-shim-libcxx-targets
-  NAMESPACE wasm-cxx-shim::
-  DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/wasm-cxx-shim
-)
-
-# operator new/delete need an allocator. By default, expect the consumer
-# to also link wasm-cxx-shim::libc (for malloc/free), but don't force
-# the dependency at the cmake level — that would make this component
-# harder to swap. operator_new_delete.cpp declares the malloc/free/
-# aligned_alloc prototypes inline rather than including a libc header.

@@ -94,5 +94,5 @@ unnecessary.
                        (`scripts/fetch-libm-sources.sh`)
 - a POSIX/C name    -> `libc/`, but pause first: most POSIX APIs are
                        out of scope for the shim, and the right answer
-                       may be a change on manifold's side. Check
-                       `docs/context.md`'s scope rules.
+                       may be a change on manifold's side. Check the
+                       README's Scope and Non-goals.

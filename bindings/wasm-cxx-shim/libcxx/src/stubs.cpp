@@ -16,7 +16,7 @@
 // trial-division implementation: O(√n) per call, only invoked during
 // rehash, so the overhead is irrelevant for any realistic workload.
 //
-// Mangled: _ZNSt3__111__next_primeEm
+// Mangled: _ZNSt3__112__next_primeEm
 //
 // libc++'s version throws std::overflow_error on N > sentinel. We
 // trap instead — consumers compile -fno-exceptions, and our shim's

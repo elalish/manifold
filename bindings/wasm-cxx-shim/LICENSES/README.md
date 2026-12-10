@@ -1,8 +1,8 @@
 # LICENSES
 
-License texts for third-party code vendored into this repo. The repo
-itself is MIT (see top-level `LICENSE`); these files cover the
-upstream code we redistribute.
+License texts for third-party code vendored into wasm-cxx-shim. The
+shim's own code is MIT (see `../LICENSE`). These files cover the
+upstream code it redistributes.
 
 | File | Covers | Compatible with MIT |
 |---|---|---|

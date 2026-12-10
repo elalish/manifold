@@ -3,17 +3,14 @@
 # Proves that manifold builds and links against the shim with zero
 # unexpected wasm imports, and that a C program calling manifold's C
 # API runs under Node. Opt-in via -DWASM_CXX_SHIM_BUILD_MANIFOLD_LINK=ON
-# (the wasm32 preset turns it on), since building manifold takes
-# minutes.
+# (the wasm32 preset turns it on), since it builds all of manifold.
 #
 # Uses the wasm_cxx_shim_add_manifold() helper for manifold's options
 # and base compile flags. This file adds the shim-side pieces: the
 # `__config_site` override, the `<mutex>` and `<memory>` stubs and the
 # libc++ headers location.
 
-# Load the helper. (When this CMakeLists is consumed via the parent
-# project's add_subdirectory, find_package isn't in play; include it
-# directly from the source tree.)
+# Load the helper from the source tree.
 include(${CMAKE_SOURCE_DIR}/cmake/WasmCxxShimManifold.cmake)
 
 # Reuse the smoke test's libc++ header detection.

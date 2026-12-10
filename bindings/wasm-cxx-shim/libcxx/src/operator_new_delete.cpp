@@ -9,7 +9,7 @@
 //   3 × operator delete (default, array, align_val)
 //
 // The array nothrow / align_val nothrow / sized-delete variants are
-// not provided in v0.1; consumers haven't reported needing them. Add
+// not provided; consumers haven't reported needing them. Add
 // by demand.
 //
 // Critical: this TU must NOT #include <new> or any other libc++

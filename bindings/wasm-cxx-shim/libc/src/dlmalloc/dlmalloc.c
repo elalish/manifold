@@ -11,8 +11,8 @@
  * v2.8.6 verbatim (CC0). The cocktail of #defines below configures it
  * for freestanding wasm32-unknown-unknown.
  *
- * Cocktail rationale lives in CLAUDE.md. Don't change a single value
- * without updating that doc.
+ * Cocktail rationale lives in libc/README.md. Don't change a single
+ * value without updating that doc.
  */
 
 #include <stddef.h>  /* size_t */

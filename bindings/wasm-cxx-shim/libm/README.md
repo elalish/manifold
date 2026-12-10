@@ -6,18 +6,19 @@ Provides the libm symbols required by C/C++ consumers on
 
 ## Symbols provided
 
-The 15 named functions (originally from pca006132's manifold-on-wasm
-experiment, see [`docs/context.md`](../docs/context.md)):
+The functions manifold and its test slice call. The first list started
+from pca006132's manifold-on-wasm experiment in
+[manifold discussion #1046](https://github.com/elalish/manifold/discussions/1046),
+trimmed to what manifold 4.0 still calls:
 
 - **trig**: `acos`, `asin`, `atan2`, `cos`, `sin`
 - **power**: `pow`
-- **numeric**: `fma`, `fmax`, `fmin`, `hypot`
-- **log family**: `ilogb`, `log10`, `log2`
+- **numeric**: `fmax`, `fmin`
 - **specialized**: `remquo`, `round`
 
 Plus workhorses needed transitively or commonly:
-- `atan`, `ceil`, `copysign`, `exp`, `expm1`, `fabs`, `floor`, `fmod`, `frexp`,
-  `ldexp`, `log`, `nextafter`, `scalbn`, `sqrt`, `tan`, `tanh`, `trunc`
+- `atan`, `ceil`, `copysign`, `expm1`, `fabs`, `floor`, `fmod`, `frexp`,
+  `ldexp`, `nextafter`, `scalbn`, `sqrt`, `tan`, `tanh`, `trunc`
 
 All double-precision. Single-precision (`*f`) variants are added on
 demand.
@@ -27,10 +28,13 @@ demand.
 By demand:
 - Single-precision (`sinf`, `cosf`, `powf`, etc.) — most wasm consumers
   use double internally; add when a consumer reports needing them.
-- `<complex.h>` — out of scope for v0.1.
+- `<complex.h>` — out of scope.
 - Long-double variants (`*l`) — wasm32 has no `long double` distinct
   from `double`.
-- Trig hyperbolic, error functions, gamma — add by demand.
+- The other hyperbolic functions (only `tanh` is provided), `exp`,
+  `log` and the rest of the log family, `fma`, `hypot`, `ilogb`, error
+  functions, gamma — add by demand. Rust code linked into the same
+  wasm gets these from `compiler_builtins`.
 
 Permanently out:
 - `errno`-setting on math errors. We compile `-fno-math-errno`
@@ -61,14 +65,14 @@ All math sources vendored from
 [WebAssembly/wasi-libc](https://github.com/WebAssembly/wasi-libc), tree
 `libc-top-half/musl/`, at commit
 [`4ec32c50`](https://github.com/WebAssembly/wasi-libc/tree/4ec32c50873163d0d8f863393bc0a1d3a4475c24/libc-top-half/musl)
-(all 47 `.c` files are byte-identical to it; re-checked 2026-12-10 when
+(all 37 `.c` files are byte-identical to it; re-checked 2026-12-10 when
 `tanh.c` and `expm1.c` were added). wasi-libc's musl tree is musl-with-wasm-tweaks
 already applied — most importantly, alternate-rounding paths gated out
-of `__rem_pio2.c`. Of our 47 closure `.c` files, only `__rem_pio2.c`
-diverges from upstream musl; the other 46 are byte-identical.
+of `__rem_pio2.c`. Of our 37 closure `.c` files, only `__rem_pio2.c`
+diverges from upstream musl; the other 36 are byte-identical.
 
 Vendored layout:
-- `src/musl/` — 47 `.c` files + 5 `*_data.h` data tables
+- `src/musl/` — 37 `.c` files + 3 `*_data.h` data tables
 - `src/internal/libm.h`, `src/internal/atomic.h` — from
   `musl/src/internal/`
 - `src/internal/atomic_arch.h`, `src/internal/fp_arch.h` — from
@@ -76,10 +80,12 @@ Vendored layout:
 - `src/internal/features.h` — from `musl/src/include/features.h`
   (overrides public `<features.h>` with `hidden`/`weak`/`weak_alias`
   macros that musl libm sources rely on)
-- `include/math.h`, `include/features.h` — from `musl/include/`,
-  the public chain consumers see
+- `include/math.h` — from `musl/include/`, the public header
+  consumers see
 
 Hand-written:
+- `include/features.h`, `include/bits/alltypes.h` — must stay
+  byte-identical to the copies under `libc/include/`
 - `src/internal/endian.h` — 5-line shim. Wasm is little-endian per
   WebAssembly Core Spec §2.1.4. Duplicated from `libc/include/endian.h`
   on purpose (libm is independently buildable; can't pull from libc).
@@ -128,9 +134,8 @@ this order. Don't reorder without understanding why.
 
 ## Replacing this component
 
-CMake target: `wasm-cxx-shim::libm`. Drop it
-(`-DWASM_CXX_SHIM_BUILD_LIBM=OFF`, or don't add the subdirectory) and
-provide your own libm. The libc and libcxx components are unaffected.
+CMake target: `wasm-cxx-shim::libm`. Don't link it (or
+don't add the subdirectory) and provide your own libm. The libc and libcxx components are unaffected.
 
 A future scenario: someone publishes a smaller or faster wasm-native
 libm. At that point this component becomes redundant. Or, if you have

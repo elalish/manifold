@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# fetch-libm-sources.sh — reproducibly vendor musl libm into libm/src/.
+# fetch-libm-sources.sh - fetch musl libm sources into libm/ at a pinned commit.
 #
 # Pulls from WebAssembly/wasi-libc's musl tree (NOT upstream musl). The
 # wasi-libc tree carries the wasm-specific tweaks already applied, most
@@ -8,8 +8,9 @@
 #
 # Run from anywhere; resolves the shim root from the script's location.
 #
-# Defaults to the wasi-libc commit the tree was last vendored from, so a
-# re-run reproduces the same bytes. To move to a newer snapshot on
+# Defaults to the wasi-libc commit the tree was last vendored from. A
+# re-run reproduces the .c files byte for byte, but not six headers (see
+# the note below), so check `git diff` afterwards. To move to a newer snapshot on
 # purpose, set WASI_LIBC_REF=<sha-or-tag> and update the pin here and in
 # libm/README.md. Note: six headers under libm/ carry provenance comments
 # added after fetching; this script rewrites them without those comments,
@@ -22,29 +23,27 @@ LIBM_DIR="${SHIM_ROOT}/libm"
 WASI_LIBC_REF="${WASI_LIBC_REF:-4ec32c50873163d0d8f863393bc0a1d3a4475c24}"
 BASE="https://raw.githubusercontent.com/WebAssembly/wasi-libc/${WASI_LIBC_REF}/libc-top-half/musl"
 
-# 47 .c files in src/math/, double-precision plus workhorses
+# 37 .c files in src/math/, double-precision plus workhorses
 MATH_C_FILES=(
     __cos.c __sin.c __tan.c
     __rem_pio2.c __rem_pio2_large.c
-    __math_divzero.c __math_invalid.c __math_oflow.c
+    __math_invalid.c __math_oflow.c
     __math_uflow.c __math_xflow.c
     acos.c asin.c atan.c atan2.c
     ceil.c copysign.c cos.c sin.c tan.c
-    exp.c exp_data.c expm1.c
-    fabs.c floor.c fma.c
+    exp_data.c expm1.c
+    fabs.c floor.c
     fmax.c fmin.c fmod.c frexp.c
-    hypot.c ilogb.c ldexp.c
-    log.c log_data.c log10.c
-    log2.c log2_data.c
+    ldexp.c
     nextafter.c
     pow.c pow_data.c
     remquo.c round.c scalbn.c
     sqrt.c sqrt_data.c tanh.c trunc.c
 )
 
-# 5 _data.h files, co-located with their .c counterparts
+# 3 _data.h files, co-located with their .c counterparts
 MATH_H_FILES=(
-    exp_data.h log_data.h log2_data.h pow_data.h sqrt_data.h
+    exp_data.h pow_data.h sqrt_data.h
 )
 
 # Internal headers from src/internal/, src/include/, arch/wasm32/

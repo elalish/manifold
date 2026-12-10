@@ -43,7 +43,7 @@ add_custom_command(
     #   libm public headers            →  <math.h> (libc++'s <cmath>
     #                                     does include_next <math.h>)
     #   libc public headers            →  <stdio.h>, <stdlib.h>,
-    #                                     <wchar.h>, <string.h>, etc.
+    #                                     <string.h>, <time.h>, etc.
     -isystem ${CMAKE_CURRENT_SOURCE_DIR}/include -isystem ${_libcxx_headers}
     -isystem ${CMAKE_SOURCE_DIR}/libm/include -isystem
     ${CMAKE_SOURCE_DIR}/libc/include -c ${CMAKE_CURRENT_SOURCE_DIR}/smoke.cpp -o

@@ -40,8 +40,7 @@ set(CMAKE_FIND_ROOT_PATH_MODE_PACKAGE ONLY)
 # ----------------------------------------------------------------------------
 
 # Versions to probe in homebrew/apt-style paths. Newest first; first match wins.
-# Includes one version ahead of current LLVM stable (22 at time of writing) so
-# the toolchain transparently picks up new LLVM releases without code changes.
+# Add a version here when LLVM releases one.
 # 20 is the floor: test/smoke/include/__config_site uses LLVM 20's numeric
 # _LIBCPP_HAS_* macros, which older libc++ headers do not understand.
 set(_wasm_cxx_shim_llvm_versions 22 21 20)
@@ -350,29 +349,20 @@ set(CMAKE_RANLIB "${_wasm_cxx_shim_ranlib}" CACHE FILEPATH "wasm32 ranlib")
 set(CMAKE_C_COMPILER_TARGET wasm32-unknown-unknown)
 set(CMAKE_CXX_COMPILER_TARGET wasm32-unknown-unknown)
 
-# NOTE: CMAKE_<LANG>_IMPLICIT_INCLUDE_DIRECTORIES is also reset to ""
-# in the top-level CMakeLists AFTER project(). Setting it here in the
-# toolchain file alone is insufficient because CMake's compiler-detect
-# step (run during project()) generates a CMakeCXXCompiler.cmake that
-# stomps on the value with the auto-detected clang resource dir. The
-# top-level CMakeLists override is the load-bearing one; we keep the
-# toolchain-file precedent for documentation.
-set(CMAKE_C_IMPLICIT_INCLUDE_DIRECTORIES "")
-set(CMAKE_CXX_IMPLICIT_INCLUDE_DIRECTORIES "")
+# A project that builds manifold with CMAKE_EXPORT_COMPILE_COMMANDS on
+# needs CMAKE_CXX_IMPLICIT_INCLUDE_DIRECTORIES cleared for manifold, or
+# clang's resource dir lands ahead of the libc++ headers.
+# wasm_cxx_shim_add_manifold() does that.
 
 # wasm-ld is the linker driver; clang invokes it via -fuse-ld=wasm-ld
 # but it must be reachable. Communicate the path to consumers via a
-# cache variable; downstream test/smoke uses it directly.
+# cache variable. The tests' link commands use it.
 set(
   WASM_CXX_SHIM_WASM_LD
   "${_wasm_cxx_shim_wasm_ld}"
   CACHE FILEPATH
   "wasm-ld binary"
 )
-
-# Force clang to produce static archives suitable for later linking.
-# (No CMAKE_EXE_LINKER_FLAGS_INIT — this toolchain produces libraries,
-# not executables. The smoke test sets its own link flags.)
 
 # Surface the resolved set in the configure log so diagnostics are easy.
 message(STATUS "wasm-cxx-shim toolchain:")
