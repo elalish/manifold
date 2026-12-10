@@ -12,7 +12,10 @@ is the signal that the shim is doing its job.
 It is built twice, at `-Os` like the other tests and at `-O0`
 (`smoke_O0_imports_check`, `smoke_O0_run`). At `-O0` libc++ keeps
 branches that `-Os` folds away, so a Debug consumer references more of
-the runtime, such as the sized aligned `operator delete`.
+the runtime: the sized aligned `operator delete`, and the
+`std::placeholders` globals behind `std::bind`. The `-O0` build also
+links `support/libcxx-extras.cpp`, compiled at `-O0`, which defines the
+placeholders, so it checks that file too.
 
 ## What this exercises
 
@@ -26,9 +29,11 @@ headers:
 - Virtual class with virtual dtor through a base pointer → vtables
   and virtual dispatch
 - `std::sqrt` (the `f64.sqrt` instruction) and `std::fmod` from
-  `<cmath>` → libm
+  `<cmath>` -> libm
+- `std::bind` with `std::placeholders::_1` and `_2` -> the placeholder
+  globals at `-O0`
 
-Resulting wasm: **zero imports**, `run()` returns 111.
+Resulting wasm: **zero imports**, `run()` returns 114.
 
 ## How libc++'s headers are made to compile
 
@@ -97,8 +102,9 @@ sum(1²..5²)         = 1 + 4 + 9 + 16 + 25 = 55
 Impl(7).compute()   = 7
 sqrt(1024.0)        = 32
 fmod(8.0, 3.0)      = 2
+bind(minus, _2, _1)(1, 4) = 4 - 1 = 3
 ─────────────────────────
-total               = 111
+total               = 114
 ```
 
 ## When this test fails

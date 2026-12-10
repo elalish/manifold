@@ -8,8 +8,9 @@
 import fs from 'node:fs';
 import process from 'node:process';
 
-const EXPECTED = 111; // sum(1..5) + sum(squares 1..5) + 7 + sqrt(1024) + fmod(8, 3)
-                      //     = 15 + 55 + 7 + 32 + 2 = 111
+const EXPECTED = 114; // sum(1..5) + sum(squares 1..5) + 7 + sqrt(1024) + fmod(8, 3)
+                      //   + bind(minus, _2, _1)(1, 4)
+                      //     = 15 + 55 + 7 + 32 + 2 + 3 = 114
 
 if (process.argv.length < 3) {
     console.error('usage: node run.mjs <path-to-smoke.wasm>');
