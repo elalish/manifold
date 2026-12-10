@@ -35,6 +35,9 @@ to a constant and skip the archive.
   the low ≥3 bits of `*quo` to match the integral quotient. musl
   returns the full quotient; a different libm could legally fold.
   The mask keeps the test vendor-portable.
+- The signed-zero checks on `fmin`/`fmax` test musl's ordering of -0
+  below +0, which C only recommends. A libm that returns either zero
+  would fail them, legitimately.
 
 ## How it's wired
 

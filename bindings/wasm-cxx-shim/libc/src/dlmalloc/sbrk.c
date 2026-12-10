@@ -10,7 +10,7 @@
  * Contract dlmalloc requires (per malloc.c):
  *   sbrk(0)        → current break (top of valid linear memory)
  *   sbrk(n>0)      → grow by n bytes; return old break
- *   sbrk(n<0)      → traps. MORECORE_CANNOT_TRIM=1 stops trimming,
+ *   sbrk(n<0)      -> traps. MORECORE_CANNOT_TRIM=1 stops trimming,
  *                    but sys_alloc still gives back a partial segment
  *                    with a negative sbrk when extending it fails (see
  *                    libc/README.md, "Sharing linear memory").

@@ -9,7 +9,7 @@
 //   * Virtual class with virtual dtor through a base pointer →
 //     vtables and virtual dispatch
 //   * std::sqrt from <cmath>, which clang lowers to the f64.sqrt
-//     instruction, and std::fmod → libm. The arguments are volatile
+//     instruction, and std::fmod -> libm. The arguments are volatile
 //     so clang cannot fold either call away.
 //
 // Compiled with the consumer's libc++ headers + our __config_site

@@ -46,8 +46,8 @@ By demand:
 - `sqrt`, `fabs`, `ceil`, `floor`, `trunc`, `copysign` as library
   symbols. With clang's defaults for wasm32 (math-errno off, builtins
   on), calls to them compile to single wasm instructions, at -O0 too.
-  A build with `-fno-builtin` or `-fmath-errno` needs them from
-  elsewhere.
+  A build with `-fno-builtin` needs them from elsewhere, and one with
+  `-fmath-errno` needs `sqrt`.
 - Single-precision (`sinf`, `cosf`, `powf`, etc.) — most wasm consumers
   use double internally; add when a consumer reports needing them.
 - `<complex.h>` — out of scope.
