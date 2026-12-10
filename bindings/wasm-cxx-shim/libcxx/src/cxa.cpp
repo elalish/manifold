@@ -7,8 +7,6 @@
 // Reference (real implementations we're stubbing):
 //   __cxa_atexit:
 //   https://github.com/llvm/llvm-project/blob/main/libcxxabi/src/cxa_aux_runtime.cpp
-//   __cxa_throw:
-//   https://github.com/llvm/llvm-project/blob/main/libcxxabi/src/cxa_exception.cpp
 //   __cxa_pure_virtual:
 //   https://github.com/llvm/llvm-project/blob/main/libcxxabi/src/cxa_virtual.cpp
 // Itanium C++ ABI spec for these symbols:
@@ -31,20 +29,10 @@ int __cxa_atexit(void (* /*func*/)(void*), void* /*arg*/,
 // constructor before the derived vtable is set up). Trap.
 [[noreturn]] void __cxa_pure_virtual() { __builtin_trap(); }
 
-// __cxa_throw is the entry point of `throw expr;`. Real implementations
-// stack-unwind to a matching catch. We don't ship an exception runtime;
-// any throw becomes an unrecoverable trap. Consumers compile
-// `-fno-exceptions` so the throw paths are eliminated at compile time
-// and this rarely fires; when it does, it's because of an implicit
-// throw from the STL (e.g., std::vector::resize → std::bad_alloc).
-[[noreturn]] void __cxa_throw(void* /*thrown_obj*/, void* /*tinfo*/,
-                              void (* /*dest*/)(void*)) {
-  __builtin_trap();
-}
-
-// Called by `new T[n]` when n*sizeof(T) overflows. Real libc++abi throws
-// std::bad_array_new_length; we trap.
-[[noreturn]] void __cxa_throw_bad_array_new_length() { __builtin_trap(); }
+// No __cxa_throw or __cxa_throw_bad_array_new_length. Consumers
+// compile -fno-exceptions, and nothing in manifold or its tests
+// references either, so a consumer that does throw gets a link error
+// rather than a trap at run time.
 
 // Static-storage-duration handle, referenced by __cxa_atexit call sites
 // the compiler emits for thread-local / module-scoped destructors. The

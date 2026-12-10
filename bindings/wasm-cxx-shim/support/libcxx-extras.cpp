@@ -4,9 +4,7 @@
 // the main libcxx component intentionally doesn't ship:
 //   * std::__1::__shared_count / __shared_weak_count out-of-line
 //     methods (from libc++'s src/memory.cpp)
-//   * std::nothrow global, std::__throw_bad_alloc (from libc++'s
-//     src/new_helpers.cpp)
-//   * std::bad_weak_ptr key functions
+//   * the std::nothrow global (from libc++'s src/new_helpers.cpp)
 //   * std::pmr default resources and unsynchronized_pool_resource
 //     (adapted from libc++'s src/memory_resource.cpp; see below)
 //
@@ -40,24 +38,25 @@
 #include <new>
 #include <typeinfo>
 
-// ---- std::nothrow + __throw_bad_alloc (from new_helpers.cpp) ----
+// ---- std::nothrow (from new_helpers.cpp) ----
+//
+// new_helpers.cpp also defines std::__throw_bad_alloc, and memory.cpp
+// the std::bad_weak_ptr key functions. Nothing references them with
+// exceptions and localization off, so they are left out. bad_weak_ptr
+// derives from std::exception, so leaving it out also means nothing
+// needs std::exception's key functions.
 
 namespace std {  // intentionally NOT versioned (matches libc++ upstream)
 
 const nothrow_t nothrow{};
 
-[[noreturn]] void __throw_bad_alloc() { __builtin_trap(); }
-
 }  // namespace std
 
-// ---- bad_weak_ptr key functions + shared_count/__shared_weak_count
-//      out-of-line methods (from memory.cpp) ----
+// ---- __shared_count/__shared_weak_count out-of-line methods (from
+//      memory.cpp) ----
 
 namespace std {
 inline namespace __1 {
-
-bad_weak_ptr::~bad_weak_ptr() noexcept {}
-const char* bad_weak_ptr::what() const noexcept { return "bad_weak_ptr"; }
 
 __shared_count::~__shared_count() {}
 __shared_weak_count::~__shared_weak_count() {}

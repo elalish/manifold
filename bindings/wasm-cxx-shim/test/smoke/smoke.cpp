@@ -2,8 +2,8 @@
 //
 // Exercises the canonical "vector + unordered_map + virtual dtor" path
 // through libc++:
-//   * std::vector<int> push_back / iteration → operator new[] (vector
-//     growth), memcpy/memmove (relocation), operator delete[]
+//   * std::vector<int> push_back / iteration → operator new (vector
+//     growth), memcpy/memmove (relocation), sized operator delete
 //   * std::unordered_map<int,int> insert / iterate → __next_prime (in
 //     libcxx/src/stubs.cpp), bucket allocation through operator new
 //   * Virtual class with virtual dtor through a base pointer →

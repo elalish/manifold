@@ -11,38 +11,51 @@ only packages them for `wasm32-wasi` (via WASI SDK) and
 
 ## Symbols provided
 
+Each one is referenced by manifold, its C bindings, its test slice or
+`support/libcxx-extras.cpp`. The referencing objects are listed so a
+symbol can be dropped when its last user goes.
+
 ABI-level (libc++abi territory):
 - `__cxa_atexit` — registers static-storage destructors. Returns 0
   ("registered"); destructors are never actually run on wasm.
-- `__cxa_pure_virtual` — `__builtin_trap()` on call.
-- `__cxa_throw` — `__builtin_trap()`. Documented below.
-- `__cxa_throw_bad_array_new_length` — `__builtin_trap()`.
-- `__dso_handle` — opaque static-storage handle, address-only.
+  Referenced by `subdivision.cpp` and `cross_section_test.cpp`
+  (function-local statics with destructors).
+- `__dso_handle` — opaque static-storage handle, address-only. Passed
+  to `__cxa_atexit` by the same objects.
+- `__cxa_pure_virtual` — `__builtin_trap()` on call. Referenced by
+  the vtables of abstract classes: `csg_tree.cpp` (`CsgNode`) and
+  `libcxx-extras.cpp` (`pmr::memory_resource`).
 
 C++ runtime support (libc++ territory):
-- 4 × `operator new`: default, array, `std::align_val_t`, `nothrow_t`.
-  Failure → trap (default/array/align_val) or null (nothrow).
-- 7 × `operator delete`: default, array, `std::align_val_t`, plus
-  sized variants for each (C++14 sized deallocation). All forward to
-  `free()`.
-- `std::__1::__libcpp_verbose_abort` — libc++'s assertion-handler
-  entry. Traps.
-- `std::exception::~exception()`, `std::exception::what()`. Defining
-  the destructor out-of-line emits the vtable + typeinfo
-  automatically (Itanium "key function" rule).
+- `operator new(size_t)` — almost every object. Traps on failure.
+- `operator new(size_t, const nothrow_t&)` — manifold, through
+  libc++'s temporary buffer for `std::stable_sort`. Returns null on
+  failure.
+- `operator new(size_t, align_val_t)` — `libcxx-extras.cpp`'s
+  `new_delete_resource`. Traps on failure.
+- `operator delete(void*)`, `operator delete(void*, size_t)` (the sized
+  form clang emits for C++14 and later), `operator delete(void*,
+  align_val_t)` (`libcxx-extras.cpp`). All forward to `free()`.
+- `std::__1::__next_prime` — hash-bucket sizing for unordered
+  containers. Referenced by `boolean3`, `edge_op`, `face_op`,
+  `polygon`, `quickhull`, `subdivision` and the smoke test.
+- `std::__1::__libcpp_verbose_abort` — libc++'s assertion and
+  "would have thrown" entry. Traps. Referenced by nearly every object.
 
 ## Symbols NOT provided (and why)
 
-- A real `__cxa_throw` with stack unwinding. Out of scope (see
-  the README's Non-goals). Consumers compile `-fno-exceptions` so explicit
-  `throw expr;` paths are stripped at compile time. Implicit STL throws
-  (`std::vector::resize` → `std::bad_alloc`, etc.) become unrecoverable
-  traps — acceptable on wasm.
+- `__cxa_throw`, `__cxa_throw_bad_array_new_length`, and
+  `std::exception`'s key functions. Consumers compile
+  `-fno-exceptions`, under which libc++'s throw helpers call
+  `__libcpp_verbose_abort` instead, so nothing references them. A
+  consumer that does throw gets a link error rather than a trap at run
+  time.
 - RTTI machinery (`__cxa_demangle`, `__class_type_info`, etc.).
   Consumers compile `-fno-rtti`.
 - Thread-local storage (`__tls_*`). No threads on default
   `wasm32-unknown-unknown`.
-- `nothrow` array variant, sized-array nothrow, etc. Add by demand.
+- The array forms of `new` and `delete`, and the other aligned, sized
+  and nothrow variants. Nothing references them. Add by demand.
 
 ### Symbols you may need to provide yourself
 
@@ -77,18 +90,17 @@ depend on a 100+ MB llvm-project checkout.
 
 ## ABI mangling reference
 
-Two specific signatures are known traps. Verified empirically.
+`__libcpp_verbose_abort` is a known trap. Verified empirically.
 
 | C++ name | Mangled | Namespace |
 |---|---|---|
 | `std::__1::__libcpp_verbose_abort(char const*, ...)` | `_ZNSt3__122__libcpp_verbose_abortEPKcz` | **versioned** `std::__1::` |
-| `std::exception::~exception()` (D0/D1/D2) | `_ZNSt9exceptionD{0,1,2}Ev` | **un**versioned `std::` |
-| `vtable for std::exception` | `_ZTVSt9exception` | unversioned (auto-emitted) |
 
-The unversioned-vs-versioned namespace distinction matters. Mangling
-`std::exception::~exception` as `_ZNSt3__19exception...` produces a
-symbol the consumer's link does NOT reference, and the link fails
-with a confusing missing-symbol error.
+The versioned namespace matters. Most of libc++ lives in `std::__1::`,
+but a few names (`std::nothrow`, `std::exception`) stay in plain
+`std::`. Mangling a symbol in the wrong one produces a name the
+consumer's link does NOT reference, and the link fails with a
+confusing missing-symbol error.
 
 `noexcept` is **not** part of Itanium mangling for non-member
 functions, so a stub omitting `noexcept` still satisfies a reference
@@ -99,11 +111,9 @@ omit `<__verbose_abort>` from `verbose_abort.cpp` for that reason.
 
 - **Stub TUs do not include libc++ headers.** Header-free pattern
   insulates us from libc++ version drift across LLVM 16 → main.
-- **Class re-declared locally** in `exception.cpp` rather than
-  including `<exception>`. Itanium ABI mangling is name-based; same
-  symbols, no header conflict.
 - **`std::nothrow_t` and `std::align_val_t` re-declared locally** in
-  `operator_new_delete.cpp`. Same reasoning. Editor LSPs that have
+  `operator_new_delete.cpp`. Itanium ABI mangling is name-based; same
+  symbols, no header conflict. Editor LSPs that have
   libc++ on their include path may flag redefinition warnings — those
   are LSP false-positives; the cross-build is correct.
 
@@ -128,9 +138,10 @@ without touching libcxx.
 Out of scope, deliberately. Recommended consumer pattern: compile
 with `-fno-exceptions`, accepting that:
 - Explicit `throw` paths are eliminated at compile time.
-- Implicit STL throws (`std::vector::resize` → `bad_alloc`, etc.) hit
-  our `__cxa_throw` trap stub — an unrecoverable crash on the failing
-  code path.
+- Implicit STL throws (`std::vector::at` out of range, a length
+  error, etc.) call `__libcpp_verbose_abort`, which traps — an
+  unrecoverable crash on the failing code path. A failed allocation
+  traps in `operator new`.
 
 For most wasm consumers this is fine: an `OOM` is unrecoverable in
 the embedder anyway, and other implicit throws (e.g., `regex_error`)

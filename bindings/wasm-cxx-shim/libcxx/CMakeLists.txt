@@ -10,15 +10,13 @@
 # the rest.
 #
 # See README.md for the symbol list, ABI mangling reference, and the
-# `__cxa_throw` policy.
+# exceptions policy.
 
 set(
   WASM_CXX_SHIM_LIBCXX_SOURCES
-  src/cxa.cpp # __cxa_atexit, __cxa_pure_virtual,
-  # __cxa_throw (trap stub), __dso_handle
-  src/operator_new_delete.cpp # 4 operator new + 3 operator delete
+  src/cxa.cpp # __cxa_atexit, __cxa_pure_virtual, __dso_handle
+  src/operator_new_delete.cpp # 3 operator new + 3 operator delete
   src/verbose_abort.cpp # std::__1::__libcpp_verbose_abort
-  src/exception.cpp # std::exception::~exception() + key fns
   src/stubs.cpp # std::__next_prime for unordered containers
 )
 

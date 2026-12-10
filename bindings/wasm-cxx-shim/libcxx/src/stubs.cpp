@@ -19,8 +19,8 @@
 // Mangled: _ZNSt3__112__next_primeEm
 //
 // libc++'s version throws std::overflow_error on N > sentinel. We
-// trap instead — consumers compile -fno-exceptions, and our shim's
-// __cxa_throw is a trap anyway, so the behavior is equivalent.
+// trap instead — consumers compile -fno-exceptions, where libc++'s own
+// throw helpers trap too.
 // ----------------------------------------------------------------------------
 
 namespace std {

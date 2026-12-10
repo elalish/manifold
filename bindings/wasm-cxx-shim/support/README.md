@@ -63,8 +63,7 @@ unnecessary.
 main libcxx component intentionally doesn't ship: `std::nothrow`,
 `std::__1::__shared_count::~__shared_count`,
 `std::__1::__shared_weak_count::~__shared_weak_count` /
-`__release_weak` / `lock` / `__get_deleter`, `bad_weak_ptr` key
-functions, `std::__hash_memory` (which LLVM 21's headers need), and
+`__release_weak` / `lock` / `__get_deleter`, `std::__hash_memory` (which LLVM 21's headers need), and
 an adapted port of
 `std::pmr` (`get_default_resource` and friends, plus an
 `unsynchronized_pool_resource` that serves every request from its

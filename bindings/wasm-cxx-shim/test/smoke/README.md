@@ -14,8 +14,8 @@ is the signal that the shim is doing its job.
 `smoke.cpp` exercises the canonical STL path through real libc++
 headers:
 
-- `std::vector<int>` push_back / iteration → operator new[] (vector
-  growth), memcpy/memmove (relocation), operator delete[]
+- `std::vector<int>` push_back / iteration → operator new (vector
+  growth), memcpy/memmove (relocation), sized operator delete
 - `std::unordered_map<int,int>` insert / iterate → `__next_prime`
   (libcxx/src/stubs.cpp), bucket allocation through operator new
 - Virtual class with virtual dtor through a base pointer → vtables

@@ -14,7 +14,7 @@ Memory + string ops (musl):
 
 Process control (hand-written):
 - `abort` - executes a wasm `unreachable` trap, the same as the libcxx
-  component's `__libcpp_verbose_abort` and `__cxa_throw`. Nothing runs
+  component's `__libcpp_verbose_abort`. Nothing runs
   after it and nothing is printed.
 
 Output (hand-written, discarding):

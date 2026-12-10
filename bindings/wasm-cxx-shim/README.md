@@ -39,7 +39,7 @@ appears.
 |--------------|----------|------------------------|
 | [`libc/`](libc/) | malloc/free, memcpy/memmove/memset | musl libc subset, `walloc` for the allocator side |
 | [`libm/`](libm/) | fmod, remquo, round, ldexp, etc. (manifold's core needs only exact functions), and pow and tanh for its tests | musl libm, Rust's `libm` crate |
-| [`libcxx/`](libcxx/) | `__cxa_*`, `operator new`/`delete`, `__libcpp_verbose_abort`, virtual destructor stubs | LLVM's libc++ + libc++abi subset |
+| [`libcxx/`](libcxx/) | `__cxa_atexit`, `__cxa_pure_virtual`, `operator new`/`delete`, `__next_prime`, `__libcpp_verbose_abort` | LLVM's libc++ + libc++abi subset |
 
 [`support/`](support/) holds what a consumer compiles with rather than
 links: the libc++ `__config_site` override, the `<mutex>` and
@@ -147,7 +147,8 @@ Rules the tests only partly enforce:
   clocks, files or threads.
 - **No threads and no exception runtime.** libc++ is configured with
   `_LIBCPP_HAS_THREADS 0` (`support/include/__config_site`),
-  consumers compile `-fno-exceptions`, and `__cxa_throw` traps.
+  consumers compile `-fno-exceptions`, and the shim has no
+  `__cxa_throw`, so code that throws fails to link.
 - **Add symbols by demand.** A symbol is added when a real link needs
   it, each in its own change. `wasm-ld --warn-unresolved-symbols`
   lists what is missing. `test/manifold-tests/README.md` says where
