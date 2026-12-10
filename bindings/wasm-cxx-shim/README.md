@@ -157,9 +157,9 @@ Rules the tests only partly enforce:
   verbatim, record the source (a pinned commit where possible) in the
   file's top comment or the component README, mark local changes with
   `wasm-cxx-shim:` comments, and don't reformat it. libm comes from
-  wasi-libc's musl tree via `scripts/fetch-libm-sources.sh`. `libm/`
-  and `libc/include/` carry a `.clang-format` that turns formatting
-  off. check_format does not scan the `.c` files in `libc/src/musl/`.
+  wasi-libc's musl tree via `scripts/fetch-libm-sources.sh`. `libm/`,
+  `test/test-libm/` and `libc/include/` carry a `.clang-format` that
+  turns formatting off. check_format does not scan the `.c` files in `libc/src/musl/`.
 - **Only permissive licenses** (MIT, BSD-style notices, CC0,
   Apache-2.0, Apache-2.0 WITH LLVM-exception). Add the license text to `LICENSES/` and list the
   files in `LICENSES/README.md`.

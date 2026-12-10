@@ -9,13 +9,13 @@ which keeps its own license.
 |---|---|---|
 | `LICENSE-musl` | MIT | musl sources under `libc/src/musl/`, `libm/src/musl/` and `test/test-libm/musl/`, the headers under `libm/src/internal/` except the shim's own `endian.h`, the vendored header `libm/include/math.h`, the headers `libc/include/stdio.h` and `libc/include/stdlib.h` trimmed from musl's, and the musl-derived `features.h` and `bits/alltypes.h` under both `libc/include/` and `libm/include/` |
 | `LICENSE-dlmalloc` | CC0 (public domain) | `libc/src/dlmalloc/malloc.c` (Doug Lea malloc 2.8.6 as wasi-libc carries it) |
-| `LICENSE-llvm` | Apache-2.0 WITH LLVM-exception (libc++'s `LICENSE.TXT` at `llvmorg-20.1.8`) | `support/include/__config_site` (adapted), the parts of `support/libcxx-extras.cpp` adapted from libc++'s `src/memory.cpp`, `src/new_helpers.cpp` and `src/memory_resource.cpp`, and the wasi-libc-derived files below |
+| `LICENSE-llvm` | Apache-2.0 WITH LLVM-exception (libc++'s `LICENSE.TXT` at `llvmorg-20.1.8`) | `support/include/__config_site` (adapted), the parts of `support/libcxx-extras.cpp` adapted from libc++'s `src/memory.cpp`, `src/new_helpers.cpp`, `src/bind.cpp` and `src/memory_resource.cpp`, and the wasi-libc-derived files below |
 
-In addition, several `.c` files under `libm/src/musl/` and
-`test/test-libm/musl/` carry their own
-per-file copyright headers (FreeBSD/Sun Microsystems, Arm Limited).
-Those headers are preserved verbatim within each file. Their terms
-are permissive and compatible with the rest.
+In addition, several files under `test/test-libm/musl/` carry their
+own per-file copyright headers (FreeBSD/Sun Microsystems in `expm1.c`,
+Arm Limited in `pow.c` and the exp and pow data tables). Those headers
+are preserved verbatim within each file. Their terms are permissive
+and compatible with the rest.
 
 The musl code comes through wasi-libc's musl tree, which includes
 wasi-libc's own changes and its `arch/wasm32` headers. wasi-libc offers

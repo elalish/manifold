@@ -117,10 +117,10 @@ Hand-written:
   on purpose (libm is independently buildable; can't pull from libc).
 
 Licensing: musl ships as MIT under a project-wide LICENSE file
-(reproduced as `LICENSES/LICENSE-musl` in this repo). Many files under
-`src/musl/` additionally carry per-file copyright headers from
-FreeBSD, Sun Microsystems, or Arm Limited — those headers are
-preserved verbatim within each `.c` file.
+(reproduced as `LICENSES/LICENSE-musl` in this repo). The files here
+carry no other notice. Several of the test-only files in
+`test/test-libm/musl/` also carry per-file copyright headers from
+FreeBSD, Sun Microsystems, or Arm Limited, preserved verbatim.
 
 `scripts/fetch-libm-sources.sh` defaults to that commit. To re-vendor
 against a newer wasi-libc snapshot, update the pin in the script and

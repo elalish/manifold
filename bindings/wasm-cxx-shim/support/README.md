@@ -10,7 +10,7 @@ tests.
 |---|---|
 | `include/__config_site` | every compile that uses libc++ headers: `test/smoke`, `test/manifold-tests` (manifold itself, `libcxx-extras.cpp`, the test slice and the gtest adapter check) |
 | `include/mutex`, `include/memory` | manifold's sources and tests (`test/manifold-tests`) |
-| `libcxx-extras.cpp` | linked into `test/manifold-tests` |
+| `libcxx-extras.cpp` | linked into `test/manifold-tests`, and into `test/smoke`'s `-O0` build |
 
 The Rust bindings carry copies of these files (and of an
 `__assertion_handler` the shim no longer needs) today, and are expected

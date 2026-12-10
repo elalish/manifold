@@ -53,7 +53,8 @@ libm_check.cpp  (compiled as C++ for WCS_TEST static-init)
    <wcs-test.h>     <math.h>
         │             │
         ↓             ↓
-   wcs-test-harness.a   wasm-cxx-shim-libm.a    wasm-cxx-shim-libc.a
+   wcs-test-harness.a   wasm-cxx-shim-test-libm.a (pow, tanh, expm1)
+                        wasm-cxx-shim-libm.a      wasm-cxx-shim-libc.a
                             │
                             ↓
                     libm-check.wasm  →  node run.mjs

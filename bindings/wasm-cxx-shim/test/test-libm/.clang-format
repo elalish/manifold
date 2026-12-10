@@ -1,0 +1,5 @@
+# Headers and sources vendored from musl, or written to match musl's
+# layout. Reformatting would make them harder to diff against upstream
+# and re-vendor, so clang-format leaves this directory alone.
+DisableFormat: true
+SortIncludes: Never

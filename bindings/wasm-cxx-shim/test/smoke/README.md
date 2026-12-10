@@ -71,13 +71,14 @@ This smoke makes the chain work via two mechanisms:
 
 3. **`libcxx/src/stubs.cpp`'s `__next_prime`** stubs out the one
    `unordered_map` symbol that would otherwise require compiling
-   libc++'s `hash.cpp`. Three further libc++ source TUs from
-   pca006132's recipe (`bind.cpp`, `memory.cpp`, `new_helpers.cpp`)
-   are NOT stubbed; the smoke doesn't reach for them. Real consumers
-   using `std::bind` placeholders, `std::shared_ptr`, or `std::nothrow`
-   will surface new missing symbols and need to compile those TUs
-   themselves. See [`libcxx/README.md`](../../libcxx/README.md) for
-   the per-symbol details.
+   libc++'s `hash.cpp`. The libcxx archive does not ship the symbols of
+   three further libc++ source TUs from pca006132's recipe
+   (`bind.cpp`, `memory.cpp`, `new_helpers.cpp`).
+   `support/libcxx-extras.cpp`, which a consumer of manifold compiles,
+   provides the parts manifold uses. The `-O0` smoke links it for the
+   `std::bind` placeholders. The `-Os` smoke does not need it. See
+   [`libcxx/README.md`](../../libcxx/README.md) for the per-symbol
+   details.
 
 ## How it's wired
 
@@ -88,7 +89,8 @@ This smoke makes the chain work via two mechanisms:
    on the `-isystem` chain: `support/include` (our `__config_site`)
    → libc++ headers → `libm/include` → `libc/include`.
 2. Link the `.o` against the three shim archives via `wasm-ld
-   --no-entry --export=run`.
+   --no-entry --export=run`. The `-O0` build first compiles
+   `support/libcxx-extras.cpp` at `-O0` and links that object too.
 3. `wasm-objdump -x -j Import` (via `check-imports.sh`) asserts the
    resulting `.wasm` has no Import section.
 4. `node run.mjs <wasm>` instantiates and calls `run()`, asserting the
