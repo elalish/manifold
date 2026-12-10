@@ -7,7 +7,7 @@ which keeps its own license.
 
 | File | License | Covers |
 |---|---|---|
-| `LICENSE-musl` | MIT | musl sources under `libc/src/musl/` and `libm/src/musl/`, the headers under `libm/src/internal/` except the shim's own `endian.h`, the vendored headers `libc/include/stdio.h`, `libc/include/stdlib.h` and `libm/include/math.h`, and the musl-derived `features.h` and `bits/alltypes.h` under both `libc/include/` and `libm/include/` |
+| `LICENSE-musl` | MIT | musl sources under `libc/src/musl/` and `libm/src/musl/`, the headers under `libm/src/internal/` except the shim's own `endian.h`, the vendored header `libm/include/math.h`, the headers `libc/include/stdio.h` and `libc/include/stdlib.h` trimmed from musl's, and the musl-derived `features.h` and `bits/alltypes.h` under both `libc/include/` and `libm/include/` |
 | `LICENSE-dlmalloc` | CC0 (public domain) | `libc/src/dlmalloc/malloc.c` (Doug Lea malloc 2.8.6 as wasi-libc carries it) |
 | `LICENSE-llvm` | Apache-2.0 WITH LLVM-exception (libc++'s `LICENSE.TXT` at `llvmorg-20.1.8`) | `support/include/__config_site` (adapted), the parts of `support/libcxx-extras.cpp` adapted from libc++'s `src/memory.cpp`, `src/new_helpers.cpp` and `src/memory_resource.cpp`, and the wasi-libc-derived files below |
 

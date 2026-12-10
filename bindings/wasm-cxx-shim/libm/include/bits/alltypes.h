@@ -8,13 +8,11 @@
  *
  * In musl, alltypes.h is GENERATED per-arch from alltypes.h.in via a
  * sed-substitution pass that fills in TYPEDEF macros. We hand-write it
- * here, covering ONLY the __NEED_* macros that headers we ship actually
- * set. Add new __NEED_* blocks here, not by importing musl's .h.in.
+ * here, covering ONLY the __NEED_* macros that headers we ship, and
+ * libc++'s <__mbstate_t.h>, actually set. Add new __NEED_* blocks here, not by importing musl's .h.in.
  *
  * On wasm32:
  *   * size_t == unsigned long  (clang's choice for wasm32)
- *   * ptrdiff_t == long
- *   * wchar_t == int           (clang default)
  *   * float_t/double_t == float/double  (since __FLT_EVAL_METHOD__ == 0)
  *
  * IMPORTANT: this file is intentionally NOT include-guarded. Musl
@@ -31,29 +29,9 @@ typedef unsigned long size_t;
 #define __DEFINED_size_t
 #endif
 
-/* ptrdiff_t */
-#if defined(__NEED_ptrdiff_t) && !defined(__DEFINED_ptrdiff_t)
-typedef long ptrdiff_t;
-#define __DEFINED_ptrdiff_t
-#endif
-
-/* wchar_t */
-#if defined(__NEED_wchar_t) && !defined(__DEFINED_wchar_t)
-#  ifdef __cplusplus
-   /* in C++, wchar_t is a real keyword/type; don't typedef */
-#  else
-typedef int wchar_t;
-#  endif
-#define __DEFINED_wchar_t
-#endif
-
-/* wint_t */
-#if defined(__NEED_wint_t) && !defined(__DEFINED_wint_t)
-typedef int wint_t;
-#define __DEFINED_wint_t
-#endif
-
-/* mbstate_t — opaque, sized for any plausible state machine */
+/* mbstate_t — opaque, sized for any plausible state machine. libc++'s
+ * <__mbstate_t.h> asks for it with __NEED_mbstate_t when it finds a
+ * musl-style <bits/alltypes.h>. */
 #if defined(__NEED_mbstate_t) && !defined(__DEFINED_mbstate_t)
 typedef struct __mbstate_t {
     unsigned __opaque1;
@@ -62,25 +40,14 @@ typedef struct __mbstate_t {
 #define __DEFINED_mbstate_t
 #endif
 
-/* FILE — wasm32 has no real stdio, so this is an opaque type. Consumer
- * code that calls fopen/fprintf/etc. will get a link error from our
- * shim, which is the correct outcome. */
+/* FILE — wasm32 has no real stdio, so this is an opaque type. The
+ * shim's fprintf takes a FILE* and drops its output. */
 #if defined(__NEED_FILE) && !defined(__DEFINED_FILE)
 typedef struct _IO_FILE FILE;
 #define __DEFINED_FILE
 #endif
 
-#if defined(__NEED_struct__IO_FILE) && !defined(__DEFINED_struct__IO_FILE)
-struct _IO_FILE { char __x; };
-#define __DEFINED_struct__IO_FILE
-#endif
-
-/* va_list / __isoc_va_list */
-#if defined(__NEED_va_list) && !defined(__DEFINED_va_list)
-typedef __builtin_va_list va_list;
-#define __DEFINED_va_list
-#endif
-
+/* __isoc_va_list, for the vfprintf declaration in stdio.h */
 #if defined(__NEED___isoc_va_list) && !defined(__DEFINED___isoc_va_list)
 typedef __builtin_va_list __isoc_va_list;
 #define __DEFINED___isoc_va_list
@@ -96,34 +63,4 @@ typedef float float_t;
 #if defined(__NEED_double_t) && !defined(__DEFINED_double_t)
 typedef double double_t;
 #define __DEFINED_double_t
-#endif
-
-/* max_align_t */
-#if defined(__NEED_max_align_t) && !defined(__DEFINED_max_align_t)
-typedef struct { long long __ll; long double __ld; } max_align_t;
-#define __DEFINED_max_align_t
-#endif
-
-/* locale_t — opaque; we don't ship locale support, but some headers
- * mention the type. */
-#if defined(__NEED_locale_t) && !defined(__DEFINED_locale_t)
-typedef struct __locale_struct *locale_t;
-#define __DEFINED_locale_t
-#endif
-
-/* wctype_t — opaque; same rationale */
-#if defined(__NEED_wctype_t) && !defined(__DEFINED_wctype_t)
-typedef unsigned long wctype_t;
-#define __DEFINED_wctype_t
-#endif
-
-/* ssize_t / off_t — set by stdio.h under any non-strict feature mode */
-#if defined(__NEED_ssize_t) && !defined(__DEFINED_ssize_t)
-typedef long ssize_t;
-#define __DEFINED_ssize_t
-#endif
-
-#if defined(__NEED_off_t) && !defined(__DEFINED_off_t)
-typedef long long off_t;
-#define __DEFINED_off_t
 #endif

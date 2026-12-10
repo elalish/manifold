@@ -2,11 +2,11 @@
 
 A **negative test**: success means the build deliberately fails.
 
-The shim ships musl-derived `<stdio.h>` and `<stdlib.h>` headers
-that *declare* functions like `fopen`, `fclose`, `remove`, `rename`,
-`system`, but provide no implementations. The README's promise to
-consumers is that calling those functions produces a link-time
-error, not a working wasm with a syscall they didn't expect.
+The shim's `<stdio.h>` declares `remove` and `printf` but provides no
+implementations, because libc++'s `<cstdio>` and manifold's test code
+name them. Most other libc functions are not declared at all. The
+README's promise to consumers is that calling any of them produces a
+link-time error, not a working wasm with a syscall they didn't expect.
 
 This test makes that promise machine-verified instead of merely
 asserted-in-prose. If a future maintainer accidentally adds an
@@ -16,22 +16,23 @@ regression before a downstream consumer is the one to notice.
 
 ## What it covers
 
-`uses_unimplemented.c` references nine out-of-scope functions:
+`uses_unimplemented.c` references ten out-of-scope functions:
 
 | Function       | Source of declaration                  |
 |----------------|----------------------------------------|
-| `fopen`        | `<stdio.h>` (upstream musl, declared)  |
-| `fclose`       | `<stdio.h>`                            |
 | `remove`       | `<stdio.h>`                            |
-| `rename`       | `<stdio.h>`                            |
-| `system`       | `<stdlib.h>` (upstream musl, declared) |
-| `clock_gettime`| extern declaration in this file        |
+| `printf`       | `<stdio.h>`                            |
+| `fopen`        | extern declaration in this file        |
+| `fclose`       | extern declaration                     |
+| `rename`       | extern declaration                     |
+| `system`       | extern declaration                     |
+| `clock_gettime`| extern declaration                     |
 | `open`         | extern declaration                     |
 | `read`         | extern declaration                     |
 | `close`        | extern declaration                     |
 
-The first five are declared by headers we ship; compile succeeds,
-link fails. The last four are reached via plain `extern` declarations
+The first two are declared by headers we ship; compile succeeds,
+link fails. The rest are reached via plain `extern` declarations
 because the shim's headers don't declare them at all (and we want
 the compile step to succeed, with the LINK being the thing that
 fails).
@@ -52,9 +53,9 @@ Both are documented at the call site in `expect-link-failure.sh`.
 
 ## Partial regressions
 
-The script checks each of the nine names separately. If someone
+The script checks each of the ten names separately. If someone
 implements one of them (say, `fopen`), the link still fails on the
-other eight, but `fopen` is missing from the undefined list and the
+other nine, but `fopen` is missing from the undefined list and the
 test fails naming it.
 
 ## Files

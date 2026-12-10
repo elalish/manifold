@@ -1,3 +1,4 @@
+#include <stdarg.h>
 #include <stdio.h>
 
 /* FILE is opaque here, so the streams are distinct addresses and nothing

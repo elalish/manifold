@@ -76,7 +76,7 @@ fi
 
 # Confirm the failure was for the right reason, symbol by symbol.
 # wasm-ld prints "undefined symbol: <name>" for each unresolved external.
-EXPECTED_UNDEFINED=(fopen fclose remove rename system clock_gettime open read close)
+EXPECTED_UNDEFINED=(remove printf fopen fclose rename system clock_gettime open read close)
 missing=()
 for sym in "${EXPECTED_UNDEFINED[@]}"; do
     if ! grep -qE "undefined (symbol|function):? ${sym}\b" "${WORK}/link.log"; then
