@@ -42,6 +42,9 @@ WCS_TEST(LibM, pow) {
   WCS_CHECK_NEAR(pow_fn(2.0, 10.0), 1024.0, EPS);
   WCS_CHECK_NEAR(pow_fn(3.0, 2.0), 9.0, EPS);
   WCS_CHECK_NEAR(pow_fn(2.0, -1.0), 0.5, EPS);
+  // manifold's tests call pow with fractional exponents.
+  WCS_CHECK_NEAR(pow_fn(4.0, 1.5), 8.0, EPS);
+  WCS_CHECK_NEAR(pow_fn(8.0, 1.0 / 3.0), 2.0, EPS);
 }
 
 WCS_TEST(LibM, fmax_fmin) {
@@ -49,6 +52,12 @@ WCS_TEST(LibM, fmax_fmin) {
   WCS_CHECK_NEAR(fmax_fn(-1.0, -2.0), -1.0, EPS);
   WCS_CHECK_NEAR(fmin_fn(1.0, 2.0), 1.0, EPS);
   WCS_CHECK_NEAR(fmin_fn(-1.0, -2.0), -2.0, EPS);
+  // A NaN argument is ignored, unlike wasm's f64.max and f64.min.
+  WCS_CHECK_EQ(fmax_fn(NAN, 1.0), 1.0);
+  WCS_CHECK_EQ(fmin_fn(1.0, NAN), 1.0);
+  // musl orders -0 below +0, as C's Annex F recommends.
+  WCS_CHECK(!signbit(fmax_fn(-0.0, 0.0)));
+  WCS_CHECK(signbit(fmin_fn(-0.0, 0.0)));
 }
 
 WCS_TEST(LibM, round) {
@@ -66,6 +75,11 @@ WCS_TEST(LibM, ldexp_scalbn) {
   WCS_CHECK_NEAR(ldexp_fn(1.0, -10), 1.0 / 1024.0, EPS);
   WCS_CHECK_NEAR(scalbn_fn(1.0, -1), 0.5, EPS);
   WCS_CHECK_NEAR(scalbn_fn(3.0, 4), 48.0, EPS);
+  // Exponents past the normal range on either side.
+  WCS_CHECK_EQ(scalbn_fn(1.0, -1074), 4.9406564584124654e-324);
+  WCS_CHECK_EQ(scalbn_fn(0x1p-1000, 2000), 0x1p1000);
+  WCS_CHECK_EQ(ldexp_fn(0x1p1000, -2000), 0x1p-1000);
+  WCS_CHECK(isinf(ldexp_fn(1.0, 1024)));
 }
 
 WCS_TEST(LibM, fmod) {
@@ -155,4 +169,10 @@ WCS_TEST(LibM, remquo) {
   // 7 = 2*3 + 1, but remquo rounds-to-nearest: 7 = 2*4 - 1, so rem=-1, quo=4.
   WCS_CHECK_NEAR(rem, -1.0, EPS);
   WCS_CHECK_EQ(quo & 0x7, 4);
+
+  // quo takes the sign of x / y.
+  rem = remquo_fn(-10.0, 3.0, &quo);
+  WCS_CHECK_NEAR(rem, -1.0, EPS);
+  WCS_CHECK(quo < 0);
+  WCS_CHECK_EQ(-quo & 0x7, 3);
 }

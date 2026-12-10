@@ -7,10 +7,15 @@ Provides the libm symbols required by C/C++ consumers on
 ## Symbols provided
 
 manifold's library code calls only libm functions whose results are
-exact, so every correct libm returns the same bits:
+exact, so every correct libm returns the same value for the arguments
+manifold passes:
 
 - `fmax`, `fmin`, `fmod`, `frexp`, `ldexp`, `nextafter`, `remquo`,
   `round`, `scalbn`
+
+C fixes only the sign and low 3 bits of `remquo`'s quotient, which is
+all manifold reads, and lets `fmin` and `fmax` return either zero for
+`-0` and `+0`.
 
 It does not call the inexact ones (`sin`, `acos`, `pow`, ...), whose
 last bit can differ between libm implementations. manifold brings its
@@ -39,12 +44,15 @@ By demand:
   consumer that wants them can define them on top of `manifold::math`,
   as the test slice does, or add them back from musl.
 - `sqrt`, `fabs`, `ceil`, `floor`, `trunc`, `copysign` as library
-  symbols. Clang compiles calls to them to single wasm instructions.
+  symbols. With clang's defaults for wasm32 (math-errno off, builtins
+  on), calls to them compile to single wasm instructions, at -O0 too.
+  A build with `-fno-builtin` or `-fmath-errno` needs them from
+  elsewhere.
 - Single-precision (`sinf`, `cosf`, `powf`, etc.) — most wasm consumers
   use double internally; add when a consumer reports needing them.
 - `<complex.h>` — out of scope.
-- Long-double variants (`*l`) — wasm32 has no `long double` distinct
-  from `double`.
+- Long-double variants (`*l`). On wasm32 `long double` is 128-bit
+  binary128, which needs soft-float support.
 - The other hyperbolic functions (only `tanh` is provided), `exp`,
   `log` and the rest of the log family, `fma`, `hypot`, `ilogb`, error
   functions, gamma — add by demand. Rust code linked into the same

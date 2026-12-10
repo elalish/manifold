@@ -7,8 +7,8 @@
 
 # 18 .c files: the functions manifold and its test slice call, the
 # functions those call, and their helpers. manifold's core needs only
-# functions with exact results, which every correct libm agrees on
-# (fmax, fmin, fmod, frexp, ldexp, nextafter, remquo, round, scalbn).
+# functions with exact results (fmax, fmin, fmod, frexp, ldexp,
+# nextafter, remquo, round, scalbn).
 # It brings its own trig in manifold/math.h so results do not depend on
 # the platform's libm. pow and tanh (with expm1) are for the test slice.
 # Glob-free for reproducibility: a stray file in src/musl/ won't silently
