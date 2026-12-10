@@ -1,4 +1,4 @@
-// test/smoke/include/__config_site — libc++ site config override.
+// support/include/__config_site — libc++ site config override.
 //
 // Adapted from pca006132's manifold-on-wasm config:
 //   https://github.com/elalish/manifold/discussions/1046#discussioncomment-11302257

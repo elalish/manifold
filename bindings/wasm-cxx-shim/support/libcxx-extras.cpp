@@ -1,4 +1,4 @@
-// test/manifold-link/libcxx-extras.cpp
+// support/libcxx-extras.cpp
 //
 // Provides the libc++ source-file symbols that manifold pulls in but
 // the main libcxx component intentionally doesn't ship:
@@ -7,15 +7,15 @@
 //   * std::nothrow global, std::__throw_bad_alloc (from libc++'s
 //     src/new_helpers.cpp)
 //   * std::bad_weak_ptr key functions
-//   * std::align helper
-//   * std::__throw_system_error (trap)
 //   * std::pmr default resources and unsynchronized_pool_resource
 //     (adapted from libc++'s src/memory_resource.cpp; see below)
 //
 // These are documented in libcxx/README.md as "consumers will surface
 // link errors and need to compile [the upstream libc++ source files]
-// themselves." This file IS that compilation, scoped to the manifold-
-// link smoke. It's NOT part of the main libcxx component because it
+// themselves." This file IS that compilation, for manifold and
+// its tests (test/manifold-tests) and for other
+// consumers building manifold. It's NOT part of the main libcxx
+// component because it
 // requires `#include <memory>` / `<new>` which we deliberately keep
 // out of the main libcxx stubs (insulation from libc++ version
 // drift). Including those headers couples this TU to libc++'s
@@ -83,23 +83,6 @@ const void* __shared_weak_count::__get_deleter(
   return nullptr;
 }
 
-// std::align (rare-use helper, vendored from upstream verbatim)
-void* align(size_t alignment, size_t size, void*& ptr, size_t& space) {
-  void* r = nullptr;
-  if (size <= space) {
-    char* p1 = static_cast<char*>(ptr);
-    char* p2 = reinterpret_cast<char*>(
-        reinterpret_cast<__UINTPTR_TYPE__>(p1 + (alignment - 1)) & -alignment);
-    size_t d = static_cast<size_t>(p2 - p1);
-    if (d <= space - size) {
-      r = p2;
-      ptr = r;
-      space -= d;
-    }
-  }
-  return r;
-}
-
 // std::__hash_memory — libc++'s out-of-line memory hash, used by every
 // hash-container instantiation (unordered_map, unordered_set, ...).
 // Under LLVM 20 the symbol was elsewhere or inlined; LLVM 21 makes it
@@ -144,23 +127,9 @@ _LIBCPP_EXPORTED_FROM_ABI size_t __hash_memory(_LIBCPP_NOESCAPE const void* key,
 }  // namespace __1
 }  // namespace std
 
-// ---- std::__throw_system_error (stand-in for system_error.cpp) ----
-//
-// libc++'s <__mutex/unique_lock.h>, which the <mutex> stub reuses, calls
-// this on misuse (locking a unique_lock with no mutex, unlocking one it
-// does not own). There is no exception runtime, so trap, the same as
-// __throw_bad_alloc above.
-namespace std {
-inline namespace __1 {
-
-[[noreturn]] void __throw_system_error(int, const char*) { __builtin_trap(); }
-
-}  // namespace __1
-}  // namespace std
-
 // ---- std::pmr (adapted from memory_resource.cpp) ----
 //
-// manifold master's Boolean2 engine allocates through
+// manifold's polygon triangulation (src/polygon.cpp) allocates through
 // std::pmr::unsynchronized_pool_resource. libc++ declares it in
 // <memory_resource> but defines it in src/memory_resource.cpp. What this
 // provides, for single-threaded use:

@@ -21,13 +21,14 @@
 # every target added after it in the same directory scope.
 #
 # The caller is responsible for:
-#   * the `-isystem` chain: the libc++ headers, the `__config_site`
-#     override, the `<mutex>` and `<memory>` stub directory, and the
-#     shim's libm and libc include paths;
-#   * compiling `libcxx-extras.cpp` (or an equivalent) into the link;
+#   * the `-isystem` chain: `support/include` (the `__config_site`
+#     override and the `<mutex>` and `<memory>` stubs), the libc++
+#     headers, and the shim's libm and libc include paths;
+#   * compiling `support/libcxx-extras.cpp` (or an equivalent) into the
+#     link;
 #   * the final `wasm-ld` invocation with `--no-entry --export=...`.
 #
-# test/manifold-link/CMakeLists.txt is a worked example.
+# test/manifold-tests/CMakeLists.txt is a worked example.
 
 include_guard(GLOBAL)
 

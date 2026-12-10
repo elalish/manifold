@@ -1,4 +1,4 @@
-// test/manifold-link/include/mutex — stub <mutex> for no-thread builds.
+// support/include/mutex — stub <mutex> for no-thread builds.
 //
 // libc++ gates std::mutex / std::recursive_mutex etc. behind
 // `#if _LIBCPP_HAS_THREADS`. We compile manifold with
@@ -11,8 +11,8 @@
 //
 // On the include path BEFORE libc++'s <mutex>; libc++'s gets shadowed.
 //
-// Smoke-test-companion only; consumers use real libc++ <mutex> in
-// threaded builds.
+// Only for builds with threads off (the shim's __config_site). Threaded
+// builds use libc++'s real <mutex>.
 #ifndef _WASM_CXX_SHIM_MANIFOLD_LINK_MUTEX
 #define _WASM_CXX_SHIM_MANIFOLD_LINK_MUTEX
 

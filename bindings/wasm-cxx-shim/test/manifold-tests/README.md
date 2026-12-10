@@ -98,7 +98,7 @@ Things that may need extending when you do:
   adapter or rewrite the test. Things explicitly NOT supported today:
   `TEST_F`, `TEST_P`, `EXPECT_THAT`, GMock. `EXPECT_DEATH` compiles but
   checks nothing.
-- **The libcxx-extras object** at `test/manifold-link/libcxx-extras.cpp`
+- **The libcxx-extras object** at `support/libcxx-extras.cpp`
   — new tests may exercise `<memory>` / `<new>` paths that need
   additional libc++ source-file symbols.
 - **`samples` library**: tests that include `samples.h` (e.g.,
@@ -133,8 +133,8 @@ manifold is built with `MANIFOLD_NO_IOSTREAM=ON` (set by
 `wasm_cxx_shim_add_manifold()`), and the test sources are compiled with
 `-DMANIFOLD_NO_IOSTREAM=1 -DMANIFOLD_NO_FILESYSTEM=1`. That strips the
 iostream- and filesystem-using bits from manifold's library code and
-from `test/test_main.cpp`'s fixture helpers. See
-`test/manifold-link/README.md`.
+from `test/test_main.cpp`'s fixture helpers. See "Build settings"
+below.
 
 ## Build & run
 
@@ -157,6 +157,37 @@ Expected output ends with `wasm-test-harness: N passed, 0 failed, N total`.
 
 ## Why this exists
 
-A probe exercises one code path. manifold's own tests exercise the
-whole library, so a change to manifold that needs something the shim
+manifold's own tests exercise the whole library, so a change to manifold that needs something the shim
 does not provide, or that the shim gets wrong, fails here.
+
+## Build settings
+
+`wasm_cxx_shim_add_manifold()` sets `MANIFOLD_NO_IOSTREAM=ON`, which
+makes manifold define `MANIFOLD_NO_IOSTREAM` and
+`MANIFOLD_NO_FILESYSTEM` and drop its stream- and filesystem-using
+API. It also sets `MANIFOLD_PAR=OFF` (no TBB, no threads),
+`MANIFOLD_TEST=OFF` and turns off every binding but C.
+
+The helper also clears `CMAKE_CXX_IMPLICIT_INCLUDE_DIRECTORIES` for
+manifold. With `CMAKE_EXPORT_COMPILE_COMMANDS` on, manifold copies that
+list into its standard include directories, which puts clang's
+resource dir ahead of the `-isystem` chain and breaks libc++'s
+`<cstddef>` -> `<stddef.h>` chain.
+
+The compile also uses the files under [`../../support/`](../../support/):
+the `__config_site` override, the `<mutex>` and `<memory>` stubs, and
+`libcxx-extras.cpp`. See its README.
+
+## Triage for a new missing symbol
+
+`wasm-ld --warn-unresolved-symbols` lists them. By name pattern:
+
+- `_Z*` C++ mangled -> `libcxx/src/stubs.cpp`, or `support/libcxx-extras.cpp`
+                       if it comes from a libc++ source file
+- `__cxa_*`         -> `libcxx/src/cxa.cpp`
+- a libm name       -> `libm/`, vendored from the same wasi-libc commit
+                       (`scripts/fetch-libm-sources.sh`)
+- a POSIX/C name    -> `libc/`, but pause first: most POSIX APIs are
+                       out of scope for the shim, and the right answer
+                       may be a change on manifold's side. Check the
+                       README's Scope and Non-goals.

@@ -2,7 +2,7 @@
 #
 # Compiles smoke.cpp for wasm32-unknown-unknown using:
 #   * the consumer's libc++ headers (auto-detected near the chosen clang)
-#   * pca006132's __config_site override (test/smoke/include/) which
+#   * pca006132's __config_site override (support/include/) which
 #     disables threads/filesystem/locale/etc. — without it, libc++
 #     headers drag in symbols our shim doesn't and shouldn't ship
 #   * libc/libm headers from this repo (for <stdio.h>, <math.h>, etc.)
@@ -10,24 +10,6 @@
 #
 # Verifies the resulting .wasm has zero imports and produces the
 # expected return value when run under Node.
-
-# Locate libc++ headers from the chosen clang's install. Standard layout:
-#   ${clang_dir}/../include/c++/v1/
-get_filename_component(_clang_dir "${CMAKE_CXX_COMPILER}" DIRECTORY)
-get_filename_component(_llvm_root "${_clang_dir}" DIRECTORY)
-set(_libcxx_headers "${_llvm_root}/include/c++/v1")
-if(WASM_CXX_SHIM_LIBCXX_HEADERS)
-  set(_libcxx_headers "${WASM_CXX_SHIM_LIBCXX_HEADERS}")
-endif()
-if(NOT EXISTS "${_libcxx_headers}/vector")
-  message(
-    FATAL_ERROR
-    "Could not find libc++ headers near ${CMAKE_CXX_COMPILER}.\n"
-    "Looked at: ${_libcxx_headers}\n"
-    "Set WASM_CXX_SHIM_LIBCXX_HEADERS in the cmake cache to override."
-  )
-endif()
-message(STATUS "smoke test: libc++ headers at ${_libcxx_headers}")
 
 set(_smoke_obj "${CMAKE_CURRENT_BINARY_DIR}/smoke.cpp.obj")
 set(_smoke_wasm "${CMAKE_CURRENT_BINARY_DIR}/smoke.wasm")
@@ -44,12 +26,13 @@ add_custom_command(
     #                                     does include_next <math.h>)
     #   libc public headers            →  <stdio.h>, <stdlib.h>,
     #                                     <string.h>, <time.h>, etc.
-    -isystem ${CMAKE_CURRENT_SOURCE_DIR}/include -isystem ${_libcxx_headers}
-    -isystem ${CMAKE_SOURCE_DIR}/libm/include -isystem
-    ${CMAKE_SOURCE_DIR}/libc/include -c ${CMAKE_CURRENT_SOURCE_DIR}/smoke.cpp -o
-    ${_smoke_obj} -MD -MF ${_smoke_obj}.d
+    -isystem ${CMAKE_SOURCE_DIR}/support/include -isystem
+    ${WASM_CXX_SHIM_LIBCXX_HEADERS} -isystem ${CMAKE_SOURCE_DIR}/libm/include
+    -isystem ${CMAKE_SOURCE_DIR}/libc/include -c
+    ${CMAKE_CURRENT_SOURCE_DIR}/smoke.cpp -o ${_smoke_obj} -MD -MF
+    ${_smoke_obj}.d
   DEPFILE ${_smoke_obj}.d
-  DEPENDS smoke.cpp include/__config_site include/__assertion_handler
+  DEPENDS smoke.cpp
   COMMENT "smoke: compiling smoke.cpp for wasm32-unknown-unknown"
   VERBATIM
 )

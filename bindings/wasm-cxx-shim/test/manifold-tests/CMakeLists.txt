@@ -16,15 +16,46 @@
 #
 # Adding a test file is an entry in `_manifold_test_files` below.
 
-# Reuse the libcxx headers detection from the smoke test setup.
-get_filename_component(_clang_dir "${CMAKE_CXX_COMPILER}" DIRECTORY)
-get_filename_component(_llvm_root "${_clang_dir}" DIRECTORY)
-set(_libcxx_headers "${_llvm_root}/include/c++/v1")
+# ---- manifold, through the helper ----
+#
+# This is also the worked example for cmake/WasmCxxShimManifold.cmake.
+# The helper sets manifold's options and base flags. The caller supplies
+# the -isystem chain, compiles support/libcxx-extras.cpp and links.
+include(${CMAKE_SOURCE_DIR}/cmake/WasmCxxShimManifold.cmake)
 
-# manifold's sources. test/manifold-link's call to
-# wasm_cxx_shim_add_manifold() has added manifold by the time we get
-# here, and its project() call put manifold_SOURCE_DIR in the cache.
+# Each `-isystem PATH` pair is wrapped in `SHELL:`, or CMake's
+# compile-flag deduplication collapses the repeated `-isystem` flags and
+# the later paths become stray inputs.
+add_compile_options(
+  "SHELL:-isystem ${CMAKE_SOURCE_DIR}/support/include" # __config_site, <mutex>/<memory> stubs
+  "SHELL:-isystem ${WASM_CXX_SHIM_LIBCXX_HEADERS}"
+  "SHELL:-isystem ${CMAKE_SOURCE_DIR}/libm/include"
+  "SHELL:-isystem ${CMAKE_SOURCE_DIR}/libc/include"
+)
+wasm_cxx_shim_add_manifold()
+
+# manifold's project() call put manifold_SOURCE_DIR in the cache.
 set(_manifold_src "${manifold_SOURCE_DIR}")
+
+# support/libcxx-extras.cpp: the libc++ source-file symbols manifold
+# needs (shared_ptr machinery, std::nothrow, std::pmr). Not part of the
+# main libcxx component. See the file's preamble for the why.
+set(_libcxx_extras_obj "${CMAKE_CURRENT_BINARY_DIR}/libcxx-extras.cpp.obj")
+add_custom_command(
+  OUTPUT ${_libcxx_extras_obj}
+  COMMAND
+    ${CMAKE_CXX_COMPILER} --target=wasm32-unknown-unknown -std=c++17 -Os
+    -fno-exceptions -fno-rtti -nostdlib -nostdinc++ -isystem
+    ${CMAKE_SOURCE_DIR}/support/include -isystem ${WASM_CXX_SHIM_LIBCXX_HEADERS}
+    -isystem ${CMAKE_SOURCE_DIR}/libm/include -isystem
+    ${CMAKE_SOURCE_DIR}/libc/include -c
+    ${CMAKE_SOURCE_DIR}/support/libcxx-extras.cpp -o ${_libcxx_extras_obj} -MD
+    -MF ${_libcxx_extras_obj}.d
+  DEPFILE ${_libcxx_extras_obj}.d
+  DEPENDS ${CMAKE_SOURCE_DIR}/support/libcxx-extras.cpp
+  COMMENT "manifold-tests: compiling libcxx-extras.cpp"
+  VERBATIM
+)
 
 # The manifold test files we compile + run in this build. Add more
 # here as we extend coverage. test_main.cpp must be in the list — it
@@ -77,15 +108,7 @@ set(
   -DMANIFOLD_NO_FILESYSTEM=1 # disables main()+filesystem fixture I/O in test_main.cpp
   -DMANIFOLD_PAR=-1 # serial backend; src/utils.h requires this
   -isystem
-  ${CMAKE_SOURCE_DIR}/test/smoke/include # __config_site (shared with smoke + manifold-link)
-  # Cross-test-dir reuse: pulls the <mutex> stub out of
-  # test/manifold-link/include/ rather than duplicating it here. NOT a
-  # CMake target dependency — just sharing a header file. If
-  # test/manifold-link/ is ever moved or its include layout changes,
-  # update this path. Keep these two test dirs together in any
-  # restructuring audit.
-  -isystem
-  ${CMAKE_SOURCE_DIR}/test/manifold-link/include # <mutex> stub
+  ${CMAKE_SOURCE_DIR}/support/include # __config_site, <mutex>/<memory> stubs
   -isystem
   ${CMAKE_CURRENT_SOURCE_DIR}/include # <thread>, <iostream> stand-ins (tests only)
   -isystem
@@ -93,7 +116,7 @@ set(
   -isystem
   ${CMAKE_SOURCE_DIR}/tools/wasm-test-harness/include # <wcs-test.h>
   -isystem
-  ${_libcxx_headers}
+  ${WASM_CXX_SHIM_LIBCXX_HEADERS}
   -isystem
   ${CMAKE_SOURCE_DIR}/libm/include
   -isystem
@@ -131,23 +154,19 @@ endforeach()
 # shim libs. Export wcs_run_tests / wcs_log_buffer /
 # wcs_log_size for the Node runner.
 set(_tests_wasm "${CMAKE_CURRENT_BINARY_DIR}/manifold-tests.wasm")
-set(
-  _libcxx_extras_obj_for_tests
-  "${CMAKE_BINARY_DIR}/test/manifold-link/libcxx-extras.cpp.obj"
-)
 
 add_custom_command(
   OUTPUT ${_tests_wasm}
   COMMAND
     ${WASM_CXX_SHIM_WASM_LD} --no-entry --export=wcs_run_tests
     --export=wcs_log_buffer --export=wcs_log_size ${_test_objs}
-    ${_libcxx_extras_obj_for_tests} $<TARGET_FILE:wasm-cxx-shim-test-harness>
+    ${_libcxx_extras_obj} $<TARGET_FILE:wasm-cxx-shim-test-harness>
     $<TARGET_FILE:manifoldc> $<TARGET_FILE:manifold>
     $<TARGET_FILE:wasm-cxx-shim-libcxx> $<TARGET_FILE:wasm-cxx-shim-libc>
     $<TARGET_FILE:wasm-cxx-shim-libm> -o ${_tests_wasm}
   DEPENDS
     ${_test_objs}
-    ${_libcxx_extras_obj_for_tests}
+    ${_libcxx_extras_obj}
     wasm-cxx-shim-test-harness
     manifoldc
     manifold
@@ -160,8 +179,8 @@ add_custom_command(
 
 add_custom_target(manifold-tests ALL DEPENDS ${_tests_wasm})
 
-# Imports check: assert manifold-tests.wasm has no Import section,
-# mirroring the smoke + manifold-link probe checks. The headline
+# Imports check: assert manifold-tests.wasm has no Import section, like
+# the smoke and libm-check wasms. The headline
 # property of this project (zero unexpected imports) belongs on every
 # wasm we ship, not just the lightweight ones — a future libcxx-extras
 # extension could pull in a stray symbol that gets surfaced as an

@@ -41,8 +41,12 @@ appears.
 | [`libm/`](libm/) | sin, cos, pow, atan2, round, etc. | musl libm, Rust's `libm` crate |
 | [`libcxx/`](libcxx/) | `__cxa_*`, `operator new`/`delete`, `__libcpp_verbose_abort`, virtual destructor stubs | LLVM's libc++ + libc++abi subset |
 
-Each subdirectory has its own `CMakeLists.txt` and is independently
-buildable. A consumer configures this directory with
+[`support/`](support/) holds what a consumer compiles with rather than
+links: the libc++ `__config_site` override, the `<mutex>` and
+`<memory>` stubs, and `libcxx-extras.cpp` for building manifold.
+
+Each component subdirectory has its own `CMakeLists.txt` and is
+independently buildable. A consumer configures this directory with
 `cmake/toolchain-wasm32.cmake` and links the archives from the build
 tree (`libc/libwasm-cxx-shim-libc.a` and so on), or adds the
 directory to its own wasm32 build and links the targets:
@@ -92,7 +96,7 @@ wasm_cxx_shim_add_manifold()
 target_link_libraries(my-wasm PRIVATE
     wasm-cxx-shim::libc wasm-cxx-shim::libm wasm-cxx-shim::libcxx
     manifoldc manifold
-    my-libcxx-extras)  # consumer-provided; see test/manifold-link/
+    my-libcxx-extras)  # support/libcxx-extras.cpp, compiled by the consumer
 ```
 
 It sets `MANIFOLD_NO_IOSTREAM=ON`, which makes manifold define
@@ -101,10 +105,9 @@ support (Python/JS bindings, the parallel backend, the test suite). To
 build a different manifold tree, set `FETCHCONTENT_SOURCE_DIR_MANIFOLD`
 to it. See the file for what the caller still has to provide.
 
-The shim's [`test/manifold-link/`](test/manifold-link/) is a worked
-example that uses this helper, and
-[`test/manifold-tests/`](test/manifold-tests/) runs a slice of
-manifold's test suite on top of it.
+The shim's [`test/manifold-tests/`](test/manifold-tests/) is a worked
+example that uses this helper, and runs a slice of manifold's test
+suite on top of it.
 
 ## Why three components, not one
 
@@ -140,11 +143,11 @@ Rules the tests only partly enforce:
   `*_imports_check` tests assert it. Nothing may pull in syscalls,
   clocks, files or threads.
 - **No threads and no exception runtime.** libc++ is configured with
-  `_LIBCPP_HAS_THREADS 0` (`test/smoke/include/__config_site`),
+  `_LIBCPP_HAS_THREADS 0` (`support/include/__config_site`),
   consumers compile `-fno-exceptions`, and `__cxa_throw` traps.
 - **Add symbols by demand.** A symbol is added when a real link needs
   it, each in its own change. `wasm-ld --warn-unresolved-symbols`
-  lists what is missing. `test/manifold-link/README.md` says where
+  lists what is missing. `test/manifold-tests/README.md` says where
   each kind of symbol goes.
 - **Vendored code stays as upstream wrote it.** Keep license headers
   verbatim, record the source (a pinned commit where possible) in the

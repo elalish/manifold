@@ -1,0 +1,57 @@
+// support/include/memory — extends libc++'s <memory> with
+// std::atomic_load and std::atomic_store for shared_ptr.
+//
+// libc++ gates the atomic shared_ptr free functions behind
+// `#if _LIBCPP_HAS_THREADS`, which the shim's __config_site sets to 0.
+// Manifold holds its execution context in
+// `std::shared_ptr<ExecutionContext::Impl> ctx_` and reads and writes it
+// through `AtomicLoadShared` / `AtomicStoreShared` (src/atomic_compat.h),
+// which call these two. The rest of the family is left out until
+// something calls it.
+// Without these stubs, the build fails with "no matching function
+// for call to atomic_load".
+//
+// Single-threaded freestanding code is correct without atomicity —
+// these stubs mirror what libc++ would do under
+// `_LIBCPP_HAS_THREADS=1` but without the __sp_mut lock. The
+// upstream-friendly fix is a MANIFOLD_NO_THREADS flag on manifold
+// that gates the atomic_*(&ctx_) usage; until then, stub here.
+//
+// ---
+//
+// Include-order requirement: this directory MUST come before libc++'s
+// header dir on the -isystem chain. We use `#include_next <memory>`
+// to chain to libc++'s real <memory>; if libc++'s <memory> sits
+// earlier on the chain, our `#include_next` either re-enters this
+// file (defeated by the include guard) or finds nothing, and the
+// atomic_*(shared_ptr*) declarations never participate. Mind this
+// when copying these stubs into a downstream consumer tree.
+//
+// Asymmetric with the sibling `<mutex>` stub, which fully shadows
+// libc++ (provides a self-contained set of types and never includes
+// libc++'s real `<mutex>`). The shadow approach isn't practical for
+// `<memory>` — libc++'s real `<memory>` has thousands of lines of
+// allocator / unique_ptr / shared_ptr machinery that consumers need.
+// Only for builds with threads off (the shim's __config_site). Threaded
+// builds use libc++'s real shared_ptr atomic family.
+#ifndef _WASM_CXX_SHIM_MANIFOLD_LINK_MEMORY
+#define _WASM_CXX_SHIM_MANIFOLD_LINK_MEMORY
+
+#include_next <memory>
+#include <utility>  // for std::move
+
+_LIBCPP_BEGIN_NAMESPACE_STD
+
+template <class _Tp>
+inline shared_ptr<_Tp> atomic_load(const shared_ptr<_Tp>* __p) {
+    return *__p;
+}
+
+template <class _Tp>
+inline void atomic_store(shared_ptr<_Tp>* __p, shared_ptr<_Tp> __r) {
+    *__p = std::move(__r);
+}
+
+_LIBCPP_END_NAMESPACE_STD
+
+#endif

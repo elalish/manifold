@@ -1,6 +1,6 @@
 // test/manifold-tests/include/thread — stub <thread> for no-thread builds.
 //
-// Test-only, like the <mutex> stub in test/manifold-link/include/. With
+// Test-only, unlike the <mutex> stub in support/include/. With
 // _LIBCPP_HAS_THREADS=0, libc++'s <thread> declares no std::thread, but
 // manifold's cross_section_test.cpp starts threads in a test gated only
 // on `#ifndef __EMSCRIPTEN__`. This std::thread stores its function and

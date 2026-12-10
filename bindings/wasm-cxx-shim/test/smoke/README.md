@@ -41,7 +41,7 @@ This smoke makes the chain work via two mechanisms:
    `fopen`/`time`/etc. produces a link-time error, which is correct —
    those operations are out of scope for the shim.
 
-2. **`test/smoke/include/__config_site`** is a libc++ override (loaded
+2. **`support/include/__config_site`** is a libc++ override (loaded
    first via `-isystem`) that disables threads, filesystem, locale,
    wide-chars, the monotonic clock, and the time-zone DB at the libc++
    level. Without it, libc++ headers drag in symbols our shim
@@ -74,7 +74,7 @@ This smoke makes the chain work via two mechanisms:
 
 1. Compile `smoke.cpp` to a wasm `.o` via `clang++
    --target=wasm32-unknown-unknown -nostdinc++ -nostdlib`. Include order
-   on the `-isystem` chain: `test/smoke/include` (our `__config_site`)
+   on the `-isystem` chain: `support/include` (our `__config_site`)
    → libc++ headers → `libm/include` → `libc/include`.
 2. Link the `.o` against the three shim archives via `wasm-ld
    --no-entry --export=run`.
@@ -113,7 +113,5 @@ total               = 109
 - `run.mjs` — Node ESM runner; instantiates wasm, calls `run()`,
   asserts return value
 - `check-imports.sh` — wasm-objdump-based imports-empty check
-- `include/__config_site` — pca006132-derived libc++ site config
-  (LLVM 20+ format), wired in via `-isystem`
-- `include/__assertion_handler` — libc++ hardening assertion handler
-  override (routes hardening assertions to `__builtin_trap`)
+- The libc++ `__config_site` override it compiles with lives in
+  `../../support/include/`.

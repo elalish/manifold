@@ -41,7 +41,7 @@ set(CMAKE_FIND_ROOT_PATH_MODE_PACKAGE ONLY)
 
 # Versions to probe in homebrew/apt-style paths. Newest first; first match wins.
 # Add a version here when LLVM releases one.
-# 20 is the floor: test/smoke/include/__config_site uses LLVM 20's numeric
+# 20 is the floor: support/include/__config_site uses LLVM 20's numeric
 # _LIBCPP_HAS_* macros, which older libc++ headers do not understand.
 set(_wasm_cxx_shim_llvm_versions 22 21 20)
 
