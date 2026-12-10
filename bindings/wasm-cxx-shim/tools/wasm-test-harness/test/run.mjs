@@ -2,12 +2,11 @@
 //
 // Validates the harness mechanism itself: load the self-test wasm,
 // invoke wcs_run_tests(), then assert that the return value, log
-// summary line, and a few specific log strings match what the
-// self_test.c sources are designed to produce.
+// summary line, and a few specific log strings match what
+// self_test.cpp is designed to produce.
 //
-// Distinct from the generic ../run.mjs because that one passes-through
-// the failure count as the runner exit status — and we *want* the
-// self-test wasm to report failures (that's what it's testing).
+// Distinct from the generic ../run.mjs, which checks pass/fail per test
+// but not assertion counts within a test or specific log lines.
 
 import fs from 'node:fs';
 import process from 'node:process';

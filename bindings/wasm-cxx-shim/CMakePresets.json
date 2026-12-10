@@ -24,7 +24,7 @@
       "name": "wasm32",
       "configurePreset": "wasm32",
       "output": { "outputOnFailure": true },
-      "execution": { "stopOnFailure": false }
+      "execution": { "stopOnFailure": false, "noTestsAction": "error" }
     }
   ]
 }

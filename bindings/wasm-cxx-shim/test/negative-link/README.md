@@ -50,34 +50,22 @@ The script applies both:
 
 Both are documented at the call site in `expect-link-failure.sh`.
 
-## Known limitation: partial regressions
+## Partial regressions
 
-If a future maintainer adds an implementation for ONE of the nine
-(say, `fopen`), the link still fails with eight undefined symbols,
-the script still exits 0, and we'd silently lose coverage of fopen.
-The all-or-nothing check catches the most likely regression mode
-(someone adds implementations) but not the partial case. Stricter
-form: one ctest entry per function. Deferred until we have evidence
-of partial regressions happening in practice.
+The script checks each of the nine names separately. If someone
+implements one of them (say, `fopen`), the link still fails on the
+other eight, but `fopen` is missing from the undefined list and the
+test fails naming it.
 
 ## Files
 
-- `uses_unimplemented.c` — the deliberately-unbuildable source.
-- `expect-link-failure.sh` — runs compile + link, asserts link
-  fails with `undefined symbol` errors. Exits 0 on expected
-  failure, 1 on either successful link (regression!) or unexpected
-  error.
-- `CMakeLists.txt` — single ctest entry
-  `negative_link_unimplemented`.
-
-## Expected output
-
-```
-negative-link: OK (link failed with undefined-symbol errors as expected)
-Sample errors:
-  wasm-ld: error: ...: undefined symbol: fopen
-  wasm-ld: error: ...: undefined symbol: fclose
-  wasm-ld: error: ...: undefined symbol: remove
-  wasm-ld: error: ...: undefined symbol: rename
-  wasm-ld: error: ...: undefined symbol: system
-```
+- `uses_unimplemented.c` — the deliberately-unlinkable source.
+- `expect-link-failure.sh` — runs compile + link, asserts the compile
+  succeeds and the link fails with every expected `undefined symbol`
+  error. Exits 0 on that expected failure, 1 otherwise.
+- `does_not_compile.c` and `expect-compile-failure-reported.sh` — feed
+  the script a source that does not compile and require it to fail
+  and say so, so a compile error can never count as the expected link
+  failure again.
+- `CMakeLists.txt` — ctest entries `negative_link_unimplemented` and
+  `negative_link_compile_failure_fails`.

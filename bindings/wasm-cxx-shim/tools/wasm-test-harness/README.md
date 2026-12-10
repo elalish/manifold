@@ -112,11 +112,12 @@ wasm-test-harness: starting...
 wasm-test-harness: 68 passed, 3 failed, 71 total
 ```
 
-(Real example: `manifold_tests_run` against the current `main` reports
-`71 passed, 0 failed, 71 total` across boolean + SDF + cross_section.
-The failure case above is illustrative.)
+(The failure case above is illustrative.)
 
-`run.mjs` exits with status 0 if the failure count is zero, 1 otherwise.
+`run.mjs` exits with status 0 if at least one test ran and every test
+passed, 1 otherwise. With `--expect-fail-suite=S`, the tests in suite
+`S` must fail instead and every other test must pass, each checked by
+name (`test/manifold-tests/gtest_adapter_check.cpp` uses this).
 
 ## Why the harness is C, not C++
 

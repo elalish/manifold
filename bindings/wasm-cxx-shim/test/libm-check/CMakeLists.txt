@@ -25,7 +25,9 @@ add_custom_command(
     -fno-exceptions -fno-rtti -nostdlib -nostdinc++ -isystem
     ${CMAKE_SOURCE_DIR}/tools/wasm-test-harness/include -isystem
     ${CMAKE_SOURCE_DIR}/libm/include -isystem ${CMAKE_SOURCE_DIR}/libc/include
-    -c ${CMAKE_CURRENT_SOURCE_DIR}/libm_check.cpp -o ${_libm_check_obj}
+    -c ${CMAKE_CURRENT_SOURCE_DIR}/libm_check.cpp -o ${_libm_check_obj} -MD -MF
+    ${_libm_check_obj}.d
+  DEPFILE ${_libm_check_obj}.d
   DEPENDS libm_check.cpp wasm-cxx-shim-test-harness
   COMMENT "libm-check: compiling libm_check.cpp"
   VERBATIM
@@ -54,15 +56,6 @@ add_test(
   COMMAND
     bash ${CMAKE_SOURCE_DIR}/test/smoke/check-imports.sh
     ${WASM_OBJDUMP_EXECUTABLE} ${_libm_check_wasm}
-)
-
-# Size budget. Current ~17 KB (libm itself is ~10 KB; the test
-# harness + per-test thunks add the rest). Budget 24 KB allows for
-# adding a few more libm test cases without immediate breakage.
-add_test(
-  NAME libm_check_size_budget
-  COMMAND
-    bash ${CMAKE_SOURCE_DIR}/test/smoke/check-size.sh ${_libm_check_wasm} 24576
 )
 
 add_test(

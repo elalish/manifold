@@ -116,7 +116,10 @@ foreach(_src IN LISTS _manifold_test_files)
   set(_obj "${CMAKE_CURRENT_BINARY_DIR}/${_src_basename}.cpp.obj")
   add_custom_command(
     OUTPUT ${_obj}
-    COMMAND ${CMAKE_CXX_COMPILER} ${_common_compile_flags} -c ${_src} -o ${_obj}
+    COMMAND
+      ${CMAKE_CXX_COMPILER} ${_common_compile_flags} -c ${_src} -o ${_obj} -MD
+      -MF ${_obj}.d
+    DEPFILE ${_obj}.d
     DEPENDS ${_src} wasm-cxx-shim-test-harness
     COMMENT "manifold-tests: compiling ${_src_basename}.cpp"
     VERBATIM
@@ -176,4 +179,42 @@ add_test(
   COMMAND
     ${NODE_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/wasm-test-harness/run.mjs
     ${_tests_wasm}
+)
+
+# ---- gtest adapter self-check ----
+#
+# Same flags and harness as the manifold tests, without manifold.
+# Every FailAdapter test in gtest_adapter_check.cpp must fail and every
+# other test must pass, checked by name.
+set(_adapter_obj "${CMAKE_CURRENT_BINARY_DIR}/gtest_adapter_check.cpp.obj")
+set(_adapter_wasm "${CMAKE_CURRENT_BINARY_DIR}/gtest-adapter-check.wasm")
+add_custom_command(
+  OUTPUT ${_adapter_obj}
+  COMMAND
+    ${CMAKE_CXX_COMPILER} ${_common_compile_flags} -c
+    ${CMAKE_CURRENT_SOURCE_DIR}/gtest_adapter_check.cpp -o ${_adapter_obj} -MD
+    -MF ${_adapter_obj}.d
+  DEPFILE ${_adapter_obj}.d
+  DEPENDS gtest_adapter_check.cpp
+  COMMENT "manifold-tests: compiling gtest_adapter_check.cpp"
+  VERBATIM
+)
+add_custom_command(
+  OUTPUT ${_adapter_wasm}
+  COMMAND
+    ${WASM_CXX_SHIM_WASM_LD} --no-entry --export=wcs_run_tests
+    --export=wcs_log_buffer --export=wcs_log_size ${_adapter_obj}
+    $<TARGET_FILE:wasm-cxx-shim-test-harness> $<TARGET_FILE:wasm-cxx-shim-libc>
+    -o ${_adapter_wasm}
+  DEPENDS ${_adapter_obj} wasm-cxx-shim-test-harness wasm-cxx-shim-libc
+  COMMENT "manifold-tests: linking gtest-adapter-check.wasm"
+  VERBATIM
+)
+add_custom_target(gtest-adapter-check ALL DEPENDS ${_adapter_wasm})
+
+add_test(
+  NAME gtest_adapter_check
+  COMMAND
+    ${NODE_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/wasm-test-harness/run.mjs
+    --expect-fail-suite=FailAdapter ${_adapter_wasm}
 )

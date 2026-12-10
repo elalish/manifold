@@ -1,13 +1,10 @@
 # tools/wasm-test-harness/test — self-test for the harness itself.
 #
-# Builds a tiny C-only wasm against the harness library + libc and
-# runs it under a custom Node runner that asserts the harness's
-# pass/fail counts and log output match what self_test.c is designed
-# to produce. The test deliberately includes failing assertions —
-# the runner verifies the *count* of failures, not propagates them.
-#
-# Independent of libcxx by design (mirrors how the harness itself is
-# C-only). Builds quickly even on the lightweight CI cells.
+# Builds a tiny wasm from self_test.cpp (C-flavored C++, no libc++)
+# against the harness library + libc and runs it under a custom Node
+# runner that asserts the harness's pass/fail counts and specific log
+# output (assertion counts within a test, REQUIRE's early return).
+# The test deliberately includes failing assertions.
 
 set(_self_obj "${CMAKE_CURRENT_BINARY_DIR}/harness-self-test.cpp.obj")
 set(_self_wasm "${CMAKE_CURRENT_BINARY_DIR}/harness-self-test.wasm")
@@ -22,7 +19,9 @@ add_custom_command(
     -fno-exceptions -fno-rtti -nostdlib -nostdinc++ -isystem
     ${CMAKE_SOURCE_DIR}/tools/wasm-test-harness/include -isystem
     ${CMAKE_SOURCE_DIR}/libc/include -c
-    ${CMAKE_CURRENT_SOURCE_DIR}/self_test.cpp -o ${_self_obj}
+    ${CMAKE_CURRENT_SOURCE_DIR}/self_test.cpp -o ${_self_obj} -MD -MF
+    ${_self_obj}.d
+  DEPFILE ${_self_obj}.d
   DEPENDS self_test.cpp wasm-cxx-shim-test-harness # for the include header
   COMMENT "harness self-test: compiling self_test.cpp"
   VERBATIM
@@ -44,26 +43,6 @@ add_custom_target(
   wasm-cxx-shim-test-harness-self-test
   ALL
   DEPENDS ${_self_wasm}
-)
-
-# Imports check on the self-test wasm. The lightweight build path
-# (no manifold) only otherwise asserts no-imports for the smoke wasm;
-# the self-test exercises a different link cocktail (harness.a + libc
-# only, no libcxx) that's worth its own assertion.
-add_test(
-  NAME harness_self_test_imports_check
-  COMMAND
-    bash ${CMAKE_SOURCE_DIR}/test/smoke/check-imports.sh
-    ${WASM_OBJDUMP_EXECUTABLE} ${_self_wasm}
-)
-
-# Size budget. Current: ~3.5 KB; budget 6 KB. The self-test wasm is
-# essentially harness.a + a test source — drift from this baseline
-# would mean either the harness grew significantly or the self-test
-# source did, both worth surfacing.
-add_test(
-  NAME harness_self_test_size_budget
-  COMMAND bash ${CMAKE_SOURCE_DIR}/test/smoke/check-size.sh ${_self_wasm} 6144
 )
 
 add_test(

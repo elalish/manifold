@@ -172,10 +172,13 @@ WCS_TEST(LibM, nextafter) {
   WCS_CHECK(isnan(nextafter_fn(1.0, NAN)));
 }
 
-// tanh goes through expm1 for most of its range, and returns x itself below
-// 0x1p-1022, so these cover the expm1 paths, the large-|x| cutoff and the
-// sign handling. Through a volatile pointer for the reason given above.
+// tanh calls expm1 for |x| from 0x1p-1022 up to 20 and returns x itself
+// below that. The cases cover each expm1 branch, the cutoff above 20, the
+// subnormal branch, the sign handling and NaN. expm1 is checked directly
+// too, since it is a public symbol of its own. Through volatile pointers
+// for the reason given above.
 static double (*volatile tanh_fn)(double) = tanh;
+static double (*volatile expm1_fn)(double) = expm1;
 
 WCS_TEST(LibM, tanh) {
   WCS_CHECK_EQ(tanh_fn(0.0), 0.0);
@@ -185,7 +188,19 @@ WCS_TEST(LibM, tanh) {
   WCS_CHECK_NEAR(tanh_fn(-1.0), -0.7615941559557649, 1e-15);
   WCS_CHECK_EQ(tanh_fn(30.0), 1.0);
   WCS_CHECK_EQ(tanh_fn(-30.0), -1.0);
+  WCS_CHECK_EQ(tanh_fn(0x1p-1023), 0x1p-1023);
+  WCS_CHECK_EQ(tanh_fn(-0x1p-1023), -0x1p-1023);
   WCS_CHECK(isnan(tanh_fn(NAN)));
+}
+
+WCS_TEST(LibM, expm1) {
+  WCS_CHECK_EQ(expm1_fn(0.0), 0.0);
+  WCS_CHECK_NEAR(expm1_fn(1e-10), 1.00000000005e-10, 1e-24);
+  WCS_CHECK_NEAR(expm1_fn(1.0), 1.718281828459045, 1e-15);
+  WCS_CHECK_NEAR(expm1_fn(-1.0), -0.6321205588285577, 1e-15);
+  WCS_CHECK_EQ(expm1_fn(-INFINITY), -1.0);
+  WCS_CHECK(isinf(expm1_fn(INFINITY)));
+  WCS_CHECK(isnan(expm1_fn(NAN)));
 }
 
 WCS_TEST(LibM, remquo) {

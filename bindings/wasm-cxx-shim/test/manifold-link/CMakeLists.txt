@@ -61,7 +61,9 @@ add_custom_command(
     ${CMAKE_SOURCE_DIR}/test/manifold-link/include -isystem
     ${_libcxx_headers_for_manifold} -isystem ${CMAKE_SOURCE_DIR}/libm/include
     -isystem ${CMAKE_SOURCE_DIR}/libc/include -c
-    ${CMAKE_CURRENT_SOURCE_DIR}/libcxx-extras.cpp -o ${_libcxx_extras_obj}
+    ${CMAKE_CURRENT_SOURCE_DIR}/libcxx-extras.cpp -o ${_libcxx_extras_obj} -MD
+    -MF ${_libcxx_extras_obj}.d
+  DEPFILE ${_libcxx_extras_obj}.d
   DEPENDS libcxx-extras.cpp
   COMMENT "manifold-link: compiling libcxx-extras.cpp"
   VERBATIM
@@ -73,7 +75,8 @@ add_custom_command(
     ${CMAKE_C_COMPILER} --target=wasm32-unknown-unknown -Os -nostdlib -isystem
     ${manifold_SOURCE_DIR}/bindings/c/include -isystem
     ${CMAKE_SOURCE_DIR}/libc/include -c ${CMAKE_CURRENT_SOURCE_DIR}/probe.c -o
-    ${_probe_obj}
+    ${_probe_obj} -MD -MF ${_probe_obj}.d
+  DEPFILE ${_probe_obj}.d
   DEPENDS probe.c
   COMMENT "manifold-link: compiling probe.c"
   VERBATIM

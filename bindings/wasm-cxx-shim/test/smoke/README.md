@@ -18,11 +18,11 @@ headers:
   growth), memcpy/memmove (relocation), operator delete[]
 - `std::unordered_map<int,int>` insert / iterate → `__next_prime`
   (libcxx/src/stubs.cpp), bucket allocation through operator new
-- Virtual class with virtual dtor through a base pointer → libcxx
-  vtable + `std::exception` key-function path
+- Virtual class with virtual dtor through a base pointer → vtables
+  and virtual dispatch
 - `std::sqrt` + `std::sin` from `<cmath>` → libm
 
-Resulting wasm: **~14 KB, zero imports**, `run()` returns 109.
+Resulting wasm: **zero imports**, `run()` returns 109.
 
 ## How libc++'s headers are made to compile
 

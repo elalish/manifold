@@ -11,7 +11,8 @@
 #
 # Exit codes:
 #   0  link failed with the expected "undefined symbol" pattern
-#   1  link succeeded (regression!) OR link failed with an unexpected error
+#   1  the source did not compile, the link succeeded (regression!), an
+#      expected symbol was not undefined, or the link failed otherwise
 #
 # Every function in EXPECTED_UNDEFINED below must appear in the link
 # errors by name. Checking only for "some undefined symbol" would miss a
@@ -35,17 +36,16 @@ WASM="${WORK}/uses_unimplemented.wasm"
 trap 'rm -rf "${WORK}"' EXIT
 
 # ---- Compile step ----
-# Must succeed; the test is about LINK failure, not compile failure.
-# (If a future header drift makes this fail at compile time, the test
-# below covers that case too — compile-fail → "this isn't supported"
-# → exit 0.)
+# Must succeed: the test is about LINK failure. A compile failure (a
+# typo in the source, a broken include path, header drift) never reaches
+# the link, so it proves nothing about the symbols and fails the test.
 if ! "${CLANG}" \
         --target=wasm32-unknown-unknown -Os -nostdlib \
         -isystem "${INC}" \
         -c "${SRC}" -o "${OBJ}" 2>"${WORK}/compile.log"; then
-    echo "negative-link: OK (compile failed — these symbols aren't supported)"
+    echo "negative-link: FAIL - the source did not compile, so the link was never tested:"
     cat "${WORK}/compile.log"
-    exit 0
+    exit 1
 fi
 
 # ---- Link step ----

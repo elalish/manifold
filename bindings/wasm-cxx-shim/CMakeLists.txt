@@ -51,8 +51,8 @@ endif()
 
 option(WASM_CXX_SHIM_BUILD_TESTS "Build the shim's own tests" OFF)
 # Builds this repo's manifold for wasm32 and runs its link test and gtest
-# slice. Minutes to build, so off by default. The wasm32 preset turns it
-# on. See test/manifold-link/README.md.
+# slice. It builds all of manifold, so off by default. The wasm32
+# preset turns it on. See test/manifold-link/README.md.
 option(
   WASM_CXX_SHIM_BUILD_MANIFOLD_LINK
   "Build and test this repo's manifold against the shim"
@@ -74,11 +74,7 @@ if(WASM_CXX_SHIM_BUILD_TESTS OR WASM_CXX_SHIM_BUILD_MANIFOLD_LINK)
   # instead of quietly dropping the tests that need it.
   find_program(NODE_EXECUTABLE NAMES node nodejs REQUIRED)
   find_program(WASM_OBJDUMP_EXECUTABLE wasm-objdump REQUIRED)
-endif()
-
-# Test harness lives under tools/ — built when tests are on, since
-# manifold-tests (and any future consumer test integration) link against it.
-if(WASM_CXX_SHIM_BUILD_TESTS OR WASM_CXX_SHIM_BUILD_MANIFOLD_LINK)
+  # The test harness, which libm-check and manifold-tests link.
   add_subdirectory(tools/wasm-test-harness)
 endif()
 

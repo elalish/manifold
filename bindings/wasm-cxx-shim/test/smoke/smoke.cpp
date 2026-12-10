@@ -7,7 +7,7 @@
 //   * std::unordered_map<int,int> insert / iterate → __next_prime (in
 //     libcxx/src/stubs.cpp), bucket allocation through operator new
 //   * Virtual class with virtual dtor through a base pointer →
-//     libcxx vtable + std::exception key-function path
+//     vtables and virtual dispatch
 //   * std::sqrt + std::sin from <cmath> → libm
 //
 // Compiled with the consumer's libc++ headers + our __config_site
