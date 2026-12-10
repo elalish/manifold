@@ -212,6 +212,22 @@ WCS_TEST(LibM, nextafter) {
   WCS_CHECK(isnan(nextafter_fn(1.0, NAN)));
 }
 
+// tanh goes through expm1 for most of its range, and returns x itself below
+// 0x1p-1022, so these cover the expm1 paths, the large-|x| cutoff and the
+// sign handling. Through a volatile pointer for the reason given above.
+static double (*volatile tanh_fn)(double) = tanh;
+
+WCS_TEST(LibM, tanh) {
+  WCS_CHECK_EQ(tanh_fn(0.0), 0.0);
+  WCS_CHECK_NEAR(tanh_fn(0.1), 0.09966799462495582, 1e-15);
+  WCS_CHECK_NEAR(tanh_fn(0.5), 0.46211715726000974, 1e-15);
+  WCS_CHECK_NEAR(tanh_fn(1.0), 0.7615941559557649, 1e-15);
+  WCS_CHECK_NEAR(tanh_fn(-1.0), -0.7615941559557649, 1e-15);
+  WCS_CHECK_EQ(tanh_fn(30.0), 1.0);
+  WCS_CHECK_EQ(tanh_fn(-30.0), -1.0);
+  WCS_CHECK(isnan(tanh_fn(NAN)));
+}
+
 WCS_TEST(LibM, ilogb) {
   WCS_CHECK_EQ(ilogb(1.0), 0);
   WCS_CHECK_EQ(ilogb(2.0), 1);

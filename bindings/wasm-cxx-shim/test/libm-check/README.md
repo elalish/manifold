@@ -67,9 +67,9 @@ primitives.
 
 ```
 wasm-test-harness: starting...
-[   1/  23] LibM.sqrt ... ok
-[   2/  23] LibM.fabs ... ok
+[   1/  27] LibM.sqrt ... ok
+[   2/  27] LibM.fabs ... ok
 ...
-[  23/  23] LibM.remquo ... ok
-wasm-test-harness: 23 passed, 0 failed, 23 total
+[  27/  27] LibM.remquo ... ok
+wasm-test-harness: 27 passed, 0 failed, 27 total
 ```

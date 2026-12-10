@@ -22,7 +22,7 @@ LIBM_DIR="${REPO_ROOT}/libm"
 WASI_LIBC_REF="${WASI_LIBC_REF:-4ec32c50873163d0d8f863393bc0a1d3a4475c24}"
 BASE="https://raw.githubusercontent.com/WebAssembly/wasi-libc/${WASI_LIBC_REF}/libc-top-half/musl"
 
-# 45 .c files in src/math/, double-precision plus workhorses
+# 47 .c files in src/math/, double-precision plus workhorses
 MATH_C_FILES=(
     __cos.c __sin.c __tan.c
     __rem_pio2.c __rem_pio2_large.c
@@ -30,7 +30,7 @@ MATH_C_FILES=(
     __math_uflow.c __math_xflow.c
     acos.c asin.c atan.c atan2.c
     ceil.c copysign.c cos.c sin.c tan.c
-    exp.c exp_data.c
+    exp.c exp_data.c expm1.c
     fabs.c floor.c fma.c
     fmax.c fmin.c fmod.c frexp.c
     hypot.c ilogb.c ldexp.c
@@ -39,7 +39,7 @@ MATH_C_FILES=(
     nextafter.c
     pow.c pow_data.c
     remquo.c round.c scalbn.c
-    sqrt.c sqrt_data.c trunc.c
+    sqrt.c sqrt_data.c tanh.c trunc.c
 )
 
 # 5 _data.h files, co-located with their .c counterparts

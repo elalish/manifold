@@ -89,6 +89,18 @@ bool near(const A& a, const B& b, const E& eps) {
   return diff <= eps;
 }
 
+// EXPECT_STREQ's check: two null pointers are equal, a null and a
+// non-null are not, as in GoogleTest. Hand-rolled because the shim's
+// libc has no strcmp.
+inline bool streq(const char* a, const char* b) {
+  if (a == nullptr || b == nullptr) return a == b;
+  while (*a != '\0' && *a == *b) {
+    ++a;
+    ++b;
+  }
+  return *a == *b;
+}
+
 struct AssertHelper {
   const char* file;
   int line;
@@ -128,6 +140,8 @@ struct AssertHelper {
 #define EXPECT_LE(a, b) WCS_GTEST_CHECK_((a) <= (b), #a " <= " #b)
 #define EXPECT_GT(a, b) WCS_GTEST_CHECK_((a) > (b), #a " > " #b)
 #define EXPECT_GE(a, b) WCS_GTEST_CHECK_((a) >= (b), #a " >= " #b)
+#define EXPECT_STREQ(a, b) \
+  WCS_GTEST_CHECK_(::wcs_gtest_detail::streq((a), (b)), #a " streq " #b)
 
 #define ASSERT_TRUE(c) WCS_GTEST_REQUIRE_((c), #c)
 #define ASSERT_FALSE(c) WCS_GTEST_REQUIRE_(!(c), "!(" #c ")")
