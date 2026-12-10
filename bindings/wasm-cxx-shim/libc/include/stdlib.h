@@ -1,5 +1,5 @@
 /* Vendored verbatim from upstream musl include/stdlib.h.
- * Source: https://github.com/ifduyue/musl/blob/master/include/stdlib.h
+ * Source: https://github.com/ifduyue/musl/blob/5122f9f3c99fee366167c5de98b31546312921ab/include/stdlib.h
  * License: MIT (see LICENSES/LICENSE-musl).
  *
  * malloc/free/calloc/realloc/aligned_alloc are implemented (libc/src/dlmalloc/),

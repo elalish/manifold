@@ -156,8 +156,8 @@ Rules the tests only partly enforce:
   wasi-libc's musl tree via `scripts/fetch-libm-sources.sh`. `libm/`
   and `libc/include/` carry a `.clang-format` that turns formatting
   off. check_format does not scan the `.c` files in `libc/src/musl/`.
-- **Only permissive licenses** (MIT, BSD, CC0, Apache-2.0 WITH
-  LLVM-exception). Add the license text to `LICENSES/` and list the
+- **Only permissive licenses** (MIT, BSD-style notices, CC0,
+  Apache-2.0, Apache-2.0 WITH LLVM-exception). Add the license text to `LICENSES/` and list the
   files in `LICENSES/README.md`.
 - **ABI stubs don't include libc++ headers.** `libcxx/src/` declares
   what it defines locally and relies on Itanium mangling, so it does
@@ -168,6 +168,7 @@ Rules the tests only partly enforce:
 
 ## License
 
-MIT (see [LICENSE](LICENSE)). Where source is derived from third-party
-projects (musl, dlmalloc, libc++/libc++abi reference shims), original
-license + attribution is preserved alongside the code.
+Apache-2.0, like the rest of manifold (see [LICENSE](LICENSE)). The
+standalone project was MIT. Code from other projects (musl, dlmalloc,
+wasi-libc, libc++) keeps its own license and attribution. See
+[`LICENSES/README.md`](LICENSES/README.md).

@@ -47,7 +47,7 @@ C++ runtime support (libc++ territory):
 ### Symbols you may need to provide yourself
 
 The original recipe ([pca006132's manifold-on-wasm
-experiment](https://github.com/elalish/manifold/discussions/1046#discussioncomment-11302257))
+experiment](https://github.com/elalish/manifold/discussions/1046#discussioncomment-11318698))
 required compiling four libc++ source TUs from the consumer's LLVM
 source tree alongside the consumer's own code:
 

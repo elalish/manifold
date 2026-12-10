@@ -1,5 +1,5 @@
 /* Vendored verbatim from wasi-libc's musl tree.
- * Source: https://github.com/WebAssembly/wasi-libc/blob/main/libc-top-half/musl/arch/wasm32/fp_arch.h
+ * Source: https://github.com/WebAssembly/wasi-libc/blob/4ec32c50873163d0d8f863393bc0a1d3a4475c24/libc-top-half/musl/arch/wasm32/fp_arch.h
  * License: MIT (see LICENSES/LICENSE-musl).
  */
 

@@ -1,12 +1,12 @@
 // support/include/__config_site — libc++ site config override.
 //
 // Adapted from pca006132's manifold-on-wasm config:
-//   https://github.com/elalish/manifold/discussions/1046#discussioncomment-11302257
+//   https://github.com/elalish/manifold/discussions/1046#discussioncomment-11318698
 // Updated for LLVM 20+'s numeric-value config macros (LLVM 19 used
 // defined/undefined; LLVM 20 switched to numeric 0/1).
 //
 // Reference (LLVM 20):
-//   https://github.com/llvm/llvm-project/blob/release/20.x/libcxx/include/__config_site.in
+//   https://github.com/llvm/llvm-project/blob/llvmorg-20.1.8/libcxx/include/__config_site.in
 //
 // Disables libc++'s assumptions about threads, filesystem, locale,
 // wide chars, monotonic clock, etc. Without this, libc++ headers drag

@@ -38,7 +38,7 @@ compile against this shim:
 | `<string.h>` | hand-written | declares mem* family + `strlen` |
 | `<endian.h>` | hand-written | wasm-cxx-shim's endian shim |
 | `<features.h>` | musl-derived | source-feature flags + `__restrict`, `__inline`, `_Noreturn` |
-| `<bits/alltypes.h>` | hand-written | musl-style typedef provider keyed off `__NEED_*` macros (size_t, FILE, mbstate_t, …) |
+| `<bits/alltypes.h>` | musl-derived (hand-written subset) | musl-style typedef provider keyed off `__NEED_*` macros (size_t, FILE, mbstate_t, …) |
 | `<stdlib.h>` | upstream musl verbatim | `abort`, `ldiv_t/lldiv_t`, allocator API, etc. |
 | `<stdio.h>` | upstream musl verbatim | `FILE`/`fpos_t`, `remove`/`rename`/`fopen`/...; **declarations only** — no implementations |
 | `<alloca.h>` | hand-written | `#define alloca __builtin_alloca` |
@@ -67,12 +67,12 @@ By demand only. Not in scope:
 
 | File | Upstream | License | Notes |
 |---|---|---|---|
-| `src/abort.c` | hand-written | MIT | `abort()` as `__builtin_trap()` |
-| `src/stdio.c` | hand-written | MIT | dummy `stdin`/`stdout`/`stderr`, discarding `fprintf`/`vfprintf` |
-| `src/dlmalloc/malloc.c` | [WebAssembly/wasi-libc `dlmalloc/src/malloc.c`](https://github.com/WebAssembly/wasi-libc/blob/main/dlmalloc/src/malloc.c) (Doug Lea malloc v2.8.6 verbatim) | CC0 / public domain | unmodified |
-| `src/dlmalloc/dlmalloc.c` | derived from [wasi-libc `dlmalloc/src/dlmalloc.c`](https://github.com/WebAssembly/wasi-libc/blob/main/dlmalloc/src/dlmalloc.c) | MIT (also Apache-2.0) | trimmed: drops musl alias machinery, `<malloc.h>`/`<errno.h>` deps, `posix_memalign`/`malloc_usable_size`. Hardcodes wasm page size; inlines `ENOMEM`/`EINVAL` |
-| `src/dlmalloc/sbrk.c` | derived from [wasi-libc `libc-bottom-half/sources/sbrk.c`](https://github.com/WebAssembly/wasi-libc/blob/main/libc-bottom-half/sources/sbrk.c) | MIT | trimmed: `<errno.h>`/`<unistd.h>`/`<stdlib.h>` deps, `errno` set on OOM |
-| `src/musl/memcpy.c`,<br>`src/musl/memmove.c`,<br>`src/musl/memset.c`,<br>`src/musl/memcmp.c`,<br>`src/musl/strlen.c` | [wasi-libc/libc-top-half/musl/src/string/](https://github.com/WebAssembly/wasi-libc/tree/main/libc-top-half/musl/src/string) (musl) | MIT | unmodified (musl uses a project-wide LICENSE; no per-file headers to preserve) |
+| `src/abort.c` | hand-written | Apache-2.0 | `abort()` as `__builtin_trap()` |
+| `src/stdio.c` | hand-written | Apache-2.0 | dummy `stdin`/`stdout`/`stderr`, discarding `fprintf`/`vfprintf` |
+| `src/dlmalloc/malloc.c` | [WebAssembly/wasi-libc `dlmalloc/src/malloc.c` at `41edcb99`](https://github.com/WebAssembly/wasi-libc/blob/41edcb99e3b6a0b6ca5d07f4a442a8f730942136/dlmalloc/src/malloc.c) (Doug Lea malloc 2.8.6 with wasi-libc's changes, marked `__wasilibc_unmodified_upstream`) | CC0 / public domain | unmodified from wasi-libc |
+| `src/dlmalloc/dlmalloc.c` | derived from [wasi-libc `dlmalloc/src/dlmalloc.c`](https://github.com/WebAssembly/wasi-libc/blob/41edcb99e3b6a0b6ca5d07f4a442a8f730942136/dlmalloc/src/dlmalloc.c) | Apache-2.0 WITH LLVM-exception (wasi-libc also offers Apache-2.0 or MIT) | trimmed: drops musl alias machinery, `<malloc.h>`/`<errno.h>` deps, `posix_memalign`/`malloc_usable_size`. Hardcodes wasm page size; inlines `ENOMEM`/`EINVAL` |
+| `src/dlmalloc/sbrk.c` | derived from [wasi-libc `libc-bottom-half/sources/sbrk.c`](https://github.com/WebAssembly/wasi-libc/blob/41edcb99e3b6a0b6ca5d07f4a442a8f730942136/libc-bottom-half/sources/sbrk.c) | Apache-2.0 WITH LLVM-exception (wasi-libc also offers Apache-2.0 or MIT) | trimmed: `<errno.h>`/`<unistd.h>`/`<stdlib.h>` deps, `errno` set on OOM |
+| `src/musl/memcpy.c`,<br>`src/musl/memmove.c`,<br>`src/musl/memset.c`,<br>`src/musl/memcmp.c`,<br>`src/musl/strlen.c` | [wasi-libc/libc-top-half/musl/src/string/ at `41edcb99`](https://github.com/WebAssembly/wasi-libc/tree/41edcb99e3b6a0b6ca5d07f4a442a8f730942136/libc-top-half/musl/src/string) (musl) | MIT | unmodified from wasi-libc (musl uses a project-wide LICENSE; no per-file headers to preserve) |
 
 The wasi-libc-derived files inherit wasm-specific tweaks already applied
 by the WASI SDK team — most importantly the bulk-memory threshold gating

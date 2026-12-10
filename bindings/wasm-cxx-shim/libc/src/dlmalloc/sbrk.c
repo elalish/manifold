@@ -1,8 +1,10 @@
 /* libc/src/dlmalloc/sbrk.c — synthetic sbrk over wasm memory.grow.
  *
  * Adapted from WebAssembly/wasi-libc/libc-bottom-half/sources/sbrk.c
- * (MIT). Wraps __builtin_wasm_memory_grow / __builtin_wasm_memory_size
- * so dlmalloc's MORECORE call resolves entirely in-wasm — no WASI
+ * at 41edcb99. wasi-libc licenses it under Apache-2.0 WITH
+ * LLVM-exception, Apache-2.0 or MIT, and it is used here under the first.
+ * Wraps __builtin_wasm_memory_grow / __builtin_wasm_memory_size so
+ * dlmalloc's MORECORE call resolves entirely in-wasm — no WASI
  * import, despite the function being named `sbrk`.
  *
  * Contract dlmalloc requires (per malloc.c):

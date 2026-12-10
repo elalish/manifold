@@ -11,7 +11,8 @@
  * it's hand-rolled in both places.
  *
  * Adapted from musl's public features.h:
- *   https://github.com/ifduyue/musl/blob/master/include/features.h
+ *   https://github.com/ifduyue/musl/blob/5122f9f3c99fee366167c5de98b31546312921ab/include/features.h
+ * License: MIT for the musl-derived part (see LICENSES/LICENSE-musl).
  * Pure macro plumbing — sets the source-feature flags musl-style
  * headers gate on, and defines `__restrict` / `__inline` portably.
  *

@@ -48,7 +48,7 @@ This smoke makes the chain work via two mechanisms:
    doesn't and shouldn't ship.
 
    Adapted from [pca006132's manifold-on-wasm
-   config](https://github.com/elalish/manifold/discussions/1046#discussioncomment-11302257),
+   config](https://github.com/elalish/manifold/discussions/1046#discussioncomment-11318698),
    updated for LLVM 20+'s numeric-value config macros (LLVM 19 used
    defined/undefined; LLVM 20 switched to numeric 0/1).
 

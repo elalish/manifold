@@ -1,5 +1,5 @@
 /* Vendored verbatim from upstream musl include/stdio.h.
- * Source: https://github.com/ifduyue/musl/blob/master/include/stdio.h
+ * Source: https://github.com/ifduyue/musl/blob/5122f9f3c99fee366167c5de98b31546312921ab/include/stdio.h
  * License: MIT (see LICENSES/LICENSE-musl).
  *
  * Most function declarations here are NOT IMPLEMENTED by the

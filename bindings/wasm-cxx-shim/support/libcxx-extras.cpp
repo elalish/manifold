@@ -33,8 +33,8 @@
 // use; do not assume it generalizes to a future threaded build.
 //
 // References (the upstream files we're emulating):
-//   https://github.com/llvm/llvm-project/blob/release/20.x/libcxx/src/memory.cpp
-//   https://github.com/llvm/llvm-project/blob/release/20.x/libcxx/src/new_helpers.cpp
+//   https://github.com/llvm/llvm-project/blob/llvmorg-20.1.8/libcxx/src/memory.cpp
+//   https://github.com/llvm/llvm-project/blob/llvmorg-20.1.8/libcxx/src/new_helpers.cpp
 
 #include <memory>
 #include <new>
@@ -151,7 +151,7 @@ _LIBCPP_EXPORTED_FROM_ABI size_t __hash_memory(_LIBCPP_NOESCAPE const void* key,
 // Every local change from upstream is marked `wasm-cxx-shim:`.
 //
 // Adapted from libc++'s src/memory_resource.cpp:
-//   https://github.com/llvm/llvm-project/blob/release/20.x/libcxx/src/memory_resource.cpp
+//   https://github.com/llvm/llvm-project/blob/llvmorg-20.1.8/libcxx/src/memory_resource.cpp
 // whose header reads:
 //   Part of the LLVM Project, under the Apache License v2.0 with LLVM
 //   Exceptions. See https://llvm.org/LICENSE.txt for license information.

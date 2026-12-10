@@ -1,14 +1,16 @@
 /* libc/src/dlmalloc/dlmalloc.c — wasm-cxx-shim wrapper around dlmalloc.
  *
- * Adapted from WebAssembly/wasi-libc/dlmalloc/src/dlmalloc.c (the
- * upstream WASI SDK's allocator wrapper, MIT/Apache-2.0). Our changes:
+ * Adapted from WebAssembly/wasi-libc/dlmalloc/src/dlmalloc.c at
+ * 41edcb99 (the upstream WASI SDK's allocator wrapper). wasi-libc
+ * licenses it under Apache-2.0 WITH LLVM-exception, Apache-2.0 or MIT,
+ * and it is used here under the first. Our changes:
  *   - drop <malloc.h>/<errno.h>/musl alias machinery (wasi-libc-specific)
  *   - inline ENOMEM/EINVAL values rather than externing them
  *   - drop posix_memalign/malloc_usable_size/__libc_* (add by demand)
  *   - hardcode wasm32 page size (65536) so dlmalloc skips sysconf()
  *
- * The dlmalloc engine itself is in malloc.c, which is upstream Doug Lea
- * v2.8.6 verbatim (CC0). The cocktail of #defines below configures it
+ * The dlmalloc engine itself is in malloc.c: Doug Lea's malloc 2.8.6 as
+ * wasi-libc carries it, with wasi-libc's changes (CC0). The cocktail of #defines below configures it
  * for freestanding wasm32-unknown-unknown.
  *
  * Cocktail rationale lives in libc/README.md. Don't change a single
