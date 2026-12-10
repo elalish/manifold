@@ -103,6 +103,35 @@ The authoritative copy is `src/dlmalloc/dlmalloc.c`. Don't change a
 single value there without updating this table. The cocktail is
 load-bearing for wasm correctness.
 
+## Sharing linear memory with another allocator
+
+In a Rust program on `wasm32-unknown-unknown`, Rust's `System`
+allocator (its own dlmalloc port) calls `memory.grow` directly, so
+pages can be taken between two of our `sbrk` calls. That works:
+
+- `sbrk` returns the start of the pages its own `memory.grow` call
+  added, never a remembered break, so it only hands dlmalloc pages
+  nobody else has.
+- When the new pages do not follow dlmalloc's current top, `sys_alloc`
+  in `malloc.c` uses them anyway as a new segment (the "partial
+  failure" path under `MORECORE_CONTIGUOUS`), asking for more if the
+  first piece is too small. Free space on the two sides of a foreign
+  region is never merged.
+- The initial heap, `__heap_base` to `__heap_end`, is ours alone.
+  Rust's allocator only uses pages it grows.
+
+`test/malloc-check/` grows memory between mallocs and checks that no
+allocation overlaps the foreign pages, that their contents survive,
+and that the heap keeps growing above them. A mutated `sbrk` that
+returns a remembered break fails it.
+
+Two costs remain. The two heaps never give memory back to each other,
+since wasm memory cannot shrink, so peak use is the sum of both peaks.
+And one out-of-memory path traps instead of returning null: if the
+second `sbrk` for a non-contiguous segment fails, dlmalloc gives the
+first piece back with a negative `sbrk`, and ours traps on negative
+increments, as wasi-libc's does.
+
 ## What this depends on
 
 - A wasm-ld-provided `__heap_base` symbol — the linker generates it
