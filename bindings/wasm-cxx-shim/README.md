@@ -38,7 +38,7 @@ appears.
 | Subdirectory | Provides | Replaces / equivalent |
 |--------------|----------|------------------------|
 | [`libc/`](libc/) | malloc/free, memcpy/memmove/memset | musl libc subset, `walloc` for the allocator side |
-| [`libm/`](libm/) | fmod, remquo, round, ldexp, etc. (manifold's core needs only exact functions), and pow and tanh for its tests | musl libm, Rust's `libm` crate |
+| [`libm/`](libm/) | fmod, remquo, round, ldexp, etc.: the 9 exact functions manifold's core calls ([`test/test-libm/`](test/test-libm/) has pow and tanh for its tests) | musl libm, Rust's `libm` crate |
 | [`libcxx/`](libcxx/) | `__cxa_atexit`, `__cxa_pure_virtual`, `operator new`/`delete`, `__next_prime`, `__libcpp_verbose_abort` | LLVM's libc++ + libc++abi subset |
 
 [`support/`](support/) holds what a consumer compiles with rather than

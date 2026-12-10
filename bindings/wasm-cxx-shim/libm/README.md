@@ -24,15 +24,14 @@ own `sin`, `cos`, `tan`, `asin`, `acos`, `atan` and `atan2` in
 same on every platform, and `sqrt` is correctly rounded by IEEE 754 and
 compiles to the `f64.sqrt` instruction.
 
-For manifold's test slice (`test/manifold-tests/`):
-
-- `pow` (`manifoldc_test.cpp`) and `tanh` (`sdf_test.cpp`), plus
-  `expm1`, which `tanh` calls and which is public too.
-
-The tests also call `sin`, `cos`, `tan`, `asin` and `atan2`. The test
-build defines those itself on top of `manifold::math`
-(`test/manifold-tests/libm_from_manifold_math.cpp`) instead of taking
-them from here.
+Those 9 are all this library defines (`libm_shipped_symbols` in
+`test/libm-check/` checks it). manifold's tests also call `pow`
+(`manifoldc_test.cpp`) and `tanh` (`sdf_test.cpp`).
+[`test/test-libm/`](../test/test-libm/) builds those, and `expm1` and
+the helpers they need, from the same musl snapshot for the test
+binaries only. The tests' `sin`, `cos`, `tan`, `asin` and `atan2` are
+defined on top of `manifold::math`
+(`test/manifold-tests/libm_from_manifold_math.cpp`).
 
 All double-precision. Single-precision (`*f`) variants are added on
 demand.
@@ -53,9 +52,10 @@ By demand:
 - `<complex.h>` — out of scope.
 - Long-double variants (`*l`). On wasm32 `long double` is 128-bit
   binary128, which needs soft-float support.
-- The other hyperbolic functions (only `tanh` is provided), `exp`,
-  `log` and the rest of the log family, `fma`, `hypot`, `ilogb`, error
-  functions, gamma — add by demand. Rust code linked into the same
+- `pow`, `exp`, `log` and the rest of the exp and log families, the
+  hyperbolic functions, `fma`, `hypot`, `ilogb`, error functions,
+  gamma — add by demand. (`test/test-libm/` has `pow`, `tanh` and
+  `expm1` for the tests, not for consumers.) Rust code linked into the same
   wasm gets these from `compiler_builtins`.
 
 Permanently out:
@@ -87,14 +87,16 @@ All math sources vendored from
 [WebAssembly/wasi-libc](https://github.com/WebAssembly/wasi-libc), tree
 `libc-top-half/musl/`, at commit
 [`4ec32c50`](https://github.com/WebAssembly/wasi-libc/tree/4ec32c50873163d0d8f863393bc0a1d3a4475c24/libc-top-half/musl)
-(all 18 `.c` files are byte-identical to it; re-checked 2026-12-10 when
-`tanh.c` and `expm1.c` were added). wasi-libc's musl tree is musl with
+(all `.c` files here and in `test/test-libm/musl/` are byte-identical
+to it; re-checked 2026-12-10 when `tanh.c` and `expm1.c` were added). wasi-libc's musl tree is musl with
 wasm tweaks applied. The only `.c` file where they differed,
-`__rem_pio2.c`, went with the trig functions, so the 18 left are
+`__rem_pio2.c`, went with the trig functions, so the ones left are
 byte-identical to upstream musl too.
 
 Vendored layout:
-- `src/musl/` — 18 `.c` files + 2 `*_data.h` data tables
+- `src/musl/` — 9 `.c` files
+- `../test/test-libm/musl/` — the 9 `.c` files and 2 `*_data.h` data
+  tables behind `pow`, `tanh` and `expm1`, for the tests only
 - `src/internal/libm.h`, `src/internal/atomic.h` — from
   `musl/src/internal/`
 - `src/internal/atomic_arch.h`, `src/internal/fp_arch.h` — from
@@ -129,8 +131,8 @@ WASI_LIBC_REF=<sha-or-tag> ./scripts/fetch-libm-sources.sh
 
 ## Internal include structure
 
-The libm CMakeLists puts `src/internal/` and `src/musl/` on the
-**private** include path **before** the public `include/` path. This
+The libm CMakeLists puts `src/internal/` on the **private** include
+path **before** the public `include/` path. This
 matters: `src/include/features.h` (the override) defines `hidden`,
 `weak`, `weak_alias` — without it, `libm.h` fails to compile because
 it uses those macros on every internal extern declaration.

@@ -16,11 +16,16 @@ the failure modes the no-imports check doesn't:
 - A function silently disappears from the archive (the test
   wouldn't link, surfacing the loss).
 
-Coverage: 10 tests, exercising all 12 public libm symbols: fmax, fmin,
-fmod, frexp, ldexp, nextafter, remquo, round, scalbn (what manifold's
-core calls), and pow, tanh, expm1 (for manifold's test slice). Every
-call goes through a volatile function pointer, so clang cannot fold it
-to a constant and skip the archive.
+Coverage: 10 tests, exercising the 9 functions the shipped libm
+defines (fmax, fmin, fmod, frexp, ldexp, nextafter, remquo, round,
+scalbn: what manifold's core calls) and the 3 that
+[`test/test-libm/`](../test-libm/) builds for the tests only (pow,
+tanh, expm1). Every call goes through a volatile function pointer, so
+clang cannot fold it to a constant and skip the archive.
+
+A third test, `libm_shipped_symbols`, runs `llvm-nm` on the shipped
+libm archive and checks that it defines exactly those 9 functions, so a
+test-only function cannot drift back into it.
 
 ## Tolerances
 
@@ -63,7 +68,10 @@ primitives.
 
 - `libm_check.cpp` — the test source (C++, WCS_TEST registry).
 - `CMakeLists.txt` — compile + link + ctest entries
-  (`libm_check_imports_check`, `libm_check_run`).
+  (`libm_check_imports_check`, `libm_check_run`,
+  `libm_shipped_symbols`).
+- `check-shipped-symbols.sh` — the `llvm-nm` check behind
+  `libm_shipped_symbols`.
 
 ## Expected output
 

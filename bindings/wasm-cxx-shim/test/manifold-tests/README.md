@@ -189,10 +189,11 @@ the `__config_site` override, the `<mutex>` and `<memory>` stubs, and
 - `_Z*` C++ mangled -> `libcxx/src/stubs.cpp`, or `support/libcxx-extras.cpp`
                        if it comes from a libc++ source file
 - `__cxa_*`         -> `libcxx/src/cxa.cpp`
-- a libm name       -> `libm/`, vendored from the same wasi-libc commit
-                       (`scripts/fetch-libm-sources.sh`), unless
-                       manifold::math has it: then
-                       `libm_from_manifold_math.cpp`. A new call from
+- a libm name       -> `libm_from_manifold_math.cpp` if manifold::math
+                       has it, else `test/test-libm/` if only the
+                       tests call it, else `libm/`. Both are vendored
+                       from the same wasi-libc commit
+                       (`scripts/fetch-libm-sources.sh`). A new call from
                        manifold's library code to an inexact function
                        (`sin`, `pow`, ...) is a bug on manifold's side.
 - a POSIX/C name    -> `libc/`, but pause first: most POSIX APIs are

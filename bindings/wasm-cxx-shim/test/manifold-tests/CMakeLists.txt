@@ -169,7 +169,8 @@ add_custom_command(
     ${_libcxx_extras_obj} $<TARGET_FILE:wasm-cxx-shim-test-harness>
     $<TARGET_FILE:manifoldc> $<TARGET_FILE:manifold>
     $<TARGET_FILE:wasm-cxx-shim-libcxx> $<TARGET_FILE:wasm-cxx-shim-libc>
-    $<TARGET_FILE:wasm-cxx-shim-libm> -o ${_tests_wasm}
+    $<TARGET_FILE:wasm-cxx-shim-test-libm> $<TARGET_FILE:wasm-cxx-shim-libm> -o
+    ${_tests_wasm}
   DEPENDS
     ${_test_objs}
     ${_libcxx_extras_obj}
@@ -179,6 +180,7 @@ add_custom_command(
     wasm-cxx-shim-libc
     wasm-cxx-shim-libm
     wasm-cxx-shim-libcxx
+    wasm-cxx-shim-test-libm
   COMMENT "manifold-tests: linking manifold-tests.wasm"
   VERBATIM
 )

@@ -19,26 +19,27 @@ set -euo pipefail
 
 SHIM_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 LIBM_DIR="${SHIM_ROOT}/libm"
+TEST_LIBM_DIR="${SHIM_ROOT}/test/test-libm"
 WASI_LIBC_REF="${WASI_LIBC_REF:-4ec32c50873163d0d8f863393bc0a1d3a4475c24}"
 BASE="https://raw.githubusercontent.com/WebAssembly/wasi-libc/${WASI_LIBC_REF}/libc-top-half/musl"
 
-# 18 .c files in src/math/: the exact functions manifold's core calls,
-# plus pow and tanh for the test slice, and their helpers
+# 9 .c files in src/math/: the exact functions manifold's core calls.
+# Shipped in libm/src/musl/.
 MATH_C_FILES=(
-    __math_invalid.c __math_oflow.c
-    __math_uflow.c __math_xflow.c
-    exp_data.c expm1.c
     fmax.c fmin.c fmod.c frexp.c
     ldexp.c
     nextafter.c
-    pow.c pow_data.c
     remquo.c round.c scalbn.c
-    tanh.c
 )
 
-# 2 _data.h files, co-located with their .c counterparts
-MATH_H_FILES=(
-    exp_data.h pow_data.h
+# pow and tanh for the test slice, and their helpers. Test-only, in
+# test/test-libm/musl/. The 2 _data.h files sit next to their .c files.
+TEST_MATH_FILES=(
+    __math_invalid.c __math_oflow.c
+    __math_uflow.c __math_xflow.c
+    exp_data.c exp_data.h expm1.c
+    pow.c pow_data.c pow_data.h
+    tanh.c
 )
 
 # Internal headers from src/internal/, src/include/, arch/wasm32/
@@ -59,12 +60,17 @@ PUBLIC_FILES=(
     "include/math.h"
 )
 
-mkdir -p "${LIBM_DIR}/src/musl" "${LIBM_DIR}/src/internal" "${LIBM_DIR}/include/bits"
+mkdir -p "${LIBM_DIR}/src/musl" "${LIBM_DIR}/src/internal" "${LIBM_DIR}/include/bits" \
+    "${TEST_LIBM_DIR}/musl"
 
 echo "Fetching from ${BASE}..."
 
-for f in "${MATH_C_FILES[@]}" "${MATH_H_FILES[@]}"; do
+for f in "${MATH_C_FILES[@]}"; do
     curl -fsSL "${BASE}/src/math/${f}" -o "${LIBM_DIR}/src/musl/${f}"
+done
+
+for f in "${TEST_MATH_FILES[@]}"; do
+    curl -fsSL "${BASE}/src/math/${f}" -o "${TEST_LIBM_DIR}/musl/${f}"
 done
 
 for path in "${INTERNAL_FILES[@]}"; do
@@ -77,7 +83,8 @@ for path in "${PUBLIC_FILES[@]}"; do
     curl -fsSL "${BASE}/${path}" -o "${LIBM_DIR}/include/${name}"
 done
 
-echo "Vendored $((${#MATH_C_FILES[@]} + ${#MATH_H_FILES[@]})) files into libm/src/musl/"
+echo "Vendored ${#MATH_C_FILES[@]} files into libm/src/musl/"
+echo "Vendored ${#TEST_MATH_FILES[@]} files into test/test-libm/musl/"
 echo "Vendored ${#INTERNAL_FILES[@]} headers into libm/src/internal/"
 echo "Vendored ${#PUBLIC_FILES[@]} headers into libm/include/"
 echo ""

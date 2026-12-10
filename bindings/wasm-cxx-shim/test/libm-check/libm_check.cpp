@@ -1,6 +1,7 @@
 // test/libm-check/libm_check.cpp
 //
-// Correctness probes for the libm functions the shim ships. Not a
+// Correctness probes for the libm functions the shim ships, and for
+// pow, tanh and expm1, which only the tests use (test/test-libm/). Not a
 // full IEEE-precision conformance test — this is "pow(2,10)=1024,
 // tanh(1)≈0.7616..." sanity. Catches regressions where a libm
 // vendor bump or a compile-flag change alters a function's behavior.

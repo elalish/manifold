@@ -99,6 +99,8 @@ if(WASM_CXX_SHIM_BUILD_TESTS OR WASM_CXX_SHIM_BUILD_MANIFOLD_LINK)
   # The test harness, which libm-check, malloc-check and manifold-tests
   # link.
   add_subdirectory(tools/wasm-test-harness)
+  # pow and tanh, which libm-check and manifold-tests link. Not shipped.
+  add_subdirectory(test/test-libm)
 endif()
 
 if(WASM_CXX_SHIM_BUILD_TESTS)
