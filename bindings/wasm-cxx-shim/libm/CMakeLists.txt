@@ -1,38 +1,26 @@
 # libm — math library subset for wasm32-unknown-unknown.
 #
-# Independently buildable. 37 .c files vendored from musl via wasi-libc,
+# Independently buildable. 18 .c files vendored from musl via wasi-libc,
 # plus internal helper headers and a public <math.h> chain.
 #
 # See README.md for symbol list, source provenance, and swap instructions.
 
-# 37 .c files: the functions manifold and its test slice call, the
-# functions those call, and their helpers.
+# 18 .c files: the functions manifold and its test slice call, the
+# functions those call, and their helpers. manifold's core needs only
+# functions with exact results, which every correct libm agrees on
+# (fmax, fmin, fmod, frexp, ldexp, nextafter, remquo, round, scalbn).
+# It brings its own trig in manifold/math.h so results do not depend on
+# the platform's libm. pow and tanh (with expm1) are for the test slice.
 # Glob-free for reproducibility: a stray file in src/musl/ won't silently
 # get pulled in.
 set(
   WASM_CXX_SHIM_LIBM_SOURCES
-  src/musl/__cos.c
-  src/musl/__sin.c
-  src/musl/__tan.c
-  src/musl/__rem_pio2.c
-  src/musl/__rem_pio2_large.c
   src/musl/__math_invalid.c
   src/musl/__math_oflow.c
   src/musl/__math_uflow.c
   src/musl/__math_xflow.c
-  src/musl/acos.c
-  src/musl/asin.c
-  src/musl/atan.c
-  src/musl/atan2.c
-  src/musl/ceil.c
-  src/musl/copysign.c
-  src/musl/cos.c
-  src/musl/sin.c
-  src/musl/tan.c
   src/musl/exp_data.c
   src/musl/expm1.c
-  src/musl/fabs.c
-  src/musl/floor.c
   src/musl/fmax.c
   src/musl/fmin.c
   src/musl/fmod.c
@@ -44,10 +32,7 @@ set(
   src/musl/remquo.c
   src/musl/round.c
   src/musl/scalbn.c
-  src/musl/sqrt.c
-  src/musl/sqrt_data.c
   src/musl/tanh.c
-  src/musl/trunc.c
 )
 
 add_library(wasm-cxx-shim-libm STATIC ${WASM_CXX_SHIM_LIBM_SOURCES})

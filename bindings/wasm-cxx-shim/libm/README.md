@@ -6,19 +6,28 @@ Provides the libm symbols required by C/C++ consumers on
 
 ## Symbols provided
 
-The functions manifold and its test slice call. The first list started
-from pca006132's manifold-on-wasm experiment in
-[manifold discussion #1046](https://github.com/elalish/manifold/discussions/1046),
-trimmed to what manifold 4.0 still calls:
+manifold's library code calls only libm functions whose results are
+exact, so every correct libm returns the same bits:
 
-- **trig**: `acos`, `asin`, `atan2`, `cos`, `sin`
-- **power**: `pow`
-- **numeric**: `fmax`, `fmin`
-- **specialized**: `remquo`, `round`
+- `fmax`, `fmin`, `fmod`, `frexp`, `ldexp`, `nextafter`, `remquo`,
+  `round`, `scalbn`
 
-Plus workhorses needed transitively or commonly:
-- `atan`, `ceil`, `copysign`, `expm1`, `fabs`, `floor`, `fmod`, `frexp`,
-  `ldexp`, `nextafter`, `scalbn`, `sqrt`, `tan`, `tanh`, `trunc`
+It does not call the inexact ones (`sin`, `acos`, `pow`, ...), whose
+last bit can differ between libm implementations. manifold brings its
+own `sin`, `cos`, `tan`, `asin`, `acos`, `atan` and `atan2` in
+`include/manifold/math.h` (ported from musl) so its results are the
+same on every platform, and `sqrt` is correctly rounded by IEEE 754 and
+compiles to the `f64.sqrt` instruction.
+
+For manifold's test slice (`test/manifold-tests/`):
+
+- `pow` (`manifoldc_test.cpp`) and `tanh` (`sdf_test.cpp`), plus
+  `expm1`, which `tanh` calls and which is public too.
+
+The tests also call `sin`, `cos`, `tan`, `asin` and `atan2`. The test
+build defines those itself on top of `manifold::math`
+(`test/manifold-tests/libm_from_manifold_math.cpp`) instead of taking
+them from here.
 
 All double-precision. Single-precision (`*f`) variants are added on
 demand.
@@ -26,6 +35,11 @@ demand.
 ## Symbols NOT provided
 
 By demand:
+- Trig (`sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `atan2`). A
+  consumer that wants them can define them on top of `manifold::math`,
+  as the test slice does, or add them back from musl.
+- `sqrt`, `fabs`, `ceil`, `floor`, `trunc`, `copysign` as library
+  symbols. Clang compiles calls to them to single wasm instructions.
 - Single-precision (`sinf`, `cosf`, `powf`, etc.) — most wasm consumers
   use double internally; add when a consumer reports needing them.
 - `<complex.h>` — out of scope.
@@ -65,14 +79,14 @@ All math sources vendored from
 [WebAssembly/wasi-libc](https://github.com/WebAssembly/wasi-libc), tree
 `libc-top-half/musl/`, at commit
 [`4ec32c50`](https://github.com/WebAssembly/wasi-libc/tree/4ec32c50873163d0d8f863393bc0a1d3a4475c24/libc-top-half/musl)
-(all 37 `.c` files are byte-identical to it; re-checked 2026-12-10 when
-`tanh.c` and `expm1.c` were added). wasi-libc's musl tree is musl-with-wasm-tweaks
-already applied — most importantly, alternate-rounding paths gated out
-of `__rem_pio2.c`. Of our 37 closure `.c` files, only `__rem_pio2.c`
-diverges from upstream musl; the other 36 are byte-identical.
+(all 18 `.c` files are byte-identical to it; re-checked 2026-12-10 when
+`tanh.c` and `expm1.c` were added). wasi-libc's musl tree is musl with
+wasm tweaks applied. The only `.c` file where they differed,
+`__rem_pio2.c`, went with the trig functions, so the 18 left are
+byte-identical to upstream musl too.
 
 Vendored layout:
-- `src/musl/` — 37 `.c` files + 3 `*_data.h` data tables
+- `src/musl/` — 18 `.c` files + 2 `*_data.h` data tables
 - `src/internal/libm.h`, `src/internal/atomic.h` — from
   `musl/src/internal/`
 - `src/internal/atomic_arch.h`, `src/internal/fp_arch.h` — from

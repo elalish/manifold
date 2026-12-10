@@ -35,6 +35,10 @@ names say here:
   at `tools/wasm-test-harness/adapters/gtest/` — `TEST(...)`,
   `EXPECT_*`, and `ASSERT_*` macros expand to `WCS_*` calls in the
   harness.
+- `libm_from_manifold_math.cpp` defines the C `sin`, `cos`, `tan`,
+  `asin` and `atan2` the test files call on top of `manifold::math`.
+  The shim's libm leaves them out, because manifold's library code
+  uses `manifold::math` instead.
 - `wasm-test-harness` library (C only): registry of registered tests,
   log buffer, runner that walks the registry and reports counts via
   the `wcs_run_tests` export.
@@ -186,7 +190,11 @@ the `__config_site` override, the `<mutex>` and `<memory>` stubs, and
                        if it comes from a libc++ source file
 - `__cxa_*`         -> `libcxx/src/cxa.cpp`
 - a libm name       -> `libm/`, vendored from the same wasi-libc commit
-                       (`scripts/fetch-libm-sources.sh`)
+                       (`scripts/fetch-libm-sources.sh`), unless
+                       manifold::math has it: then
+                       `libm_from_manifold_math.cpp`. A new call from
+                       manifold's library code to an inexact function
+                       (`sin`, `pow`, ...) is a bug on manifold's side.
 - a POSIX/C name    -> `libc/`, but pause first: most POSIX APIs are
                        out of scope for the shim, and the right answer
                        may be a change on manifold's side. Check the

@@ -40,7 +40,7 @@ add_custom_command(
 add_custom_command(
   OUTPUT ${_smoke_wasm}
   # Link order: smoke object → libcxx (operator new/delete) → libc
-  # (malloc/free/mem*) → libm (sqrt/sin). wasm-ld resolves
+  # (malloc/free/mem*) → libm (fmod). wasm-ld resolves
   # left-to-right; libcxx's operator new pulls libc's malloc, so libc
   # must come after libcxx.
   COMMAND

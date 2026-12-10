@@ -2,8 +2,8 @@
 
 Sanity-level correctness tests for every libm function the shim
 ships. Not IEEE-precision conformance — these check that
-`sqrt(0)=0`, `sin(π/2)=1`, `pow(2,10)=1024`, etc. against fixed-eps
-tolerances.
+`pow(2,10)=1024`, `tanh(1)≈0.7616`, `fmod(7.5,2)=1.5`, etc. against
+fixed-eps tolerances.
 
 The point isn't bit-exactness across LLVM versions; it's catching
 the failure modes the no-imports check doesn't:
@@ -16,21 +16,21 @@ the failure modes the no-imports check doesn't:
 - A function silently disappears from the archive (the test
   wouldn't link, surfacing the loss).
 
-Coverage: 21 tests (one or more per function), exercising the 25
-public libm symbols — sqrt, fabs, sin, cos, tan, tanh, asin, acos,
-atan, atan2, expm1, pow, fmax, fmin, ceil, floor, trunc, round,
-copysign, fmod, frexp, ldexp, nextafter, scalbn, remquo.
+Coverage: 10 tests, exercising all 12 public libm symbols: fmax, fmin,
+fmod, frexp, ldexp, nextafter, remquo, round, scalbn (what manifold's
+core calls), and pow, tanh, expm1 (for manifold's test slice). Every
+call goes through a volatile function pointer, so clang cannot fold it
+to a constant and skip the archive.
 
 ## Tolerances
 
 - **1e-12** default: tight enough to catch real regressions, loose
   enough that minor accuracy variations across LLVM versions don't
   trip.
-- **1e-10** for π-involved cases: π is approximated to ~1.2e-16
-  below true value as a `double`, so `sin(π)` is approximately
-  `1.22e-16` rather than 0. The 1e-10 margin still flags a regression
-  in sin's behavior near π, just not the inherent representation
-  loss.
+- **1e-15** for `tanh` and `expm1`, whose expected values are written
+  out to full precision.
+- Exact comparison where the result is exact (`fmod`, `frexp`,
+  `nextafter`, `round`, special values).
 - **`& 0x7`** for `remquo`'s quotient: C11 §7.12.10.3 only requires
   the low ≥3 bits of `*quo` to match the integral quotient. musl
   returns the full quotient; a different libm could legally fold.
@@ -66,9 +66,9 @@ primitives.
 
 ```
 wasm-test-harness: starting...
-[   1/  28] LibM.sqrt ... ok
-[   2/  28] LibM.fabs ... ok
+[   1/  10] LibM.pow ... ok
+[   2/  10] LibM.fmax_fmin ... ok
 ...
-[  28/  28] LibM.remquo ... ok
-wasm-test-harness: 28 passed, 0 failed, 28 total
+[  10/  10] LibM.remquo ... ok
+wasm-test-harness: 10 passed, 0 failed, 10 total
 ```

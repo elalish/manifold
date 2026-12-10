@@ -38,7 +38,7 @@ appears.
 | Subdirectory | Provides | Replaces / equivalent |
 |--------------|----------|------------------------|
 | [`libc/`](libc/) | malloc/free, memcpy/memmove/memset | musl libc subset, `walloc` for the allocator side |
-| [`libm/`](libm/) | sin, cos, pow, atan2, round, etc. | musl libm, Rust's `libm` crate |
+| [`libm/`](libm/) | fmod, remquo, round, ldexp, etc. (manifold's core needs only exact functions), and pow and tanh for its tests | musl libm, Rust's `libm` crate |
 | [`libcxx/`](libcxx/) | `__cxa_*`, `operator new`/`delete`, `__libcpp_verbose_abort`, virtual destructor stubs | LLVM's libc++ + libc++abi subset |
 
 [`support/`](support/) holds what a consumer compiles with rather than

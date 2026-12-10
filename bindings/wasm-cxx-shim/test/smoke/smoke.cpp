@@ -8,7 +8,9 @@
 //     libcxx/src/stubs.cpp), bucket allocation through operator new
 //   * Virtual class with virtual dtor through a base pointer →
 //     vtables and virtual dispatch
-//   * std::sqrt + std::sin from <cmath> → libm
+//   * std::sqrt from <cmath>, which clang lowers to the f64.sqrt
+//     instruction, and std::fmod → libm. The fmod arguments are volatile
+//     so clang cannot fold the call away.
 //
 // Compiled with the consumer's libc++ headers + our __config_site
 // override that disables threads/filesystem/locale/etc. Linked
@@ -19,7 +21,7 @@
 //   sum(squares 1..5)    = 1+4+9+16+25 = 55  (from unordered_map values)
 //   Impl(7).compute()    = 7
 //   sqrt(1024)           = 32
-//   sin(0) * 1000        = 0
+//   fmod(8, 2)           = 0
 //   ───────────────────────────
 //   total                = 109
 
@@ -55,8 +57,9 @@ extern "C" int run() {
   int x = p->compute();  // 7
   delete p;
 
-  int s = static_cast<int>(std::sqrt(1024.0));       // 32
-  int z = static_cast<int>(std::sin(0.0) * 1000.0);  // 0
+  int s = static_cast<int>(std::sqrt(1024.0));  // 32
+  volatile double eight = 8.0, two = 2.0;
+  int z = static_cast<int>(std::fmod(eight, two));  // 0
 
   return sum + sumsq + x + s + z;  // 15 + 55 + 7 + 32 + 0 = 109
 }

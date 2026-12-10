@@ -87,6 +87,12 @@ set(
 #     TESTs are `#if MANIFOLD_PAR == 1` anyway, so the serial-build
 #     yield is small.
 
+# The shim's own sources for the test wasm, compiled like the test files.
+# libm_from_manifold_math.cpp defines the C trig functions the tests
+# call (sin, cos, ...) on top of manifold::math, since the shim's libm
+# leaves them out.
+set(_shim_test_files ${CMAKE_CURRENT_SOURCE_DIR}/libm_from_manifold_math.cpp)
+
 # Each test source compiles with:
 #   * gtest-shim BEFORE real GoogleTest's include path so
 #     `#include "gtest/gtest.h"` resolves to our adapter.
@@ -134,7 +140,7 @@ set(
 )
 
 # Compile each manifold test source.
-foreach(_src IN LISTS _manifold_test_files)
+foreach(_src IN LISTS _manifold_test_files _shim_test_files)
   get_filename_component(_src_basename "${_src}" NAME_WE)
   set(_obj "${CMAKE_CURRENT_BINARY_DIR}/${_src_basename}.cpp.obj")
   add_custom_command(

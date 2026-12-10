@@ -8,7 +8,7 @@
 import fs from 'node:fs';
 import process from 'node:process';
 
-const EXPECTED = 109; // sum(1..5) + sum(squares 1..5) + 7 + sqrt(1024) + 0
+const EXPECTED = 109; // sum(1..5) + sum(squares 1..5) + 7 + sqrt(1024) + fmod(8, 2)
                       //     = 15 + 55 + 7 + 32 + 0 = 109
 
 if (process.argv.length < 3) {

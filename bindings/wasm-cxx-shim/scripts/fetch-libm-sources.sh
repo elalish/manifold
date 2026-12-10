@@ -1,10 +1,9 @@
 #!/usr/bin/env bash
 # fetch-libm-sources.sh - fetch musl libm sources into libm/ at a pinned commit.
 #
-# Pulls from WebAssembly/wasi-libc's musl tree (NOT upstream musl). The
-# wasi-libc tree carries the wasm-specific tweaks already applied, most
-# notably alternate-rounding paths gated out of __rem_pio2.c via
-# __wasilibc_unmodified_upstream.
+# Pulls from WebAssembly/wasi-libc's musl tree (NOT upstream musl), for
+# its arch/wasm32 headers. The .c files fetched here are the same as
+# upstream musl's.
 #
 # Run from anywhere; resolves the shim root from the script's location.
 #
@@ -23,27 +22,23 @@ LIBM_DIR="${SHIM_ROOT}/libm"
 WASI_LIBC_REF="${WASI_LIBC_REF:-4ec32c50873163d0d8f863393bc0a1d3a4475c24}"
 BASE="https://raw.githubusercontent.com/WebAssembly/wasi-libc/${WASI_LIBC_REF}/libc-top-half/musl"
 
-# 37 .c files in src/math/, double-precision plus workhorses
+# 18 .c files in src/math/: the exact functions manifold's core calls,
+# plus pow and tanh for the test slice, and their helpers
 MATH_C_FILES=(
-    __cos.c __sin.c __tan.c
-    __rem_pio2.c __rem_pio2_large.c
     __math_invalid.c __math_oflow.c
     __math_uflow.c __math_xflow.c
-    acos.c asin.c atan.c atan2.c
-    ceil.c copysign.c cos.c sin.c tan.c
     exp_data.c expm1.c
-    fabs.c floor.c
     fmax.c fmin.c fmod.c frexp.c
     ldexp.c
     nextafter.c
     pow.c pow_data.c
     remquo.c round.c scalbn.c
-    sqrt.c sqrt_data.c tanh.c trunc.c
+    tanh.c
 )
 
-# 3 _data.h files, co-located with their .c counterparts
+# 2 _data.h files, co-located with their .c counterparts
 MATH_H_FILES=(
-    exp_data.h pow_data.h sqrt_data.h
+    exp_data.h pow_data.h
 )
 
 # Internal headers from src/internal/, src/include/, arch/wasm32/
