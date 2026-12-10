@@ -438,9 +438,9 @@ jobs:
 
   # Builds this checkout's manifold for bare wasm32-unknown-unknown (no
   # WASI, no Emscripten) on bindings/wasm-cxx-shim, then runs the shim's
-  # tests: zero wasm imports on every module it links, libm values, a
-  # link that must fail on an unimplemented symbol, and a slice of
-  # test/ under Node.
+  # tests: zero wasm imports on every module it links, libm values,
+  # malloc with foreign memory growth, a link that must fail on an
+  # unimplemented symbol, and a slice of test/ under Node.
   build_wasm_unknown:
     name: WASM (wasm32-unknown-unknown, wasm-cxx-shim)
     timeout-minutes: 30

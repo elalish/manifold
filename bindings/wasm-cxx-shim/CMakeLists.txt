@@ -96,7 +96,8 @@ if(WASM_CXX_SHIM_BUILD_TESTS OR WASM_CXX_SHIM_BUILD_MANIFOLD_LINK)
     STATUS
     "wasm-cxx-shim tests: libc++ headers at ${WASM_CXX_SHIM_LIBCXX_HEADERS}"
   )
-  # The test harness, which libm-check and manifold-tests link.
+  # The test harness, which libm-check, malloc-check and manifold-tests
+  # link.
   add_subdirectory(tools/wasm-test-harness)
 endif()
 

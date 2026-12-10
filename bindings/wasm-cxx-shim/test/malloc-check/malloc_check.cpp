@@ -40,6 +40,7 @@ struct Region {
 constexpr int kMaxForeign = 16;
 Region foreign[kMaxForeign];
 int num_foreign = 0;
+size_t foreign_pages = 0;
 
 // Grows memory by `pages` behind malloc's back and fills the new pages.
 bool GrowForeign(size_t pages) {
@@ -49,6 +50,7 @@ bool GrowForeign(size_t pages) {
   Region r{old * kPage, (old + pages) * kPage};
   memset(reinterpret_cast<void*>(r.begin), kForeignByte, r.end - r.begin);
   foreign[num_foreign++] = r;
+  foreign_pages += pages;
   return true;
 }
 
@@ -88,8 +90,9 @@ size_t SizeFor(int i) {
 
 }  // namespace
 
-// Allocations interleaved with foreign growth: every few mallocs, the
-// "other allocator" takes a page or two. Then realloc and free.
+// Allocations interleaved with foreign growth: every six mallocs, the
+// "other allocator" takes one page or two, alternating. Then realloc
+// and free.
 WCS_TEST(Malloc, ForeignGrowthBetweenMallocs) {
   constexpr int kBlocks = 42;
   void* blocks[kBlocks];
@@ -97,7 +100,7 @@ WCS_TEST(Malloc, ForeignGrowthBetweenMallocs) {
   uintptr_t highest_end = 0;
 
   for (int i = 0; i < kBlocks; ++i) {
-    if (i % 6 == 0) WCS_REQUIRE(GrowForeign(1 + i % 2));
+    if (i % 6 == 0) WCS_REQUIRE(GrowForeign(1 + (i / 6) % 2));
     sizes[i] = SizeFor(i);
     blocks[i] = malloc_fn(sizes[i]);
     WCS_REQUIRE(blocks[i] != nullptr);
@@ -107,6 +110,8 @@ WCS_TEST(Malloc, ForeignGrowthBetweenMallocs) {
     uintptr_t end = reinterpret_cast<uintptr_t>(blocks[i]) + sizes[i];
     if (end > highest_end) highest_end = end;
   }
+  WCS_REQUIRE_EQ(num_foreign, 7);
+  WCS_REQUIRE_EQ(foreign_pages, 10u);
   WCS_CHECK(ForeignIntact());
   // The heap went on growing past the foreign regions rather than
   // stopping at the first one.
@@ -128,6 +133,7 @@ WCS_TEST(Malloc, ForeignGrowthBetweenMallocs) {
     blocks[i] = p;
     sizes[i] = bigger;
   }
+  WCS_REQUIRE_EQ(num_foreign, 13);
   WCS_CHECK(ForeignIntact());
   for (int i = 0; i < kBlocks; ++i) {
     WCS_CHECK(Filled(blocks[i], sizes[i], static_cast<unsigned char>(i)));
@@ -136,23 +142,31 @@ WCS_TEST(Malloc, ForeignGrowthBetweenMallocs) {
   WCS_CHECK(ForeignIntact());
 }
 
-// After everything is freed, the free space is split into segments by
-// the foreign regions. A request bigger than any of them must come from
-// new memory, and smaller ones must reuse the freed space without
-// touching the foreign pages.
+// Runs after ForeignGrowthBetweenMallocs and needs the blocks it freed
+// and the foreign regions it left. That free space is split into
+// segments by the foreign regions. Smaller requests must reuse it
+// without growing memory or touching the foreign pages, and a request
+// bigger than any free chunk must grow memory.
 WCS_TEST(Malloc, ReuseAfterForeignGrowth) {
-  constexpr size_t kBig = 4 * 1024 * 1024;
-  void* big = malloc_fn(kBig);
-  WCS_REQUIRE(big != nullptr);
-  WCS_CHECK(!OverlapsForeign(big, kBig));
-  memset(big, 0x3C, kBig);
-
+  WCS_REQUIRE_EQ(num_foreign, 13);
+  const size_t pages_before = __builtin_wasm_memory_size(0);
   void* small[64];
   for (int i = 0; i < 64; ++i) {
     small[i] = malloc_fn(SizeFor(i));
     WCS_REQUIRE(small[i] != nullptr);
     WCS_CHECK(!OverlapsForeign(small[i], SizeFor(i)));
     memset(small[i], 0x5A, SizeFor(i));
+  }
+  WCS_CHECK_EQ(__builtin_wasm_memory_size(0), pages_before);
+
+  constexpr size_t kBig = 4 * 1024 * 1024;
+  void* big = malloc_fn(kBig);
+  WCS_REQUIRE(big != nullptr);
+  WCS_CHECK(!OverlapsForeign(big, kBig));
+  WCS_CHECK_GT(__builtin_wasm_memory_size(0), pages_before);
+  memset(big, 0x3C, kBig);
+  for (int i = 0; i < 64; ++i) {
+    WCS_CHECK(Filled(small[i], SizeFor(i), 0x5A));
   }
   WCS_CHECK(Filled(big, kBig, 0x3C));
   WCS_CHECK(ForeignIntact());
