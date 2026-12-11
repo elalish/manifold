@@ -1284,7 +1284,7 @@ void Manifold::Impl::SplitPinchedVerts() {
         });
       } else {
         vertProcessed[vert] = true;
-        ForVert(i, [this, &halfedgeProcessed, vert](int current) {
+        ForVert(i, [&halfedgeProcessed](int current) {
           halfedgeProcessed[current] = true;
         });
       }
