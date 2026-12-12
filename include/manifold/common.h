@@ -126,12 +126,13 @@ constexpr double smoothstep(double edge0, double edge1, double a) {
 inline double sind(double x) {
   if (!la::isfinite(x)) return NAN;
   if (x < 0.0) return -sind(-x);
-#if defined(_WIN32) && defined(_M_ARM64)
+#if defined(_WIN32)
+  // The UCRT std::remquo does not write quo when x is +/-0.
   x = std::fmod(x, 360.0);
   const int quo = static_cast<int>(std::floor(x / 90.0 + 0.5));
   x -= quo * 90.0;
 #else
-  int quo;
+  int quo = 0;
   x = std::remquo(std::fabs(x), 90.0, &quo);
 #endif
   const double xr = radians(x);
