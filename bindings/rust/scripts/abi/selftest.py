@@ -2,13 +2,9 @@
 """Prove scripts/check-abi.py still catches mismatches, by mutation.
 
 Runs the check on the real tree (must pass), then on copies of the sys crate
-or of the pinned header with one deliberate ABI break each (each must fail).
-Arguments are passed through to check-abi.py, so CI runs this with the same
---baseline as the real check (the 3.5 branch passes its 3.5.x baseline). The
-mutations use spellings shared by the 3.5.x and 4.x lines, so the same
-self-test works on both.
+or of the header with one deliberate ABI break each (each must fail).
 
-    python3 scripts/abi/selftest.py [--baseline FILE]
+    python3 scripts/abi/selftest.py
 """
 
 import os
@@ -59,8 +55,8 @@ MUTATIONS = [
 ]
 
 
-def run(args, env):
-    res = subprocess.run([sys.executable, str(CHECK), *args], capture_output=True, text=True, env=env)
+def run(env):
+    res = subprocess.run([sys.executable, str(CHECK)], capture_output=True, text=True, env=env)
     return res.returncode, res.stdout + res.stderr
 
 
@@ -73,9 +69,11 @@ def mutate(path, pattern, repl):
 
 
 def main():
-    args = sys.argv[1:]
+    if sys.argv[1:]:
+        print(f"usage: {sys.argv[0]} (no arguments)", file=sys.stderr)
+        return 2
     base_env = dict(os.environ)
-    rc, out = run(args, base_env)
+    rc, out = run(base_env)
     if rc != 0:
         print(out)
         print("selftest: the unmodified tree must pass first")
@@ -84,13 +82,13 @@ def main():
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)
         headers = tmp / "headers"
-        # Reuse check-abi.py's own header fetch so the self-test sees the same pin.
+        # Reuse check-abi.py's own header copy so the self-test sees the same headers.
         sys.path.insert(0, str(CHECK.parent))
         import importlib.util
         spec = importlib.util.spec_from_file_location("check_abi", CHECK)
         mod = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(mod)
-        mod.fetch_headers(headers)
+        mod.copy_headers(headers)
         for name, target, pattern, repl, expected in MUTATIONS:
             env = dict(base_env)
             case = tmp / re.sub(r"\W+", "_", name)
@@ -106,7 +104,7 @@ def main():
                 shutil.copytree(headers, case / "headers")
                 mutate(case / "headers/manifold" / target, pattern, repl)
                 env["MANIFOLD3D_HEADER_DIR"] = str(case / "headers")
-            rc, out = run(args, env)
+            rc, out = run(env)
             fails = [line for line in out.splitlines() if line.startswith("FAIL")]
             hit = next((line for line in fails if re.search(expected, line)), None)
             if rc == 0:

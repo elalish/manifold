@@ -19,7 +19,7 @@ runtime. This script compares the two sides:
      types), so a field added in padding still shows up;
    - every enum: each Rust variant must name a C constant with the same
      value, and every C constant must be covered. Names map by rule
-     (MANIFOLD_[TYPE_]SCREAMING_VARIANT) plus scripts/abi/exceptions.json.
+     (MANIFOLD_[TYPE_]SCREAMING_VARIANT).
 3. A second compile per target puts both sides' types in one translation
    unit and _Static_asserts their layouts: sizeof, alignment, every field's
    offset, and each enum's size. That catches packed or aligned types,
@@ -36,27 +36,20 @@ function pointers and calling-convention attributes in the header are
 rejected as unsupported rather than compared.
 
 Deliberate differences: scripts/abi/exceptions.json lists the opaque
-handles, plus any enum variants whose names differ from the header's and
-struct fields we tightened to `*const` (the 3.5.x line has both).
-`--baseline FILE` adds an exact list of per-parameter differences, for the
-3.5.x line on the 3.5 branch, whose declarations type the caller-provided
-`mem` buffers and add `*const` where its header was not const-correct
-(scripts/abi/baseline-main.json there, written with `--write-baseline`).
-Each entry must still apply; a stale entry fails.
+handles. Anything else that differs from the header is a failure.
 
 Not covered: two parameters of the same type swapping places (no type check
 can see that), callback nullability beyond requiring `Option<...>`, and
 calling conventions beyond rejecting non-"C" ABIs. 32-bit Windows is not a
 target.
 
-Needs cbindgen 0.29.4 and clang (CLANG, default `clang`). The header comes
-from the pinned ref, like check-api-coverage.py, or from
-MANIFOLD3D_HEADER_DIR (a directory containing manifold/manifoldc.h and
-manifold/types.h). MANIFOLD3D_SYS_DIR points the check at another copy of
+Needs cbindgen 0.29.4 and clang (CLANG, default `clang`). The headers come
+from this checkout, bindings/c/include/manifold/, like
+check-api-coverage.py, or from MANIFOLD3D_HEADER_DIR (a directory
+containing manifold/manifoldc.h and manifold/types.h). MANIFOLD3D_SYS_DIR points the check at another copy of
 the sys crate (used by the self-test).
 """
 
-import argparse
 import json
 import os
 import re
@@ -64,12 +57,13 @@ import shutil
 import subprocess
 import sys
 import tempfile
-import urllib.request
 from pathlib import Path
 
+# ROOT is the cargo workspace, bindings/rust. The C headers are in the same
+# manifold checkout, two levels up.
 ROOT = Path(__file__).resolve().parent.parent
 ABI_DIR = Path(__file__).resolve().parent / "abi"
-HEADER_URL = "https://raw.githubusercontent.com/elalish/manifold/{ref}/bindings/c/include/manifold/{name}"
+HEADER_DIR = ROOT.parent.parent / "bindings/c/include"
 TARGETS = [
     "x86_64-unknown-linux-gnu",
     "i686-unknown-linux-gnu",
@@ -92,28 +86,18 @@ def sys_dir():
 
 # ---- inputs ---------------------------------------------------------------------
 
-def fetch_headers(dest):
+def copy_headers(dest):
+    """Copy manifoldc.h and types.h into dest/manifold/. Returns their source."""
     override = pins.env("MANIFOLD3D_HEADER_DIR")
+    src = Path(override) if override else HEADER_DIR
     out = dest / "manifold"
     out.mkdir(parents=True)
-    if override:
-        for name in ("manifoldc.h", "types.h"):
-            shutil.copy(Path(override) / "manifold" / name, out / name)
-        return f"MANIFOLD3D_HEADER_DIR={override}"
-    ref = pins.read("manifold")
     for name in ("manifoldc.h", "types.h"):
-        url = HEADER_URL.format(ref=ref, name=name)
-        last = None
-        for _ in range(3):
-            try:
-                with urllib.request.urlopen(url, timeout=30) as resp:
-                    (out / name).write_bytes(resp.read())
-                break
-            except OSError as e:
-                last = e
-        else:
-            raise Fail(f"cannot fetch {url}: {last}. Set MANIFOLD3D_HEADER_DIR to run offline.")
-    return ref
+        try:
+            shutil.copy(src / "manifold" / name, out / name)
+        except OSError as e:
+            raise Fail(f"cannot read {src / 'manifold' / name}: {e}") from e
+    return f"MANIFOLD3D_HEADER_DIR={override}" if override else str(src / "manifold")
 
 
 def strip_rust_comments(src):
@@ -351,19 +335,10 @@ class Model:
 
 # ---- comparison -----------------------------------------------------------------
 
-def compare(c, r, decl, exceptions, baseline):
-    """Return (problems, accepted): accepted lists the baseline entries used."""
+def compare(c, r, decl, exceptions):
+    """Return the problems found comparing one target's two models."""
     fns, structs, enums, aliases = decl
-    problems, accepted = [], set()
-
-    def differs(item, rust_t, c_t):
-        if rust_t == c_t:
-            return False
-        key = (item, rust_t, c_t)
-        if key in baseline:
-            accepted.add(key)
-            return False
-        return True
+    problems = []
 
     problems += c.unsupported + r.unsupported
     for name in sorted(fns - set(r.functions)):
@@ -377,7 +352,7 @@ def compare(c, r, decl, exceptions, baseline):
         if "(" in rr or "(" in cr:
             problems.append(f"fn {name}: returns a function pointer; not supported, compare it by hand")
             continue
-        if differs(f"{name}:return", rr, cr):
+        if rr != cr:
             problems.append(f"fn {name}: returns {rr}, header has {cr}")
         if rvar != cvar:
             problems.append(f"fn {name}: variadic on one side only")
@@ -386,7 +361,7 @@ def compare(c, r, decl, exceptions, baseline):
             continue
         for i, ((rn, rt), (cn, ct)) in enumerate(zip(rparams, cparams)):
             rc, cc = r.param(rt), c.param(ct)
-            if differs(f"{name}:{i + 1}", rc, cc):
+            if rc != cc:
                 problems.append(f"fn {name}: parameter {i + 1} ({rn}) is {rc}, header has {cc} ({cn})")
 
     r_records = {n.removeprefix(r.prefix): v for n, v in r.records.items()}
@@ -422,7 +397,6 @@ def compare(c, r, decl, exceptions, baseline):
     for name in sorted(used_by_value):
         problems.append(f"opaque handle {name} is used by value somewhere; opaque handles may only be used through pointers")
 
-    const_fields = exceptions.get("added_const_fields", {})
     for name, rfields in sorted(r_records.items()):
         is_private = [f for f, _ in rfields] == ["_private"]
         if is_private and name in opaque:
@@ -441,12 +415,8 @@ def compare(c, r, decl, exceptions, baseline):
             cf = clist[i] if i < len(clist) else None
             if rf == cf:
                 continue
-            if (rf and cf and rf[0] == cf[0] and rf[0] in const_fields.get(name, [])
-                    and re.sub(r"\bconst ", "", rf[1], count=1) == cf[1]):
-                continue
             problems.append(f"struct {name}: field {i + 1} is {rf}, header has {cf}")
 
-    names = exceptions.get("enum_names", {})
     for name, rconsts in sorted(r_enums.items()):
         if name not in c.enums:
             problems.append(f"enum {name}: declared in the sys crate but not in the header")
@@ -457,19 +427,17 @@ def compare(c, r, decl, exceptions, baseline):
         for rconst, value in rconsts:
             variant = rconst.removeprefix(f"{r.prefix}{name}_")
             scream = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", "_", variant).upper()
-            explicit = names.get(name, {}).get(variant)
-            candidates = [explicit] if explicit else [f"MANIFOLD_{scream}", f"MANIFOLD_{words}_{scream}"]
+            candidates = [f"MANIFOLD_{scream}", f"MANIFOLD_{words}_{scream}"]
             match = next((cand for cand in candidates if cand in cvals), None)
             if match is None:
-                problems.append(f"enum {name}: no header constant for variant {variant} (tried {', '.join(candidates)}); "
-                                "if the name differs on purpose, map it in scripts/abi/exceptions.json")
+                problems.append(f"enum {name}: no header constant for variant {variant} (tried {', '.join(candidates)})")
                 continue
             covered.add(match)
             if cvals[match] != value:
                 problems.append(f"enum {name}: {variant} = {value}, header {match} = {cvals[match]}")
         for cconst in sorted(set(cvals) - covered):
             problems.append(f"enum {name}: header constant {cconst} = {cvals[cconst]} has no Rust variant")
-    return problems, accepted
+    return problems
 
 
 def layout_check(tmp, target, r, opaque):
@@ -497,22 +465,15 @@ def layout_check(tmp, target, r, opaque):
 
 # ---- driver ---------------------------------------------------------------------
 
-def load_baseline(path):
-    if not path:
-        return set()
-    return {tuple(e) for e in json.loads(Path(path).read_text())["accepted"]}
-
-
-def run(baseline_path=None, write_baseline=None):
+def run():
     src = rust_source()
     problems = check_rust_source(src)
     decl = declared_items(src)
     exceptions = json.loads((ABI_DIR / "exceptions.json").read_text())
-    baseline = load_baseline(baseline_path)
-    per_target, used, recorded = {}, set(), set()
+    per_target = {}
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)
-        ref = fetch_headers(tmp)
+        ref = copy_headers(tmp)
         types = decl[1] | decl[2] | decl[3]
         run_cbindgen(tmp / "rust.h", types)
         run_cbindgen(tmp / "rust_types.h", types, functions=False)
@@ -521,25 +482,7 @@ def run(baseline_path=None, write_baseline=None):
         for target in TARGETS:
             c = Model(clang_ast(tmp / "header.c", tmp, target))
             r = Model(clang_ast(tmp / "rust.c", tmp, target), prefix="RS_")
-            found, accepted = compare(c, r, decl, exceptions, baseline if not write_baseline else set())
-            if write_baseline:
-                for p in found:
-                    m = re.match(r"fn (\w+): (?:returns (.+), header has (.+)|parameter (\d+) \(\w*\) is (.+), header has (.+) \(\w*\))$", p)
-                    if not m:
-                        raise Fail(f"cannot baseline this difference, fix it instead: {p}")
-                    if m.group(2):
-                        entry = (f"{m.group(1)}:return", m.group(2), m.group(3))
-                    else:
-                        entry = (f"{m.group(1)}:{m.group(4)}", m.group(5), m.group(6))
-                    _, rust_t, c_t = entry
-                    typed_mem = c_t == "void *" and re.fullmatch(r"(const )?[\w ]+ \*", rust_t)
-                    added_const = re.sub(r"\bconst ", "", rust_t, count=1) == c_t and rust_t.endswith("*")
-                    if not (typed_mem or added_const):
-                        raise Fail(f"refusing to baseline a difference that is neither a typed mem buffer "
-                                   f"nor one added const; fix it instead: {p}")
-                    recorded.add(entry)
-                found = []
-            used |= accepted
+            found = compare(c, r, decl, exceptions)
             found += layout_check(tmp, target, Model(clang_ast(tmp / "rust.c", tmp, target), prefix="RS_"),
                                   set(exceptions["opaque_handles"]))
             for p in found:
@@ -550,34 +493,18 @@ def run(baseline_path=None, write_baseline=None):
     for p, targets in per_target.items():
         where = "all targets" if len(targets) == len(TARGETS) else ", ".join(targets)
         problems.append(f"{p} [{where}]")
-    for entry in sorted(baseline - used):
-        problems.append(f"stale baseline entry, no longer needed: {list(entry)}")
-    if write_baseline:
-        Path(write_baseline).write_text(json.dumps(
-            {"_comment": "Exact differences check-abi.py accepts for this branch's declarations. "
-                         "Regenerate with --write-baseline only after reviewing the diff.",
-             "accepted": sorted(list(e) for e in recorded)}, indent=1) + "\n")
     return ref, problems, stats
 
 
 def main():
-    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    ap.add_argument("--baseline", help="JSON file of exact differences to accept (the 3.5 branch's 3.5.x line)")
-    ap.add_argument("--write-baseline", metavar="FILE",
-                    help="record every function difference into FILE instead of failing on it")
-    args = ap.parse_args()
+    if sys.argv[1:]:
+        print(f"usage: {sys.argv[0]} (no arguments)", file=sys.stderr)
+        return 2
     try:
-        ref, problems, (n_fn, n_st, n_td, n_en) = run(args.baseline, args.write_baseline)
+        ref, problems, (n_fn, n_st, n_td, n_en) = run()
     except Fail as e:
         print(f"FAIL: {e}")
         return 1
-    if args.write_baseline:
-        entries = json.loads(Path(args.write_baseline).read_text())["accepted"]
-        for e in entries:
-            print(f"BASELINE: {e}")
-        print(f"wrote {len(entries)} entries to {args.write_baseline}; review the diff, then rerun with --baseline. "
-              "Exiting non-zero so a baseline is never written and used in one step.")
-        return 2
     if problems:
         for p in problems:
             print(f"FAIL: {p}")
@@ -586,6 +513,7 @@ def main():
     print(f"OK: {n_fn} functions, {n_st} structs, {n_td} callback typedefs and {n_en} enums match "
           f"manifoldc.h at {ref} in types and layout, on {', '.join(TARGETS)}")
     return 0
+
 
 
 if __name__ == "__main__":
