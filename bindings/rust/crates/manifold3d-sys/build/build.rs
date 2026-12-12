@@ -1,8 +1,7 @@
-//! cmake-configure and build the (already-cloned, already-patched)
-//! manifold source tree, for host and emscripten targets.
+//! cmake-configure and build the manifold source tree (found by
+//! `super::source`), for host and emscripten targets.
 //!
-//! Picks up `parallel` (TBB), `MANIFOLD_CROSS_SECTION`, and standard
-//! manifold options. On emscripten, swaps the cmake driver to
+//! Picks up `parallel` (TBB) and standard manifold options. On emscripten, swaps the cmake driver to
 //! `emcmake`/`emmake` and sets the appropriate flags
 //! (`-fwasm-exceptions`, `MANIFOLD_PAR=OFF`). Emits the
 //! `cargo:rustc-link-lib=static` directives at the end, with library
@@ -175,7 +174,7 @@ pub fn build(
     // there. End-user binaries then need a similar build.rs (or a
     // `.cargo/config.toml` entry) to forward through to their own link.
     //
-    // Documented in docs/plans/wasm-emscripten.md.
+    // Documented in https://github.com/zmerlynn/manifold-csg/blob/main/docs/plans/wasm-emscripten.md.
     if is_emscripten {
         let link_args: &[&str] = &[
             // Native wasm exception handling — must match -fwasm-exceptions
