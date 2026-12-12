@@ -155,6 +155,7 @@ fn try_external_lib(target_env: &str, target_os: &str, target_vendor: &str) -> b
              {names:?} directly in that dir); check the path and MANIFOLD3D_LIB_KIND",
             names = external_lib_filenames(name, &kind, target_env, target_os, target_vendor),
         );
+        track_external_lib(lib_path, name, &kind, target_env, target_os, target_vendor);
     }
 
     println!("cargo:rustc-link-search=native={lib_dir}");
@@ -172,7 +173,17 @@ fn try_external_lib(target_env: &str, target_os: &str, target_vendor: &str) -> b
             match ["tbb", "tbb12", "tbb12_static"].into_iter().find(|n| {
                 external_lib_present(lib_path, n, "static", target_env, target_os, target_vendor)
             }) {
-                Some(tbb_name) => println!("cargo:rustc-link-lib=static={tbb_name}"),
+                Some(tbb_name) => {
+                    track_external_lib(
+                        lib_path,
+                        tbb_name,
+                        "static",
+                        target_env,
+                        target_os,
+                        target_vendor,
+                    );
+                    println!("cargo:rustc-link-lib=static={tbb_name}");
+                }
                 None => {
                     // Don't hard-fail: a static manifold may fold TBB in or be
                     // built without it. Warn (so a later `-ltbb` failure is
@@ -267,6 +278,27 @@ fn external_lib_present(
         .any(|f| dir.join(f).exists())
 }
 
+/// Reruns the build script when a library it links from
+/// `MANIFOLD3D_LIB_DIR` changes. A static archive is bundled into this
+/// crate's rlib, so without this, replacing it in place would leave the old
+/// code linked until a `cargo clean`. Only files that exist are tracked:
+/// cargo treats a missing path as always changed.
+fn track_external_lib(
+    dir: &Path,
+    name: &str,
+    kind: &str,
+    target_env: &str,
+    target_os: &str,
+    target_vendor: &str,
+) {
+    for f in external_lib_filenames(name, kind, target_env, target_os, target_vendor) {
+        let path = dir.join(f);
+        if path.exists() {
+            println!("cargo:rerun-if-changed={}", path.display());
+        }
+    }
+}
+
 /// Recursively search for a static library under `dir`.
 ///
 /// Searches for `lib{name}.a` (Unix) and `{name}.lib` (MSVC).
@@ -358,7 +390,6 @@ fn main() {
     // change", so these must be unconditional.
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-changed=build");
-    println!("cargo:rerun-if-changed=src/lib.rs");
 
     // Offline / bring-your-own build override (host only). Links a pre-built
     // manifold install via `MANIFOLD3D_LIB_DIR`, skipping cmake entirely, so

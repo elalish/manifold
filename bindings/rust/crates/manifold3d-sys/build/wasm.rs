@@ -232,7 +232,6 @@ fn which(name: &str) -> Option<PathBuf> {
 
 pub fn build_wasm_unknown_unknown() {
     println!("cargo:rerun-if-changed=build.rs");
-    println!("cargo:rerun-if-changed=src/lib.rs");
     println!("cargo:rerun-if-changed=wasm32-uu");
 
     // wasm32-unknown-unknown support is provisional: the build path stubs
