@@ -10,7 +10,7 @@
 //
 // Usage:
 //   cargo build --example wasm32_uu_smoke --target wasm32-unknown-unknown \
-//       -p manifold3d --no-default-features
+//       -p manifold3d --no-default-features --features unstable-wasm-uu
 //   node crates/manifold3d/wasm32-uu-runner/run.mjs \
 //       target/wasm32-unknown-unknown/debug/examples/wasm32_uu_smoke.wasm
 
