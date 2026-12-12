@@ -24,7 +24,7 @@ use std::{
 // Rust's compiler_builtins supplies the rest: memcpy and the other mem
 // functions, strlen, and the rest of the libm manifold calls.
 //
-// manifold itself is the same clone as the host build, configured with
+// manifold itself is the same source tree as the host build, configured with
 // wasm32-uu/toolchain.cmake, -fno-exceptions -fno-rtti, MANIFOLD_PAR=OFF
 // and MANIFOLD_NO_IOSTREAM=ON. See docs/plans/wasm-unknown-unknown.md.
 
@@ -155,7 +155,8 @@ fn find_llvm() -> (PathBuf, PathBuf, Vec<PathBuf>) {
          Tried: {candidates:?}\n\
          Install via:\n\
          \x20  - macOS:  brew install llvm  (then add to PATH per brew's instructions)\n\
-         \x20  - Debian: apt install clang-20 llvm-20 libc++-20-dev\n\
+         \x20  - Debian: apt install clang-20 llvm-20 libc++-20-dev (libc++ 20.1.8 or later,\n\
+         \x20    from apt.llvm.org on Ubuntu 24.04, whose own libc++-20 is 20.1.2)\n\
          Or set WASM_CXX_SHIM_LLVM_BIN_DIR to the directory containing clang++\n\
          (and ensure ../include/c++/v1 contains libc++ headers).\n\
          See docs/plans/wasm-unknown-unknown.md."
@@ -232,7 +233,6 @@ fn which(name: &str) -> Option<PathBuf> {
 pub fn build_wasm_unknown_unknown() {
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-changed=src/lib.rs");
-    println!("cargo:rerun-if-changed=patches");
     println!("cargo:rerun-if-changed=wasm32-uu");
 
     // wasm32-unknown-unknown support is provisional: the build path stubs
@@ -261,8 +261,7 @@ pub fn build_wasm_unknown_unknown() {
     println!("cargo:rerun-if-env-changed=WASM_CXX_SHIM_LLVM_BIN_DIR");
     println!("cargo:rerun-if-env-changed=WASM_CXX_SHIM_LIBCXX_HEADERS");
 
-    let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-    let wasm_dir = manifest_dir.join("wasm32-uu");
+    let wasm_dir = crate::source::manifest_dir().join("wasm32-uu");
     let out_dir = PathBuf::from(env::var("OUT_DIR").unwrap());
 
     // ---- Toolchain sanity check ----------------------------------------
@@ -301,15 +300,16 @@ pub fn build_wasm_unknown_unknown() {
         );
     }
 
-    // ---- Stage 1: fetch manifold ---------------------------------------
+    // ---- Stage 1: locate manifold ---------------------------------------
     //
-    // The same clone (and carry-patches) as the host build. Cargo gives
-    // each target its own OUT_DIR, so the two never share a clone or a
-    // cmake cache.
-    let manifold_src = out_dir.join("manifold-src");
+    // The same source tree the host build picks (build/source.rs). Cargo
+    // gives each target its own OUT_DIR, so the two never share a cmake
+    // cache.
+    let manifold_src = crate::source::locate();
+    crate::source::track(&manifold_src);
+    crate::source::emit_version(&manifold_src);
     let manifold_build = out_dir.join("manifold-build-wasm32-uu");
-    let patches_dir = manifest_dir.join("patches");
-    crate::fetch::fetch(&out_dir, &manifold_src, &manifold_build, &patches_dir);
+    crate::source::clear_stale_build(&out_dir, &manifold_src, &manifold_build);
 
     // ---- Stage 2: configure + build manifold ----------------------------
     //

@@ -3626,9 +3626,42 @@ fn empty_profiles_give_empty_without_error() {
 
 #[test]
 fn manifold_version_matches_the_pin() {
-    // The pinned tag's CMakeLists.txt says 4.0.0. Update this when a pin move
-    // changes that, so a build linking some other manifold fails here.
-    assert_eq!(manifold3d::manifold_version(), [4, 0, 0]);
+    // The sys crate reads the version from the manifold source it built and
+    // build.rs forwards it here, so a build linking some other manifold fails.
+    // The sys crate reports a version (or `unknown`) whenever it builds from
+    // source, so this is absent only when it linked a prebuilt library
+    // (MANIFOLD3D_LIB_DIR).
+    let Some(source) = option_env!("MANIFOLD3D_SOURCE_VERSION") else {
+        eprintln!(
+            "skipping manifold_version_matches_the_pin: manifold3d-sys reported no \
+             source version (a prebuilt library is linked)"
+        );
+        return;
+    };
+    let linked = manifold3d::manifold_version()
+        .map(|n| n.to_string())
+        .join(".");
+    check_source_version(source, &linked);
+}
+
+/// The comparison in `manifold_version_matches_the_pin`. `unknown` means the
+/// sys crate could not read the source version, which must fail, not pass.
+fn check_source_version(source: &str, linked: &str) {
+    assert_ne!(
+        source, "unknown",
+        "manifold3d-sys could not read the version from the manifold source's CMakeLists.txt"
+    );
+    assert_eq!(linked, source);
+}
+
+#[test]
+#[should_panic(expected = "could not read the version")]
+#[cfg_attr(
+    panic = "abort",
+    ignore = "needs unwinding: with panic=abort a panic ends the process"
+)]
+fn an_unknown_source_version_fails() {
+    check_source_version("unknown", "unknown");
 }
 
 #[test]

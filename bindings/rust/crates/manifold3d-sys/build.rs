@@ -1,9 +1,7 @@
 #[path = "build/build.rs"]
 mod build;
-#[path = "build/fetch.rs"]
-mod fetch;
-#[path = "build/patch.rs"]
-mod patch;
+#[path = "build/source.rs"]
+mod source;
 #[path = "build/wasm.rs"]
 mod wasm;
 
@@ -11,25 +9,6 @@ use std::env;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::OnceLock;
-
-/// Pinned upstream manifold version. Accepts a tag (e.g., "v3.5.0"),
-/// branch, or commit SHA.
-///
-/// **Prefer a release tag.** A SHA is a deliberate exception, for picking up
-/// a post-release fix or a carry-patch base between releases. Tags keep the
-/// pin legible against upstream's releases, and the `upstream-watch` workflow
-/// only compares tags -- it skips a SHA pin on the assumption that one was
-/// chosen on purpose and needs no reminder.
-///
-/// Used by both the host build and the wasm-uu build, which share the same
-/// clone, so both build against the same C API surface.
-///
-/// **Keep the line below exactly this shape**: `pub(crate) const
-/// MANIFOLD_VERSION: &str = "...";`, alone on its line, with no trailing
-/// comment, and declared only once. `flake.nix` and `scripts/pins.py` read
-/// the pin by matching that exact line and fail on anything else. The
-/// nix-offline CI lane fails if they disagree.
-pub(crate) const MANIFOLD_VERSION: &str = "v4.0.0";
 
 /// `--parallel <N>` for `cmake --build`: `CMAKE_BUILD_PARALLEL_LEVEL` if set,
 /// to throttle only the C++ build, otherwise cargo's `NUM_JOBS`.
@@ -63,7 +42,7 @@ fn cmake_parallel_args() -> [String; 2] {
 /// build re-uses .o files across `cargo clean` / target-dir wipes (which
 /// otherwise discard everything under OUT_DIR). The first build is no
 /// faster, but every rebuild that hits the cache skips the C++ compile
-/// entirely. See issue #45.
+/// entirely. See issue #45 in zmerlynn/manifold-csg.
 ///
 /// We rerun-if-env-changed on the opt-out var and on `RUSTC_WRAPPER`
 /// (which often holds sccache for the Rust side) so users get consistent
@@ -111,11 +90,11 @@ pub(crate) fn is_apple(target_vendor: &str) -> bool {
 }
 
 /// Link against an externally-provided manifold install instead of
-/// cloning and compiling it. Driven by `MANIFOLD3D_LIB_DIR` (a
+/// compiling it from source. Driven by `MANIFOLD3D_LIB_DIR` (a
 /// directory containing `libmanifoldc` + `libmanifold`, e.g. a nixpkgs
 /// `manifold` output's `lib/`). Returns `true` if the override was active
 /// and link directives were emitted, `false` if the var was unset (caller
-/// falls through to the clone+cmake path).
+/// falls through to the source build).
 ///
 /// This is the fully-offline path: no network, no C++ compile. Because we
 /// have no build-time header dependency (the FFI is hand-written `extern`
@@ -126,8 +105,8 @@ pub(crate) fn is_apple(target_vendor: &str) -> bool {
 /// `libmanifold` records its own `tbb`/`stdc++` dependencies as `NEEDED`, so
 /// we don't re-link them. Set `MANIFOLD3D_LIB_KIND=static` for a static
 /// external build; then we additionally link `tbb` under the `parallel`
-/// feature, since a static archive carries no transitive deps. (The pinned
-/// manifold no longer uses Clipper2, so there is nothing else to link.)
+/// feature, since a static archive carries no transitive deps. (Manifold 4.x
+/// no longer uses Clipper2, so there is nothing else to link.)
 ///
 /// Caller must restrict this to host targets - the wasm/emscripten lanes
 /// have their own build paths and are bypassed before this is consulted.
@@ -222,9 +201,10 @@ fn try_external_lib(target_env: &str, target_os: &str, target_vendor: &str) -> b
 
     println!(
         "cargo:warning=manifold3d-sys: linking external manifold from \
-         MANIFOLD3D_LIB_DIR={lib_dir} (kind={kind}); skipping clone + cmake. \
-         You are responsible for matching the pinned upstream version (see \
-         MANIFOLD_VERSION) and build flags (C bindings)."
+         MANIFOLD3D_LIB_DIR={lib_dir} (kind={kind}); skipping the source build. \
+         You are responsible for matching the C API these bindings declare \
+         (the manifold version this crate was released with) and the build flags \
+         (C bindings)."
     );
     if kind == "dylib" {
         println!(
@@ -339,10 +319,16 @@ fn reject_renamed_env_vars() {
 fn main() {
     // First, so no build path (docs.rs included) can ignore an old name.
     reject_renamed_env_vars();
+    // Before every other path, docs.rs and the prebuilt library included, so
+    // a package without its manifold source fails its verify build (unless
+    // `--no-verify` or a cargo `links` override skips this script).
+    source::require_bundle();
 
-    // docs.rs builds with --network=none, so we can't clone manifold3d.
-    // The FFI declarations are just extern signatures — skip the C build
+    // docs.rs builds without the C++ toolchain we need, and the FFI
+    // declarations are just extern signatures, so skip the C build
     // entirely and let rustdoc generate docs from the Rust source alone.
+    // Tracked, so a later build without it does not reuse this empty run.
+    println!("cargo:rerun-if-env-changed=DOCS_RS");
     if env::var("DOCS_RS").is_ok() {
         return;
     }
@@ -373,13 +359,10 @@ fn main() {
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-changed=build");
     println!("cargo:rerun-if-changed=src/lib.rs");
-    println!("cargo:rerun-if-changed=patches");
 
-    // Offline / bring-your-own build override (host only). Lets consumers
-    // who can't run the build-script's `git clone` (sandboxed builders like
-    // Nix, airgapped CI) link a pre-built manifold install via
-    // `MANIFOLD3D_LIB_DIR`, skipping clone AND cmake entirely. Fully
-    // offline, no C++ compile. See issue #49.
+    // Offline / bring-your-own build override (host only). Links a pre-built
+    // manifold install via `MANIFOLD3D_LIB_DIR`, skipping cmake entirely, so
+    // there is no C++ compile. See issue #49 in zmerlynn/manifold-csg.
     println!("cargo:rerun-if-env-changed=MANIFOLD3D_LIB_DIR");
     println!("cargo:rerun-if-env-changed=MANIFOLD3D_LIB_KIND");
     if !is_emscripten && try_external_lib(&target_env, &target_os, &target_vendor) {
@@ -395,16 +378,17 @@ fn main() {
                 "Building for {target} requires the Emscripten SDK on PATH \
                  (emcmake, emmake, emcc). Install via `brew install emscripten`, \
                  or run `source emsdk_env.sh` from a raw emsdk checkout. \
-                 See docs/plans/wasm-emscripten.md."
+                 See https://github.com/zmerlynn/manifold-csg/blob/main/docs/plans/wasm-emscripten.md."
             );
         }
     }
 
     let out_dir = PathBuf::from(env::var("OUT_DIR").unwrap());
-    let patches_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("patches");
-    let manifold_src = out_dir.join("manifold-src");
+    let manifold_src = source::locate();
+    source::track(&manifold_src);
+    source::emit_version(&manifold_src);
     let build_dir = out_dir.join("build");
-    fetch::fetch(&out_dir, &manifold_src, &build_dir, &patches_dir);
+    source::clear_stale_build(&out_dir, &manifold_src, &build_dir);
     build::build(
         is_emscripten,
         &manifold_src,

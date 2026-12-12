@@ -2,7 +2,7 @@
 //
 // Loads the wasm32-unknown-unknown smoke example and invokes its
 // exported `smoke_run`. Asserts a positive triangle count. The exact
-// value isn't load-bearing — what matters is that manifold's CSG kernel
+// value isn't load-bearing. What matters is that manifold's CSG kernel
 // actually executes when called from a wasm32-unknown-unknown module
 // linked against the crate's wasm32-uu runtime. A zero or negative return means
 // something's broken (allocation failure, dead-stripped function call,
@@ -39,4 +39,4 @@ if (!Number.isInteger(got) || got <= 0) {
     process.exit(1);
 }
 
-console.log(`wasm32-uu-smoke: smoke_run() = ${got} (triangle count, > 0) ✓`);
+console.log(`wasm32-uu-smoke: smoke_run() = ${got} (triangle count, > 0) ok`);

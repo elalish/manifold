@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Collect host + toolchain info for a wasm32-unknown-unknown build of
-# manifold-csg. Run from the repo root and attach the output to a bug
-# report:
+# manifold3d-sys. Run from bindings/rust (the cargo workspace) and attach
+# the output to a bug report:
 #
 #   bash crates/manifold3d-sys/wasm32-uu/diagnose.sh > bugreport.txt 2>&1
 #
@@ -11,9 +11,9 @@
 
 set -u
 
-# Resolve repo root from this script's location so users can run it
-# from anywhere (./.cargo/config.toml, target/..., etc. below are
-# resolved relative to the repo, not pwd).
+# Resolve the cargo workspace (bindings/rust) from this script's location
+# so users can run it from anywhere (./.cargo/config.toml, target/...,
+# etc. below are resolved relative to it, not pwd).
 script_dir="$(cd "$(dirname "$0")" && pwd)"
 repo_root="$(cd "$script_dir/../../.." && pwd)"
 cd "$repo_root"
@@ -164,6 +164,7 @@ done
 
 section "Environment variables"
 for var in WASM_CXX_SHIM_LLVM_BIN_DIR WASM_CXX_SHIM_LIBCXX_HEADERS \
+           MANIFOLD3D_SOURCE_DIR \
            CC CXX CFLAGS CXXFLAGS LDFLAGS \
            RUSTFLAGS CARGO_BUILD_TARGET \
            CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_LINKER \
@@ -183,7 +184,7 @@ dump_file "$HOME/.cargo/config.toml"
 
 section "Cached build state"
 # Walk target/ for the most recent manifold3d-sys build dir and
-# report on the cached manifold clone, build tree and runtime archive
+# report on the manifold source it used, build tree and runtime archive
 # that build.rs leaves there. Useful for diagnosing stale-cache issues
 # and for confirming what the build was configured against.
 shopt -s nullglob
@@ -216,19 +217,11 @@ else
     fi
     out_dir=$(ls -td "${build_dirs[@]}" 2>/dev/null | head -1)
     printf 'most recent: %s\n' "$out_dir"
-    # build/fetch.rs writes these next to manifold-src/: the pinned
-    # manifold version and a hash of the carry-patches applied.
-    for stamp in .version-stamp .patch-stamp; do
-        if [ -f "$out_dir/$stamp" ]; then
-            printf '%s: %s\n' "$stamp" "$(cat "$out_dir/$stamp")"
-        else
-            printf '%s: (missing)\n' "$stamp"
-        fi
-    done
-    if [ -d "$out_dir/manifold-src" ]; then
-        printf 'manifold-src: present\n'
+    # build/source.rs writes the manifold source tree the build used.
+    if [ -f "$out_dir/.source-stamp" ]; then
+        printf '.source-stamp: %s\n' "$(cat "$out_dir/.source-stamp")"
     else
-        printf 'manifold-src: (missing)\n'
+        printf '.source-stamp: (missing)\n'
     fi
     for lib in libmanifold_wasm_rt.a \
                manifold-build-wasm32-uu/src/libmanifold.a \
