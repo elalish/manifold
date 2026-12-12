@@ -1,0 +1,25 @@
+[package]
+name = "manifold-csg-sys"
+description = "Raw FFI bindings to the manifold3d C API (facade crate - re-exports manifold3d-sys)"
+version = "4.0.1"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+readme = "README.md"
+keywords = ["csg", "geometry", "mesh", "manifold", "ffi"]
+categories = ["algorithms", "external-ffi-bindings"]
+
+[features]
+default = ["parallel"]
+parallel = ["manifold3d-sys/parallel"]
+unstable-wasm-uu = ["manifold3d-sys/unstable-wasm-uu"]
+
+[dependencies]
+manifold3d-sys = { path = "../manifold3d-sys", version = "=4.0.1", default-features = false }
+
+[package.metadata.docs.rs]
+features = ["parallel"]
+
+[lints]
+workspace = true

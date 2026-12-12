@@ -1,0 +1,12 @@
+# Workspace cargo config: test runners for the wasm targets, so
+# `cargo test --target <wasm target>` runs the tests under Node.js
+# (needs Node on PATH). The emscripten CI lane also sets its runner
+# through CARGO_TARGET_..._RUNNER, and the wasm32-uu lane uses this file.
+
+[target.wasm32-unknown-emscripten]
+runner = "node"
+
+# A program path with a slash is relative to the directory that holds
+# .cargo/, the workspace root, whatever directory cargo runs from.
+[target.wasm32-unknown-unknown]
+runner = "crates/manifold3d/wasm32-uu-runner/test-runner.mjs"
