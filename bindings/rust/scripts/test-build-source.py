@@ -28,6 +28,8 @@ reran it. Cases:
   manifold tree. With a bundle it builds the bundle, unless
   MANIFOLD3D_SOURCE_DIR names another tree.
 - a `Cargo.toml.orig` next to a manifest cargo did not write is no package
+- with a static MANIFOLD3D_LIB_DIR, replacing one of its archives reruns the
+  build script, and an unchanged dir does not
 - `cargo package` of each of the four crates fails in its verify build,
   also with MANIFOLD3D_LIB_DIR or DOCS_RS set, and `cargo publish
   --no-verify` of each is refused, since no crate can be published from
@@ -278,6 +280,27 @@ def main():
             check(f"{name}, a stray Cargo.toml.orig is not a package",
                   [line.split(" B=")[0] for line in log] == [f"S={checkout}"], out)
             shutil.rmtree(checkout)
+
+        # A static archive is bundled into the sys rlib, so replacing one in
+        # place must rerun the build script, or the old code stays linked.
+        static_libs = tmp / "static-libs"
+        static_libs.mkdir()
+        for lib in ("libmanifoldc.a", "libmanifold.a", "libtbb.a"):
+            (static_libs / lib).write_bytes(b"!<arch>\n")
+            os.utime(static_libs / lib, (946684800, 946684800))
+        static = dict(MANIFOLD3D_LIB_DIR=str(static_libs), MANIFOLD3D_LIB_KIND="static")
+        def ran(out):
+            # Cargo names the binary build-script-build or, in newer
+            # target-dir layouts, build_script_build.
+            return "build-script-build`" in out or "build_script_build`" in out
+        log, out = run.build(ROOT, [*ws, "-v"], **static)
+        check("a static prebuilt library builds", log == [] and ran(out), out)
+        log, out = run.build(ROOT, [*ws, "-v"], **static)
+        check("an unchanged static library does not rerun", not ran(out), out)
+        for lib in ("libmanifold.a", "libtbb.a"):
+            os.utime(static_libs / lib, None)
+            log, out = run.build(ROOT, [*ws, "-v"], **static)
+            check(f"a replaced {lib} reruns the build", ran(out), out)
 
         # No crate can be published from this tree, and an ordinary
         # `cargo package` fails for each. The verify
