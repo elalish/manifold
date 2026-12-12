@@ -47,6 +47,8 @@ Manifold has bindings to many other languages, some maintained in this repositor
 | Rust | crates.io | [manifold-csg](https://github.com/zmerlynn/manifold-csg) | external |
 | Rust (native port) | crates.io | [manifold-rust](https://crates.io/crates/manifold-rust) | external |
 | Swift | SPM | [Manifold-Swift](https://github.com/tomasf/manifold-swift) | external |
+| FreePascal / Lazarus | N/A | [manifold-pascal](https://github.com/sechshelme/Lazarus-manifoldc-Packages-and-Examples) | external |
+
 
 ## Frontend Sandboxes
 
