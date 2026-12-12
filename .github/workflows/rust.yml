@@ -1,0 +1,163 @@
+# Rust bindings (bindings/rust): build, test and check them against this
+# tree's C API, on the host and on wasm32-unknown-unknown.
+name: Rust
+
+on:
+  push:
+    branches: [ master, 'v*-release' ]
+  pull_request:
+    branches: [ master, 'v*-release' ]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/master' }}
+
+defaults:
+  run:
+    working-directory: bindings/rust
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  rust_linux:
+    name: Rust (Linux)
+    timeout-minutes: 40
+    runs-on: ubuntu-24.04
+    steps:
+    - uses: actions/checkout@v7
+    # The version, components and target come from rust-toolchain.toml.
+    - name: Install Rust
+      run: rustup toolchain install
+    - name: Format
+      run: cargo fmt --all --check
+    # Clippy and the tests each build manifold from this checkout (clippy
+    # keeps its own build-script output). The docs reuse the tests' build.
+    - name: Clippy
+      run: cargo clippy --locked --all-targets --features nalgebra -- -D warnings
+    - name: Test
+      run: cargo test --locked --features nalgebra
+    - name: Docs
+      run: cargo doc --locked --no-deps --features nalgebra
+      env:
+        RUSTDOCFLAGS: -D warnings
+    # Runs the real build scripts with a fake cmake: which manifold tree
+    # the sys crate picks, rerun tracking, and that cargo package fails and
+    # cargo publish is refused for each of the four crates until the source
+    # is bundled.
+    - name: Source selection and the publish block
+      run: python3 scripts/test-build-source.py
+    - name: Publish guard
+      run: |
+        python3 scripts/check-publish-guard.py
+        python3 scripts/test-publish-guard.py
+    # The pre-0.5.0 env var names must fail the build, not be ignored.
+    - name: Renamed env vars fail
+      run: |
+        if MANIFOLD_CSG_LIB_DIR=/nonexistent cargo build --locked -p manifold3d-sys 2> err.txt; then
+          echo "::error::build succeeded with MANIFOLD_CSG_LIB_DIR set"; exit 1
+        fi
+        grep -q "MANIFOLD_CSG_LIB_DIR is now MANIFOLD3D_LIB_DIR" err.txt || { cat err.txt; exit 1; }
+
+  rust_api:
+    name: Rust (C API checks)
+    timeout-minutes: 15
+    # check-abi.py reads clang's JSON AST, whose shape changes between
+    # clang versions, so the image and clang are pinned.
+    runs-on: ubuntu-24.04
+    env:
+      CLANG: clang-18
+    steps:
+    - uses: actions/checkout@v7
+    # cbindgen and cargo-deny run cargo, at the version rust-toolchain.toml pins.
+    - name: Install Rust
+      run: rustup toolchain install
+    - uses: taiki-e/install-action@v2
+      with:
+        tool: cbindgen@0.29.4,cargo-deny@0.22.3
+    # Per bindings/rust/deny.toml, a dependency license outside its allow
+    # list fails. Duplicate versions and unknown sources only warn. Not
+    # advisories: a new advisory against a dependency would fail every PR,
+    # whatever it changed.
+    - name: cargo-deny
+      run: cargo deny check bans licenses sources
+    # Every function in bindings/c's manifoldc.h is declared in the sys
+    # crate and listed in API_COVERAGE.md.
+    - name: API coverage
+      run: python3 scripts/check-api-coverage.py
+    # Types and layouts of the Rust declarations against the header, on
+    # four target data models, and a self-test that it catches breaks.
+    - name: ABI check
+      run: |
+        python3 scripts/check-abi.py
+        python3 scripts/abi/selftest.py
+
+  rust_wasm32_uu:
+    name: Rust (wasm32-unknown-unknown)
+    timeout-minutes: 40
+    runs-on: ubuntu-24.04
+    env:
+      # Where build.rs finds clang++, llvm-ar and llvm-nm, and libc++'s
+      # headers (../include/c++/v1).
+      WASM_CXX_SHIM_LLVM_BIN_DIR: /usr/lib/llvm-20/bin
+      FEATURES: --no-default-features --features unstable-wasm-uu,nalgebra
+    steps:
+    - uses: actions/checkout@v7
+    # LLVM 20 from apt.llvm.org: Ubuntu's own libc++-20 (20.1.2) does not
+    # build with the vendored __config_site. Nothing links with clang
+    # (rustc links with rust-lld), so no lld. wabt is for wasm-objdump.
+    - name: Install LLVM 20, libc++ and wabt
+      run: |
+        wget -qO- https://apt.llvm.org/llvm-snapshot.gpg.key | sudo tee /etc/apt/keyrings/llvm.asc > /dev/null
+        echo "deb [signed-by=/etc/apt/keyrings/llvm.asc] http://apt.llvm.org/$(lsb_release -cs)/ llvm-toolchain-$(lsb_release -cs)-20 main" | sudo tee /etc/apt/sources.list.d/llvm.list
+        sudo apt-get update
+        sudo apt-get install -y clang-20 llvm-20 libc++-20-dev wabt
+    # The pinned toolchain from rust-toolchain.toml, and the MSRV.
+    - name: Install Rust
+      run: |
+        rustup toolchain install
+        rustup toolchain install "$(python3 scripts/check-wasm-uu-builtins.py --print-msrv)" --profile minimal --target wasm32-unknown-unknown
+    # Without `parallel`, like every later step, so the test and example
+    # builds below reuse this build of manifold. (The MSRV build and clippy
+    # each build it again.)
+    - name: Build manifold3d-sys
+      run: cargo build --locked --target wasm32-unknown-unknown -p manifold3d-sys --no-default-features --features unstable-wasm-uu
+    # The crates, the build scripts and the runtime the MSRV's
+    # compiler_builtins selects still compile with the MSRV. Without
+    # nalgebra, which needs a newer Rust.
+    - name: Build manifold3d with the MSRV
+      run: cargo "+$(python3 scripts/check-wasm-uu-builtins.py --print-msrv)" build --locked --target wasm32-unknown-unknown -p manifold3d --no-default-features --features unstable-wasm-uu
+    # See the docstring of scripts/check-wasm-uu-builtins.py.
+    - name: Check for copies compiler_builtins now provides
+      run: |
+        python3 scripts/test-wasm-uu-builtins.py
+        python3 scripts/check-wasm-uu-builtins.py
+    - name: Clippy
+      run: cargo clippy --locked --target wasm32-unknown-unknown -p manifold3d $FEATURES --all-targets -- -D warnings
+    - name: Build tests and examples
+      run: cargo build --locked --target wasm32-unknown-unknown -p manifold3d $FEATURES --tests --examples
+    # No Import section: the crate's runtime and compiler_builtins cover
+    # every C and C++ symbol manifold needs.
+    - name: Zero imports, and the examples run under Node
+      run: |
+        no_imports() {
+          if wasm-objdump -x -j Import "$1" 2>&1 | grep -q "Section not found"; then
+            echo "$1: no Import section"
+          else
+            echo "::error::$1 has imports"; wasm-objdump -x -j Import "$1"; exit 1
+          fi
+        }
+        # Ask cargo for the test binary rather than globbing target/.
+        WASM=$(cargo build --locked --target wasm32-unknown-unknown -p manifold3d $FEATURES --tests --message-format=json \
+          | jq -r 'select(.reason == "compiler-artifact" and .target.name == "integration" and .profile.test) | .executable')
+        [ -f "$WASM" ] || { echo "::error::no integration test wasm (got '$WASM')"; exit 1; }
+        no_imports "$WASM"
+        for EX in wasm32_uu_smoke wasm32_uu_own_malloc; do
+          no_imports "target/wasm32-unknown-unknown/debug/examples/$EX.wasm"
+          node crates/manifold3d/wasm32-uu-runner/run.mjs "target/wasm32-unknown-unknown/debug/examples/$EX.wasm"
+        done
+    # Through the runner .cargo/config.toml sets for this target.
+    - name: Test under Node
+      run: |
+        cargo test --locked --target wasm32-unknown-unknown -p manifold3d $FEATURES --tests
+        cargo test --locked --target wasm32-unknown-unknown -p manifold3d-sys --no-default-features --features unstable-wasm-uu --lib

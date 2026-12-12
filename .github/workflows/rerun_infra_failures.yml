@@ -5,7 +5,7 @@ name: Rerun infrastructure failures
 
 on:
   workflow_run:
-    workflows: [CI]
+    workflows: [CI, Rust]
     types: [completed]
 
 permissions:
@@ -39,7 +39,7 @@ jobs:
           echo "A job ran and did not succeed, so not rerunning."
           exit 0
         fi
-        # A rerun joins CI's concurrency group, so it would cancel a newer run
+        # A rerun joins the workflow's concurrency group, so it would cancel a newer run
         # for the same branch.
         newer=$(gh api -X GET "repos/$GH_REPO/actions/workflows/$WORKFLOW_ID/runs" \
           -f branch="$HEAD_BRANCH" -F per_page=20 \

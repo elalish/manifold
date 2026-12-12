@@ -14,7 +14,8 @@ weak, and which of two weak definitions wins depends on link order. This check
 reads, with llvm-nm, the symbols our built objects define,
 the symbols our C archives and manifold's leave undefined, and what
 compiler_builtins defines for two toolchains: the MSRV (`rust-version` in the
-workspace Cargo.toml) and stable.
+workspace Cargo.toml) and "stable", which is the toolchain rust-toolchain.toml
+pins (the plain stable channel if there is no such file).
 
   error, exit 1  - compiling runtime/libc.c with every
                    MANIFOLD3D_BUILTINS_HAS_<name> macro still defines a
@@ -213,6 +214,15 @@ def rustc_version(toolchain):
     return proc.stdout.split()[1] if proc.returncode == 0 else toolchain
 
 
+def stable_toolchain():
+    """The newest toolchain the workspace builds with: rust-toolchain.toml's
+    pinned channel, or the stable channel when there is none."""
+    path = pins.ROOT / "rust-toolchain.toml"
+    if not path.exists():
+        return "stable"
+    return tomllib.loads(path.read_text("utf-8"))["toolchain"]["channel"]
+
+
 def built_objects():
     """([sys rlib, libmanifold_wasm_rt.a], [libmanifold.a, libmanifoldc.a]),
     as cargo reports them."""
@@ -224,8 +234,9 @@ def built_objects():
     # build on an older toolchain, which rightly keeps a gated copy, would
     # read as a missing gate.
     proc = subprocess.run(
-        ["cargo", "+stable", "build", "--target", TARGET, "-p", name,
-         "--features", "unstable-wasm-uu", "--message-format=json"],
+        ["cargo", f"+{stable_toolchain()}", "build", "--target", TARGET, "-p", name,
+         "--locked", "--no-default-features", "--features", "unstable-wasm-uu",
+         "--message-format=json"],
         capture_output=True,
         text=True,
         cwd=pins.ROOT,
@@ -281,7 +292,7 @@ def main(argv):
         if set(overrides) - {"msrv", "stable"}:
             raise CheckError(f"--builtins labels are msrv and stable, got {sorted(overrides)}")
         cb, versions = {}, {}
-        for label, toolchain in (("msrv", floor), ("stable", "stable")):
+        for label, toolchain in (("msrv", floor), ("stable", stable_toolchain())):
             if label in overrides:
                 rlib = Path(overrides[label])
                 versions[label] = rlib.name
