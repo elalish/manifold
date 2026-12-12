@@ -1,5 +1,8 @@
 [package]
 name = "manifold3d"
+# Until the manifold source is bundled. See the README, "Publishing from
+# this tree".
+publish = false
 description = "Safe Rust bindings to manifold3d - f64-precision CSG booleans, 2D cross-sections, extrusion, SDF, and OBJ I/O with Send safety and automatic memory management"
 version.workspace = true
 edition.workspace = true

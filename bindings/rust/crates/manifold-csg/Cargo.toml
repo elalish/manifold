@@ -1,5 +1,8 @@
 [package]
 name = "manifold-csg"
+# Until the manifold source is bundled. See the README, "Publishing from
+# this tree".
+publish = false
 description = "Safe Rust bindings to manifold3d (facade crate - re-exports manifold3d)"
 version.workspace = true
 edition.workspace = true
