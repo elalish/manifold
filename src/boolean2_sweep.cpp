@@ -260,11 +260,14 @@ SweepEdge MakeSweepEdge(vec2 l, vec2 r, int64_t m, uint64_t seq) {
 // over the finished arrangement without crossing discovery and emits a piece
 // iff the fill (IsInside) differs across it, oriented interior-on-left; the
 // 7.6.2 forced-through block rule still splits bracketed edges at the event.
+// Arrangement mode also collects the winding output until it first splits an
+// edge.
 enum class SweepMode { Arrangement, Winding };
 
 class SweepPass {
  public:
-  SweepPass(WindRule rule, SweepMode mode) : rule_(rule), mode_(mode) {}
+  SweepPass(WindRule rule, SweepMode mode)
+      : rule_(rule), mode_(mode), winding_(true) {}
 
   void Run(const PolySet2& arr) {
     const std::vector<vec2> staticEvents = CollectEventPoints(arr);
@@ -301,9 +304,17 @@ class SweepPass {
                  "Boolean2 sweep left live edges after draining");
   }
 
-  void ReserveOut(size_t n) { out_.reserve(n); }
+  void ReserveOut(size_t n) {
+    out_.reserve(n);
+    if (mode_ == SweepMode::Arrangement) windingOut_.reserve(n);
+  }
 
   PolySet2 SortedOut() { return out_.Sorted(); }
+
+  // Arrangement mode only. The winding output is valid when Unchanged() is
+  // true.
+  bool Unchanged() const { return winding_; }
+  PolySet2 SortedWindingOut() { return windingOut_.Sorted(); }
 
  private:
   struct PendingEdge {
@@ -332,6 +343,10 @@ class SweepPass {
       if (events.empty() || kLexLess(events.back(), p)) events.push_back(p);
     }
     return events;
+  }
+
+  void MarkChanged() {
+    if (mode_ == SweepMode::Arrangement) winding_ = false;
   }
 
   int64_t LexMultiplicity(const SweepEdge& e) const {
@@ -399,15 +414,17 @@ class SweepPass {
   void EmitBoundary(const vec2& from, const vec2& to, int64_t m, int64_t below,
                     int64_t above) {
     if (from == to) return;
+    EdgeSum* windingOut = &out_;
     if (mode_ == SweepMode::Arrangement) {
       out_.Add(from, to, m);
-      return;
+      if (!winding_) return;
+      windingOut = &windingOut_;
     }
     const bool insB = IsInside(rule_, below);
     const bool insA = IsInside(rule_, above);
     if (insB == insA) return;
     // above inside -> lex-forward; below inside -> lex-backward.
-    out_.Add(
+    windingOut->Add(
         from, to,
         insA ? (kLexLess(from, to) ? 1 : -1) : (kLexLess(from, to) ? -1 : 1));
   }
@@ -428,14 +445,14 @@ class SweepPass {
     const size_t end = std::min(start + kBlockSize, status_.size());
     const SweepEdge& e0 = status_[start];
     StatusBlock block{e0.l.x, e0.r.x, e0.ymax, e0.ymin,
-                      mode_ == SweepMode::Winding ? LexMultiplicity(e0) : 0};
+                      winding_ ? LexMultiplicity(e0) : 0};
     for (size_t i = start + 1; i < end; ++i) {
       const SweepEdge& e = status_[i];
       block.maxLx = std::max(block.maxLx, e.l.x);
       block.minRx = std::min(block.minRx, e.r.x);
       block.maxY = std::max(block.maxY, e.ymax);
       block.minY = std::min(block.minY, e.ymin);
-      if (mode_ == SweepMode::Winding) block.wSum += LexMultiplicity(e);
+      if (winding_) block.wSum += LexMultiplicity(e);
     }
     return block;
   }
@@ -452,6 +469,7 @@ class SweepPass {
   void SplitAt(size_t idx, const vec2& q) {
     SweepEdge e = status_[idx];
     if (q == e.r) return;
+    MarkChanged();
     if (q == e.l) {
       status_.erase(status_.begin() + idx);
       dirtySizeChanged_ = true;
@@ -524,12 +542,12 @@ class SweepPass {
       const size_t bEnd = std::min((b + 1) << kBlockShift, n);
       const StatusBlock& blk = blocks_[b];
       if (blk.maxLx <= p.x && p.x <= blk.minRx && blk.maxY < p.y) {
-        if (mode_ == SweepMode::Winding) w += blk.wSum;
+        if (winding_) w += blk.wSum;
         lo = bEnd;
         continue;
       }
       while (lo < bEnd && (clsLo = Classify(status_[lo], p)) == Side::UNDER) {
-        if (mode_ == SweepMode::Winding) w += LexMultiplicity(status_[lo]);
+        if (winding_) w += LexMultiplicity(status_[lo]);
         ++lo;
       }
       if (lo < bEnd) break;
@@ -595,10 +613,11 @@ class SweepPass {
     for (size_t i = lo; i < hi; ++i) {
       SweepEdge& e = status_[i];
       const int64_t below = w;
-      if (mode_ == SweepMode::Winding) w += LexMultiplicity(e);
+      if (winding_) w += LexMultiplicity(e);
       if (e.r == p) {
         EmitBoundary(e.l, e.r, e.m, below, w);
       } else {
+        MarkChanged();
         if (e.l != p) EmitBoundary(e.l, p, e.m, below, w);
         reinsert_.push_back(MakeSweepEdge(p, e.r, e.m, seqCounter_++));
       }
@@ -659,6 +678,10 @@ class SweepPass {
 
   WindRule rule_;
   SweepMode mode_;
+  // Whether the pass sums winding numbers: always in winding mode, and in
+  // arrangement mode until the pass splits an edge.
+  bool winding_;
+  EdgeSum windingOut_;
   // Dynamic crossing-remainder events and the pending edges starting at each
   // point. Each list stays sorted by r so repeated edges merge and the seq
   // order that breaks GradientLess ties does not depend on queuing order.
@@ -675,26 +698,31 @@ class SweepPass {
   bool dirtySizeChanged_ = false;
 };
 
-// Arrangement pass: the collect sweep discovers crossings (TestPair), resolves
-// near-concurrences with the block rule, and emits every finalized piece.
-// MergeVerticals1D then merges coincident vertical edges, which the sweep
-// status can't order. The result is a true arrangement: every crossing is a
-// shared vertex, and no two pieces cross.
-PolySet2 CollectArrangement(const PolySet2& arr, WindRule rule) {
+// Arrangement pass, then winding pass over the resulting true arrangement. If
+// the arrangement pass splits no edge, the winding pass would see the same
+// events in the same order, so return the arrangement pass's winding output.
+// SweepWinding has already merged the input's vertical edges, so that case
+// needs no second merge. Otherwise merge coincident vertical edges, which the
+// sweep status can't order, before the winding pass.
+PolySet2 CollectThenMeasure(const PolySet2& arr, WindRule rule) {
   SweepPass collect(rule, SweepMode::Arrangement);
   collect.ReserveOut(arr.size());
   collect.Run(arr);
-  PolySet2 out = collect.SortedOut();
-  MergeVerticals1D(out);
-  return out;
-}
-
-// Arrangement then winding over the resulting true arrangement.
-PolySet2 CollectThenMeasure(const PolySet2& arr, WindRule rule) {
-  const PolySet2 clean = CollectArrangement(arr, rule);
+  // With assertions enabled, run the winding pass to verify the fast path.
+#if !(defined(MANIFOLD_ASSERT) && defined(MANIFOLD_DEBUG))
+  if (collect.Unchanged()) return collect.SortedWindingOut();
+#endif
+  PolySet2 clean = collect.SortedOut();
+  MergeVerticals1D(clean);
   SweepPass measure(rule, SweepMode::Winding);
   measure.Run(clean);
-  return measure.SortedOut();
+  PolySet2 out = measure.SortedOut();
+  // Endpoints can differ in the sign of zero. PointIndex gives them the same
+  // vertex ID.
+  DEBUG_ASSERT(!collect.Unchanged() || collect.SortedWindingOut() == out,
+               logicErr,
+               "Arrangement pass winding output differs from winding pass");
+  return out;
 }
 
 // The index of each point in a vector of vertices, appending new points.
