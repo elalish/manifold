@@ -1,5 +1,8 @@
 [package]
 name = "manifold3d-sys"
+# Until the manifold source is bundled. See the README, "Publishing from
+# this tree".
+publish = false
 description = "Raw FFI bindings to the manifold3d C API for constructive solid geometry"
 version = "4.0.1"
 edition.workspace = true

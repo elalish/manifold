@@ -1,37 +1,26 @@
 #!/usr/bin/env python3
-"""Check which crates each branch can publish, and at what versions.
+"""Check the four Rust crates' publish settings and the pins between them.
 
 The four published crates are `manifold-csg`, `manifold-csg-sys`,
-`manifold3d` and `manifold3d-sys`. `manifold3d-macros` is deprecated and
-must say `publish = false` everywhere (or be gone).
+`manifold3d` and `manifold3d-sys`.
 
-- `main` and `3.5`: none of the four may say `publish = false` and none may
-  carry a pre-release suffix, so neither can quietly block a release.
-- `3.5` also keeps to the 3.5.x line: the sys pair is 3.5.x and the safe
-  pair 0.4.x.
-- On every branch, each dependency between the four must match the crate it
-  points at. A facade on its canonical crate (sys on sys, safe on safe)
-  must be an exact `=<version>` pin, so the two ship in lockstep. The safe
-  crate on the sys crate must be `~<version>` (what the 4.x line uses,
-  since upstream minors can break the C API) or `=<version>`. A bare
-  `<version>` means any later minor, so only the 3.x line may use it.
-  Otherwise a publish could ship a pin to a version that does not exist, or
-  a facade that drifts from its canonical. A facade's own version must also
-  equal its canonical's, and no other edge between the four may exist, in
-  any dependency table, target-specific ones included.
+- Each of the four must say `publish = false` for now: they cannot be
+  published from the manifold tree until the manifold source is bundled.
+  When the staging tool lands, this rule flips back to forbidding it.
+- None may carry a pre-release suffix, which would block a release.
+- Each dependency between the four must match the crate it points at. A
+  facade on its canonical crate (sys on sys, safe on safe) must be an exact
+  `=<version>` pin, so the two ship in lockstep. The safe crate on the sys
+  crate must be `~<version>` or `=<version>`, since upstream minors can break
+  the C API and a bare `<version>` means any later minor. Otherwise a
+  publish could ship a pin to a version that does not exist, or a facade
+  that drifts from its canonical. A facade's own version must also equal its
+  canonical's, and no other edge between the four may exist, in any
+  dependency table, target-specific ones included.
 
-The freeze before the upstream cutover makes the four unpublishable on
-`main` again. That PR changes this script too. See
-docs/plans/upstream-move.md, section 9.
-
-The branch is the PR's base (GITHUB_BASE_REF) or else the pushed branch
-(GITHUB_REF_NAME), or the first argument when run by hand. Any other branch
-is not checked. See CLAUDE.md, "Publish guard".
-
-    python3 scripts/check-publish-guard.py main
+    python3 scripts/check-publish-guard.py
 """
 
-import os
 import sys
 import tomllib
 from pathlib import Path
@@ -43,10 +32,7 @@ CRATES = [
     "manifold3d",
     "manifold3d-sys",
 ]
-DEPRECATED = ["manifold3d-macros"]
 SYS = {"manifold-csg-sys", "manifold3d-sys"}
-# The 3.5 branch's version lines, by crate kind.
-LINE_35 = {"sys": "3.5.", "safe": "0.4."}
 
 
 def load(path):
@@ -96,23 +82,20 @@ def internal_deps(manifest, versions, workspace_deps):
 
 
 def check_edges(manifests, versions, workspace_deps):
-    """The three dependencies between the four, in either naming layout.
+    """The three dependencies between the four.
 
-    The canonical sys crate is the one with `links`. Its partner is the sys
-    facade, the safe crate named like it is the canonical safe crate, and
-    that one's partner the safe facade. Exactly these edges may exist:
-    sys facade -> canonical sys and safe facade -> canonical safe, each an
-    exact `=<version>`, and canonical safe -> canonical sys, which must be
-    `~<version>` or `=<version>`. `~` keeps it below the next upstream minor,
-    which can break the C API, and at or above the declarations it was built
-    against. A bare version means `^`, any later minor, so only the 3.x line,
-    which predates the bound, may use it.
+    manifold3d-sys and manifold3d hold the code, and manifold-csg-sys and
+    manifold-csg are their facades. Exactly these edges may exist: each
+    facade -> its canonical crate, an exact `=<version>`, and manifold3d ->
+    manifold3d-sys, which must be `~<version>` or `=<version>`. `~` keeps it
+    below the next upstream minor, which can break the C API, and at or
+    above the declarations it was built against. Only manifold3d-sys may
+    have `links`.
     """
+    canon_sys, canon_safe = "manifold3d-sys", "manifold3d"
     with_links = [n for n in SYS if manifests[n]["package"].get("links")]
-    if len(with_links) != 1:
-        return [f"exactly one sys crate must have `links`, found {with_links}"]
-    canon_sys = with_links[0]
-    canon_safe = "manifold3d" if canon_sys == "manifold3d-sys" else "manifold-csg"
+    if with_links != [canon_sys]:
+        return [f"only {canon_sys} may have `links`, found {with_links}"]
     expected = {
         PARTNER[canon_sys]: (canon_sys, "exact"),
         PARTNER[canon_safe]: (canon_safe, "exact"),
@@ -150,8 +133,7 @@ def check_edges(manifests, versions, workspace_deps):
         if kind == "exact":
             ok = req == f"={version}"
         else:
-            legacy = version.split(".", 1)[0] == "3"
-            ok = req in (f"~{version}", f"={version}") or (legacy and req == version)
+            ok = req in (f"~{version}", f"={version}")
         if not ok:
             problems.append(
                 f"{name}: depends on {target} {req!r}, which does not match {target} {version}"
@@ -159,20 +141,13 @@ def check_edges(manifests, versions, workspace_deps):
     return problems
 
 
-def blocked(package):
-    # publish = [] blocks publishing just like false does.
-    return package.get("publish", True) in (False, [])
+# What every crate's `publish` must be until the source is bundled. The
+# boolean, not `[]`: cargo writes `[]` into a packaged manifest as a line the
+# build scripts' packaged-copy check would not match.
+PUBLISH = False
 
 
 def main():
-    if len(sys.argv) > 1:
-        branch = sys.argv[1]
-    else:
-        branch = os.environ.get("GITHUB_BASE_REF") or os.environ.get("GITHUB_REF_NAME", "")
-    if branch not in ("main", "3.5"):
-        print(f"publish guard: not checked on branch {branch!r}")
-        return 0
-
     workspace = load(ROOT / "Cargo.toml")["workspace"]
     workspace_version = workspace["package"]["version"]
     problems = []
@@ -189,28 +164,20 @@ def main():
     for name in CRATES:
         package = manifests[name]["package"]
         version = versions[name]
-        if blocked(package):
-            problems.append(f"{name}: `publish = false` must not reach {branch}")
+        if package.get("publish", True) is not PUBLISH:
+            problems.append(f"{name}: must say `publish = false` until the manifold source is bundled "
+                            "(see the README, 'Publishing from this tree')")
         if "-" in version:
-            problems.append(f"{name}: pre-release version {version} must not reach {branch}")
-        if branch == "3.5":
-            line = LINE_35["sys" if name in SYS else "safe"]
-            if not version.startswith(line):
-                problems.append(f"{name}: {version} is not on the {line}x line that 3.5 publishes")
+            problems.append(f"{name}: pre-release version {version} would block its release")
 
     problems += check_edges(manifests, versions, workspace.get("dependencies", {}))
-
-    for name in DEPRECATED:
-        path = ROOT / "crates" / name / "Cargo.toml"
-        if path.exists() and not blocked(load(path)["package"]):
-            problems.append(f"{name}: deprecated, needs `publish = false`")
 
     for p in problems:
         print(f"::error::{p}")
     if problems:
-        print("See CLAUDE.md, 'Publish guard'.")
+        print("See scripts/check-publish-guard.py's docstring.")
         return 1
-    print(f"publish guard: ok for {branch} ({len(CRATES)} crates)")
+    print(f"publish guard: ok ({len(CRATES)} crates)")
     return 0
 
 

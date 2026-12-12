@@ -3,11 +3,11 @@
 
 Copies the guard and every manifest into a temp tree, applies one change at a
 time, and requires the guard's verdict and, for a failure, a message naming
-the problem. The copy is first normalized to a releasable 3.5.x / 0.4.x
-state (no `publish = false`, plain versions, exact pins), so the test runs
-the same on main and 3.5, and that normalized tree must pass on main and
-3.5 before any mutation, so a mutation cannot "pass" because the tree was
-already broken.
+the problem. The copy is first normalized to a passing state (`publish =
+false` on each crate, plain versions, `=` pins for the facades and `~` for
+the safe crate on the sys crate), and that normalized tree
+must pass before any mutation, so a mutation cannot "pass" because the
+tree was already broken.
 
     python3 scripts/test-publish-guard.py
 """
@@ -33,8 +33,8 @@ def copy_tree(dst):
         shutil.copy(manifest, dst / manifest.relative_to(ROOT))
 
 
-def run(tree, branch):
-    r = subprocess.run([sys.executable, tree / "scripts/check-publish-guard.py", branch],
+def run(tree):
+    r = subprocess.run([sys.executable, tree / "scripts/check-publish-guard.py"],
                        capture_output=True, text=True)
     return r.returncode, r.stdout + r.stderr
 
@@ -57,17 +57,18 @@ def dep_line(tree, crate):
     raise SystemExit(f"test-publish-guard: no internal dependency in {path}")
 
 
-SYS_V, SAFE_V = "3.5.200", "0.4.9"
+SYS_V, SAFE_V = "4.0.200", "0.5.9"
 
 
 def normalize(tree, canon_sys, facade_sys, canon_safe, facade_safe):
     for crate in (canon_sys, facade_sys, canon_safe, facade_safe):
         path = tree / "crates" / crate / "Cargo.toml"
-        path.write_text(re.sub(r"^publish = false\n", "", path.read_text(), flags=re.M))
+        if not re.search(r"^publish = false$", path.read_text(), flags=re.M):
+            edit(path, r"^(name = .*)$", r"\1\npublish = false")
     for crate in (canon_sys, facade_sys):
         edit(tree / "crates" / crate / "Cargo.toml", r'^version = "[^"]+"', f'version = "{SYS_V}"')
     edit(tree / "Cargo.toml", r'^version = "[^"]+"', f'version = "{SAFE_V}"')
-    for crate, req in ((facade_sys, f"={SYS_V}"), (canon_safe, SYS_V), (facade_safe, f"={SAFE_V}")):
+    for crate, req in ((facade_sys, f"={SYS_V}"), (canon_safe, f"~{SYS_V}"), (facade_safe, f"={SAFE_V}")):
         path, _, old = dep_line(tree, crate)
         edit(path, re.escape(f'version = "{old}"'), f'version = "{req}"')
 
@@ -76,18 +77,13 @@ def main():
     with tempfile.TemporaryDirectory() as tmp:
         base = Path(tmp) / "base"
         copy_tree(base)
-        # Which crate is canonical: the sys crate with the links key.
-        canon_sys = next(n for n in ("manifold3d-sys", "manifold-csg-sys")
-                         if 'links = "manifold"' in (base / "crates" / n / "Cargo.toml").read_text())
-        facade_sys = FACADES[canon_sys]
-        canon_safe = "manifold3d" if canon_sys == "manifold3d-sys" else "manifold-csg"
-        facade_safe = FACADES[canon_safe]
+        canon_sys, canon_safe = "manifold3d-sys", "manifold3d"
+        facade_sys, facade_safe = FACADES[canon_sys], FACADES[canon_safe]
         normalize(base, canon_sys, facade_sys, canon_safe, facade_safe)
-        for branch in ("main", "3.5"):
-            code, out = run(base, branch)
-            if code != 0:
-                print(out)
-                raise SystemExit(f"test-publish-guard: the unmodified tree must pass on {branch}")
+        code, out = run(base)
+        if code != 0:
+            print(out)
+            raise SystemExit("test-publish-guard: the unmodified tree must pass")
 
         def set_req(t, crate, new):
             path, _, req = dep_line(t, crate)
@@ -96,31 +92,11 @@ def main():
         def safe_req(new):
             return lambda t: set_req(t, canon_safe, new)
 
-        def on_4x(safe):
-            # Move the sys pair to a 4.x release, with the safe crate's
-            # requirement on it written as `safe`.
-            def f(t):
-                for crate in (canon_sys, facade_sys):
-                    edit(t / "crates" / crate / "Cargo.toml", r'^version = "[^"]+"', 'version = "4.0.100"')
-                set_req(t, facade_sys, "=4.0.100")
-                set_req(t, canon_safe, safe)
-            return f
-
         def facade_line(new_line):
             # Replace the sys facade's dependency line with another form.
             def f(t):
                 path = t / "crates" / facade_sys / "Cargo.toml"
                 edit(path, rf"^{re.escape(canon_sys)} = \{{.*$", new_line)
-            return f
-
-        def on_version(sys_v, safe):
-            # Move the sys pair to sys_v, with the safe crate's requirement
-            # on it written as `safe`.
-            def f(t):
-                for crate in (canon_sys, facade_sys):
-                    edit(t / "crates" / crate / "Cargo.toml", r'^version = "[^"]+"', f'version = "{sys_v}"')
-                set_req(t, facade_sys, f"={sys_v}")
-                set_req(t, canon_safe, safe)
             return f
 
         def safe_line(new_line):
@@ -136,6 +112,25 @@ def main():
             if "[dependencies]" not in text:
                 text += "\n[dependencies]\n"
             path.write_text(text.replace("[dependencies]\n", f'[dependencies]\n{canon_safe} = "={SAFE_V}"\n', 1))
+
+        def reversed_layout(t):
+            # The facades take the code's place, consistently: links moves to
+            # manifold-csg-sys and every edge points the other way. Only the
+            # fixed layout rule can tell this from the real one.
+            crates = t / "crates"
+            edit(crates / canon_sys / "Cargo.toml", r'^links = "manifold"\n', "")
+            edit(crates / facade_sys / "Cargo.toml", r"^(version = )", r'links = "manifold"\n\1')
+            edit(crates / facade_sys / "Cargo.toml", rf"^{re.escape(canon_sys)} = \{{.*$", "")
+            sys_path = crates / canon_sys / "Cargo.toml"
+            text = sys_path.read_text()
+            if "[dependencies]" not in text:
+                text += "\n[dependencies]\n"
+            sys_path.write_text(text.replace(
+                "[dependencies]\n", f'[dependencies]\n{facade_sys} = {{ path = "../{facade_sys}", version = "={SYS_V}" }}\n', 1))
+            edit(crates / canon_safe / "Cargo.toml", rf"^{re.escape(canon_sys)} = \{{.*$",
+                 f'{facade_safe} = {{ path = "../{facade_safe}", version = "={SAFE_V}" }}')
+            edit(crates / facade_safe / "Cargo.toml", rf"^{re.escape(canon_safe)} = \{{.*$",
+                 f'{facade_sys} = {{ path = "../{facade_sys}", version = "~{SYS_V}" }}')
 
         def facade_version(crate, new):
             # Give a facade its own version, keeping its pin on the canonical.
@@ -165,44 +160,41 @@ def main():
                     path.write_text(path.read_text() + f"\n[{table}]\n{key}.workspace = true\n")
             return f
 
-        def macros_publishable(t):
-            edit(t / "crates/manifold3d-macros/Cargo.toml", r"^publish = false\n", "")
-
         major, minor = SYS_V.split(".")[:2]
         cases = [
-            # (name, mutation, branch, expect_fail, expected message)
-            ("facade without =", lambda t: set_req(t, facade_sys, SYS_V), "main", True, "does not match"),
-            ("facade as a bare string", facade_line(f'{canon_sys} = "{SYS_V}"'), "main", True, "does not match"),
-            ("facade through an alias", facade_line(f'alias = {{ package = "{canon_sys}", path = "../{canon_sys}", version = "{SYS_V}" }}'), "main", True, "does not match"),
-            ("facade with no dependency", facade_line(""), "main", True, "has no dependency"),
-            ("safe on the sys facade, via alias", safe_line(f'{canon_sys} = {{ package = "{facade_sys}", path = "../{facade_sys}", version = "={SYS_V}" }}'), "main", True, "expected only"),
-            ("sys depends on safe", sys_on_safe, "main", True, "must not depend"),
-            ("2.x, safe on sys bare", on_version("2.0.100", "2.0.100"), "main", True, "does not match"),
-            ("safe on sys, ~version", safe_req(f"~{SYS_V}"), "main", False, None),
-            ("safe on sys, ~minor below it", safe_req(f"~{major}.{minor}"), "main", True, "does not match"),
-            ("safe on sys, wrong version", safe_req(f"{major}.{minor}.1"), "main", True, "does not match"),
-            ("4.x, safe on sys ~version", on_4x("~4.0.100"), "main", False, None),
-            ("4.x, safe on sys bare", on_4x("4.0.100"), "main", True, "does not match"),
-            ("4.x sys on 3.5", on_4x("~4.0.100"), "3.5", True, "is not on the 3.5.x line"),
-            ("sys facade at its own version", facade_version(facade_sys, "3.5.201"), "main", True, "differs from"),
-            ("safe facade at its own version", facade_version(facade_safe, "0.4.10"), "main", True, "differs from"),
-            ("extra edge in a target table", append(facade_safe, f'\n[target.\'cfg(unix)\'.dependencies]\n{canon_sys} = {{ path = "../{canon_sys}", version = "={SYS_V}" }}\n'), "main", True, "expected only"),
-            ("extra edge in dev-dependencies", append(canon_sys, f'\n[dev-dependencies]\n{canon_safe} = {{ path = "../{canon_safe}", version = "={SAFE_V}" }}\n'), "main", True, "must not depend"),
-            ("facade pinned twice, via alias", facade_line(f'{canon_sys} = {{ path = "../{canon_sys}", version = "={SYS_V}" }}\nalias = {{ package = "{canon_sys}", path = "../{canon_sys}", version = "={SYS_V}" }}'), "main", True, "2 times"),
-            ("facade pin inherited from the workspace", inherited(facade_sys, canon_sys, f'{{ path = "crates/{canon_sys}", version = "={SYS_V}" }}', replace=True), "main", False, None),
-            ("wrong facade pin inherited from the workspace", inherited(facade_sys, canon_sys, f'{{ path = "crates/{canon_sys}", version = "{SYS_V}" }}', replace=True), "main", True, "does not match"),
-            ("extra edge inherited through an alias", inherited(canon_sys, "rogue", f'{{ package = "{canon_safe}", path = "crates/{canon_safe}", version = "={SAFE_V}" }}', table="dev-dependencies"), "main", True, "must not depend"),
-            ("macros publishable", macros_publishable, "main", True, "deprecated"),
+            # (name, mutation, expect_fail, expected message)
+            ("publish line removed", lambda t: edit(t / "crates" / canon_sys / "Cargo.toml", r"^publish = false\n", ""), True, "must say `publish = false`"),
+            ("publish = true", lambda t: edit(t / "crates" / facade_safe / "Cargo.toml", r"^publish = false$", "publish = true"), True, "must say `publish = false`"),
+            ("publish = []", lambda t: edit(t / "crates" / canon_safe / "Cargo.toml", r"^publish = false$", "publish = []"), True, "must say `publish = false`"),
+            ("layout reversed onto the facades", reversed_layout, True, "may have `links`"),
+            ("links on the facade", lambda t: edit(t / "crates" / facade_sys / "Cargo.toml", r"^(version = )", r'links = "manifold"\n\1'), True, "may have `links`"),
+            ("pre-release", lambda t: edit(t / "Cargo.toml", r'^version = "[^"]+"', f'version = "{SAFE_V}-alpha.0"'), True, "pre-release"),
+            ("facade without =", lambda t: set_req(t, facade_sys, SYS_V), True, "does not match"),
+            ("facade as a bare string", facade_line(f'{canon_sys} = "{SYS_V}"'), True, "does not match"),
+            ("facade through an alias", facade_line(f'alias = {{ package = "{canon_sys}", path = "../{canon_sys}", version = "{SYS_V}" }}'), True, "does not match"),
+            ("facade with no dependency", facade_line(""), True, "has no dependency"),
+            ("safe on the sys facade, via alias", safe_line(f'{canon_sys} = {{ package = "{facade_sys}", path = "../{facade_sys}", version = "={SYS_V}" }}'), True, "expected only"),
+            ("sys depends on safe", sys_on_safe, True, "must not depend"),
+            ("safe on sys, =version", safe_req(f"={SYS_V}"), False, None),
+            ("safe on sys, bare", safe_req(SYS_V), True, "does not match"),
+            ("safe on sys, ~minor below it", safe_req(f"~{major}.{minor}"), True, "does not match"),
+            ("safe on sys, wrong version", safe_req(f"~{major}.{minor}.1"), True, "does not match"),
+            ("sys facade at its own version", facade_version(facade_sys, "4.0.201"), True, "differs from"),
+            ("safe facade at its own version", facade_version(facade_safe, "0.5.10"), True, "differs from"),
+            ("extra edge in a target table", append(facade_safe, f'\n[target.\'cfg(unix)\'.dependencies]\n{canon_sys} = {{ path = "../{canon_sys}", version = "={SYS_V}" }}\n'), True, "expected only"),
+            ("extra edge in dev-dependencies", append(canon_sys, f'\n[dev-dependencies]\n{canon_safe} = {{ path = "../{canon_safe}", version = "={SAFE_V}" }}\n'), True, "must not depend"),
+            ("facade pinned twice, via alias", facade_line(f'{canon_sys} = {{ path = "../{canon_sys}", version = "={SYS_V}" }}\nalias = {{ package = "{canon_sys}", path = "../{canon_sys}", version = "={SYS_V}" }}'), True, "2 times"),
+            ("facade pin inherited from the workspace", inherited(facade_sys, canon_sys, f'{{ path = "crates/{canon_sys}", version = "={SYS_V}" }}', replace=True), False, None),
+            ("wrong facade pin inherited from the workspace", inherited(facade_sys, canon_sys, f'{{ path = "crates/{canon_sys}", version = "{SYS_V}" }}', replace=True), True, "does not match"),
+            ("extra edge inherited through an alias", inherited(canon_sys, "rogue", f'{{ package = "{canon_safe}", path = "crates/{canon_safe}", version = "={SAFE_V}" }}', table="dev-dependencies"), True, "must not depend"),
         ]
-        if not (base / "crates/manifold3d-macros").exists():
-            cases = [c for c in cases if c[0] != "macros publishable"]
 
         failed = 0
-        for i, (name, mutate, branch, expect_fail, message) in enumerate(cases):
+        for i, (name, mutate, expect_fail, message) in enumerate(cases):
             tree = Path(tmp) / f"case{i}"
             shutil.copytree(base, tree)
             mutate(tree)
-            code, out = run(tree, branch)
+            code, out = run(tree)
             if expect_fail:
                 # A crash exits non-zero too, and its traceback can quote the
                 # expected text, so only a reported problem counts.
