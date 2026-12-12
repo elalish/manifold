@@ -244,3 +244,54 @@ test.each([1, 2, 3, 4])(
                 new Float32Array([...texcoords[vert], ...colors[vert]])));
       }
     });
+
+test.each([false, true])(
+    'readMesh keeps RGBA COLOR_0 out of the next vertex, extension %s',
+    (extension) => {
+      const doc = new Document();
+      const buffer = doc.createBuffer();
+      const mesh = doc.createMesh();
+      const corners = [[0, 0, 0], [2, 0, 0], [0, 3, 0], [0, 0, 4]];
+      // Normalized 16-bit RGBA, as Blender exports vertex colors.
+      const rgba = [
+        [65535, 0, 0, 65535], [0, 65535, 0, 65535], [0, 0, 65535, 65535],
+        [65535, 65535, 0, 32768]
+      ];
+      const position = doc.createAccessor('positions')
+                           .setBuffer(buffer)
+                           .setType(Accessor.Type.VEC3)
+                           .setArray(new Float32Array(corners.flat()));
+      const color = doc.createAccessor('colors')
+                        .setBuffer(buffer)
+                        .setType(Accessor.Type.VEC4)
+                        .setArray(new Uint16Array(rgba.flat()))
+                        .setNormalized(true);
+      const triangles = [[0, 2, 1, 0, 1, 3], [1, 2, 3, 0, 3, 2]];
+      for (const triangle of triangles) {
+        mesh.addPrimitive(
+            doc.createPrimitive()
+                .setAttribute('POSITION', position)
+                .setAttribute('COLOR_0', color)
+                .setIndices(doc.createAccessor()
+                                .setBuffer(buffer)
+                                .setType(Accessor.Type.SCALAR)
+                                .setArray(new Uint16Array(triangle))));
+      }
+      if (extension) {
+        mesh.setExtension(
+            'EXT_mesh_manifold',
+            doc.createExtension(EXTManifold)
+                .createManifoldPrimitive()
+                .setRunIndex([0, 6, 12]));
+      }
+
+      const result = readMesh(mesh)!;
+
+      const vertex = (i: number) =>
+          [...corners[i], ...rgba[i].slice(0, 3).map((c) => c / 65535)];
+      // Without the extension each primitive gets its own copy of the vertices.
+      const expected = extension ? [0, 1, 2, 3] : [0, 1, 2, 3, 0, 1, 2, 3];
+      expect(result.mesh.numProp).toBe(6);
+      expect(Array.from(result.mesh.vertProperties!))
+          .toEqual(expected.flatMap(vertex));
+    });
