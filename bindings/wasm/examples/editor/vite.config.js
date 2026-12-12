@@ -2,7 +2,7 @@
 import {execSync} from 'child_process'
 import {existsSync, readFileSync} from 'fs'
 import {resolve} from 'path'
-import {defineConfig} from 'vite'
+import {defineConfig, normalizePath} from 'vite'
 import viteBundleAnalyzer from 'vite-bundle-analyzer';
 import {viteStaticCopy} from 'vite-plugin-static-copy'
 
@@ -21,8 +21,8 @@ try {
 }
 
 // Each released major's runtime: its worker, manifold.wasm and types, copied
-// from npm (aliases in package.json) into runtime/v<major>/, and its examples
-// in runtimes/v<major>/examples.js. Drop a major here to retire it.
+// from npm (aliases in package.json) into runtime/v<major>/. Drop a major here
+// to remove it from this build.
 const runtimes = {
   3: [
     'manifold-3d-v3/dist/worker.bundled.js',
@@ -45,12 +45,23 @@ const esbuildVersion =
                    resolve(__dirname, 'node_modules/esbuild-wasm/package.json'),
                    'utf8'))
         .version;
+// Each runtime's examples: a folder whose examples.json lists the menu, in
+// order, as [{name, file}]. A release's come from the package its worker comes
+// from when that has them, else from runtimes/v<major>/examples/. alpha's are
+// manifold-cad's own.
+const examples = {
+  alpha: resolve(__dirname, 'node_modules/manifold-cad/examples'),
+};
 // Each release's version, from the package its worker comes from.
 const releases = {};
 for (const [major, [worker]] of Object.entries(runtimes)) {
-  const packageJson =
-      resolve(__dirname, 'node_modules', worker.split('/')[0], 'package.json');
-  releases[major] = JSON.parse(readFileSync(packageJson, 'utf8')).version;
+  const packageDir = resolve(__dirname, 'node_modules', worker.split('/')[0]);
+  releases[major] =
+      JSON.parse(readFileSync(resolve(packageDir, 'package.json'), 'utf8'))
+          .version;
+  examples[major] = existsSync(resolve(packageDir, 'examples/examples.json')) ?
+      resolve(packageDir, 'examples') :
+      resolve(__dirname, `runtimes/v${major}/examples`);
   const bundled =
       readFileSync(resolve(__dirname, 'node_modules', worker), 'utf8')
           .match(/Host version "\$\{"([^"]+)"\}"/)
@@ -61,9 +72,6 @@ for (const [major, [worker]] of Object.entries(runtimes)) {
             bundled}, but the editor has esbuild-wasm ${esbuildVersion}. ` +
         `Keep esbuild-wasm at ${bundled}, or give the v${
             major} runtime its own esbuild.wasm.`);
-  }
-  if (!existsSync(resolve(__dirname, `runtimes/v${major}/examples.js`))) {
-    throw new Error(`The v${major} runtime has no examples.`);
   }
 }
 
@@ -110,6 +118,39 @@ export default defineConfig({
                                             src: `./node_modules/${file}`,
                                             dest: `./runtime/v${major}/`,
                                           }))),
+        // The editor loads a runtime's menu as one file, [{name, source}].
+        ...Object.entries(examples).map(
+            ([version, dir]) => ({
+              // Absolute, so with / for the plugin's glob on Windows too.
+              src: normalizePath(resolve(dir, 'examples.json')),
+              dest: version === 'alpha' ? './' : `./runtime/v${version}/`,
+              transform: (content, menu) => {
+                const entries = JSON.parse(content);
+                if (!entries.length) {
+                  throw new Error(`${menu} lists no examples.`);
+                }
+                for (const [i, {name, file}] of entries.entries()) {
+                  if (typeof name !== 'string' || !name ||
+                      typeof file !== 'string' || !file) {
+                    throw new Error(
+                        `${menu} entry ${i + 1} needs a name and a file.`);
+                  }
+                }
+                const names = entries.map(({name}) => name);
+                const twice =
+                    names.find((name, i) => names.indexOf(name) !== i);
+                if (twice !== undefined) {
+                  throw new Error(`${menu} lists '${twice}' twice.`);
+                }
+                return JSON.stringify(entries.map(({name, file}) => {
+                  const script = resolve(dir, file);
+                  if (!existsSync(script)) {
+                    throw new Error(`${menu} lists ${file}, which is missing.`);
+                  }
+                  return {name, source: readFileSync(script, 'utf8')};
+                }));
+              },
+            })),
       ],
     }),
     process.env.ANALYZE ? viteBundleAnalyzer() : null

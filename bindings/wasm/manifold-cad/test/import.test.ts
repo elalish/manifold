@@ -69,14 +69,14 @@ suite('From a string, the worker will', () => {
   });
 
   test('Bundle npm imports from a CDN', async () => {
-    const filename = resolve(import.meta.dirname, './examples/voronoi.mjs');
+    const filename = resolve(import.meta.dirname, '../examples/voronoi.mjs');
     const code = await readFile(filename, 'utf-8');
     const result = await worker.evaluate(code, {filename, jsCDN: 'jsDelivr'});
     expect(countVertices(result)).toBeGreaterThan(0);
   });
 
   test('Bundle npm imports from a CDN without a filename', async () => {
-    const filename = resolve(import.meta.dirname, './examples/voronoi.mjs');
+    const filename = resolve(import.meta.dirname, '../examples/voronoi.mjs');
     const code = await readFile(filename, 'utf-8');
     const result = await worker.evaluate(code, {jsCDN: 'jsDelivr'});
     expect(countVertices(result)).toBeGreaterThan(0);
@@ -176,7 +176,7 @@ suite('From the filesystem, the worker will', () => {
   });
 
   test('Bundle npm imports from a CDN', async () => {
-    const filename = resolve(import.meta.dirname, './examples/voronoi.mjs');
+    const filename = resolve(import.meta.dirname, '../examples/voronoi.mjs');
     const bundle = await bundleFile(filename, {jsCDN: 'jsDelivr'});
     const result = await worker.evaluate(bundle, {doNotBundle: true});
     expect(countVertices(result)).toBeGreaterThan(0);
@@ -260,7 +260,7 @@ suite('Without a worker, an import will', () => {
 
   test('Throw if imports are not present', async () => {
     const ev = async () => {
-      const {default: result} = await import('./examples/voronoi.mjs');
+      const {default: result} = await import('../examples/voronoi.mjs');
       return result;
     };
     await expect(ev()).rejects.toThrowError();

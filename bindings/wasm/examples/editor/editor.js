@@ -31,10 +31,8 @@ let exampleFunctions = new Map();
 
 // A runtime runs scripts: a worker that bundles and evaluates them, its
 // manifold.wasm, its API types and its examples. Each released major's is
-// copied from npm into runtime/v<major>/ (see vite.config.js), and `alpha` is
-// this editor's own build. All of them use this editor's esbuild.wasm.
-const releasedExamples =
-    import.meta.glob('./runtimes/*/examples.js', {import: 'default'});
+// copied into runtime/v<major>/ (see vite.config.js), and `alpha` is this
+// editor's own build. All of them use this editor's esbuild.wasm.
 const releases = Object.keys(__RUNTIMES__);
 const runtimes = new Map(releases.map(major => {
   // Absolute, since the worker resolves the wasm URL against its own.
@@ -51,7 +49,7 @@ const runtimes = new Map(releases.map(major => {
       // manifold-3d/manifoldCAD in every version.
       packages: Number(major) < 4 ? ['manifold-3d'] :
                                     ['manifold-cad', 'manifold-3d'],
-      examples: releasedExamples[`./runtimes/v${major}/examples.js`],
+      examples: base + 'examples.json',
     }
   ];
 }));
@@ -61,8 +59,7 @@ runtimes.set('alpha', {
   types: './manifoldCAD.d.ts',
   globals: './manifoldCADGlobals.d.ts',
   packages: ['manifold-cad', 'manifold-3d'],
-  // Loaded globally by editor-examples.js
-  examples: async () => self.examples,
+  examples: './examples.json',
 });
 // Without a link or a saved script, the newest release.
 const defaultVersion = releases.at(-1);
@@ -697,7 +694,7 @@ function addEdit(button) {
       if (heldScript?.name === label.textContent) heldScript = null;
       if (unversionedScript === label.textContent) unversionedScript = null;
       if (currentFileElement.textContent == label.textContent) {
-        switchTo('Intro');
+        switchTo(exampleFunctions.keys().next().value);
       }
       const container = button.parentElement;
       container.parentElement.removeChild(container);
@@ -820,9 +817,11 @@ async function loadRuntime(version) {
   });
   const worker = startWorker(runtime);
   try {
-    const [examples, types, globals] = await Promise.all([
-      runtime.examples(), text(runtime.types), text(runtime.globals), worker
+    const [menu, types, globals] = await Promise.all([
+      text(runtime.examples), text(runtime.types), text(runtime.globals), worker
     ]);
+    const examples =
+        new Map(JSON.parse(menu).map(({name, source}) => [name, source]));
     return {version, examples, types, globals, worker};
   } catch (error) {
     worker.then(started => started.terminate(), () => {});
@@ -926,9 +925,9 @@ function useRuntime(
   }
 }
 
-// Switch to another runtime and open `name` there, or else Intro. With no
-// name, the script open when it loads goes along. Only the latest request
-// counts. If the runtime cannot load within a minute, nothing changes.
+// Switch to another runtime and open `name` there, or else its first example.
+// With no name, the script open when it loads goes along. Only the latest
+// request counts. If the runtime cannot load within a minute, nothing changes.
 async function setRuntime(version, name = null) {
   const request = ++runtimeRequest;
   requestedVersion = version;
@@ -975,7 +974,9 @@ async function setRuntime(version, name = null) {
   }
   useRuntime(loaded);
   switchTo(
-      exampleFunctions.has(name) || getScript(name) != null ? name : 'Intro');
+      exampleFunctions.has(name) || getScript(name) != null ?
+          name :
+          exampleFunctions.keys().next().value);
   initializeRun();
 }
 
@@ -1135,7 +1136,8 @@ async function createEditor() {
   editor.onDidFocusEditorText(() => startEnhancements());
   editor.onDidType(() => startEnhancements());
 
-  let currentName = currentFileElement.textContent;
+  // Without a saved current name, the first example.
+  let currentName = exampleFunctions.keys().next().value;
 
   for (let i = 0; i < window.localStorage.length; i++) {
     const key = nthKey(i);
@@ -1173,13 +1175,14 @@ async function createEditor() {
     }
   }
   // While its runtime cannot load, a saved script opens held. A name that is
-  // neither saved nor an example here opens Intro rather than an empty script.
+  // neither saved nor an example here opens the first example rather than an
+  // empty script.
   const requestedName = openName;
   if (runtimeFailed) {
     if (getScript(openName) != null) {
       heldScript = {name: openName, version};
     } else if (!exampleFunctions.has(openName)) {
-      openName = 'Intro';
+      openName = exampleFunctions.keys().next().value;
     }
   }
   switchTo(openName);

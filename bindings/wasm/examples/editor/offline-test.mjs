@@ -59,10 +59,16 @@ const contentTypes = {
   '.wasm': 'application/wasm',
 };
 
+const firstExampleOf = version =>
+    `First ${version === 'alpha' ? version : 'v' + version}`;
+
 // Offline is 'stall' (requests never answer) or 'drop' (connections close).
+// With renamed menus, every menu served names its first entry `First <v>`,
+// such as `First v3` or `First alpha`.
 function startServer() {
   const sockets = new Set();
   let offline = false;
+  let renamed = false;
   const server = createServer(async (request, response) => {
     if (offline === 'stall') return;
     if (offline === 'drop') {
@@ -86,7 +92,13 @@ function startServer() {
     try {
       const info = await stat(file);
       if (!info.isFile()) throw new Error('not a file');
-      const body = await readFile(file);
+      let body = await readFile(file);
+      if (renamed && name.endsWith('examples.json')) {
+        const menu = JSON.parse(body);
+        menu[0].name = firstExampleOf(
+            name === 'examples.json' ? 'alpha' : /v(\d+)/.exec(name)[1]);
+        body = JSON.stringify(menu);
+      }
       response.writeHead(200, {
         'Cache-Control': 'no-cache',
         'Content-Type':
@@ -107,6 +119,9 @@ function startServer() {
       origin: `http://${host}:${server.address().port}`,
       setOffline: mode => {
         offline = mode;
+      },
+      renameMenus: on => {
+        renamed = on;
       },
       stop: () => new Promise(resolveStop => {
         for (const socket of sockets) socket.destroy();
@@ -375,6 +390,18 @@ try {
         api => document.querySelector('#editor .view-lines')
                    .textContent.includes(api),
         {timeout: 10000}, api);
+    // The menu lists the runtime's examples, in their order.
+    const listed = JSON.parse(await readFile(
+        resolve(
+            dist,
+            version === 'alpha' ? 'examples.json' :
+                                  `runtime/v${version}/examples.json`),
+        'utf8'));
+    const menu = await page.$$eval(
+        '#fileDropdown .example span', items => items.map(i => i.textContent));
+    check(
+        JSON.stringify(menu) === JSON.stringify(listed.map(({name}) => name)),
+        `the ${version} menu is ${JSON.stringify(menu)}`);
     // The oldest release, while a newer one is here too, says it will retire
     // and names the newest.
     const notes = await consoleNotes(page);
@@ -713,6 +740,51 @@ try {
           await oldVisitor.evaluate(
               () => localStorage.getItem('manifoldcad-last-runtime'))}`);
   await oldContext.close();
+
+  // Where the editor needs a script and has none to open, it opens the
+  // runtime's first example, whatever its name. First, a first visit.
+  server.renameMenus(true);
+  const firstContext = await browser.createBrowserContext();
+  const firstVisitor = await newPage(firstContext);
+  await firstVisit(firstVisitor);
+  check(
+      await current(firstVisitor) === firstExampleOf(newest) &&
+          await settle(firstVisitor, '') === 'done',
+      `with renamed menus, a first visit opened ${
+          await current(firstVisitor)}`);
+  // A switch to a runtime without the open example.
+  check(
+      await pick(firstVisitor, '3') === 'done' &&
+          await current(firstVisitor) === firstExampleOf('3'),
+      `the switch to v3 opened ${await current(firstVisitor)}`);
+  // Deleting the open script.
+  await choose(firstVisitor, 'legacy');
+  const clickTrash = () => firstVisitor.evaluate(
+      () => [...document.querySelectorAll('#fileDropdown .item')]
+                .find(item => item.querySelector('span')?.textContent ===
+                          'legacy')
+                .querySelector('.trash')
+                .click());
+  await clickTrash();
+  // A second click more than half a second later deletes.
+  await new Promise(done => setTimeout(done, 700));
+  await clickTrash();
+  check(
+      await current(firstVisitor) === firstExampleOf('3'),
+      `deleting legacy opened ${await current(firstVisitor)}`);
+  // A name the fallback runtime does not have, while the runtime named
+  // cannot load.
+  server.setOffline('drop');
+  await open(firstVisitor, site + '#v=alpha&NoSuchName');
+  await waitForEditor(firstVisitor);
+  check(
+      await runtimeOf(firstVisitor) === '3' &&
+          await current(firstVisitor) === firstExampleOf('3'),
+      `#v=alpha&NoSuchName with alpha offline opened ${
+          await current(firstVisitor)} on ${await runtimeOf(firstVisitor)}`);
+  server.setOffline(false);
+  await firstContext.close();
+  server.renameMenus(false);
 
   // Offline, a runtime never used says so and the editor stays put.
   const context = await browser.createBrowserContext();
