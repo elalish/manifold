@@ -61,7 +61,7 @@ lane.
   binary `MeshGL64` API but not via OBJ files on this target.
 - General `wasm-bindgen` interop glue. Out of scope for the kernel crate.
 - A general-purpose libc. The runtime covers what manifold links and
-  nothing more. A new manifold pin that reaches for a missing symbol shows
+  nothing more. A manifold change that reaches for a missing symbol shows
   up as an unexpected import in the CI lane, and the fix is to add it.
 
 ## Implementation outline
@@ -74,10 +74,10 @@ CARGO_CFG_TARGET_ENV=""`. Steps:
 
 1. Check the `unstable-wasm-uu` feature, check `cmake` is on PATH, and
    find LLVM (below).
-2. Fetch manifold with the same code as the host build (`build/fetch.rs`)
-   into `$OUT_DIR/manifold-src`, so the pin and any carry-patches are the
-   same. The build dir is `$OUT_DIR/manifold-build-wasm32-uu`, separate
-   from the host one so the two never share a CMake cache.
+2. Pick the manifold source tree the same way as the host build
+   (`build/source.rs`), so both build the same tree. The build dir is
+   `$OUT_DIR/manifold-build-wasm32-uu`. Cargo gives each target its own
+   `OUT_DIR`, so the host and wasm builds never share a CMake cache.
 3. Configure manifold with `wasm32-uu/toolchain.cmake`. build.rs passes
    the LLVM tools (`clang`, `clang++`, `llvm-ar`, `llvm-ranlib`) and the
    flags: `-fno-exceptions -fno-rtti -nostdlib -nostdinc++ -nostdlibinc`
@@ -134,7 +134,7 @@ diagnose from the build log alone. Two diagnostic surfaces help:
   Rust/cargo/cmake versions, env vars, `~/.cargo/config.toml`, and any
   cached build state under `target/` (the manifold version stamp, the
   built archives, selected `CMakeCache.txt` lines and CMake's logs). Run
-  from the repo root and attach the output to a bug report:
+  it from `bindings/rust` and attach the output to a bug report:
 
   ```sh
   bash crates/manifold3d-sys/wasm32-uu/diagnose.sh > bugreport.txt 2>&1
@@ -255,9 +255,9 @@ a warning (no TBB, no threads), same as for emscripten.
   libtest prints nothing. A failing test traps (panic=abort), and the
   runner prints the trap stack, which names the test. The run stops at
   the first failure.
-- Not run here: the 12 thread tests and the 7 tests that need unwinding
+- Not run here: the 12 thread tests and the 8 tests that need unwinding
   (`catch_unwind`, `should_panic`) are `#[ignore]`d, the 3 OBJ tests are
-  compiled out. The lane turns nalgebra on, so 267 of 289 run.
+  compiled out. The lane turns nalgebra on, so 267 of 290 run.
 - manifold's own C++ gtests do not run on this target. The integration
   tests reach every function `src/wasm_uu_rt.rs` exports (checked by
   making each one trap) except `abort`, which only a failure calls.
@@ -271,7 +271,8 @@ a warning (no TBB, no threads), same as for emscripten.
 
 ### CI
 
-The `Wasm32 (unknown-unknown)` lane (`wasm32-uu` in `ci.yml`) runs on
+The `Rust (wasm32-unknown-unknown)` job (`rust_wasm32_uu` in
+`.github/workflows/rust.yml`) runs on
 ubuntu-24.04 with LLVM 20 from apt.llvm.org (`clang-20 llvm-20
 libc++-20-dev`, plus `wabt`). The build runs clang, clang++, llvm-ar,
 llvm-ranlib and llvm-nm, and reads libc++'s headers. Nothing links with
@@ -280,15 +281,14 @@ libc++-20-dev depends on libc++abi-20-dev, whose headers nothing
 includes. It:
 
 1. builds `manifold3d-sys` for the target
-2. installs the MSRV toolchain's wasm32 std, builds `manifold3d-sys`
-   with it, and runs
+2. installs the MSRV toolchain's wasm32 std, builds `manifold3d` with
+   it, and runs
    `scripts/check-wasm-uu-builtins.py` (after its self-test), which fails
    when the MSRV's `compiler_builtins` defines one of our symbols (so our
    copy can go), when stable's defines one the stable build kept (an
    ungated one, or a gated one whose `#ifndef` is missing), or when manifold
    needs a symbol only stable's defines. It only annotates the
-   run when stable alone defines a gated one. See CLAUDE.md, "wasm32-uu
-   and compiler_builtins".
+   run when stable alone defines a gated one. See that script's docstring.
 3. builds `manifold3d` with `--tests --examples` and nalgebra on
 4. checks with `wasm-objdump` that the integration test wasm and the
    two example wasms have no Import section
@@ -298,26 +298,14 @@ includes. It:
 
 ## Production-readiness
 
-The emscripten plan's production-readiness checklist applies here too
+The [emscripten plan](https://github.com/zmerlynn/manifold-csg/blob/main/docs/plans/wasm-emscripten.md)'s production-readiness checklist applies here too
 (browser execution vs Node, numerical determinism, long-running
 stability, performance baseline, multi-instance loading).
 
 The main open gap for this target is **wasm-bindgen integration end to
 end**. The crate produces a freestanding wasm artifact, and the
-playground (`crates/manifold-csg-playground/`) consumes it through a
+playground (in zmerlynn/manifold-csg for now) consumes it through a
 plain C ABI. A consumer using `wasm-bindgen` in its own crate still needs
 to confirm the static archives come through its link. We'll treat that
 as its own stage when a real wasm-bindgen consumer reports problems.
 
-## Release notes
-
-When the shim removal ships, the release notes should mention:
-
-- No more build-time clone of `wasm-cxx-shim` for this target. The build
-  fetches only manifold, as on the host.
-- Behavioral: manifold's C and C++ allocations now go through Rust's
-  global allocator, so a `#[global_allocator]` also serves manifold.
-  Before, the shim's dlmalloc kept a second heap.
-- Unchanged: the `WASM_CXX_SHIM_LLVM_BIN_DIR` and
-  `WASM_CXX_SHIM_LIBCXX_HEADERS` env vars, the LLVM 20+ requirement and
-  the `unstable-wasm-uu` feature.
