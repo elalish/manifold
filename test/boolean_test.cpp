@@ -2217,3 +2217,52 @@ TEST(Boolean, FoldedFinNearCoincidentBoxes) {
   const bool folded = r.SurfaceArea() > 12;
   EXPECT_EQ(r.MatchesTriNormals(), !folded);
 }
+
+// Transformed empty operands have infinite bounds and a non-identity pending
+// transform, which must not result in NaN bounds or precision in BatchUnion.
+TEST(Boolean, BatchBooleanWithTransformedEmpty) {
+  auto emptyExtrude = []() {
+    return Manifold::Extrude(Polygons{}, 1).Translate({0, 0, -1});
+  };
+  auto emptyIntersect = []() {
+    return (Manifold::Cube(vec3(1)).Translate({5, 5, 5}) ^
+            Manifold::Cube(vec3(1)))
+        .Translate({0, 0, -1});
+  };
+
+  const Manifold pocket = Manifold::BatchBoolean(
+      {Manifold::Cube(vec3(1)),
+       Manifold::Cube(vec3(0.5)).Translate({0.25, 0.25, 0.5}), emptyExtrude()},
+      OpType::Subtract);
+  EXPECT_EQ(pocket.Status(), Manifold::Error::NoError);
+  EXPECT_EQ(pocket.Genus(), 0);
+  EXPECT_NEAR(pocket.Volume(), 0.875, 1e-6);
+  EXPECT_NEAR(pocket.SurfaceArea(), 7.0, 1e-6);
+
+  for (const Manifold& cut :
+       {Manifold::Cube(vec3(0.5)).Translate({0.5, 0.5, 0.5}),
+        Manifold::Cube(vec3(0.5))}) {
+    for (const Manifold& empty :
+         {emptyExtrude(), emptyIntersect(),
+          Manifold().Rotate(45, 0, 0).Scale({2, 2, 2}).Translate({0, 0, -1})}) {
+      const Manifold corner = Manifold::BatchBoolean(
+          {Manifold::Cube(vec3(1)), cut, empty}, OpType::Subtract);
+      EXPECT_EQ(corner.Status(), Manifold::Error::NoError);
+      EXPECT_EQ(corner.Genus(), 0);
+      EXPECT_NEAR(corner.Volume(), 0.875, 1e-6);
+      EXPECT_NEAR(corner.SurfaceArea(), 6.0, 1e-6);
+    }
+  }
+
+  const Manifold cube = Manifold::Cube(vec3(0.5));
+  for (const std::vector<Manifold>& inputs :
+       {std::vector<Manifold>{cube, emptyExtrude()},
+        std::vector<Manifold>{emptyExtrude(), cube}}) {
+    const Manifold u = Manifold::BatchBoolean(inputs, OpType::Add);
+    EXPECT_EQ(u.Status(), Manifold::Error::NoError);
+    EXPECT_TRUE(std::isfinite(u.GetPrecision()));
+    EXPECT_GT(u.GetPrecision(), 0.0);
+    EXPECT_TRUE(u.BoundingBox().IsFinite());
+    EXPECT_NEAR(u.Volume(), 0.125, 1e-6);
+  }
+}
