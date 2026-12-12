@@ -233,15 +233,23 @@ Polygons OutEdgesToPolygons(const std::vector<vec2>& verts,
         cur = -1;
         break;
       }
-      // Continue with the smallest positive CCW turn from the reverse incoming
-      // edge, the next edge along the boundary loop.
+      // Continue with the smallest positive clockwise turn from the reverse
+      // incoming edge. The filled region lies to the left of each edge, so at
+      // a vertex where two regions touch, this turn stays on the region the
+      // walk is tracing, and regions that touch only at points become separate
+      // loops. A walk can still reach a vertex twice, as where a hole touches
+      // its outer contour, and PushSimpleLoops splits it into simple loops
+      // there. Negating y turns clockwise order into the counterclockwise
+      // order that CcwTurnLess compares.
       const vec2 vp = verts[destV];
-      const vec2 ref = verts[edges[cur].v0] - vp;
+      const vec2 back = verts[edges[cur].v0] - vp;
+      const vec2 ref(back.x, -back.y);
       int next = -1;
       vec2 bestDir(0, 0);
       for (const int e : outgoing.Bucket(destV)) {
         if (visited[e]) continue;
-        const vec2 d = verts[edges[e].v1] - vp;
+        const vec2 out = verts[edges[e].v1] - vp;
+        const vec2 d(out.x, -out.y);
         if (next < 0 || CcwTurnLess(ref, d, e, bestDir, next)) {
           next = e;
           bestDir = d;

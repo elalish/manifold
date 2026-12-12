@@ -286,7 +286,8 @@ TEST(CrossSection, EvenOddFillsAClockwiseContour) {
 
 // The single-contour overload. A pentagram's core is wound twice by one
 // self-crossing path, so positive fills the whole silhouette and even-odd
-// leaves the core hollow.
+// leaves the core hollow. Even-odd leaves five triangles that touch only at
+// the self-crossings, so it returns five contours.
 TEST(CrossSection, EvenOddSelfIntersectingContour) {
   SimplePolygon pentagram;
   for (int i = 0; i < 5; ++i) {
@@ -305,7 +306,8 @@ TEST(CrossSection, EvenOddSelfIntersectingContour) {
   EXPECT_NEAR(positive.Area(), silhouette, 1e-9);
 
   const CrossSection evenOdd = CrossSection::EvenOdd(pentagram);
-  EXPECT_EQ(evenOdd.NumContour(), 2u);
+  EXPECT_EQ(evenOdd.NumContour(), 5u);
+  EXPECT_EQ(evenOdd.Decompose().size(), 5u);
   EXPECT_NEAR(evenOdd.Area(), silhouette - core, 1e-9);
 }
 
@@ -3234,6 +3236,94 @@ TEST(CrossSection, Decompose) {
             Manifold::Extrude(decomp[1].ToPolygons(), 1.).GetMeshGL());
   Identical(Manifold::Extrude(ab.ToPolygons(), 1.).GetMeshGL(),
             Manifold::Extrude(recomp.ToPolygons(), 1.).GetMeshGL());
+}
+
+// Regions that touch only at points are separate components, even when
+// together they enclose a gap. Here four unit squares each touch the next at
+// a corner and surround a unit-square gap.
+TEST(CrossSection, DecomposePointTouchingRing) {
+  auto sq = [](double x, double y) {
+    return SimplePolygon{{x, y}, {x + 1, y}, {x + 1, y + 1}, {x, y + 1}};
+  };
+  const Polygons squares = {sq(1, 0), sq(2, 1), sq(1, 2), sq(0, 1)};
+
+  const CrossSection direct(squares);
+  std::vector<CrossSection> parts;
+  for (const auto& s : squares) parts.emplace_back(s);
+  const CrossSection unioned = CrossSection::BatchBoolean(parts, OpType::Add);
+  const CrossSection folded = ((parts[0] + parts[1]) + parts[2]) + parts[3];
+
+  for (const CrossSection* cs : {&direct, &unioned, &folded}) {
+    EXPECT_EQ(cs->NumContour(), 4);
+    EXPECT_NEAR(cs->Area(), 4.0, 1e-12);
+    const auto components = cs->Decompose();
+    EXPECT_EQ(components.size(), 4);
+    for (const auto& c : components) {
+      EXPECT_EQ(c.NumContour(), 1);
+      EXPECT_NEAR(c.Area(), 1.0, 1e-12);
+    }
+  }
+}
+
+// 2D and 3D agree on the four-square ring: extruding it gives four separate
+// cubes, not one solid torus, and slicing or projecting four cubes in the same
+// ring gives four squares.
+TEST(CrossSection, PointTouchingRingMatches3D) {
+  auto sq = [](double x, double y) {
+    return SimplePolygon{{x, y}, {x + 1, y}, {x + 1, y + 1}, {x, y + 1}};
+  };
+  const CrossSection ring({sq(1, 0), sq(2, 1), sq(1, 2), sq(0, 1)});
+  const Manifold extruded = Manifold::Extrude(ring.ToPolygons(), 1);
+  EXPECT_EQ(extruded.Decompose().size(), 4);
+  EXPECT_EQ(extruded.Genus(), -3);
+
+  std::vector<Manifold> cubes;
+  for (const vec2 p : {vec2(1, 0), vec2(2, 1), vec2(1, 2), vec2(0, 1)})
+    cubes.push_back(Manifold::Cube({1, 1, 1}).Translate({p.x, p.y, 0}));
+  const Manifold cubeRing = Manifold::BatchBoolean(cubes, OpType::Add);
+  EXPECT_EQ(cubeRing.Decompose().size(), 4);
+  for (const Polygons& polys : {cubeRing.Slice(0.5), cubeRing.Project()}) {
+    const CrossSection cs(polys);
+    EXPECT_EQ(cs.NumContour(), 4);
+    EXPECT_EQ(cs.Decompose().size(), 4);
+  }
+}
+
+// Diagonal touches split the same way however many squares a checkerboard
+// has.
+TEST(CrossSection, DecomposeCheckerboard) {
+  for (int n = 2; n <= 5; ++n) {
+    Polygons squares;
+    for (int i = 0; i < n; ++i)
+      for (int j = 0; j < n; ++j)
+        if ((i + j) % 2 == 0)
+          squares.push_back({{double(i), double(j)},
+                             {i + 1., double(j)},
+                             {i + 1., j + 1.},
+                             {double(i), j + 1.}});
+    const CrossSection board(squares);
+    EXPECT_EQ(board.NumContour(), squares.size()) << n << "x" << n;
+    EXPECT_EQ(board.Decompose().size(), squares.size()) << n << "x" << n;
+  }
+}
+
+// A hole that touches its outer contour at several points splits the region
+// into separate components. Here a diamond hole touches the middle of each
+// side of a square, leaving four corner triangles.
+TEST(CrossSection, DecomposeHoleTouchingOuterAtSeveralPoints) {
+  const CrossSection square = CrossSection::Square({2, 2});
+  const CrossSection diamond(SimplePolygon{{1, 0}, {2, 1}, {1, 2}, {0, 1}});
+  const CrossSection corners = square - diamond;
+  EXPECT_EQ(corners.NumContour(), 4);
+  EXPECT_NEAR(corners.Area(), 2.0, 1e-12);
+  EXPECT_EQ(corners.Decompose().size(), 4);
+
+  // A hole that touches its outer contour at one point stays in the same
+  // component.
+  const CrossSection notch =
+      square - CrossSection(SimplePolygon{{1, 0}, {1.5, 1}, {0.5, 1}});
+  EXPECT_EQ(notch.NumContour(), 2);
+  EXPECT_EQ(notch.Decompose().size(), 1);
 }
 
 TEST(CrossSection, DecomposeNestedHoleAndIsland) {

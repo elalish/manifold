@@ -1366,9 +1366,11 @@ TEST(CrossSectionComplex,
      OutEdgesToPolygonsPreservesSplitOrderAndResetsPositions) {
   // Two pinches on one walk, followed by a separate walk sharing vertex 1.
   // Splitting must keep both the emission order and the surviving vertex order,
-  // and clear the position table before processing the final walk.
-  const std::vector<vec2> verts = {{0, 0},  {1, 0},  {1, -1}, {2, -1}, {2, 0},
-                                   {2, -1}, {3, -1}, {3, 1},  {1, 1},  {0, 1}};
+  // and clear the position table before processing the final walk. At vertex
+  // 1, the walk from vertex 0 continues to vertex 2, the smallest clockwise
+  // turn, so it reaches vertices 1 and 4 twice each.
+  const std::vector<vec2> verts = {{0, 0}, {1, 0}, {1, 1},  {2, 1},  {2, 0},
+                                   {2, 1}, {3, 1}, {3, -1}, {1, -1}, {0, -1}};
   const std::vector<OutEdge> edges = {{0, 1}, {1, 2}, {2, 3}, {3, 1}, {1, 4},
                                       {4, 5}, {5, 6}, {6, 4}, {4, 7}, {7, 0},
                                       {1, 8}, {8, 9}, {9, 1}};
@@ -1917,8 +1919,8 @@ TEST(CrossSectionComplex, SweepRequeuedRemaindersExactOutput) {
         {{2, 3}, {1, 2}, {2, 2}},
         {{4, 4}, {4, 3}, {1, 2}}},
        {{{1, 2}, {2, 2}, {2, 0x1.2aaaaaaaaaaabp1}},
-        {{2, 3}, {0x1.4p1, 3}, {2, 4}},
-        {{1, 2}, {2, 0x1.5555555555555p1}, {2, 3}}}},
+        {{1, 2}, {2, 0x1.5555555555555p1}, {2, 3}},
+        {{2, 4}, {2, 3}, {0x1.4p1, 3}}}},
   };
   for (const Case& c : cases) {
     SCOPED_TRACE(c.name);
