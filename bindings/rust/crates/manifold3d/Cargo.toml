@@ -1,0 +1,35 @@
+[package]
+name = "manifold3d"
+description = "Safe Rust bindings to manifold3d - f64-precision CSG booleans, 2D cross-sections, extrusion, SDF, and OBJ I/O with Send safety and automatic memory management"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+readme = "../../README.md"
+keywords = ["csg", "geometry", "mesh", "manifold", "3d"]
+categories = ["algorithms", "mathematics"]
+build = "build.rs"
+
+[features]
+default = ["parallel"]
+parallel = ["manifold3d-sys/parallel"]
+nalgebra = ["dep:nalgebra"]
+# Forwarding of the sys-crate's wasm32-unknown-unknown opt-in. See the
+# "Browser without Emscripten" section of the README.
+unstable-wasm-uu = ["manifold3d-sys/unstable-wasm-uu"]
+
+[dependencies]
+manifold3d-sys = { path = "../manifold3d-sys", version = "~4.0.1", default-features = false }
+thiserror = "2"
+nalgebra = { version = "0.35", optional = true }
+
+[dev-dependencies]
+approx = "0.7"
+nalgebra = "0.35"
+
+[package.metadata.docs.rs]
+features = ["nalgebra", "parallel"]
+
+[lints]
+workspace = true
