@@ -7,8 +7,7 @@ that no longer matches reality. Upstream drifts the other way just as quietly:
 a release adds a C function, nothing here notices, and the binding gap sits
 there for releases. This checks the three invariants that catch both.
 
-  1. Every function in upstream's `manifoldc.h`, at the tag `MANIFOLD_VERSION`
-     pins, is declared in the sys crate.
+  1. Every function in `manifoldc.h` is declared in the sys crate.
   2. Every `pub fn manifold_*` in the sys crate appears in the document, either
      by name or under one of the `manifold_{alloc,delete,destruct}_*` groups.
   3. The Summary totals equal the per-section row counts, and their sum equals
@@ -19,18 +18,14 @@ Invariant 1 is the one with a track record: `manifold_meshgl_backside`,
 v3.5.0 and went unbound until 3.5.105, because checks 2 and 3 only ever look
 at what we already bind.
 
-Check 1 reads the header over the network, since the pinned upstream source is
-not in a plain checkout. Point `MANIFOLD3D_HEADER` at a local `manifoldc.h`
-to run offline; it is your job to make sure that file matches the pin.
+Check 1 reads the header from this checkout, bindings/c/include/manifold/.
+Point `MANIFOLD3D_HEADER` at another `manifoldc.h` to check against that one.
 
-Run from the repo root. Exits non-zero with a diff on failure.
+Run from anywhere. Exits non-zero with a diff on failure.
 """
 
-import os
 import re
 import sys
-import urllib.error
-import urllib.request
 from pathlib import Path
 
 # pins.py sits next to this script. Put its directory on the path
@@ -38,14 +33,12 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import pins  # noqa: E402
 
+# ROOT is the cargo workspace, bindings/rust. The C header is in the same
+# manifold checkout, two levels up.
 ROOT = Path(__file__).resolve().parent.parent
 SYS = pins.SYS / "src/lib.rs"
 DOC = ROOT / "API_COVERAGE.md"
-
-HEADER_URL = (
-    "https://raw.githubusercontent.com/elalish/manifold/"
-    "{ref}/bindings/c/include/manifold/manifoldc.h"
-)
+HEADER = ROOT.parent.parent / "bindings/c/include/manifold/manifoldc.h"
 
 GROUPED = re.compile(r"^manifold_(alloc|delete|destruct)_")
 # Return type, then the name, then the opening paren. Anchored at the start of
@@ -58,54 +51,32 @@ class CheckError(Exception):
     """The check could not run, as opposed to running and finding a gap."""
 
 
-def pinned_version():
-    # pins.py owns the parse rule, shared with check-upstream.py and the
-    # flake-lock workflow.
-    try:
-        return pins.read("manifold")
-    except pins.PinError as e:
-        raise CheckError(str(e)) from e
-
-
 def strip_comments(text):
     text = re.sub(r"/\*.*?\*/", "", text, flags=re.S)
     return re.sub(r"//[^\n]*", "", text)
 
 
-def header_text(ref):
+def header_text():
+    """(where it came from, text) of the header to check against."""
     override = pins.env("MANIFOLD3D_HEADER")
-    if override:
-        path = Path(override)
-        try:
-            return path.read_text()
-        except OSError as e:
-            raise CheckError(f"cannot read MANIFOLD3D_HEADER={override}: {e}") from e
-
-    url = HEADER_URL.format(ref=ref)
-    last = None
-    for _ in range(3):
-        try:
-            with urllib.request.urlopen(url, timeout=30) as resp:
-                return resp.read().decode("utf-8")
-        except (urllib.error.URLError, OSError) as e:
-            last = e
-    raise CheckError(
-        f"cannot fetch {url}: {last}. Set MANIFOLD3D_HEADER to a local "
-        "manifoldc.h matching the pin to run this check offline."
-    )
+    path = Path(override) if override else HEADER
+    try:
+        return str(path), path.read_text()
+    except OSError as e:
+        what = f"MANIFOLD3D_HEADER={override}" if override else str(path)
+        raise CheckError(f"cannot read {what}: {e}") from e
 
 
 def check_header(declared):
     """Return the C functions the sys crate does not declare."""
-    ref = pinned_version()
-    text = strip_comments(header_text(ref))
-    in_header = set(HEADER_FN.findall(text))
+    where, text = header_text()
+    in_header = set(HEADER_FN.findall(strip_comments(text)))
     if not in_header:
         raise CheckError(
             "parsed zero functions out of manifoldc.h; the header layout "
             "changed and this check is no longer looking at the right thing"
         )
-    return ref, len(in_header), sorted(in_header - declared)
+    return where, len(in_header), sorted(in_header - declared)
 
 
 def bucket(status):
@@ -153,14 +124,14 @@ def main():
 
     ok = True
     try:
-        ref, n_header, unbound = check_header(declared)
+        where, n_header, unbound = check_header(declared)
     except CheckError as e:
         print(f"FAIL: {e}")
         return 1
     if unbound:
         ok = False
         print(
-            f"FAIL: {len(unbound)} function(s) in manifoldc.h at {ref} "
+            f"FAIL: {len(unbound)} function(s) in {where} "
             "are not declared in the sys crate:"
         )
         for fn in unbound:
@@ -183,7 +154,7 @@ def main():
 
     if ok:
         print(
-            f"OK: {n_header} functions in manifoldc.h at {ref}, all bound; "
+            f"OK: {n_header} functions in {where}, all bound; "
             f"{len(declared)} declarations, all documented; "
             f"summary matches ({counts['wrapped']} wrapped, "
             f"{counts['internal']} internal, {counts['unused']} bound-unused)"

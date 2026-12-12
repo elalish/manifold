@@ -1,5 +1,5 @@
 {
- "_comment": "Deliberate differences scripts/check-abi.py accepts on every branch. Keep it short; each entry needs a reason in CLAUDE.md or the sys crate's docs. From 4.0 the header makes the option fields const and renames VERTEX_INDEX_OUT_OF_BOUNDS to our VertexOutOfBounds, so only the opaque handles remain.",
+ "_comment": "Deliberate differences scripts/check-abi.py accepts. Keep it short; each entry needs a reason in the sys crate's docs. It holds only the opaque handles.",
  "_reasons": {
   "opaque_handles": "C++ objects the C API only hands out by pointer; declared in Rust as `_private: [u8; 0]` structs"
  },
