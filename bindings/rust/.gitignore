@@ -1,5 +1,4 @@
 /target
-Cargo.lock
 rust_out
 
 # Python bytecode from scripts/

@@ -5,7 +5,9 @@ members = [
     "crates/manifold-csg-sys",
     "crates/manifold-csg",
 ]
-resolver = "2"
+# MSRV-aware: a lockfile update prefers dependency versions that support
+# rust-version, so it does not break the MSRV build.
+resolver = "3"
 
 [workspace.package]
 version = "0.5.1"
