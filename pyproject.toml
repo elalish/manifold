@@ -37,6 +37,7 @@ ninja.version = ">=1.11"
 sdist.exclude = [
     ".github",
     "bindings/c",
+    "bindings/rust",
     "bindings/wasm",
     "docs",
     "extras",

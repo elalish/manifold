@@ -1,0 +1,21 @@
+{
+ "_comment": "Deliberate differences scripts/check-abi.py accepts. Keep it short; each entry needs a reason in the sys crate's docs. It holds only the opaque handles.",
+ "_reasons": {
+  "opaque_handles": "C++ objects the C API only hands out by pointer; declared in Rust as `_private: [u8; 0]` structs"
+ },
+ "opaque_handles": [
+  "ManifoldManifold",
+  "ManifoldManifoldVec",
+  "ManifoldPolygons",
+  "ManifoldSimplePolygon",
+  "ManifoldRayHitVec",
+  "ManifoldExecutionContext",
+  "ManifoldTriangulation",
+  "ManifoldMeshGL",
+  "ManifoldMeshGL64",
+  "ManifoldBox",
+  "ManifoldCrossSection",
+  "ManifoldCrossSectionVec",
+  "ManifoldRect"
+ ]
+}

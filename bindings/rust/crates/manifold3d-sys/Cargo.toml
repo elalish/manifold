@@ -1,0 +1,38 @@
+[package]
+name = "manifold3d-sys"
+# Until the manifold source is bundled. See the README, "Publishing from
+# this tree".
+publish = false
+description = "Raw FFI bindings to the manifold3d C API for constructive solid geometry"
+# The last version published from zmerlynn/manifold-csg. The version
+# scheme for releases from this tree is settled with the publishing work.
+version = "4.0.1"
+edition.workspace = true
+rust-version.workspace = true
+license = "Apache-2.0 AND MIT AND Apache-2.0 WITH LLVM-exception"
+repository.workspace = true
+readme = "../../README.md"
+keywords = ["csg", "geometry", "mesh", "manifold", "ffi"]
+categories = ["algorithms", "external-ffi-bindings"]
+links = "manifold"
+build = "build.rs"
+
+[features]
+default = ["parallel"]
+parallel = []
+# Acknowledges that wasm32-unknown-unknown support is provisional. Required
+# to build for that target. See the "Browser without Emscripten" section of
+# the README for the rationale (stubbed libc++, no exception runtime, OBJ I/O
+# disabled).
+unstable-wasm-uu = []
+
+# The four exact libm functions manifold links that Rust's compiler_builtins
+# does not export on wasm32-unknown-unknown (see src/wasm_uu_rt.rs).
+[target.'cfg(all(target_arch = "wasm32", target_os = "unknown"))'.dependencies]
+libm = "0.2"
+
+[package.metadata.docs.rs]
+features = ["parallel"]
+
+[lints]
+workspace = true

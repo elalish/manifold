@@ -1,0 +1,29 @@
+[package]
+name = "manifold-csg"
+# Until the manifold source is bundled. See the README, "Publishing from
+# this tree".
+publish = false
+description = "Safe Rust bindings to manifold3d (facade crate - re-exports manifold3d)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+readme = "README.md"
+keywords = ["csg", "geometry", "mesh", "manifold", "3d"]
+categories = ["algorithms", "mathematics"]
+
+[features]
+default = ["parallel"]
+parallel = ["manifold3d/parallel"]
+nalgebra = ["manifold3d/nalgebra"]
+unstable-wasm-uu = ["manifold3d/unstable-wasm-uu"]
+
+[dependencies]
+manifold3d = { path = "../manifold3d", version = "=0.5.1", default-features = false }
+
+[package.metadata.docs.rs]
+features = ["nalgebra", "parallel"]
+
+[lints]
+workspace = true

@@ -1,0 +1,20 @@
+# Workspace cargo config. Cargo reads it only for commands run inside
+# bindings/rust, not for crates that depend on these by git or path.
+
+# Build manifold3d-sys from this checkout's manifold source. `relative`
+# resolves the path against bindings/rust, the directory holding .cargo/.
+# Without it the build script probes the same root, so this mainly makes
+# the in-tree choice explicit. It does not let anything publish from this
+# tree: see "Publishing from this tree" in the README.
+[env]
+MANIFOLD3D_SOURCE_DIR = { value = "../..", relative = true }
+
+# Test runners for the wasm targets, so `cargo test --target <wasm target>`
+# runs the tests under Node.js (needs Node on PATH).
+[target.wasm32-unknown-emscripten]
+runner = "node"
+
+# A program path with a slash is relative to the directory that holds
+# .cargo/, the workspace root, whatever directory cargo runs from.
+[target.wasm32-unknown-unknown]
+runner = "crates/manifold3d/wasm32-uu-runner/test-runner.mjs"
