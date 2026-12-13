@@ -268,12 +268,13 @@ SimplePolygon OffsetContour(const SimplePolygon& contour, double delta,
     if (!convex) {
       // Concave joins intentionally leave a self-intersection that the final
       // Positive union resolves, keeping the correct corner fill (matching
-      // Clipper2's offset cleanup). endPrev and startNext suffice; the original
-      // vertex V is redundant - the union fills the same region with or without
-      // it, V only changes the corner's winding multiplicity. That holds only
-      // because Offset skips contours that collapse entirely (see
-      // CollapsesUnderOffset); Clipper2 emits V, which also removes those.
+      // Clipper2's offset cleanup). Emit V between endPrev and startNext, as
+      // Clipper2 does: the chord endPrev-startNext alone can cross the join
+      // of a corner closer than |delta| and leave a region of winding 0 (a
+      // hole in a dilation, an island in an inset). Always emit V; skipping
+      // it at nearly straight corners brings those regions back.
       out.push_back(endPrev);
+      out.push_back(V);
       out.push_back(startNext);
       continue;
     }
@@ -302,15 +303,8 @@ SimplePolygon OffsetContour(const SimplePolygon& contour, double delta,
 // True when the offset erases the region `contour` bounds (an outer under
 // inset or a hole under dilation): the region fits within the narrower side
 // of its bounding box, so |delta| of at least half that side leaves nothing.
-//
-// The fill rule cannot drop such a contour by itself. The offset edge normals
-// turn once around the ring, so once |delta| exceeds about the contour's
-// circumradius, the offset ring is a loop of radius ~|delta| with the original
-// orientation, and Positive fill keeps it as a phantom island or hole. Smaller
-// over-insets self-intersect and cancel, except on near-circles, whose
-// circumradius is their inradius. Since the circumradius is at least half the
-// narrower box side, this check fires first. Emitting the original vertex at
-// concave joins, as Clipper2 does, gives the same results but is slower.
+// The fill rule removes such a contour too. Skipping it saves that work and
+// keeps its coordinates out of the fill's tolerance.
 bool CollapsesUnderOffset(const SimplePolygon& contour, double delta) {
   // The ring contracts when its orientation (CCW outer, CW hole) opposes the
   // offset direction. A zero-area ring has no orientation; leave it to
@@ -361,8 +355,7 @@ Polygons Offset(const Polygons& in, double delta, JoinType jt,
   // Resolve self-intersecting offset rings (e.g. when delta exceeds a
   // thin feature's half-width and the offset pinches itself into multiple
   // loops). CrossSection storage is normal-oriented before reaching Offset,
-  // so Positive/Add cleanup keeps the filled side for both dilation and inset
-  // once erased contours are skipped.
+  // so Positive/Add cleanup keeps the filled side for both dilation and inset.
   // This is fill-rule application at machine eps, not tolerance decimation -
   // the caller can Simplify the result if it wants collinear verts removed.
   return ApplyFillRule(offsetRings, eps, WindRule::Add);

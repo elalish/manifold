@@ -3578,6 +3578,37 @@ TEST(CrossSection, OffsetDoesNotInflateToleranceDownstream) {
   EXPECT_EQ(slivR.NumVert(), slivF.NumVert());
 }
 
+TEST(CrossSection, OffsetConcaveCornerLeavesNoHoleOrIsland) {
+  // Concave corners v0 and v2 on either side of convex v1, 0.022 and 0.008
+  // away. Without v0 in the offset ring, the chord from v0's endPrev to its
+  // startNext crosses v1's join and leaves a region of winding 0: a hole in
+  // the dilated sliver, and an island when the sliver is a hole of an inset
+  // plate. Round joins show this with 12 segments (the default for delta 1.5)
+  // but not with 16 or more, so pin the count; Bevel joins show it at any
+  // count, with a hole of area 0.41 that reaches within 0.17 of the input.
+  const SimplePolygon sliver = {{0.606049, 4.873517},    {0.616137, 4.853595},
+                                {0.622306, 4.859088},    {2.636269, 3.005457},
+                                {-14.543714, 19.047682}, {-15.1632, 18.254622}};
+  const CrossSection cs(sliver);
+  const CrossSection plate = CrossSection::Square({100, 100}, true) - cs;
+  // 1.43574 from the input; its projection lies on edge v5-v0
+  const vec2 nearEdge = {-0.56, 3.98};
+  for (auto jt :
+       {CrossSection::JoinType::Round, CrossSection::JoinType::Bevel}) {
+    const CrossSection grown = cs.Offset(1.5, jt, 2, {12});
+    EXPECT_EQ(grown.NumContour(), 1u) << "join " << static_cast<int>(jt);
+    EXPECT_EQ(grown.WindingNumber({nearEdge})[0], 1)
+        << "join " << static_cast<int>(jt);
+    EXPECT_EQ(grown.Offset(-1.5, jt, 2, {12}).Decompose().size(), 1u)
+        << "join " << static_cast<int>(jt);
+    const CrossSection inset = plate.Offset(-1.5, jt, 2, {12});
+    EXPECT_EQ(inset.NumContour(), 2u) << "join " << static_cast<int>(jt);
+    EXPECT_EQ(inset.Decompose().size(), 1u) << "join " << static_cast<int>(jt);
+    EXPECT_EQ(inset.WindingNumber({nearEdge})[0], 0)
+        << "join " << static_cast<int>(jt);
+  }
+}
+
 TEST(CrossSection, PublicOffsetSquareInsetCapStaysOnSolidSide) {
   SimplePolygon L = {{0, 0}, {2, 0}, {2, 1}, {1, 1}, {1, 2}, {0, 2}};
 
