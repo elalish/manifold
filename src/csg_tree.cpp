@@ -148,7 +148,9 @@ Box CsgLeafNode::GetBoundingBox() const {
   // may be tighter, but this is sufficient for overlap checks.
   std::lock_guard<std::mutex> lock(mutex_);
   const Box& box = pImpl_->bBox_;
-  if (transform_ == mat3x4(la::identity)) {
+  // An empty leaf has infinite bounds, where 0 * +/-inf in the loop below
+  // produces NaN.
+  if (transform_ == mat3x4(la::identity) || !box.IsFinite()) {
     return box;
   }
 

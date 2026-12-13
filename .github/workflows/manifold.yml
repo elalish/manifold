@@ -516,9 +516,9 @@ jobs:
       matrix:
         parallelization: [OFF, ON]
         shared: [OFF, ON]
-        # macos-15-intel: intel
-        # macos-latest: arm
-        os: [macos-15-intel, macos-latest]
+        # Homebrew no longer ships Intel macOS bottles, so brew builds from
+        # source there and the job times out. The wheels still cover Intel.
+        os: [macos-latest]
     runs-on: ${{matrix.os}}
     steps:
     - uses: actions/checkout@v7

@@ -222,7 +222,8 @@ export function readMesh(
             foundAttribute[idx] = true;
             const accessor = primitive.getAttribute(attributeIn)!;
             writeProperties(
-                vertPropArray, accessor, numProp, attributeOffsets[idx]);
+                vertPropArray, accessor, numProp, attributeOffsets[idx],
+                attributeDefs[attributeOut].components);
           }
         }
       });
@@ -563,14 +564,17 @@ export async function loadTexture(texture: GLTFTransform.Texture, uri: string) {
 
 function writeProperties(
     vertProperties: number[], accessor: GLTFTransform.Accessor, numProp: number,
-    offset: number) {
+    offset: number, components: number) {
   const array = accessor.getArray()!;
   const size = accessor.getElementSize();
+  // An accessor can be wider than its channels here: glTF allows RGBA for
+  // COLOR_0, which is RGB in attributeDefs. Stay inside those channels.
+  const numComponents = Math.min(size, components);
   const numVert = accessor.getCount();
   const normalized = accessor.getNormalized();
   const componentType = accessor.getComponentType();
   for (let i = 0; i < numVert; ++i) {
-    for (let j = 0; j < size; ++j) {
+    for (let j = 0; j < numComponents; ++j) {
       const value = array[i * size + j];
       vertProperties[numProp * i + offset + j] = normalized ?
           GLTFTransform.MathUtils.decodeNormalizedInt(value, componentType) :
@@ -593,7 +597,7 @@ function readPrimitive(
     }
     const accessor = primitive.getAttribute(attribute);
     if (accessor) {
-      writeProperties(vertProperties, accessor, numProp, offset);
+      writeProperties(vertProperties, accessor, numProp, offset, size);
     }
     offset += size;
   }
