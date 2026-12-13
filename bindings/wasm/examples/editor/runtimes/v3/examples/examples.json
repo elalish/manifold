@@ -1,0 +1,18 @@
+[
+  {"name": "Intro", "file": "intro.mjs"},
+  {"name": "Auger", "file": "auger.mjs"},
+  {"name": "Tetrahedron Puzzle", "file": "tetrahedron-puzzle.mjs"},
+  {"name": "Rounded Frame", "file": "rounded-frame.mjs"},
+  {"name": "Heart", "file": "heart.mjs"},
+  {"name": "Scallop", "file": "scallop.mjs"},
+  {"name": "Torus Knot", "file": "torus-knot.mjs"},
+  {"name": "Menger Sponge", "file": "menger-sponge.mjs"},
+  {"name": "Stretchy Bracelet", "file": "stretchy-bracelet.mjs"},
+  {"name": "Gyroid Module", "file": "gyroid-module.ts"},
+  {"name": "Gear Bearing", "file": "gear-bearing.ts"},
+  {"name": "involute-gear-library", "file": "involute-gear-library.ts"},
+  {"name": "Voronoi", "file": "voronoi.mjs"},
+  {"name": "Import Model", "file": "import-model.ts"},
+  {"name": "Import Manifold", "file": "import-manifold.ts"},
+  {"name": "Gödel, Escher, Bach", "file": "godel-escher-bach.ts"}
+]

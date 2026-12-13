@@ -182,6 +182,36 @@ TEST(Hull, BatchUsesFinePrecision) {
   }
 }
 
+TEST(Hull, ThinOctahedronKeepsAllExtremePoints) {
+  for (const double width : {1e-6, 1e-9, 1e-10, 1e-11}) {
+    for (const double scale : {1e-3, 1.0, 1e3}) {
+      for (const vec3 stretch : {vec3(1, width, width), vec3(width, 1, width),
+                                 vec3(width, width, 1)}) {
+        const Manifold source = Manifold::Sphere(1, {4})
+                                    .WithPrecision(kMinRelativePrecision)
+                                    .Scale(scale * stretch);
+        ASSERT_EQ(source.Status(), Manifold::Error::NoError);
+        ASSERT_EQ(source.NumVert(), 6);
+        ASSERT_EQ(source.NumTri(), 8);
+        const MeshGL64 mesh = source.GetMeshGL64();
+        std::vector<vec3> points;
+        for (size_t i = 0; i < mesh.NumVert(); ++i)
+          points.push_back(mesh.GetVertPos(i));
+        // Repeated inputs also exercise the batch hull's initial simplex.
+        for (const Manifold& hull :
+             {source.Hull(), Manifold::Hull({source, source})}) {
+          EXPECT_EQ(hull.Status(), Manifold::Error::NoError);
+          EXPECT_EQ(hull.GetPrecision(), kMinRelativePrecision);
+          EXPECT_EQ(hull.NumVert(), 6);
+          EXPECT_EQ(hull.NumTri(), 8);
+          EXPECT_NEAR(hull.Volume() / source.Volume(), 1.0, 1e-12);
+          EXPECT_TRUE(isEveryPointInside(hull, points, 2 * hull.GetEpsilon()));
+        }
+      }
+    }
+  }
+}
+
 TEST(Hull, MinkowskiUsesFinePrecision) {
   const double thickness = 1e-8;
   const Manifold box = Manifold::Cube()
