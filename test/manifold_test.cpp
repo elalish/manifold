@@ -2260,6 +2260,19 @@ TEST(Manifold, RevolveClip) {
   EXPECT_EQ(first.SurfaceArea(), second.SurfaceArea());
 }
 
+TEST(Manifold, RevolveUnusedAxisVerts) {
+  // A vert between two others on the axis is in no triangle of a full revolve.
+  const Polygons square{{{0, 0}, {1, 0}, {1, 1}, {0, 1}}};
+  const Polygons split{{{0, 0}, {1, 0}, {1, 1}, {0, 1}, {0, 0.75}, {0, 0.25}}};
+  const Manifold revolved = Manifold::Revolve(split, {8});
+  EXPECT_EQ(revolved.NumVert(), Manifold::Revolve(square, {8}).NumVert());
+  EXPECT_EQ(revolved.Genus(), 0);
+
+  const Manifold line = Manifold::Revolve({{{0, 0}, {0, 1}, {0, 2}}}, {8});
+  EXPECT_TRUE(line.IsEmpty());
+  EXPECT_EQ(line.NumVert(), 0);
+}
+
 TEST(Manifold, PartialRevolveOnYAxis) {
   Polygons polys = SquareHole(2.0);
   Polygons offsetPolys = SquareHole(10.0);
@@ -2346,7 +2359,8 @@ TEST(Manifold, RevolveAxisVerticesNotRepeated) {
   profile.push_back({1, 0.5});
   const Manifold m = Manifold::Revolve({profile}, {220000});
   EXPECT_EQ(m.Status(), Manifold::Error::NoError);
-  EXPECT_EQ(m.NumVert(), 10000 + 220000);
+  // Only the two axis verts next to the apex are in triangles.
+  EXPECT_EQ(m.NumVert(), 2 + 220000);
 }
 
 TEST(Manifold, RevolveNegativeAngle) {
