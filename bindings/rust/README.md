@@ -272,7 +272,9 @@ Notes:
   `operator[]`) traps instead of reading past the end. manifold's own
   `Vec` is not checked.
 - The `parallel` feature is unavailable on this target (no threads in
-  default `wasm32-unknown-unknown`).
+  default `wasm32-unknown-unknown`). The build is single-threaded, with
+  manifold's locks as no-ops, so it fails with the `atomics` target
+  feature.
 - OBJ I/O is unavailable on this target (`Manifold::from_obj`/`to_obj` and
   `MeshGL64::from_obj`/`to_obj` are `#[cfg]`-elided). Manifold's iostream-
   based OBJ paths depend on libc++ machinery the freestanding wasm build

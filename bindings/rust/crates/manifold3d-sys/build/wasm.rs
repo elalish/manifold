@@ -249,6 +249,18 @@ pub fn build_wasm_unknown_unknown() {
              constraints (no exceptions, no OBJ I/O, requires LLVM 20+)."
         );
     }
+    // manifold is built against libc++ without threads here, so its locks
+    // are no-ops. That is only sound while no second thread can exist, and the
+    // atomics feature (shared memory, Web Workers) would make the Sync impls
+    // on Manifold and CrossSection a data race.
+    let features = env::var("CARGO_CFG_TARGET_FEATURE").unwrap_or_default();
+    if features.split(',').any(|f| f == "atomics") {
+        panic!(
+            "manifold3d-sys does not support wasm32-unknown-unknown with the \
+             `atomics` target feature. This build of manifold is single-threaded, \
+             and its locks are no-ops."
+        );
+    }
     println!(
         "cargo:warning=manifold3d-sys: wasm32-unknown-unknown support is \
          provisional. It has no exception runtime, and OBJ I/O is disabled. See README for details."
