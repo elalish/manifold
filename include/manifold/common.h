@@ -39,9 +39,6 @@ using MeshGL = MeshGLP<float>;
 using MeshGL64 = MeshGLP<double, uint64_t>;
 struct Box;  // defined below; needed by ExecutionContext::LevelSet
 
-// libc++ 20 or later configured without threads, as the Rust bindings'
-// wasm32-unknown-unknown build does, declares no std::mutex. manifold then
-// assumes it runs on one thread only, and its locks do nothing.
 #ifdef MANIFOLD_NO_THREADS
 #error "MANIFOLD_NO_THREADS is set by manifold/common.h, not by the build"
 #endif
