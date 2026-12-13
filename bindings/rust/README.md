@@ -273,8 +273,9 @@ Notes:
   `Vec` is not checked.
 - The `parallel` feature is unavailable on this target (no threads in
   default `wasm32-unknown-unknown`). The build is single-threaded, with
-  manifold's locks as no-ops, so it fails with the `atomics` target
-  feature.
+  manifold's locks as no-ops, so it fails when the toolchain reports the
+  `atomics` target feature (nightly). Stable does not report it, but its
+  prebuilt std cannot link shared memory either.
 - OBJ I/O is unavailable on this target (`Manifold::from_obj`/`to_obj` and
   `MeshGL64::from_obj`/`to_obj` are `#[cfg]`-elided). Manifold's iostream-
   based OBJ paths depend on libc++ machinery the freestanding wasm build

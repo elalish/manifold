@@ -121,7 +121,8 @@ impl std::fmt::Debug for CrossSection {
 unsafe impl Send for CrossSection {}
 
 // SAFETY: The C++ CrossSection class synchronizes lazy path evaluation, so
-// concurrent const access from multiple threads is safe.
+// concurrent const access from multiple threads is safe. On
+// wasm32-unknown-unknown see the matching comment on Manifold.
 unsafe impl Sync for CrossSection {}
 
 impl Clone for CrossSection {

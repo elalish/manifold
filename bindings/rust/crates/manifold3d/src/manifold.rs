@@ -58,6 +58,8 @@ unsafe impl Send for Manifold {}
 
 // SAFETY: The C++ Manifold class synchronizes lazy CSG tree evaluation, so
 // concurrent const access (volume, num_vert, etc.) from multiple threads is safe.
+// On wasm32-unknown-unknown those locks are no-ops, and the sys build script
+// rejects the `atomics` target feature, so no second thread can exist.
 unsafe impl Sync for Manifold {}
 
 impl Clone for Manifold {
