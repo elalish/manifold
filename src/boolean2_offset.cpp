@@ -72,7 +72,7 @@ void AppendRoundJoin(SimplePolygon& out, vec2 V, vec2 nPrev, vec2 nNext,
   const double rotSign = (delta >= 0) ? 1.0 : -1.0;
   const double fullStep = 360.0 / segments;
   const double sweep =
-      degrees(std::acos(std::clamp(dot(nPrev, nNext), -1.0, 1.0)));
+      degrees(math::acos(std::clamp(dot(nPrev, nNext), -1.0, 1.0)));
   const int nSub = std::max(1, static_cast<int>(std::ceil(sweep / fullStep)));
   const double subStep = sweep / nSub;
   for (int i = 1; i < nSub; ++i) {
