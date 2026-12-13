@@ -228,10 +228,11 @@ jobs:
     - name: Verify conflict guard fires (NO_THREADS + PAR)
       run: |
         if cmake -DMANIFOLD_NO_THREADS=ON -DMANIFOLD_PAR=ON \
-                 . -B /tmp/conflict-par 2>&1; then
+                 . -B /tmp/conflict-par > /tmp/conflict-par.log 2>&1; then
           echo "FAIL: configure should have failed for NO_THREADS + PAR"
           exit 1
         fi
+        grep "incompatible with MANIFOLD_PAR" /tmp/conflict-par.log
 
   build_libcxx_hardened:
     name: Libc++ hardened (clang, EXTENSIVE, TBB:${{matrix.parallelization}})
