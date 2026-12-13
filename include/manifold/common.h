@@ -39,6 +39,9 @@ using MeshGL = MeshGLP<float>;
 using MeshGL64 = MeshGLP<double, uint64_t>;
 struct Box;  // defined below; needed by ExecutionContext::LevelSet
 
+// MANIFOLD_NO_THREADS is derived below from the standard library's
+// configuration. Defining it in the build instead would remove locking that a
+// threaded build needs.
 #ifdef MANIFOLD_NO_THREADS
 #error "MANIFOLD_NO_THREADS is set by manifold/common.h, not by the build"
 #endif
@@ -50,7 +53,6 @@ class Mutex {
   Mutex(const Mutex&) = delete;
   Mutex& operator=(const Mutex&) = delete;
   void lock() {}
-  bool try_lock() { return true; }
   void unlock() {}
 };
 #else
