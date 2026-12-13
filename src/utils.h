@@ -16,7 +16,6 @@
 #pragma once
 #include <atomic>
 #include <memory>
-#include <mutex>
 
 #include "atomic_compat.h"
 #include "manifold/common.h"
@@ -95,7 +94,7 @@ class ConcurrentSharedPtr {
   }
   class SharedPtrGuard {
    public:
-    SharedPtrGuard(std::recursive_mutex* mutex, T* content)
+    SharedPtrGuard(RecursiveMutex* mutex, T* content)
         : mutex(mutex), content(content) {
       mutex->lock();
     }
@@ -105,7 +104,7 @@ class ConcurrentSharedPtr {
     T* operator->() { return content; }
 
    private:
-    std::recursive_mutex* mutex;
+    RecursiveMutex* mutex;
     T* content;
   };
   SharedPtrGuard GetGuard() { return SharedPtrGuard(mutex.get(), impl.get()); };
@@ -113,8 +112,7 @@ class ConcurrentSharedPtr {
 
  private:
   std::shared_ptr<T> impl;
-  std::shared_ptr<std::recursive_mutex> mutex =
-      std::make_shared<std::recursive_mutex>();
+  std::shared_ptr<RecursiveMutex> mutex = std::make_shared<RecursiveMutex>();
 };
 
 template <typename T>

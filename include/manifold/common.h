@@ -17,6 +17,7 @@
 #include <functional>
 #include <limits>
 #include <memory>
+#include <mutex>
 #include <vector>
 
 #if defined(MANIFOLD_DEBUG) || defined(MANIFOLD_TIMING)
@@ -37,6 +38,27 @@ struct MeshGLP;
 using MeshGL = MeshGLP<float>;
 using MeshGL64 = MeshGLP<double, uint64_t>;
 struct Box;  // defined below; needed by ExecutionContext::LevelSet
+
+// libc++ 20 or later configured without threads, as the Rust bindings'
+// wasm32-unknown-unknown build does, declares no std::mutex. manifold then
+// assumes it runs on one thread only, and its locks do nothing.
+#ifdef MANIFOLD_NO_THREADS
+#error "MANIFOLD_NO_THREADS is set by manifold/common.h, not by the build"
+#endif
+#if defined(_LIBCPP_HAS_THREADS) && !_LIBCPP_HAS_THREADS
+#define MANIFOLD_NO_THREADS
+class Mutex {
+ public:
+  constexpr Mutex() noexcept = default;
+  Mutex(const Mutex&) = delete;
+  Mutex& operator=(const Mutex&) = delete;
+  void lock() {}
+  bool try_lock() { return true; }
+  void unlock() {}
+};
+#else
+using Mutex = std::mutex;
+#endif
 
 /** @addtogroup Math
  * @ingroup Core

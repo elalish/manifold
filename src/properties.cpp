@@ -132,7 +132,7 @@ bool Manifold::Impl::Is2Manifold() const {
 }
 
 #ifdef MANIFOLD_DEBUG
-std::mutex dump_lock;
+Mutex dump_lock;
 #endif
 
 /**
