@@ -15,7 +15,7 @@
       "generator": "Unix Makefiles",
       "version": "4.5.1"
     },
-    "commit_sha": "2800e3b453e4c16b4c28530d8cdaa6451d423369",
+    "commit_sha": "6141fa33dc0f8581ca07c8e30a85c2002b4d5f69",
     "compiler": "AppleClang 17.0.0.17000013",
     "cpu_arch": "arm64",
     "cpu_brand": "Apple M1 (Virtual)",
@@ -27,23 +27,22 @@
     "cpu_performance_core_count": 3,
     "cpu_physical_count": 3,
     "os": "macOS",
-    "runner": "GitHub Actions 1000099776",
+    "runner": "GitHub Actions 1000101703",
     "schema_version": "1.0.0",
-    "timestamp": "2026-12-09T05:21:04Z",
+    "timestamp": "2026-12-13T16:05:40Z",
     "workflow": "Weekly Benchmarks"
   },
   "storage": {
-    "commit_sha": "2800e3b453e4c16b4c28530d8cdaa6451d423369",
+    "commit_sha": "6141fa33dc0f8581ca07c8e30a85c2002b4d5f69",
     "compiler": "AppleClang 17.0.0.17000013",
     "cpu_count": 3,
     "cpu_model": "Apple M1 (Virtual)",
-    "date": "2026-12-09",
-    "github_run_url": "https://github.com/elalish/manifold/actions/runs/48232717638",
+    "date": "2026-12-13",
+    "github_run_url": "https://github.com/elalish/manifold/actions/runs/49130028201",
     "os": "macOS",
-    "release_tag": "v4.0.0",
-    "result_path": "weekly/2026/12/09/48232717638/result.json",
-    "run_id": "48232717638",
-    "runner": "GitHub Actions 1000099776",
+    "result_path": "weekly/2026/12/13/49130028201/result.json",
+    "run_id": "49130028201",
+    "runner": "GitHub Actions 1000101703",
     "sanitizer": {
       "build_result": "success",
       "os": "Linux",
@@ -51,11 +50,11 @@
       "subset": "extended",
       "test_result": "success"
     },
-    "summary_path": "weekly/2026/12/09/48232717638/summary.md",
-    "timestamp": "2026-12-09T05:21:04Z",
-    "trigger": "release",
+    "summary_path": "weekly/2026/12/13/49130028201/summary.md",
+    "timestamp": "2026-12-13T16:05:40Z",
+    "trigger": "weekly",
     "wasm": {
-      "gzip_bytes": 225584
+      "gzip_bytes": 225567
     },
     "workflow": "Weekly Benchmarks"
   },
@@ -69,39 +68,39 @@
           "tests": [
             {
               "name": "Triangulation.LargeSmoothContour",
-              "time_ms": 36.0
+              "time_ms": 58.0
             },
             {
               "name": "Triangulation.LargeConvexContour",
-              "time_ms": 16.0
+              "time_ms": 44.0
             },
             {
               "name": "Manifold.SimplifyPartialCollapse",
-              "time_ms": 222.0
+              "time_ms": 431.0
             },
             {
               "name": "Manifold.SimplifyNoOp",
-              "time_ms": 55.0
+              "time_ms": 108.0
             },
             {
               "name": "Manifold.DeepChainDoesNotOverflowNumLeaves",
-              "time_ms": 2130.0
+              "time_ms": 3200.0
             },
             {
               "name": "Boolean.SmoothExtrusionCrossing",
-              "time_ms": 29.0
+              "time_ms": 44.0
             },
             {
               "name": "Boolean.ConvexExtrusionCrossing",
-              "time_ms": 71.0
+              "time_ms": 86.0
             },
             {
               "name": "Boolean.OverlappingZExtrusions",
-              "time_ms": 581.0
+              "time_ms": 1026.0
             },
             {
               "name": "Boolean.IntersectingVGrooves",
-              "time_ms": 240.0
+              "time_ms": 488.0
             },
             {
               "name": "Boolean.BatchBoolean",
@@ -113,7 +112,7 @@
             },
             {
               "name": "CrossSectionComplex.MergeVertsSharedColumns",
-              "time_ms": 21.0
+              "time_ms": 19.0
             },
             {
               "name": "CrossSectionComplex.MergeVertsGrid",
@@ -121,27 +120,27 @@
             },
             {
               "name": "CrossSectionComplex.IncidenceClusterInRandomOrder",
-              "time_ms": 135.0
+              "time_ms": 152.0
             },
             {
               "name": "CrossSectionComplex.IncidenceParallelDiagonalSlivers",
-              "time_ms": 798.0
+              "time_ms": 471.0
             },
             {
               "name": "CrossSectionComplex.IncidenceUnevenLayout",
-              "time_ms": 119.0
+              "time_ms": 178.0
             },
             {
               "name": "CrossSectionComplex.IncidenceBrickWall",
-              "time_ms": 177.0
+              "time_ms": 170.0
             },
             {
               "name": "CrossSectionComplex.DecomposeContainmentManyHoledParts",
-              "time_ms": 91.0
+              "time_ms": 132.0
             },
             {
               "name": "CrossSectionComplex.DecomposeContainmentPerforatedPlate",
-              "time_ms": 86.0
+              "time_ms": 76.0
             },
             {
               "name": "CrossSectionComplex.DecomposeContainmentConcentricRings",
@@ -149,47 +148,47 @@
             },
             {
               "name": "CrossSectionComplex.OutEdgesToPolygonsLongLoop2048",
-              "time_ms": 10.0
+              "time_ms": 6.0
             },
             {
               "name": "CrossSectionComplex.OutEdgesToPolygonsLongLoop8192",
-              "time_ms": 10.0
+              "time_ms": 6.0
             },
             {
               "name": "CrossSectionComplex.OutEdgesToPolygonsManySmallContours",
-              "time_ms": 15.0
+              "time_ms": 14.0
             },
             {
               "name": "CrossSectionComplex.SweepManySeparatedContours",
-              "time_ms": 74.0
-            },
-            {
-              "name": "CrossSectionComplex.SweepManySeparatedContoursRotated90",
-              "time_ms": 24.0
-            },
-            {
-              "name": "CrossSectionComplex.SweepCrossingContours",
-              "time_ms": 47.0
-            },
-            {
-              "name": "CrossSectionComplex.SweepManyContoursFewCrossings",
-              "time_ms": 67.0
-            },
-            {
-              "name": "CrossSectionComplex.OffsetRoundMergingContours",
-              "time_ms": 27.0
-            },
-            {
-              "name": "CrossSectionComplex.OffsetMiterWavyRing",
               "time_ms": 37.0
             },
             {
+              "name": "CrossSectionComplex.SweepManySeparatedContoursRotated90",
+              "time_ms": 12.0
+            },
+            {
+              "name": "CrossSectionComplex.SweepCrossingContours",
+              "time_ms": 31.0
+            },
+            {
+              "name": "CrossSectionComplex.SweepManyContoursFewCrossings",
+              "time_ms": 78.0
+            },
+            {
+              "name": "CrossSectionComplex.OffsetRoundMergingContours",
+              "time_ms": 38.0
+            },
+            {
+              "name": "CrossSectionComplex.OffsetMiterWavyRing",
+              "time_ms": 42.0
+            },
+            {
               "name": "CrossSectionComplex.OffsetMiterCleanupChain",
-              "time_ms": 211.0
+              "time_ms": 128.0
             },
             {
               "name": "CrossSectionComplex.DifferenceManyContoursFewCrossings",
-              "time_ms": 129.0
+              "time_ms": 82.0
             },
             {
               "name": "Polygon.Sponge4",
@@ -197,11 +196,11 @@
             },
             {
               "name": "Polygon.Zebra1",
-              "time_ms": 3.0
+              "time_ms": 2.0
             },
             {
               "name": "Polygon.Zebra3",
-              "time_ms": 1270.0
+              "time_ms": 1537.0
             }
           ]
         },
@@ -211,43 +210,43 @@
           "tests": [
             {
               "name": "Triangulation.LargeSmoothContour",
-              "time_ms": 38.0
+              "time_ms": 43.0
             },
             {
               "name": "Triangulation.LargeConvexContour",
-              "time_ms": 29.0
+              "time_ms": 45.0
             },
             {
               "name": "Manifold.SimplifyPartialCollapse",
-              "time_ms": 434.0
+              "time_ms": 500.0
             },
             {
               "name": "Manifold.SimplifyNoOp",
-              "time_ms": 143.0
+              "time_ms": 111.0
             },
             {
               "name": "Manifold.DeepChainDoesNotOverflowNumLeaves",
-              "time_ms": 3122.0
+              "time_ms": 3154.0
             },
             {
               "name": "Boolean.SmoothExtrusionCrossing",
-              "time_ms": 52.0
+              "time_ms": 31.0
             },
             {
               "name": "Boolean.ConvexExtrusionCrossing",
-              "time_ms": 120.0
+              "time_ms": 63.0
             },
             {
               "name": "Boolean.OverlappingZExtrusions",
-              "time_ms": 793.0
+              "time_ms": 731.0
             },
             {
               "name": "Boolean.IntersectingVGrooves",
-              "time_ms": 324.0
+              "time_ms": 332.0
             },
             {
               "name": "Boolean.BatchBoolean",
-              "time_ms": 4.0
+              "time_ms": 2.0
             },
             {
               "name": "CrossSection.BatchBoolean",
@@ -255,31 +254,31 @@
             },
             {
               "name": "CrossSectionComplex.MergeVertsSharedColumns",
-              "time_ms": 26.0
+              "time_ms": 31.0
             },
             {
               "name": "CrossSectionComplex.MergeVertsGrid",
-              "time_ms": 73.0
+              "time_ms": 97.0
             },
             {
               "name": "CrossSectionComplex.IncidenceClusterInRandomOrder",
-              "time_ms": 141.0
+              "time_ms": 114.0
             },
             {
               "name": "CrossSectionComplex.IncidenceParallelDiagonalSlivers",
-              "time_ms": 762.0
+              "time_ms": 434.0
             },
             {
               "name": "CrossSectionComplex.IncidenceUnevenLayout",
-              "time_ms": 138.0
+              "time_ms": 119.0
             },
             {
               "name": "CrossSectionComplex.IncidenceBrickWall",
-              "time_ms": 164.0
+              "time_ms": 136.0
             },
             {
               "name": "CrossSectionComplex.DecomposeContainmentManyHoledParts",
-              "time_ms": 108.0
+              "time_ms": 104.0
             },
             {
               "name": "CrossSectionComplex.DecomposeContainmentPerforatedPlate",
@@ -291,59 +290,59 @@
             },
             {
               "name": "CrossSectionComplex.OutEdgesToPolygonsLongLoop2048",
-              "time_ms": 7.0
+              "time_ms": 6.0
             },
             {
               "name": "CrossSectionComplex.OutEdgesToPolygonsLongLoop8192",
-              "time_ms": 12.0
-            },
-            {
-              "name": "CrossSectionComplex.OutEdgesToPolygonsManySmallContours",
               "time_ms": 7.0
             },
             {
+              "name": "CrossSectionComplex.OutEdgesToPolygonsManySmallContours",
+              "time_ms": 12.0
+            },
+            {
               "name": "CrossSectionComplex.SweepManySeparatedContours",
-              "time_ms": 75.0
+              "time_ms": 55.0
             },
             {
               "name": "CrossSectionComplex.SweepManySeparatedContoursRotated90",
-              "time_ms": 39.0
+              "time_ms": 22.0
             },
             {
               "name": "CrossSectionComplex.SweepCrossingContours",
-              "time_ms": 37.0
+              "time_ms": 54.0
             },
             {
               "name": "CrossSectionComplex.SweepManyContoursFewCrossings",
-              "time_ms": 63.0
+              "time_ms": 75.0
             },
             {
               "name": "CrossSectionComplex.OffsetRoundMergingContours",
-              "time_ms": 18.0
+              "time_ms": 34.0
             },
             {
               "name": "CrossSectionComplex.OffsetMiterWavyRing",
-              "time_ms": 31.0
+              "time_ms": 47.0
             },
             {
               "name": "CrossSectionComplex.OffsetMiterCleanupChain",
-              "time_ms": 108.0
+              "time_ms": 136.0
             },
             {
               "name": "CrossSectionComplex.DifferenceManyContoursFewCrossings",
-              "time_ms": 82.0
+              "time_ms": 101.0
             },
             {
               "name": "Polygon.Sponge4",
-              "time_ms": 1.0
+              "time_ms": 0.0
             },
             {
               "name": "Polygon.Zebra1",
-              "time_ms": 2.0
+              "time_ms": 3.0
             },
             {
               "name": "Polygon.Zebra3",
-              "time_ms": 1114.0
+              "time_ms": 1674.0
             }
           ]
         },
@@ -353,39 +352,39 @@
           "tests": [
             {
               "name": "Triangulation.LargeSmoothContour",
-              "time_ms": 39.0
+              "time_ms": 53.0
             },
             {
               "name": "Triangulation.LargeConvexContour",
-              "time_ms": 30.0
+              "time_ms": 51.0
             },
             {
               "name": "Manifold.SimplifyPartialCollapse",
-              "time_ms": 329.0
+              "time_ms": 519.0
             },
             {
               "name": "Manifold.SimplifyNoOp",
-              "time_ms": 64.0
+              "time_ms": 91.0
             },
             {
               "name": "Manifold.DeepChainDoesNotOverflowNumLeaves",
-              "time_ms": 2306.0
+              "time_ms": 2962.0
             },
             {
               "name": "Boolean.SmoothExtrusionCrossing",
-              "time_ms": 41.0
+              "time_ms": 68.0
             },
             {
               "name": "Boolean.ConvexExtrusionCrossing",
-              "time_ms": 70.0
+              "time_ms": 134.0
             },
             {
               "name": "Boolean.OverlappingZExtrusions",
-              "time_ms": 578.0
+              "time_ms": 872.0
             },
             {
               "name": "Boolean.IntersectingVGrooves",
-              "time_ms": 251.0
+              "time_ms": 426.0
             },
             {
               "name": "Boolean.BatchBoolean",
@@ -397,35 +396,35 @@
             },
             {
               "name": "CrossSectionComplex.MergeVertsSharedColumns",
-              "time_ms": 21.0
+              "time_ms": 28.0
             },
             {
               "name": "CrossSectionComplex.MergeVertsGrid",
-              "time_ms": 67.0
+              "time_ms": 95.0
             },
             {
               "name": "CrossSectionComplex.IncidenceClusterInRandomOrder",
-              "time_ms": 118.0
+              "time_ms": 243.0
             },
             {
               "name": "CrossSectionComplex.IncidenceParallelDiagonalSlivers",
-              "time_ms": 755.0
+              "time_ms": 565.0
             },
             {
               "name": "CrossSectionComplex.IncidenceUnevenLayout",
-              "time_ms": 132.0
+              "time_ms": 204.0
             },
             {
               "name": "CrossSectionComplex.IncidenceBrickWall",
-              "time_ms": 149.0
+              "time_ms": 204.0
             },
             {
               "name": "CrossSectionComplex.DecomposeContainmentManyHoledParts",
-              "time_ms": 90.0
+              "time_ms": 137.0
             },
             {
               "name": "CrossSectionComplex.DecomposeContainmentPerforatedPlate",
-              "time_ms": 73.0
+              "time_ms": 87.0
             },
             {
               "name": "CrossSectionComplex.DecomposeContainmentConcentricRings",
@@ -433,59 +432,59 @@
             },
             {
               "name": "CrossSectionComplex.OutEdgesToPolygonsLongLoop2048",
-              "time_ms": 6.0
-            },
-            {
-              "name": "CrossSectionComplex.OutEdgesToPolygonsLongLoop8192",
               "time_ms": 7.0
             },
             {
+              "name": "CrossSectionComplex.OutEdgesToPolygonsLongLoop8192",
+              "time_ms": 8.0
+            },
+            {
               "name": "CrossSectionComplex.OutEdgesToPolygonsManySmallContours",
-              "time_ms": 10.0
+              "time_ms": 16.0
             },
             {
               "name": "CrossSectionComplex.SweepManySeparatedContours",
-              "time_ms": 65.0
+              "time_ms": 62.0
             },
             {
               "name": "CrossSectionComplex.SweepManySeparatedContoursRotated90",
-              "time_ms": 20.0
+              "time_ms": 25.0
             },
             {
               "name": "CrossSectionComplex.SweepCrossingContours",
-              "time_ms": 40.0
-            },
-            {
-              "name": "CrossSectionComplex.SweepManyContoursFewCrossings",
               "time_ms": 50.0
             },
             {
+              "name": "CrossSectionComplex.SweepManyContoursFewCrossings",
+              "time_ms": 83.0
+            },
+            {
               "name": "CrossSectionComplex.OffsetRoundMergingContours",
-              "time_ms": 21.0
+              "time_ms": 26.0
             },
             {
               "name": "CrossSectionComplex.OffsetMiterWavyRing",
-              "time_ms": 28.0
+              "time_ms": 42.0
             },
             {
               "name": "CrossSectionComplex.OffsetMiterCleanupChain",
-              "time_ms": 117.0
+              "time_ms": 175.0
             },
             {
               "name": "CrossSectionComplex.DifferenceManyContoursFewCrossings",
-              "time_ms": 79.0
+              "time_ms": 119.0
             },
             {
               "name": "Polygon.Sponge4",
-              "time_ms": 0.0
+              "time_ms": 1.0
             },
             {
               "name": "Polygon.Zebra1",
-              "time_ms": 2.0
+              "time_ms": 3.0
             },
             {
               "name": "Polygon.Zebra3",
-              "time_ms": 1166.0
+              "time_ms": 1544.0
             }
           ]
         },
@@ -495,39 +494,181 @@
           "tests": [
             {
               "name": "Triangulation.LargeSmoothContour",
-              "time_ms": 43.0
+              "time_ms": 51.0
             },
             {
               "name": "Triangulation.LargeConvexContour",
-              "time_ms": 25.0
+              "time_ms": 45.0
             },
             {
               "name": "Manifold.SimplifyPartialCollapse",
-              "time_ms": 278.0
+              "time_ms": 326.0
             },
             {
               "name": "Manifold.SimplifyNoOp",
-              "time_ms": 68.0
+              "time_ms": 115.0
             },
             {
               "name": "Manifold.DeepChainDoesNotOverflowNumLeaves",
-              "time_ms": 2264.0
+              "time_ms": 3252.0
             },
             {
               "name": "Boolean.SmoothExtrusionCrossing",
-              "time_ms": 28.0
-            },
-            {
-              "name": "Boolean.ConvexExtrusionCrossing",
               "time_ms": 69.0
             },
             {
+              "name": "Boolean.ConvexExtrusionCrossing",
+              "time_ms": 116.0
+            },
+            {
               "name": "Boolean.OverlappingZExtrusions",
-              "time_ms": 589.0
+              "time_ms": 779.0
             },
             {
               "name": "Boolean.IntersectingVGrooves",
-              "time_ms": 321.0
+              "time_ms": 461.0
+            },
+            {
+              "name": "Boolean.BatchBoolean",
+              "time_ms": 2.0
+            },
+            {
+              "name": "CrossSection.BatchBoolean",
+              "time_ms": 0.0
+            },
+            {
+              "name": "CrossSectionComplex.MergeVertsSharedColumns",
+              "time_ms": 32.0
+            },
+            {
+              "name": "CrossSectionComplex.MergeVertsGrid",
+              "time_ms": 88.0
+            },
+            {
+              "name": "CrossSectionComplex.IncidenceClusterInRandomOrder",
+              "time_ms": 129.0
+            },
+            {
+              "name": "CrossSectionComplex.IncidenceParallelDiagonalSlivers",
+              "time_ms": 495.0
+            },
+            {
+              "name": "CrossSectionComplex.IncidenceUnevenLayout",
+              "time_ms": 181.0
+            },
+            {
+              "name": "CrossSectionComplex.IncidenceBrickWall",
+              "time_ms": 168.0
+            },
+            {
+              "name": "CrossSectionComplex.DecomposeContainmentManyHoledParts",
+              "time_ms": 118.0
+            },
+            {
+              "name": "CrossSectionComplex.DecomposeContainmentPerforatedPlate",
+              "time_ms": 90.0
+            },
+            {
+              "name": "CrossSectionComplex.DecomposeContainmentConcentricRings",
+              "time_ms": 0.0
+            },
+            {
+              "name": "CrossSectionComplex.OutEdgesToPolygonsLongLoop2048",
+              "time_ms": 12.0
+            },
+            {
+              "name": "CrossSectionComplex.OutEdgesToPolygonsLongLoop8192",
+              "time_ms": 8.0
+            },
+            {
+              "name": "CrossSectionComplex.OutEdgesToPolygonsManySmallContours",
+              "time_ms": 9.0
+            },
+            {
+              "name": "CrossSectionComplex.SweepManySeparatedContours",
+              "time_ms": 66.0
+            },
+            {
+              "name": "CrossSectionComplex.SweepManySeparatedContoursRotated90",
+              "time_ms": 37.0
+            },
+            {
+              "name": "CrossSectionComplex.SweepCrossingContours",
+              "time_ms": 49.0
+            },
+            {
+              "name": "CrossSectionComplex.SweepManyContoursFewCrossings",
+              "time_ms": 115.0
+            },
+            {
+              "name": "CrossSectionComplex.OffsetRoundMergingContours",
+              "time_ms": 42.0
+            },
+            {
+              "name": "CrossSectionComplex.OffsetMiterWavyRing",
+              "time_ms": 54.0
+            },
+            {
+              "name": "CrossSectionComplex.OffsetMiterCleanupChain",
+              "time_ms": 166.0
+            },
+            {
+              "name": "CrossSectionComplex.DifferenceManyContoursFewCrossings",
+              "time_ms": 171.0
+            },
+            {
+              "name": "Polygon.Sponge4",
+              "time_ms": 2.0
+            },
+            {
+              "name": "Polygon.Zebra1",
+              "time_ms": 2.0
+            },
+            {
+              "name": "Polygon.Zebra3",
+              "time_ms": 1659.0
+            }
+          ]
+        },
+        {
+          "path": "bench/weekly/existing_gtests/run5.json",
+          "run_index": 5,
+          "tests": [
+            {
+              "name": "Triangulation.LargeSmoothContour",
+              "time_ms": 60.0
+            },
+            {
+              "name": "Triangulation.LargeConvexContour",
+              "time_ms": 54.0
+            },
+            {
+              "name": "Manifold.SimplifyPartialCollapse",
+              "time_ms": 402.0
+            },
+            {
+              "name": "Manifold.SimplifyNoOp",
+              "time_ms": 49.0
+            },
+            {
+              "name": "Manifold.DeepChainDoesNotOverflowNumLeaves",
+              "time_ms": 3701.0
+            },
+            {
+              "name": "Boolean.SmoothExtrusionCrossing",
+              "time_ms": 63.0
+            },
+            {
+              "name": "Boolean.ConvexExtrusionCrossing",
+              "time_ms": 130.0
+            },
+            {
+              "name": "Boolean.OverlappingZExtrusions",
+              "time_ms": 907.0
+            },
+            {
+              "name": "Boolean.IntersectingVGrooves",
+              "time_ms": 307.0
             },
             {
               "name": "Boolean.BatchBoolean",
@@ -539,35 +680,35 @@
             },
             {
               "name": "CrossSectionComplex.MergeVertsSharedColumns",
-              "time_ms": 27.0
+              "time_ms": 39.0
             },
             {
               "name": "CrossSectionComplex.MergeVertsGrid",
-              "time_ms": 82.0
+              "time_ms": 98.0
             },
             {
               "name": "CrossSectionComplex.IncidenceClusterInRandomOrder",
-              "time_ms": 147.0
+              "time_ms": 153.0
             },
             {
               "name": "CrossSectionComplex.IncidenceParallelDiagonalSlivers",
-              "time_ms": 829.0
+              "time_ms": 474.0
             },
             {
               "name": "CrossSectionComplex.IncidenceUnevenLayout",
-              "time_ms": 142.0
+              "time_ms": 138.0
             },
             {
               "name": "CrossSectionComplex.IncidenceBrickWall",
-              "time_ms": 196.0
+              "time_ms": 167.0
             },
             {
               "name": "CrossSectionComplex.DecomposeContainmentManyHoledParts",
-              "time_ms": 113.0
+              "time_ms": 137.0
             },
             {
               "name": "CrossSectionComplex.DecomposeContainmentPerforatedPlate",
-              "time_ms": 67.0
+              "time_ms": 77.0
             },
             {
               "name": "CrossSectionComplex.DecomposeContainmentConcentricRings",
@@ -575,31 +716,31 @@
             },
             {
               "name": "CrossSectionComplex.OutEdgesToPolygonsLongLoop2048",
-              "time_ms": 6.0
-            },
-            {
-              "name": "CrossSectionComplex.OutEdgesToPolygonsLongLoop8192",
-              "time_ms": 7.0
-            },
-            {
-              "name": "CrossSectionComplex.OutEdgesToPolygonsManySmallContours",
               "time_ms": 8.0
             },
             {
+              "name": "CrossSectionComplex.OutEdgesToPolygonsLongLoop8192",
+              "time_ms": 9.0
+            },
+            {
+              "name": "CrossSectionComplex.OutEdgesToPolygonsManySmallContours",
+              "time_ms": 9.0
+            },
+            {
               "name": "CrossSectionComplex.SweepManySeparatedContours",
-              "time_ms": 69.0
+              "time_ms": 40.0
             },
             {
               "name": "CrossSectionComplex.SweepManySeparatedContoursRotated90",
-              "time_ms": 23.0
+              "time_ms": 15.0
             },
             {
               "name": "CrossSectionComplex.SweepCrossingContours",
-              "time_ms": 33.0
+              "time_ms": 69.0
             },
             {
               "name": "CrossSectionComplex.SweepManyContoursFewCrossings",
-              "time_ms": 56.0
+              "time_ms": 63.0
             },
             {
               "name": "CrossSectionComplex.OffsetRoundMergingContours",
@@ -607,157 +748,15 @@
             },
             {
               "name": "CrossSectionComplex.OffsetMiterWavyRing",
-              "time_ms": 28.0
-            },
-            {
-              "name": "CrossSectionComplex.OffsetMiterCleanupChain",
-              "time_ms": 97.0
-            },
-            {
-              "name": "CrossSectionComplex.DifferenceManyContoursFewCrossings",
-              "time_ms": 74.0
-            },
-            {
-              "name": "Polygon.Sponge4",
-              "time_ms": 0.0
-            },
-            {
-              "name": "Polygon.Zebra1",
-              "time_ms": 2.0
-            },
-            {
-              "name": "Polygon.Zebra3",
-              "time_ms": 1016.9999999999999
-            }
-          ]
-        },
-        {
-          "path": "bench/weekly/existing_gtests/run5.json",
-          "run_index": 5,
-          "tests": [
-            {
-              "name": "Triangulation.LargeSmoothContour",
-              "time_ms": 38.0
-            },
-            {
-              "name": "Triangulation.LargeConvexContour",
               "time_ms": 30.0
             },
             {
-              "name": "Manifold.SimplifyPartialCollapse",
-              "time_ms": 303.0
-            },
-            {
-              "name": "Manifold.SimplifyNoOp",
-              "time_ms": 64.0
-            },
-            {
-              "name": "Manifold.DeepChainDoesNotOverflowNumLeaves",
-              "time_ms": 2382.0
-            },
-            {
-              "name": "Boolean.SmoothExtrusionCrossing",
-              "time_ms": 38.0
-            },
-            {
-              "name": "Boolean.ConvexExtrusionCrossing",
-              "time_ms": 71.0
-            },
-            {
-              "name": "Boolean.OverlappingZExtrusions",
-              "time_ms": 633.0
-            },
-            {
-              "name": "Boolean.IntersectingVGrooves",
-              "time_ms": 222.0
-            },
-            {
-              "name": "Boolean.BatchBoolean",
-              "time_ms": 5.0
-            },
-            {
-              "name": "CrossSection.BatchBoolean",
-              "time_ms": 0.0
-            },
-            {
-              "name": "CrossSectionComplex.MergeVertsSharedColumns",
-              "time_ms": 22.0
-            },
-            {
-              "name": "CrossSectionComplex.MergeVertsGrid",
-              "time_ms": 62.0
-            },
-            {
-              "name": "CrossSectionComplex.IncidenceClusterInRandomOrder",
-              "time_ms": 118.0
-            },
-            {
-              "name": "CrossSectionComplex.IncidenceParallelDiagonalSlivers",
-              "time_ms": 611.0
-            },
-            {
-              "name": "CrossSectionComplex.IncidenceUnevenLayout",
-              "time_ms": 147.0
-            },
-            {
-              "name": "CrossSectionComplex.IncidenceBrickWall",
-              "time_ms": 205.0
-            },
-            {
-              "name": "CrossSectionComplex.DecomposeContainmentManyHoledParts",
-              "time_ms": 167.0
-            },
-            {
-              "name": "CrossSectionComplex.DecomposeContainmentPerforatedPlate",
-              "time_ms": 176.0
-            },
-            {
-              "name": "CrossSectionComplex.DecomposeContainmentConcentricRings",
-              "time_ms": 0.0
-            },
-            {
-              "name": "CrossSectionComplex.OutEdgesToPolygonsLongLoop2048",
-              "time_ms": 13.0
-            },
-            {
-              "name": "CrossSectionComplex.OutEdgesToPolygonsLongLoop8192",
-              "time_ms": 12.0
-            },
-            {
-              "name": "CrossSectionComplex.OutEdgesToPolygonsManySmallContours",
-              "time_ms": 11.0
-            },
-            {
-              "name": "CrossSectionComplex.SweepManySeparatedContours",
-              "time_ms": 111.0
-            },
-            {
-              "name": "CrossSectionComplex.SweepManySeparatedContoursRotated90",
-              "time_ms": 36.0
-            },
-            {
-              "name": "CrossSectionComplex.SweepCrossingContours",
-              "time_ms": 37.0
-            },
-            {
-              "name": "CrossSectionComplex.SweepManyContoursFewCrossings",
-              "time_ms": 58.0
-            },
-            {
-              "name": "CrossSectionComplex.OffsetRoundMergingContours",
-              "time_ms": 14.0
-            },
-            {
-              "name": "CrossSectionComplex.OffsetMiterWavyRing",
-              "time_ms": 27.0
-            },
-            {
               "name": "CrossSectionComplex.OffsetMiterCleanupChain",
-              "time_ms": 97.0
+              "time_ms": 128.0
             },
             {
               "name": "CrossSectionComplex.DifferenceManyContoursFewCrossings",
-              "time_ms": 69.0
+              "time_ms": 60.0
             },
             {
               "name": "Polygon.Sponge4",
@@ -769,7 +768,7 @@
             },
             {
               "name": "Polygon.Zebra3",
-              "time_ms": 1020.9999999999999
+              "time_ms": 1532.0
             }
           ]
         }
@@ -814,181 +813,181 @@
         {
           "name": "Triangulation.LargeSmoothContour",
           "time_ms": {
-            "max_ms": 43.0,
-            "mean_ms": 38.8,
-            "median_ms": 38.0,
-            "min_ms": 36.0,
+            "max_ms": 60.0,
+            "mean_ms": 53.0,
+            "median_ms": 53.0,
+            "min_ms": 43.0,
             "n_runs": 5,
             "samples_ms": [
-              36.0,
-              38.0,
-              39.0,
+              58.0,
               43.0,
-              38.0
+              53.0,
+              51.0,
+              60.0
             ],
-            "sd_ms": 2.588435821108957
+            "sd_ms": 6.670832032063167
           }
         },
         {
           "name": "Triangulation.LargeConvexContour",
           "time_ms": {
-            "max_ms": 30.0,
-            "mean_ms": 26.0,
-            "median_ms": 29.0,
-            "min_ms": 16.0,
+            "max_ms": 54.0,
+            "mean_ms": 47.8,
+            "median_ms": 45.0,
+            "min_ms": 44.0,
             "n_runs": 5,
             "samples_ms": [
-              16.0,
-              29.0,
-              30.0,
-              25.0,
-              30.0
+              44.0,
+              45.0,
+              51.0,
+              45.0,
+              54.0
             ],
-            "sd_ms": 5.958187643906492
+            "sd_ms": 4.43846820423443
           }
         },
         {
           "name": "Manifold.SimplifyPartialCollapse",
           "time_ms": {
-            "max_ms": 434.0,
-            "mean_ms": 313.2,
-            "median_ms": 303.0,
-            "min_ms": 222.0,
+            "max_ms": 519.0,
+            "mean_ms": 435.6,
+            "median_ms": 431.0,
+            "min_ms": 326.0,
             "n_runs": 5,
             "samples_ms": [
-              222.0,
-              434.0,
-              329.0,
-              278.0,
-              303.0
+              431.0,
+              500.0,
+              519.0,
+              326.0,
+              402.0
             ],
-            "sd_ms": 78.26685122067963
+            "sd_ms": 77.88645581871087
           }
         },
         {
           "name": "Manifold.SimplifyNoOp",
           "time_ms": {
-            "max_ms": 143.0,
-            "mean_ms": 78.8,
-            "median_ms": 64.0,
-            "min_ms": 55.0,
+            "max_ms": 115.0,
+            "mean_ms": 94.8,
+            "median_ms": 108.0,
+            "min_ms": 49.0,
             "n_runs": 5,
             "samples_ms": [
-              55.0,
-              143.0,
-              64.0,
-              68.0,
-              64.0
+              108.0,
+              111.0,
+              91.0,
+              115.0,
+              49.0
             ],
-            "sd_ms": 36.20359098211115
+            "sd_ms": 27.188232748746284
           }
         },
         {
           "name": "Manifold.DeepChainDoesNotOverflowNumLeaves",
           "time_ms": {
-            "max_ms": 3122.0,
-            "mean_ms": 2440.8,
-            "median_ms": 2306.0,
-            "min_ms": 2130.0,
+            "max_ms": 3701.0,
+            "mean_ms": 3253.8,
+            "median_ms": 3200.0,
+            "min_ms": 2962.0,
             "n_runs": 5,
             "samples_ms": [
-              2130.0,
-              3122.0,
-              2306.0,
-              2264.0,
-              2382.0
+              3200.0,
+              3154.0,
+              2962.0,
+              3252.0,
+              3701.0
             ],
-            "sd_ms": 391.6365662192436
+            "sd_ms": 272.943583914332
           }
         },
         {
           "name": "Boolean.SmoothExtrusionCrossing",
           "time_ms": {
-            "max_ms": 52.0,
-            "mean_ms": 37.6,
-            "median_ms": 38.0,
-            "min_ms": 28.0,
+            "max_ms": 69.0,
+            "mean_ms": 55.0,
+            "median_ms": 63.0,
+            "min_ms": 31.0,
             "n_runs": 5,
             "samples_ms": [
-              29.0,
-              52.0,
-              41.0,
-              28.0,
-              38.0
+              44.0,
+              31.0,
+              68.0,
+              69.0,
+              63.0
             ],
-            "sd_ms": 9.813256340277675
+            "sd_ms": 16.777961735562517
           }
         },
         {
           "name": "Boolean.ConvexExtrusionCrossing",
           "time_ms": {
-            "max_ms": 120.0,
-            "mean_ms": 80.2,
-            "median_ms": 71.0,
-            "min_ms": 69.0,
+            "max_ms": 134.0,
+            "mean_ms": 105.8,
+            "median_ms": 116.0,
+            "min_ms": 63.0,
             "n_runs": 5,
             "samples_ms": [
-              71.0,
-              120.0,
-              70.0,
-              69.0,
-              71.0
+              86.0,
+              63.0,
+              134.0,
+              116.0,
+              130.0
             ],
-            "sd_ms": 22.264321233758732
+            "sd_ms": 30.44995894906921
           }
         },
         {
           "name": "Boolean.OverlappingZExtrusions",
           "time_ms": {
-            "max_ms": 793.0,
-            "mean_ms": 634.8,
-            "median_ms": 589.0,
-            "min_ms": 578.0,
+            "max_ms": 1026.0,
+            "mean_ms": 863.0,
+            "median_ms": 872.0,
+            "min_ms": 731.0,
             "n_runs": 5,
             "samples_ms": [
-              581.0,
-              793.0,
-              578.0,
-              589.0,
-              633.0
+              1026.0,
+              731.0,
+              872.0,
+              779.0,
+              907.0
             ],
-            "sd_ms": 91.17126740371661
+            "sd_ms": 115.18029345335077
           }
         },
         {
           "name": "Boolean.IntersectingVGrooves",
           "time_ms": {
-            "max_ms": 324.0,
-            "mean_ms": 271.6,
-            "median_ms": 251.0,
-            "min_ms": 222.0,
+            "max_ms": 488.0,
+            "mean_ms": 402.8,
+            "median_ms": 426.0,
+            "min_ms": 307.0,
             "n_runs": 5,
             "samples_ms": [
-              240.0,
-              324.0,
-              251.0,
-              321.0,
-              222.0
+              488.0,
+              332.0,
+              426.0,
+              461.0,
+              307.0
             ],
-            "sd_ms": 47.61617372280137
+            "sd_ms": 79.64734772734118
           }
         },
         {
           "name": "Boolean.BatchBoolean",
           "time_ms": {
-            "max_ms": 5.0,
-            "mean_ms": 3.2,
-            "median_ms": 3.0,
+            "max_ms": 3.0,
+            "mean_ms": 2.2,
+            "median_ms": 2.0,
             "min_ms": 1.0,
             "n_runs": 5,
             "samples_ms": [
               3.0,
-              4.0,
+              2.0,
               3.0,
-              1.0,
-              5.0
+              2.0,
+              1.0
             ],
-            "sd_ms": 1.4832396974191326
+            "sd_ms": 0.8366600265340756
           }
         },
         {
@@ -1012,145 +1011,145 @@
         {
           "name": "CrossSectionComplex.MergeVertsSharedColumns",
           "time_ms": {
-            "max_ms": 27.0,
-            "mean_ms": 23.4,
-            "median_ms": 22.0,
-            "min_ms": 21.0,
+            "max_ms": 39.0,
+            "mean_ms": 29.8,
+            "median_ms": 31.0,
+            "min_ms": 19.0,
             "n_runs": 5,
             "samples_ms": [
-              21.0,
-              26.0,
-              21.0,
-              27.0,
-              22.0
+              19.0,
+              31.0,
+              28.0,
+              32.0,
+              39.0
             ],
-            "sd_ms": 2.8809720581775866
+            "sd_ms": 7.259476565152615
           }
         },
         {
           "name": "CrossSectionComplex.MergeVertsGrid",
           "time_ms": {
-            "max_ms": 82.0,
-            "mean_ms": 70.4,
-            "median_ms": 68.0,
-            "min_ms": 62.0,
+            "max_ms": 98.0,
+            "mean_ms": 89.2,
+            "median_ms": 95.0,
+            "min_ms": 68.0,
             "n_runs": 5,
             "samples_ms": [
               68.0,
-              73.0,
-              67.0,
-              82.0,
-              62.0
+              97.0,
+              95.0,
+              88.0,
+              98.0
             ],
-            "sd_ms": 7.569676347110225
+            "sd_ms": 12.477980605851252
           }
         },
         {
           "name": "CrossSectionComplex.IncidenceClusterInRandomOrder",
           "time_ms": {
-            "max_ms": 147.0,
-            "mean_ms": 131.8,
-            "median_ms": 135.0,
-            "min_ms": 118.0,
+            "max_ms": 243.0,
+            "mean_ms": 158.2,
+            "median_ms": 152.0,
+            "min_ms": 114.0,
             "n_runs": 5,
             "samples_ms": [
-              135.0,
-              141.0,
-              118.0,
-              147.0,
-              118.0
+              152.0,
+              114.0,
+              243.0,
+              129.0,
+              153.0
             ],
-            "sd_ms": 13.292855223765885
+            "sd_ms": 50.156754280954026
           }
         },
         {
           "name": "CrossSectionComplex.IncidenceParallelDiagonalSlivers",
           "time_ms": {
-            "max_ms": 829.0,
-            "mean_ms": 751.0,
-            "median_ms": 762.0,
-            "min_ms": 611.0,
+            "max_ms": 565.0,
+            "mean_ms": 487.8,
+            "median_ms": 474.0,
+            "min_ms": 434.0,
             "n_runs": 5,
             "samples_ms": [
-              798.0,
-              762.0,
-              755.0,
-              829.0,
-              611.0
+              471.0,
+              434.0,
+              565.0,
+              495.0,
+              474.0
             ],
-            "sd_ms": 83.71081172704038
+            "sd_ms": 48.42210239136669
           }
         },
         {
           "name": "CrossSectionComplex.IncidenceUnevenLayout",
           "time_ms": {
-            "max_ms": 147.0,
-            "mean_ms": 135.6,
-            "median_ms": 138.0,
+            "max_ms": 204.0,
+            "mean_ms": 164.0,
+            "median_ms": 178.0,
             "min_ms": 119.0,
             "n_runs": 5,
             "samples_ms": [
+              178.0,
               119.0,
-              138.0,
-              132.0,
-              142.0,
-              147.0
+              204.0,
+              181.0,
+              138.0
             ],
-            "sd_ms": 10.784247771634329
+            "sd_ms": 34.590461112855955
           }
         },
         {
           "name": "CrossSectionComplex.IncidenceBrickWall",
           "time_ms": {
-            "max_ms": 205.0,
-            "mean_ms": 178.2,
-            "median_ms": 177.0,
-            "min_ms": 149.0,
+            "max_ms": 204.0,
+            "mean_ms": 169.0,
+            "median_ms": 168.0,
+            "min_ms": 136.0,
             "n_runs": 5,
             "samples_ms": [
-              177.0,
-              164.0,
-              149.0,
-              196.0,
-              205.0
+              170.0,
+              136.0,
+              204.0,
+              168.0,
+              167.0
             ],
-            "sd_ms": 22.862633269157776
+            "sd_ms": 24.08318915758459
           }
         },
         {
           "name": "CrossSectionComplex.DecomposeContainmentManyHoledParts",
           "time_ms": {
-            "max_ms": 167.0,
-            "mean_ms": 113.8,
-            "median_ms": 108.0,
-            "min_ms": 90.0,
+            "max_ms": 137.0,
+            "mean_ms": 125.6,
+            "median_ms": 132.0,
+            "min_ms": 104.0,
             "n_runs": 5,
             "samples_ms": [
-              91.0,
-              108.0,
-              90.0,
-              113.0,
-              167.0
+              132.0,
+              104.0,
+              137.0,
+              118.0,
+              137.0
             ],
-            "sd_ms": 31.42769479296883
+            "sd_ms": 14.363147287415805
           }
         },
         {
           "name": "CrossSectionComplex.DecomposeContainmentPerforatedPlate",
           "time_ms": {
-            "max_ms": 176.0,
-            "mean_ms": 96.0,
+            "max_ms": 90.0,
+            "mean_ms": 81.6,
             "median_ms": 78.0,
-            "min_ms": 67.0,
+            "min_ms": 76.0,
             "n_runs": 5,
             "samples_ms": [
-              86.0,
+              76.0,
               78.0,
-              73.0,
-              67.0,
-              176.0
+              87.0,
+              90.0,
+              77.0
             ],
-            "sd_ms": 45.260357930533424
+            "sd_ms": 6.4265076052238514
           }
         },
         {
@@ -1174,253 +1173,253 @@
         {
           "name": "CrossSectionComplex.OutEdgesToPolygonsLongLoop2048",
           "time_ms": {
-            "max_ms": 13.0,
-            "mean_ms": 8.4,
+            "max_ms": 12.0,
+            "mean_ms": 7.8,
             "median_ms": 7.0,
             "min_ms": 6.0,
             "n_runs": 5,
             "samples_ms": [
-              10.0,
+              6.0,
+              6.0,
               7.0,
-              6.0,
-              6.0,
-              13.0
+              12.0,
+              8.0
             ],
-            "sd_ms": 3.0495901363953815
+            "sd_ms": 2.4899799195977463
           }
         },
         {
           "name": "CrossSectionComplex.OutEdgesToPolygonsLongLoop8192",
           "time_ms": {
-            "max_ms": 12.0,
-            "mean_ms": 9.6,
-            "median_ms": 10.0,
-            "min_ms": 7.0,
+            "max_ms": 9.0,
+            "mean_ms": 7.6,
+            "median_ms": 8.0,
+            "min_ms": 6.0,
             "n_runs": 5,
             "samples_ms": [
-              10.0,
-              12.0,
+              6.0,
               7.0,
-              7.0,
-              12.0
+              8.0,
+              8.0,
+              9.0
             ],
-            "sd_ms": 2.5099800796022267
+            "sd_ms": 1.140175425099138
           }
         },
         {
           "name": "CrossSectionComplex.OutEdgesToPolygonsManySmallContours",
           "time_ms": {
-            "max_ms": 15.0,
-            "mean_ms": 10.2,
-            "median_ms": 10.0,
-            "min_ms": 7.0,
+            "max_ms": 16.0,
+            "mean_ms": 12.0,
+            "median_ms": 12.0,
+            "min_ms": 9.0,
             "n_runs": 5,
             "samples_ms": [
-              15.0,
-              7.0,
-              10.0,
-              8.0,
-              11.0
+              14.0,
+              12.0,
+              16.0,
+              9.0,
+              9.0
             ],
-            "sd_ms": 3.1144823004794873
+            "sd_ms": 3.082207001484488
           }
         },
         {
           "name": "CrossSectionComplex.SweepManySeparatedContours",
           "time_ms": {
-            "max_ms": 111.0,
-            "mean_ms": 78.8,
-            "median_ms": 74.0,
-            "min_ms": 65.0,
+            "max_ms": 66.0,
+            "mean_ms": 52.0,
+            "median_ms": 55.0,
+            "min_ms": 37.0,
             "n_runs": 5,
             "samples_ms": [
-              74.0,
-              75.0,
-              65.0,
-              69.0,
-              111.0
+              37.0,
+              55.0,
+              62.0,
+              66.0,
+              40.0
             ],
-            "sd_ms": 18.444511378727277
+            "sd_ms": 12.98075498574717
           }
         },
         {
           "name": "CrossSectionComplex.SweepManySeparatedContoursRotated90",
           "time_ms": {
-            "max_ms": 39.0,
-            "mean_ms": 28.4,
-            "median_ms": 24.0,
-            "min_ms": 20.0,
+            "max_ms": 37.0,
+            "mean_ms": 22.2,
+            "median_ms": 22.0,
+            "min_ms": 12.0,
             "n_runs": 5,
             "samples_ms": [
-              24.0,
-              39.0,
-              20.0,
-              23.0,
-              36.0
+              12.0,
+              22.0,
+              25.0,
+              37.0,
+              15.0
             ],
-            "sd_ms": 8.502940667792526
+            "sd_ms": 9.782637681116478
           }
         },
         {
           "name": "CrossSectionComplex.SweepCrossingContours",
           "time_ms": {
-            "max_ms": 47.0,
-            "mean_ms": 38.8,
-            "median_ms": 37.0,
-            "min_ms": 33.0,
+            "max_ms": 69.0,
+            "mean_ms": 50.6,
+            "median_ms": 50.0,
+            "min_ms": 31.0,
             "n_runs": 5,
             "samples_ms": [
-              47.0,
-              37.0,
-              40.0,
-              33.0,
-              37.0
+              31.0,
+              54.0,
+              50.0,
+              49.0,
+              69.0
             ],
-            "sd_ms": 5.215361924162119
+            "sd_ms": 13.575713609236164
           }
         },
         {
           "name": "CrossSectionComplex.SweepManyContoursFewCrossings",
           "time_ms": {
-            "max_ms": 67.0,
-            "mean_ms": 58.8,
-            "median_ms": 58.0,
-            "min_ms": 50.0,
+            "max_ms": 115.0,
+            "mean_ms": 82.8,
+            "median_ms": 78.0,
+            "min_ms": 63.0,
             "n_runs": 5,
             "samples_ms": [
-              67.0,
-              63.0,
-              50.0,
-              56.0,
-              58.0
+              78.0,
+              75.0,
+              83.0,
+              115.0,
+              63.0
             ],
-            "sd_ms": 6.534523701081817
+            "sd_ms": 19.447364860052378
           }
         },
         {
           "name": "CrossSectionComplex.OffsetRoundMergingContours",
           "time_ms": {
-            "max_ms": 27.0,
-            "mean_ms": 19.6,
-            "median_ms": 18.0,
-            "min_ms": 14.0,
+            "max_ms": 42.0,
+            "mean_ms": 31.6,
+            "median_ms": 34.0,
+            "min_ms": 18.0,
             "n_runs": 5,
             "samples_ms": [
-              27.0,
-              18.0,
-              21.0,
-              18.0,
-              14.0
+              38.0,
+              34.0,
+              26.0,
+              42.0,
+              18.0
             ],
-            "sd_ms": 4.827007354458868
+            "sd_ms": 9.633275663033837
           }
         },
         {
           "name": "CrossSectionComplex.OffsetMiterWavyRing",
           "time_ms": {
-            "max_ms": 37.0,
-            "mean_ms": 30.2,
-            "median_ms": 28.0,
-            "min_ms": 27.0,
+            "max_ms": 54.0,
+            "mean_ms": 43.0,
+            "median_ms": 42.0,
+            "min_ms": 30.0,
             "n_runs": 5,
             "samples_ms": [
-              37.0,
-              31.0,
-              28.0,
-              28.0,
-              27.0
+              42.0,
+              47.0,
+              42.0,
+              54.0,
+              30.0
             ],
-            "sd_ms": 4.08656334834051
+            "sd_ms": 8.774964387392123
           }
         },
         {
           "name": "CrossSectionComplex.OffsetMiterCleanupChain",
           "time_ms": {
-            "max_ms": 211.0,
-            "mean_ms": 126.0,
-            "median_ms": 108.0,
-            "min_ms": 97.0,
+            "max_ms": 175.0,
+            "mean_ms": 146.6,
+            "median_ms": 136.0,
+            "min_ms": 128.0,
             "n_runs": 5,
             "samples_ms": [
-              211.0,
-              108.0,
-              117.0,
-              97.0,
-              97.0
+              128.0,
+              136.0,
+              175.0,
+              166.0,
+              128.0
             ],
-            "sd_ms": 48.249352327259274
+            "sd_ms": 22.289010745208053
           }
         },
         {
           "name": "CrossSectionComplex.DifferenceManyContoursFewCrossings",
           "time_ms": {
-            "max_ms": 129.0,
-            "mean_ms": 86.6,
-            "median_ms": 79.0,
-            "min_ms": 69.0,
+            "max_ms": 171.0,
+            "mean_ms": 106.6,
+            "median_ms": 101.0,
+            "min_ms": 60.0,
             "n_runs": 5,
             "samples_ms": [
-              129.0,
               82.0,
-              79.0,
-              74.0,
-              69.0
+              101.0,
+              119.0,
+              171.0,
+              60.0
             ],
-            "sd_ms": 24.21363252384904
+            "sd_ms": 42.158036007385356
           }
         },
         {
           "name": "Polygon.Sponge4",
           "time_ms": {
-            "max_ms": 1.0,
-            "mean_ms": 0.4,
-            "median_ms": 0.0,
+            "max_ms": 2.0,
+            "mean_ms": 0.8,
+            "median_ms": 1.0,
             "min_ms": 0.0,
             "n_runs": 5,
             "samples_ms": [
               1.0,
+              0.0,
               1.0,
-              0.0,
-              0.0,
+              2.0,
               0.0
             ],
-            "sd_ms": 0.5477225575051661
+            "sd_ms": 0.8366600265340756
           }
         },
         {
           "name": "Polygon.Zebra1",
           "time_ms": {
             "max_ms": 3.0,
-            "mean_ms": 2.2,
+            "mean_ms": 2.4,
             "median_ms": 2.0,
             "min_ms": 2.0,
             "n_runs": 5,
             "samples_ms": [
+              2.0,
               3.0,
-              2.0,
-              2.0,
+              3.0,
               2.0,
               2.0
             ],
-            "sd_ms": 0.4472135954999579
+            "sd_ms": 0.5477225575051661
           }
         },
         {
           "name": "Polygon.Zebra3",
           "time_ms": {
-            "max_ms": 1270.0,
-            "mean_ms": 1117.6,
-            "median_ms": 1114.0,
-            "min_ms": 1016.9999999999999,
+            "max_ms": 1674.0,
+            "mean_ms": 1589.2,
+            "median_ms": 1544.0,
+            "min_ms": 1532.0,
             "n_runs": 5,
             "samples_ms": [
-              1270.0,
-              1114.0,
-              1166.0,
-              1016.9999999999999,
-              1020.9999999999999
+              1537.0,
+              1674.0,
+              1544.0,
+              1659.0,
+              1532.0
             ],
-            "sd_ms": 106.10513653918933
+            "sd_ms": 70.89217164116218
           }
         }
       ],
@@ -1433,43 +1432,43 @@
           "benchmarks": [
             {
               "benchmark": "nTri=512",
-              "peak_rss_mb": 4.83,
-              "time_sec": 0.00094075
+              "peak_rss_mb": 4.7,
+              "time_sec": 0.00121779
             },
             {
               "benchmark": "nTri=2048",
               "peak_rss_mb": 6.22,
-              "time_sec": 0.00288246
+              "time_sec": 0.00279458
             },
             {
               "benchmark": "nTri=8192",
-              "peak_rss_mb": 11.02,
-              "time_sec": 0.00749283
+              "peak_rss_mb": 10.88,
+              "time_sec": 0.00681892
             },
             {
               "benchmark": "nTri=32768",
-              "peak_rss_mb": 33.31,
-              "time_sec": 0.0178707
+              "peak_rss_mb": 35.86,
+              "time_sec": 0.0178092
             },
             {
               "benchmark": "nTri=131072",
-              "peak_rss_mb": 124.5,
-              "time_sec": 0.0834712
+              "peak_rss_mb": 111.47,
+              "time_sec": 0.0617975
             },
             {
               "benchmark": "nTri=524288",
-              "peak_rss_mb": 537.69,
-              "time_sec": 0.603103
+              "peak_rss_mb": 539.23,
+              "time_sec": 0.938652
             },
             {
               "benchmark": "nTri=2097152",
-              "peak_rss_mb": 1494.08,
-              "time_sec": 1.7472
+              "peak_rss_mb": 1769.39,
+              "time_sec": 2.71327
             },
             {
               "benchmark": "nTri=8388608",
-              "peak_rss_mb": 3234.95,
-              "time_sec": 23.3345
+              "peak_rss_mb": 3237.27,
+              "time_sec": 27.0012
             }
           ],
           "path": "bench/weekly/perf_size_sweep/run1.txt",
@@ -1479,43 +1478,43 @@
           "benchmarks": [
             {
               "benchmark": "nTri=512",
-              "peak_rss_mb": 4.72,
-              "time_sec": 0.00119171
+              "peak_rss_mb": 4.78,
+              "time_sec": 0.00152787
             },
             {
               "benchmark": "nTri=2048",
-              "peak_rss_mb": 6.73,
-              "time_sec": 0.00362512
+              "peak_rss_mb": 6.42,
+              "time_sec": 0.00272704
             },
             {
               "benchmark": "nTri=8192",
-              "peak_rss_mb": 13.41,
-              "time_sec": 0.0180297
+              "peak_rss_mb": 11.62,
+              "time_sec": 0.0085945
             },
             {
               "benchmark": "nTri=32768",
-              "peak_rss_mb": 35.33,
-              "time_sec": 0.031752
+              "peak_rss_mb": 33.41,
+              "time_sec": 0.0712133
             },
             {
               "benchmark": "nTri=131072",
-              "peak_rss_mb": 122.11,
-              "time_sec": 0.15261
+              "peak_rss_mb": 122.56,
+              "time_sec": 0.175976
             },
             {
               "benchmark": "nTri=524288",
-              "peak_rss_mb": 526.81,
-              "time_sec": 0.520391
+              "peak_rss_mb": 536.28,
+              "time_sec": 0.683222
             },
             {
               "benchmark": "nTri=2097152",
-              "peak_rss_mb": 2109.14,
-              "time_sec": 2.17621
+              "peak_rss_mb": 2094.62,
+              "time_sec": 2.2511
             },
             {
               "benchmark": "nTri=8388608",
-              "peak_rss_mb": 3844.28,
-              "time_sec": 19.6544
+              "peak_rss_mb": 3761.56,
+              "time_sec": 18.8226
             }
           ],
           "path": "bench/weekly/perf_size_sweep/run2.txt",
@@ -1525,43 +1524,43 @@
           "benchmarks": [
             {
               "benchmark": "nTri=512",
-              "peak_rss_mb": 4.84,
-              "time_sec": 0.00182558
+              "peak_rss_mb": 4.95,
+              "time_sec": 0.003977
             },
             {
               "benchmark": "nTri=2048",
-              "peak_rss_mb": 6.14,
-              "time_sec": 0.00303187
+              "peak_rss_mb": 6.25,
+              "time_sec": 0.00231992
             },
             {
               "benchmark": "nTri=8192",
-              "peak_rss_mb": 12.41,
-              "time_sec": 0.0111664
+              "peak_rss_mb": 11.0,
+              "time_sec": 0.00672083
             },
             {
               "benchmark": "nTri=32768",
-              "peak_rss_mb": 33.16,
-              "time_sec": 0.039723
+              "peak_rss_mb": 37.94,
+              "time_sec": 0.0227793
             },
             {
               "benchmark": "nTri=131072",
-              "peak_rss_mb": 129.34,
-              "time_sec": 0.215939
+              "peak_rss_mb": 126.14,
+              "time_sec": 0.0946984
             },
             {
               "benchmark": "nTri=524288",
-              "peak_rss_mb": 519.42,
-              "time_sec": 0.713401
+              "peak_rss_mb": 535.61,
+              "time_sec": 0.726348
             },
             {
               "benchmark": "nTri=2097152",
-              "peak_rss_mb": 2099.75,
-              "time_sec": 1.87148
+              "peak_rss_mb": 2107.31,
+              "time_sec": 2.00081
             },
             {
               "benchmark": "nTri=8388608",
-              "peak_rss_mb": 3724.81,
-              "time_sec": 15.3501
+              "peak_rss_mb": 3745.3,
+              "time_sec": 18.3099
             }
           ],
           "path": "bench/weekly/perf_size_sweep/run3.txt",
@@ -1571,43 +1570,43 @@
           "benchmarks": [
             {
               "benchmark": "nTri=512",
-              "peak_rss_mb": 4.53,
-              "time_sec": 0.00465213
+              "peak_rss_mb": 4.83,
+              "time_sec": 0.0128762
             },
             {
               "benchmark": "nTri=2048",
-              "peak_rss_mb": 6.25,
-              "time_sec": 0.00391317
+              "peak_rss_mb": 6.44,
+              "time_sec": 0.00599817
             },
             {
               "benchmark": "nTri=8192",
-              "peak_rss_mb": 11.05,
-              "time_sec": 0.00838542
+              "peak_rss_mb": 13.8,
+              "time_sec": 0.0191124
             },
             {
               "benchmark": "nTri=32768",
-              "peak_rss_mb": 31.88,
-              "time_sec": 0.0392215
+              "peak_rss_mb": 35.5,
+              "time_sec": 0.0366352
             },
             {
               "benchmark": "nTri=131072",
-              "peak_rss_mb": 128.66,
-              "time_sec": 0.12334
+              "peak_rss_mb": 125.61,
+              "time_sec": 0.158928
             },
             {
               "benchmark": "nTri=524288",
-              "peak_rss_mb": 548.89,
-              "time_sec": 0.578463
+              "peak_rss_mb": 531.8,
+              "time_sec": 0.688795
             },
             {
               "benchmark": "nTri=2097152",
-              "peak_rss_mb": 2113.75,
-              "time_sec": 1.8608
+              "peak_rss_mb": 2091.12,
+              "time_sec": 2.13015
             },
             {
               "benchmark": "nTri=8388608",
-              "peak_rss_mb": 4152.0,
-              "time_sec": 13.8381
+              "peak_rss_mb": 3707.95,
+              "time_sec": 17.6959
             }
           ],
           "path": "bench/weekly/perf_size_sweep/run4.txt",
@@ -1617,43 +1616,43 @@
           "benchmarks": [
             {
               "benchmark": "nTri=512",
-              "peak_rss_mb": 4.77,
-              "time_sec": 0.00126096
+              "peak_rss_mb": 4.8,
+              "time_sec": 0.002304
             },
             {
               "benchmark": "nTri=2048",
-              "peak_rss_mb": 6.78,
-              "time_sec": 0.00362204
+              "peak_rss_mb": 6.19,
+              "time_sec": 0.00234325
             },
             {
               "benchmark": "nTri=8192",
-              "peak_rss_mb": 14.34,
-              "time_sec": 0.0108819
+              "peak_rss_mb": 13.12,
+              "time_sec": 0.00971425
             },
             {
               "benchmark": "nTri=32768",
-              "peak_rss_mb": 31.31,
-              "time_sec": 0.0286924
+              "peak_rss_mb": 33.73,
+              "time_sec": 0.0396693
             },
             {
               "benchmark": "nTri=131072",
-              "peak_rss_mb": 120.72,
-              "time_sec": 0.0746264
+              "peak_rss_mb": 111.17,
+              "time_sec": 0.154662
             },
             {
               "benchmark": "nTri=524288",
-              "peak_rss_mb": 529.45,
-              "time_sec": 0.518709
+              "peak_rss_mb": 531.44,
+              "time_sec": 0.80208
             },
             {
               "benchmark": "nTri=2097152",
-              "peak_rss_mb": 2111.14,
-              "time_sec": 1.82212
+              "peak_rss_mb": 2107.19,
+              "time_sec": 2.35866
             },
             {
               "benchmark": "nTri=8388608",
-              "peak_rss_mb": 4272.55,
-              "time_sec": 12.8567
+              "peak_rss_mb": 3727.0,
+              "time_sec": 26.5077
             }
           ],
           "path": "bench/weekly/perf_size_sweep/run5.txt",
@@ -1676,272 +1675,272 @@
           "benchmark": "nTri=512",
           "n_tri": 512,
           "peak_rss_mb": {
-            "max": 4.84,
-            "mean": 4.7379999999999995,
-            "median": 4.77,
-            "min": 4.53,
+            "max": 4.95,
+            "mean": 4.812,
+            "median": 4.8,
+            "min": 4.7,
             "n_runs": 5,
             "samples": [
+              4.7,
+              4.78,
+              4.95,
               4.83,
-              4.72,
-              4.84,
-              4.53,
-              4.77
+              4.8
             ],
-            "sd": 0.12597618822618806
+            "sd": 0.09093954035511725
           },
           "time_ms": {
-            "max_ms": 4.65213,
-            "mean_ms": 1.9742259999999998,
-            "median_ms": 1.26096,
-            "min_ms": 0.94075,
+            "max_ms": 12.8762,
+            "mean_ms": 4.380572,
+            "median_ms": 2.3040000000000003,
+            "min_ms": 1.2177900000000002,
             "n_runs": 5,
             "samples_ms": [
-              0.94075,
-              1.1917099999999998,
-              1.82558,
-              4.65213,
-              1.26096
+              1.2177900000000002,
+              1.52787,
+              3.9769999999999994,
+              12.8762,
+              2.3040000000000003
             ],
-            "sd_ms": 1.5315366291832526
+            "sd_ms": 4.868054422073566
           }
         },
         {
           "benchmark": "nTri=2048",
           "n_tri": 2048,
           "peak_rss_mb": {
-            "max": 6.78,
-            "mean": 6.4239999999999995,
+            "max": 6.44,
+            "mean": 6.304,
             "median": 6.25,
-            "min": 6.14,
+            "min": 6.19,
             "n_runs": 5,
             "samples": [
               6.22,
-              6.73,
-              6.14,
+              6.42,
               6.25,
-              6.78
+              6.44,
+              6.19
             ],
-            "sd": 0.30533588062984046
+            "sd": 0.11717508267545626
           },
           "time_ms": {
-            "max_ms": 3.9131699999999996,
-            "mean_ms": 3.4149320000000003,
-            "median_ms": 3.62204,
-            "min_ms": 2.88246,
+            "max_ms": 5.99817,
+            "mean_ms": 3.2365920000000004,
+            "median_ms": 2.72704,
+            "min_ms": 2.31992,
             "n_runs": 5,
             "samples_ms": [
-              2.88246,
-              3.62512,
-              3.03187,
-              3.9131699999999996,
-              3.62204
+              2.7945800000000003,
+              2.72704,
+              2.31992,
+              5.99817,
+              2.34325
             ],
-            "sd_ms": 0.4374862141485145
+            "sd_ms": 1.5588199369619313
           }
         },
         {
           "benchmark": "nTri=8192",
           "n_tri": 8192,
           "peak_rss_mb": {
-            "max": 14.34,
-            "mean": 12.446000000000002,
-            "median": 12.41,
-            "min": 11.02,
+            "max": 13.8,
+            "mean": 12.084,
+            "median": 11.62,
+            "min": 10.88,
             "n_runs": 5,
             "samples": [
-              11.02,
-              13.41,
-              12.41,
-              11.05,
-              14.34
+              10.88,
+              11.62,
+              11.0,
+              13.8,
+              13.12
             ],
-            "sd": 1.4577482635901164
+            "sd": 1.309381533396588
           },
           "time_ms": {
-            "max_ms": 18.0297,
-            "mean_ms": 11.19125,
-            "median_ms": 10.8819,
-            "min_ms": 7.49283,
+            "max_ms": 19.1124,
+            "mean_ms": 10.19218,
+            "median_ms": 8.5945,
+            "min_ms": 6.720829999999999,
             "n_runs": 5,
             "samples_ms": [
-              7.49283,
-              18.0297,
-              11.1664,
-              8.38542,
-              10.8819
+              6.81892,
+              8.5945,
+              6.720829999999999,
+              19.1124,
+              9.71425
             ],
-            "sd_ms": 4.1355684564760855
+            "sd_ms": 5.142481822179832
           }
         },
         {
           "benchmark": "nTri=32768",
           "n_tri": 32768,
           "peak_rss_mb": {
-            "max": 35.33,
-            "mean": 32.998000000000005,
-            "median": 33.16,
-            "min": 31.31,
+            "max": 37.94,
+            "mean": 35.288,
+            "median": 35.5,
+            "min": 33.41,
             "n_runs": 5,
             "samples": [
-              33.31,
-              35.33,
-              33.16,
-              31.88,
-              31.31
+              35.86,
+              33.41,
+              37.94,
+              35.5,
+              33.73
             ],
-            "sd": 1.5541138954400993
+            "sd": 1.8275311214860344
           },
           "time_ms": {
-            "max_ms": 39.723,
-            "mean_ms": 31.45192,
-            "median_ms": 31.752000000000002,
-            "min_ms": 17.8707,
+            "max_ms": 71.21329999999999,
+            "mean_ms": 37.62125999999999,
+            "median_ms": 36.6352,
+            "min_ms": 17.8092,
             "n_runs": 5,
             "samples_ms": [
-              17.8707,
-              31.752000000000002,
-              39.723,
-              39.2215,
-              28.6924
+              17.8092,
+              71.21329999999999,
+              22.7793,
+              36.6352,
+              39.6693
             ],
-            "sd_ms": 8.957282973480295
+            "sd_ms": 20.89493617848592
           }
         },
         {
           "benchmark": "nTri=131072",
           "n_tri": 131072,
           "peak_rss_mb": {
-            "max": 129.34,
-            "mean": 125.066,
-            "median": 124.5,
-            "min": 120.72,
+            "max": 126.14,
+            "mean": 119.39000000000001,
+            "median": 122.56,
+            "min": 111.17,
             "n_runs": 5,
             "samples": [
-              124.5,
-              122.11,
-              129.34,
-              128.66,
-              120.72
+              111.47,
+              122.56,
+              126.14,
+              125.61,
+              111.17
             ],
-            "sd": 3.8447990844776276
+            "sd": 7.493240287085421
           },
           "time_ms": {
-            "max_ms": 215.939,
-            "mean_ms": 129.99732,
-            "median_ms": 123.34,
-            "min_ms": 74.62639999999999,
+            "max_ms": 175.976,
+            "mean_ms": 129.21238,
+            "median_ms": 154.662,
+            "min_ms": 61.7975,
             "n_runs": 5,
             "samples_ms": [
-              83.4712,
-              152.60999999999999,
-              215.939,
-              123.34,
-              74.62639999999999
+              61.7975,
+              175.976,
+              94.6984,
+              158.92800000000003,
+              154.662
             ],
-            "sd_ms": 57.38519885712691
+            "sd_ms": 48.61460234972616
           }
         },
         {
           "benchmark": "nTri=524288",
           "n_tri": 524288,
           "peak_rss_mb": {
-            "max": 548.89,
-            "mean": 532.452,
-            "median": 529.45,
-            "min": 519.42,
+            "max": 539.23,
+            "mean": 534.8720000000001,
+            "median": 535.61,
+            "min": 531.44,
             "n_runs": 5,
             "samples": [
-              537.69,
-              526.81,
-              519.42,
-              548.89,
-              529.45
+              539.23,
+              536.28,
+              535.61,
+              531.8,
+              531.44
             ],
-            "sd": 11.272995165438527
+            "sd": 3.268603677413339
           },
           "time_ms": {
-            "max_ms": 713.401,
-            "mean_ms": 586.8134,
-            "median_ms": 578.463,
-            "min_ms": 518.709,
+            "max_ms": 938.652,
+            "mean_ms": 767.8194000000001,
+            "median_ms": 726.348,
+            "min_ms": 683.222,
             "n_runs": 5,
             "samples_ms": [
-              603.103,
-              520.3910000000001,
-              713.401,
-              578.463,
-              518.709
+              938.652,
+              683.222,
+              726.348,
+              688.7950000000001,
+              802.08
             ],
-            "sd_ms": 79.70201572607807
+            "sd_ms": 106.6290518986266
           }
         },
         {
           "benchmark": "nTri=2097152",
           "n_tri": 2097152,
           "peak_rss_mb": {
-            "max": 2113.75,
-            "mean": 1985.5720000000001,
-            "median": 2109.14,
-            "min": 1494.08,
+            "max": 2107.31,
+            "mean": 2033.926,
+            "median": 2094.62,
+            "min": 1769.39,
             "n_runs": 5,
             "samples": [
-              1494.08,
-              2109.14,
-              2099.75,
-              2113.75,
-              2111.14
+              1769.39,
+              2094.62,
+              2107.31,
+              2091.12,
+              2107.19
             ],
-            "sd": 274.80309981876115
+            "sd": 148.05998422936557
           },
           "time_ms": {
-            "max_ms": 2176.21,
-            "mean_ms": 1895.562,
-            "median_ms": 1860.8,
-            "min_ms": 1747.2,
+            "max_ms": 2713.27,
+            "mean_ms": 2290.798,
+            "median_ms": 2251.1,
+            "min_ms": 2000.81,
             "n_runs": 5,
             "samples_ms": [
-              1747.2,
-              2176.21,
-              1871.48,
-              1860.8,
-              1822.12
+              2713.27,
+              2251.1,
+              2000.81,
+              2130.15,
+              2358.66
             ],
-            "sd_ms": 164.28378623589123
+            "sd_ms": 271.3690259959673
           }
         },
         {
           "benchmark": "nTri=8388608",
           "n_tri": 8388608,
           "peak_rss_mb": {
-            "max": 4272.55,
-            "mean": 3845.718,
-            "median": 3844.28,
-            "min": 3234.95,
+            "max": 3761.56,
+            "mean": 3635.8160000000003,
+            "median": 3727.0,
+            "min": 3237.27,
             "n_runs": 5,
             "samples": [
-              3234.95,
-              3844.28,
-              3724.81,
-              4152.0,
-              4272.55
+              3237.27,
+              3761.56,
+              3745.3,
+              3707.95,
+              3727.0
             ],
-            "sd": 407.3243737735321
+            "sd": 223.69345638618935
           },
           "time_ms": {
-            "max_ms": 23334.5,
-            "mean_ms": 17006.760000000002,
-            "median_ms": 15350.099999999999,
-            "min_ms": 12856.7,
+            "max_ms": 27001.2,
+            "mean_ms": 21667.46,
+            "median_ms": 18822.600000000002,
+            "min_ms": 17695.9,
             "n_runs": 5,
             "samples_ms": [
-              23334.5,
-              19654.399999999998,
-              15350.099999999999,
-              13838.1,
-              12856.7
+              27001.2,
+              18822.600000000002,
+              18309.899999999998,
+              17695.9,
+              26507.7
             ],
-            "sd_ms": 4389.140509029074
+            "sd_ms": 4664.129930973193
           }
         }
       ]
@@ -1962,67 +1961,67 @@
           "case_index": 16,
           "dominant_phase": "Intersect12 Q->P",
           "full_phase_sum_ms": {
-            "max_ms": 285.0,
-            "mean_ms": 232.2,
-            "median_ms": 217.0,
-            "min_ms": 210.0,
+            "max_ms": 332.0,
+            "mean_ms": 275.6,
+            "median_ms": 295.0,
+            "min_ms": 201.0,
             "n_runs": 5,
             "samples_ms": [
-              233.0,
-              217.0,
-              216.0,
-              285.0,
-              210.0
+              201.0,
+              295.0,
+              332.0,
+              295.0,
+              255.0
             ],
-            "sd_ms": 30.719700519373557
+            "sd_ms": 49.80762993759089
           },
           "id_a": 88566,
           "id_b": 58011,
           "intersect12_share": {
-            "max": 0.9964912280701754,
-            "mean": 0.9956399106508407,
-            "median": 0.9953917050691244,
-            "min": 0.9952380952380953,
+            "max": 0.9966101694915255,
+            "mean": 0.9948755961928996,
+            "median": 0.9950248756218906,
+            "min": 0.9921568627450981,
             "n_runs": 5,
             "samples": [
-              0.9957081545064378,
-              0.9953917050691244,
-              0.9953703703703703,
-              0.9964912280701754,
-              0.9952380952380953
+              0.9950248756218906,
+              0.9966101694915255,
+              0.9939759036144579,
+              0.9966101694915255,
+              0.9921568627450981
             ],
-            "sd": 0.0005062391163769424
+            "sd": 0.0018868447008451388
           },
           "phases": {
             "Intersect12 P->Q": {
-              "max_ms": 105.0,
-              "mean_ms": 95.0,
-              "median_ms": 89.0,
-              "min_ms": 87.0,
+              "max_ms": 132.0,
+              "mean_ms": 110.4,
+              "median_ms": 108.0,
+              "min_ms": 82.0,
               "n_runs": 5,
               "samples_ms": [
-                105.0,
-                89.0,
-                89.0,
-                105.0,
-                87.0
+                82.0,
+                124.0,
+                108.0,
+                132.0,
+                106.0
               ],
-              "sd_ms": 9.16515138991168
+              "sd_ms": 19.256167843057455
             },
             "Intersect12 Q->P": {
-              "max_ms": 179.0,
-              "mean_ms": 136.2,
-              "median_ms": 127.0,
-              "min_ms": 122.0,
+              "max_ms": 222.0,
+              "mean_ms": 163.8,
+              "median_ms": 162.0,
+              "min_ms": 118.0,
               "n_runs": 5,
               "samples_ms": [
-                127.0,
-                127.0,
-                126.0,
-                179.0,
-                122.0
+                118.0,
+                170.0,
+                222.0,
+                162.0,
+                147.0
               ],
-              "sd_ms": 24.014578905323326
+              "sd_ms": 38.1077419955578
             },
             "Winding03 P": {
               "max_ms": 0.0,
@@ -2040,19 +2039,19 @@
               "sd_ms": 0.0
             },
             "Winding03 Q": {
-              "max_ms": 1.0,
-              "mean_ms": 1.0,
+              "max_ms": 2.0,
+              "mean_ms": 1.4,
               "median_ms": 1.0,
               "min_ms": 1.0,
               "n_runs": 5,
               "samples_ms": [
                 1.0,
                 1.0,
+                2.0,
                 1.0,
-                1.0,
-                1.0
+                2.0
               ],
-              "sd_ms": 0.0
+              "sd_ms": 0.5477225575051661
             }
           }
         },
@@ -2060,97 +2059,97 @@
           "case_index": 84,
           "dominant_phase": "Intersect12 P->Q",
           "full_phase_sum_ms": {
-            "max_ms": 245.0,
-            "mean_ms": 203.0,
-            "median_ms": 195.0,
-            "min_ms": 188.0,
+            "max_ms": 303.0,
+            "mean_ms": 240.2,
+            "median_ms": 239.0,
+            "min_ms": 184.0,
             "n_runs": 5,
             "samples_ms": [
-              188.0,
-              197.0,
-              190.0,
-              245.0,
-              195.0
+              184.0,
+              207.0,
+              303.0,
+              268.0,
+              239.0
             ],
-            "sd_ms": 23.759208741033444
+            "sd_ms": 47.37826505899092
           },
           "id_a": 1706459,
           "id_b": 1514499,
           "intersect12_share": {
-            "max": 0.9877551020408163,
-            "mean": 0.9840151981662741,
-            "median": 0.9846153846153847,
-            "min": 0.9787234042553191,
+            "max": 0.9834983498349835,
+            "mean": 0.9797348457948492,
+            "median": 0.9806763285024155,
+            "min": 0.9748953974895398,
             "n_runs": 5,
             "samples": [
-              0.9787234042553191,
-              0.9847715736040609,
-              0.9842105263157894,
-              0.9877551020408163,
-              0.9846153846153847
+              0.9782608695652174,
+              0.9806763285024155,
+              0.9834983498349835,
+              0.9813432835820896,
+              0.9748953974895398
             ],
-            "sd": 0.003277210873952578
+            "sd": 0.0032874872733387873
           },
           "phases": {
             "Intersect12 P->Q": {
-              "max_ms": 127.0,
-              "mean_ms": 107.0,
-              "median_ms": 105.0,
-              "min_ms": 99.0,
+              "max_ms": 158.0,
+              "mean_ms": 125.4,
+              "median_ms": 124.0,
+              "min_ms": 96.0,
               "n_runs": 5,
               "samples_ms": [
-                99.0,
-                105.0,
-                99.0,
-                127.0,
-                105.0
+                96.0,
+                113.0,
+                158.0,
+                136.0,
+                124.0
               ],
-              "sd_ms": 11.575836902790225
+              "sd_ms": 23.426480742954116
             },
             "Intersect12 Q->P": {
-              "max_ms": 115.0,
-              "mean_ms": 92.8,
-              "median_ms": 88.0,
-              "min_ms": 85.0,
+              "max_ms": 140.0,
+              "mean_ms": 110.0,
+              "median_ms": 109.0,
+              "min_ms": 84.0,
               "n_runs": 5,
               "samples_ms": [
-                85.0,
-                89.0,
-                88.0,
-                115.0,
-                87.0
+                84.0,
+                90.0,
+                140.0,
+                127.0,
+                109.0
               ],
-              "sd_ms": 12.497999839974394
+              "sd_ms": 23.80126047082381
             },
             "Winding03 P": {
-              "max_ms": 3.0,
-              "mean_ms": 2.2,
-              "median_ms": 2.0,
-              "min_ms": 2.0,
+              "max_ms": 5.0,
+              "mean_ms": 3.4,
+              "median_ms": 3.0,
+              "min_ms": 3.0,
               "n_runs": 5,
               "samples_ms": [
                 3.0,
-                2.0,
-                2.0,
-                2.0,
-                2.0
+                3.0,
+                3.0,
+                3.0,
+                5.0
               ],
-              "sd_ms": 0.4472135954999579
+              "sd_ms": 0.8944271909999159
             },
             "Winding03 Q": {
-              "max_ms": 1.0,
-              "mean_ms": 1.0,
+              "max_ms": 2.0,
+              "mean_ms": 1.4,
               "median_ms": 1.0,
               "min_ms": 1.0,
               "n_runs": 5,
               "samples_ms": [
                 1.0,
                 1.0,
-                1.0,
-                1.0,
+                2.0,
+                2.0,
                 1.0
               ],
-              "sd_ms": 0.0
+              "sd_ms": 0.5477225575051661
             }
           }
         },
@@ -2158,67 +2157,67 @@
           "case_index": 667,
           "dominant_phase": "Intersect12 Q->P",
           "full_phase_sum_ms": {
-            "max_ms": 1277.0,
-            "mean_ms": 1016.2,
-            "median_ms": 945.0,
-            "min_ms": 927.0,
+            "max_ms": 1427.0,
+            "mean_ms": 1224.4,
+            "median_ms": 1254.0,
+            "min_ms": 918.0,
             "n_runs": 5,
             "samples_ms": [
-              940.0,
-              927.0,
-              992.0,
-              1277.0,
-              945.0
+              918.0,
+              1254.0,
+              1185.0,
+              1427.0,
+              1338.0
             ],
-            "sd_ms": 147.84688025115713
+            "sd_ms": 193.81769785032532
           },
           "id_a": 472042,
           "id_b": 99865,
           "intersect12_share": {
-            "max": 0.9969758064516129,
-            "mean": 0.996205085634814,
-            "median": 0.9968085106382979,
-            "min": 0.9946062567421791,
+            "max": 0.9971969166082691,
+            "mean": 0.9958538806820396,
+            "median": 0.9966244725738397,
+            "min": 0.9923747276688453,
             "n_runs": 5,
             "samples": [
-              0.9968085106382979,
-              0.9946062567421791,
-              0.9969758064516129,
-              0.9968676585747847,
-              0.9957671957671957
+              0.9923747276688453,
+              0.9968102073365231,
+              0.9966244725738397,
+              0.9971969166082691,
+              0.9962630792227205
             ],
-            "sd": 0.001017980424313874
+            "sd": 0.0019738330202832225
           },
           "phases": {
             "Intersect12 P->Q": {
-              "max_ms": 531.0,
-              "mean_ms": 405.4,
-              "median_ms": 373.0,
-              "min_ms": 360.0,
+              "max_ms": 564.0,
+              "mean_ms": 494.8,
+              "median_ms": 515.0,
+              "min_ms": 373.0,
               "n_runs": 5,
               "samples_ms": [
-                360.0,
-                363.0,
-                400.0,
-                531.0,
-                373.0
+                373.0,
+                539.0,
+                483.0,
+                564.0,
+                515.0
               ],
-              "sd_ms": 71.96040577984535
+              "sd_ms": 74.3720377561352
             },
             "Intersect12 Q->P": {
-              "max_ms": 742.0,
-              "mean_ms": 607.0,
-              "median_ms": 577.0,
-              "min_ms": 559.0,
+              "max_ms": 859.0,
+              "mean_ms": 724.8,
+              "median_ms": 711.0,
+              "min_ms": 538.0,
               "n_runs": 5,
               "samples_ms": [
-                577.0,
-                559.0,
-                589.0,
-                742.0,
-                568.0
+                538.0,
+                711.0,
+                698.0,
+                859.0,
+                818.0
               ],
-              "sd_ms": 76.27909281054671
+              "sd_ms": 124.99879999423995
             },
             "Winding03 P": {
               "max_ms": 0.0,
@@ -2236,19 +2235,19 @@
               "sd_ms": 0.0
             },
             "Winding03 Q": {
-              "max_ms": 5.0,
-              "mean_ms": 3.8,
+              "max_ms": 7.0,
+              "mean_ms": 4.8,
               "median_ms": 4.0,
-              "min_ms": 3.0,
+              "min_ms": 4.0,
               "n_runs": 5,
               "samples_ms": [
-                3.0,
-                5.0,
-                3.0,
+                7.0,
                 4.0,
-                4.0
+                4.0,
+                4.0,
+                5.0
               ],
-              "sd_ms": 0.8366600265340756
+              "sd_ms": 1.3038404810405297
             }
           }
         },
@@ -2256,71 +2255,71 @@
           "case_index": 695,
           "dominant_phase": "Intersect12 P->Q",
           "full_phase_sum_ms": {
-            "max_ms": 779.0,
-            "mean_ms": 734.6,
-            "median_ms": 736.0,
-            "min_ms": 691.0,
+            "max_ms": 866.0,
+            "mean_ms": 751.0,
+            "median_ms": 757.0,
+            "min_ms": 670.0,
             "n_runs": 5,
             "samples_ms": [
-              691.0,
-              736.0,
-              746.0,
-              721.0,
-              779.0
+              670.0,
+              702.0,
+              757.0,
+              866.0,
+              760.0
             ],
-            "sd_ms": 32.36201477040637
+            "sd_ms": 74.67261881037788
           },
           "id_a": 1147240,
           "id_b": 520644,
           "intersect12_share": {
-            "max": 0.9932975871313673,
-            "mean": 0.9926695053526986,
-            "median": 0.9930651872399445,
-            "min": 0.9910141206675225,
+            "max": 0.9942263279445728,
+            "mean": 0.9932914334142842,
+            "median": 0.9933949801849405,
+            "min": 0.9925373134328358,
             "n_runs": 5,
             "samples": [
-              0.9927641099855282,
-              0.9932065217391305,
-              0.9932975871313673,
-              0.9930651872399445,
-              0.9910141206675225
+              0.9925373134328358,
+              0.9928774928774928,
+              0.9933949801849405,
+              0.9942263279445728,
+              0.993421052631579
             ],
-            "sd": 0.0009471913703622609
+            "sd": 0.0006406236360742219
           },
           "phases": {
             "Intersect12 P->Q": {
-              "max_ms": 501.0,
-              "mean_ms": 475.8,
-              "median_ms": 485.0,
-              "min_ms": 452.0,
+              "max_ms": 597.0,
+              "mean_ms": 497.8,
+              "median_ms": 501.0,
+              "min_ms": 430.0,
               "n_runs": 5,
               "samples_ms": [
-                452.0,
-                501.0,
-                486.0,
-                455.0,
-                485.0
+                430.0,
+                456.0,
+                505.0,
+                597.0,
+                501.0
               ],
-              "sd_ms": 21.347130954767668
+              "sd_ms": 63.73146789459662
             },
             "Intersect12 Q->P": {
-              "max_ms": 287.0,
-              "mean_ms": 253.4,
-              "median_ms": 255.0,
-              "min_ms": 230.0,
+              "max_ms": 264.0,
+              "mean_ms": 248.2,
+              "median_ms": 247.0,
+              "min_ms": 235.0,
               "n_runs": 5,
               "samples_ms": [
-                234.0,
-                230.0,
-                255.0,
-                261.0,
-                287.0
+                235.0,
+                241.0,
+                247.0,
+                264.0,
+                254.0
               ],
-              "sd_ms": 22.984777571253545
+              "sd_ms": 11.30044246921332
             },
             "Winding03 P": {
-              "max_ms": 7.0,
-              "mean_ms": 5.4,
+              "max_ms": 5.0,
+              "mean_ms": 5.0,
               "median_ms": 5.0,
               "min_ms": 5.0,
               "n_runs": 5,
@@ -2329,9 +2328,9 @@
                 5.0,
                 5.0,
                 5.0,
-                7.0
+                5.0
               ],
-              "sd_ms": 0.8944271909999159
+              "sd_ms": 0.0
             },
             "Winding03 Q": {
               "max_ms": 0.0,
@@ -2354,97 +2353,97 @@
           "case_index": 260,
           "dominant_phase": "Intersect12 Q->P",
           "full_phase_sum_ms": {
-            "max_ms": 520.0,
-            "mean_ms": 464.8,
-            "median_ms": 458.0,
+            "max_ms": 600.0,
+            "mean_ms": 520.0,
+            "median_ms": 545.0,
             "min_ms": 417.0,
             "n_runs": 5,
             "samples_ms": [
-              458.0,
-              520.0,
               417.0,
-              497.0,
-              432.0
+              590.0,
+              600.0,
+              545.0,
+              448.0
             ],
-            "sd_ms": 43.27470392735229
+            "sd_ms": 83.24361837402313
           },
           "id_a": 908460,
           "id_b": 73416,
           "intersect12_share": {
-            "max": 0.9884615384615385,
-            "mean": 0.9857184958871628,
-            "median": 0.9879275653923542,
-            "min": 0.9781659388646288,
+            "max": 0.9898305084745763,
+            "mean": 0.9856606515596107,
+            "median": 0.985,
+            "min": 0.9834862385321101,
             "n_runs": 5,
             "samples": [
-              0.9781659388646288,
-              0.9884615384615385,
               0.9856115107913669,
-              0.9879275653923542,
-              0.9884259259259259
+              0.9898305084745763,
+              0.985,
+              0.9834862385321101,
+              0.984375
             ],
-            "sd": 0.004381409917131458
+            "sd": 0.0024600586342859703
           },
           "phases": {
             "Intersect12 P->Q": {
-              "max_ms": 254.0,
-              "mean_ms": 207.4,
-              "median_ms": 189.0,
-              "min_ms": 186.0,
+              "max_ms": 267.0,
+              "mean_ms": 225.6,
+              "median_ms": 243.0,
+              "min_ms": 178.0,
               "n_runs": 5,
               "samples_ms": [
-                189.0,
-                254.0,
-                186.0,
-                222.0,
-                186.0
+                192.0,
+                248.0,
+                267.0,
+                243.0,
+                178.0
               ],
-              "sd_ms": 30.162891108114952
+              "sd_ms": 38.44866707702622
             },
             "Intersect12 Q->P": {
-              "max_ms": 269.0,
-              "mean_ms": 250.8,
-              "median_ms": 259.0,
-              "min_ms": 225.0,
+              "max_ms": 336.0,
+              "mean_ms": 287.0,
+              "median_ms": 293.0,
+              "min_ms": 219.0,
               "n_runs": 5,
               "samples_ms": [
-                259.0,
-                260.0,
-                225.0,
-                269.0,
-                241.0
+                219.0,
+                336.0,
+                324.0,
+                293.0,
+                263.0
               ],
-              "sd_ms": 17.640861656959956
+              "sd_ms": 47.44997365647319
             },
             "Winding03 P": {
-              "max_ms": 4.0,
-              "mean_ms": 2.4,
+              "max_ms": 3.0,
+              "mean_ms": 2.2,
               "median_ms": 2.0,
-              "min_ms": 1.0,
+              "min_ms": 2.0,
               "n_runs": 5,
               "samples_ms": [
-                4.0,
+                2.0,
+                2.0,
                 2.0,
                 3.0,
-                2.0,
-                1.0
+                2.0
               ],
-              "sd_ms": 1.140175425099138
+              "sd_ms": 0.4472135954999579
             },
             "Winding03 Q": {
-              "max_ms": 6.0,
-              "mean_ms": 4.2,
-              "median_ms": 4.0,
-              "min_ms": 3.0,
+              "max_ms": 7.0,
+              "mean_ms": 5.2,
+              "median_ms": 5.0,
+              "min_ms": 4.0,
               "n_runs": 5,
               "samples_ms": [
+                4.0,
+                4.0,
+                7.0,
                 6.0,
-                4.0,
-                3.0,
-                4.0,
-                4.0
+                5.0
               ],
-              "sd_ms": 1.0954451150103321
+              "sd_ms": 1.3038404810405297
             }
           }
         },
@@ -2452,82 +2451,82 @@
           "case_index": 406,
           "dominant_phase": "Intersect12 P->Q",
           "full_phase_sum_ms": {
-            "max_ms": 103.0,
-            "mean_ms": 78.8,
-            "median_ms": 68.0,
-            "min_ms": 64.0,
+            "max_ms": 83.0,
+            "mean_ms": 70.0,
+            "median_ms": 69.0,
+            "min_ms": 62.0,
             "n_runs": 5,
             "samples_ms": [
-              65.0,
-              64.0,
-              94.0,
-              103.0,
-              68.0
+              71.0,
+              62.0,
+              69.0,
+              83.0,
+              65.0
             ],
-            "sd_ms": 18.322117781522966
+            "sd_ms": 8.06225774829855
           },
           "id_a": 1063852,
           "id_b": 72214,
           "intersect12_share": {
-            "max": 0.9558823529411765,
-            "mean": 0.9450292584737644,
-            "median": 0.941747572815534,
-            "min": 0.9361702127659575,
+            "max": 0.963855421686747,
+            "mean": 0.9507410655509154,
+            "median": 0.9516129032258065,
+            "min": 0.9384615384615385,
             "n_runs": 5,
             "samples": [
-              0.9538461538461539,
-              0.9375,
-              0.9361702127659575,
-              0.941747572815534,
-              0.9558823529411765
+              0.9577464788732394,
+              0.9516129032258065,
+              0.9420289855072463,
+              0.963855421686747,
+              0.9384615384615385
             ],
-            "sd": 0.009239442465639302
+            "sd": 0.01058901999515791
           },
           "phases": {
             "Intersect12 P->Q": {
-              "max_ms": 63.0,
-              "mean_ms": 49.0,
+              "max_ms": 53.0,
+              "mean_ms": 45.2,
               "median_ms": 44.0,
               "min_ms": 40.0,
               "n_runs": 5,
               "samples_ms": [
-                44.0,
+                49.0,
                 40.0,
-                55.0,
-                63.0,
-                43.0
+                44.0,
+                53.0,
+                40.0
               ],
-              "sd_ms": 9.669539802906858
+              "sd_ms": 5.718391382198319
             },
             "Intersect12 Q->P": {
-              "max_ms": 34.0,
-              "mean_ms": 25.4,
-              "median_ms": 22.0,
-              "min_ms": 18.0,
+              "max_ms": 27.0,
+              "mean_ms": 21.4,
+              "median_ms": 21.0,
+              "min_ms": 19.0,
               "n_runs": 5,
               "samples_ms": [
-                18.0,
-                20.0,
-                33.0,
-                34.0,
-                22.0
+                19.0,
+                19.0,
+                21.0,
+                27.0,
+                21.0
               ],
-              "sd_ms": 7.536577472566709
+              "sd_ms": 3.286335345030997
             },
             "Winding03 P": {
-              "max_ms": 6.0,
-              "mean_ms": 4.4,
-              "median_ms": 4.0,
+              "max_ms": 4.0,
+              "mean_ms": 3.4,
+              "median_ms": 3.0,
               "min_ms": 3.0,
               "n_runs": 5,
               "samples_ms": [
                 3.0,
+                3.0,
                 4.0,
-                6.0,
-                6.0,
-                3.0
+                3.0,
+                4.0
               ],
-              "sd_ms": 1.51657508881031
+              "sd_ms": 0.5477225575051661
             },
             "Winding03 Q": {
               "max_ms": 0.0,
@@ -2550,71 +2549,71 @@
           "case_index": 551,
           "dominant_phase": "Intersect12 P->Q",
           "full_phase_sum_ms": {
-            "max_ms": 514.0,
-            "mean_ms": 471.8,
-            "median_ms": 480.0,
-            "min_ms": 414.0,
+            "max_ms": 814.0,
+            "mean_ms": 557.2,
+            "median_ms": 471.0,
+            "min_ms": 445.0,
             "n_runs": 5,
             "samples_ms": [
-              514.0,
-              414.0,
-              480.0,
-              470.0,
-              481.0
+              450.0,
+              606.0,
+              814.0,
+              445.0,
+              471.0
             ],
-            "sd_ms": 36.32079294288604
+            "sd_ms": 157.98639181904244
           },
           "id_a": 390936,
           "id_b": 112932,
           "intersect12_share": {
-            "max": 0.9902723735408561,
-            "mean": 0.9881016195367683,
-            "median": 0.9893617021276596,
-            "min": 0.9833679833679834,
+            "max": 0.9938574938574939,
+            "mean": 0.9880756030171771,
+            "median": 0.9888888888888889,
+            "min": 0.9787685774946921,
             "n_runs": 5,
             "samples": [
-              0.9902723735408561,
-              0.9879227053140096,
-              0.9895833333333334,
-              0.9893617021276596,
-              0.9833679833679834
+              0.9888888888888889,
+              0.9900990099009901,
+              0.9938574938574939,
+              0.9887640449438202,
+              0.9787685774946921
             ],
-            "sd": 0.0027809521091973137
+            "sd": 0.005596439657909156
           },
           "phases": {
             "Intersect12 P->Q": {
-              "max_ms": 308.0,
-              "mean_ms": 280.0,
-              "median_ms": 284.0,
-              "min_ms": 247.0,
+              "max_ms": 597.0,
+              "mean_ms": 354.0,
+              "median_ms": 276.0,
+              "min_ms": 266.0,
               "n_runs": 5,
               "samples_ms": [
-                308.0,
-                247.0,
-                273.0,
-                284.0,
-                288.0
+                276.0,
+                357.0,
+                597.0,
+                266.0,
+                274.0
               ],
-              "sd_ms": 22.371857321197094
+              "sd_ms": 140.78884899025206
             },
             "Intersect12 Q->P": {
-              "max_ms": 202.0,
-              "mean_ms": 186.2,
-              "median_ms": 185.0,
-              "min_ms": 162.0,
+              "max_ms": 243.0,
+              "mean_ms": 197.0,
+              "median_ms": 187.0,
+              "min_ms": 169.0,
               "n_runs": 5,
               "samples_ms": [
-                201.0,
-                162.0,
-                202.0,
-                181.0,
-                185.0
+                169.0,
+                243.0,
+                212.0,
+                174.0,
+                187.0
               ],
-              "sd_ms": 16.452963258939103
+              "sd_ms": 30.63494736408078
             },
             "Winding03 P": {
-              "max_ms": 7.0,
-              "mean_ms": 5.4,
+              "max_ms": 10.0,
+              "mean_ms": 6.0,
               "median_ms": 5.0,
               "min_ms": 5.0,
               "n_runs": 5,
@@ -2623,9 +2622,9 @@
                 5.0,
                 5.0,
                 5.0,
-                7.0
+                10.0
               ],
-              "sd_ms": 0.8944271909999159
+              "sd_ms": 2.23606797749979
             },
             "Winding03 Q": {
               "max_ms": 1.0,
@@ -2635,10 +2634,10 @@
               "n_runs": 5,
               "samples_ms": [
                 0.0,
+                1.0,
                 0.0,
                 0.0,
-                0.0,
-                1.0
+                0.0
               ],
               "sd_ms": 0.4472135954999579
             }
@@ -2648,82 +2647,82 @@
           "case_index": 582,
           "dominant_phase": "Intersect12 Q->P",
           "full_phase_sum_ms": {
-            "max_ms": 334.0,
-            "mean_ms": 280.0,
-            "median_ms": 270.0,
-            "min_ms": 256.0,
+            "max_ms": 355.0,
+            "mean_ms": 322.0,
+            "median_ms": 321.0,
+            "min_ms": 288.0,
             "n_runs": 5,
             "samples_ms": [
-              257.0,
-              270.0,
-              334.0,
-              256.0,
-              283.0
+              342.0,
+              321.0,
+              355.0,
+              288.0,
+              304.0
             ],
-            "sd_ms": 32.132538026119256
+            "sd_ms": 27.248853186877426
           },
           "id_a": 79741,
           "id_b": 65004,
           "intersect12_share": {
             "max": 1.0,
-            "mean": 1.0,
+            "mean": 0.9987573099415205,
             "median": 1.0,
-            "min": 1.0,
+            "min": 0.9967105263157895,
             "n_runs": 5,
             "samples": [
+              0.9970760233918129,
               1.0,
               1.0,
               1.0,
-              1.0,
-              1.0
+              0.9967105263157895
             ],
-            "sd": 0.0
+            "sd": 0.001706523030691326
           },
           "phases": {
             "Intersect12 P->Q": {
-              "max_ms": 154.0,
-              "mean_ms": 127.4,
-              "median_ms": 123.0,
-              "min_ms": 115.0,
+              "max_ms": 156.0,
+              "mean_ms": 146.8,
+              "median_ms": 150.0,
+              "min_ms": 128.0,
               "n_runs": 5,
               "samples_ms": [
-                115.0,
-                123.0,
-                154.0,
-                117.0,
-                128.0
+                148.0,
+                152.0,
+                156.0,
+                128.0,
+                150.0
               ],
-              "sd_ms": 15.725775020646836
+              "sd_ms": 10.917875251164945
             },
             "Intersect12 Q->P": {
-              "max_ms": 180.0,
-              "mean_ms": 152.6,
-              "median_ms": 147.0,
-              "min_ms": 139.0,
+              "max_ms": 199.0,
+              "mean_ms": 174.8,
+              "median_ms": 169.0,
+              "min_ms": 153.0,
               "n_runs": 5,
               "samples_ms": [
-                142.0,
-                147.0,
-                180.0,
-                139.0,
-                155.0
+                193.0,
+                169.0,
+                199.0,
+                160.0,
+                153.0
               ],
-              "sd_ms": 16.47118696390761
+              "sd_ms": 20.27806696901852
             },
             "Winding03 P": {
-              "max_ms": 0.0,
-              "mean_ms": 0.0,
+              "max_ms": 1.0,
+              "mean_ms": 0.4,
               "median_ms": 0.0,
               "min_ms": 0.0,
               "n_runs": 5,
               "samples_ms": [
+                1.0,
                 0.0,
                 0.0,
                 0.0,
-                0.0,
-                0.0
+                1.0
               ],
-              "sd_ms": 0.0
+              "sd_ms": 0.5477225575051661
             },
             "Winding03 Q": {
               "max_ms": 0.0,
@@ -2756,8 +2755,8 @@
             {
               "case_index": 16,
               "phases_ms": {
-                "Intersect12 P->Q": 105.0,
-                "Intersect12 Q->P": 127.0,
+                "Intersect12 P->Q": 82.0,
+                "Intersect12 Q->P": 118.0,
                 "Winding03 P": 0.0,
                 "Winding03 Q": 1.0
               }
@@ -2765,8 +2764,8 @@
             {
               "case_index": 84,
               "phases_ms": {
-                "Intersect12 P->Q": 99.0,
-                "Intersect12 Q->P": 85.0,
+                "Intersect12 P->Q": 96.0,
+                "Intersect12 Q->P": 84.0,
                 "Winding03 P": 3.0,
                 "Winding03 Q": 1.0
               }
@@ -2774,17 +2773,17 @@
             {
               "case_index": 667,
               "phases_ms": {
-                "Intersect12 P->Q": 360.0,
-                "Intersect12 Q->P": 577.0,
+                "Intersect12 P->Q": 373.0,
+                "Intersect12 Q->P": 538.0,
                 "Winding03 P": 0.0,
-                "Winding03 Q": 3.0
+                "Winding03 Q": 7.0
               }
             },
             {
               "case_index": 695,
               "phases_ms": {
-                "Intersect12 P->Q": 452.0,
-                "Intersect12 Q->P": 234.0,
+                "Intersect12 P->Q": 430.0,
+                "Intersect12 Q->P": 235.0,
                 "Winding03 P": 5.0,
                 "Winding03 Q": 0.0
               }
@@ -2792,17 +2791,17 @@
             {
               "case_index": 260,
               "phases_ms": {
-                "Intersect12 P->Q": 189.0,
-                "Intersect12 Q->P": 259.0,
-                "Winding03 P": 4.0,
-                "Winding03 Q": 6.0
+                "Intersect12 P->Q": 192.0,
+                "Intersect12 Q->P": 219.0,
+                "Winding03 P": 2.0,
+                "Winding03 Q": 4.0
               }
             },
             {
               "case_index": 406,
               "phases_ms": {
-                "Intersect12 P->Q": 44.0,
-                "Intersect12 Q->P": 18.0,
+                "Intersect12 P->Q": 49.0,
+                "Intersect12 Q->P": 19.0,
                 "Winding03 P": 3.0,
                 "Winding03 Q": 0.0
               }
@@ -2810,8 +2809,8 @@
             {
               "case_index": 551,
               "phases_ms": {
-                "Intersect12 P->Q": 308.0,
-                "Intersect12 Q->P": 201.0,
+                "Intersect12 P->Q": 276.0,
+                "Intersect12 Q->P": 169.0,
                 "Winding03 P": 5.0,
                 "Winding03 Q": 0.0
               }
@@ -2819,9 +2818,9 @@
             {
               "case_index": 582,
               "phases_ms": {
-                "Intersect12 P->Q": 115.0,
-                "Intersect12 Q->P": 142.0,
-                "Winding03 P": 0.0,
+                "Intersect12 P->Q": 148.0,
+                "Intersect12 Q->P": 193.0,
+                "Winding03 P": 1.0,
                 "Winding03 Q": 0.0
               }
             }
@@ -2834,8 +2833,8 @@
             {
               "case_index": 16,
               "phases_ms": {
-                "Intersect12 P->Q": 89.0,
-                "Intersect12 Q->P": 127.0,
+                "Intersect12 P->Q": 124.0,
+                "Intersect12 Q->P": 170.0,
                 "Winding03 P": 0.0,
                 "Winding03 Q": 1.0
               }
@@ -2843,26 +2842,26 @@
             {
               "case_index": 84,
               "phases_ms": {
-                "Intersect12 P->Q": 105.0,
-                "Intersect12 Q->P": 89.0,
-                "Winding03 P": 2.0,
+                "Intersect12 P->Q": 113.0,
+                "Intersect12 Q->P": 90.0,
+                "Winding03 P": 3.0,
                 "Winding03 Q": 1.0
               }
             },
             {
               "case_index": 667,
               "phases_ms": {
-                "Intersect12 P->Q": 363.0,
-                "Intersect12 Q->P": 559.0,
+                "Intersect12 P->Q": 539.0,
+                "Intersect12 Q->P": 711.0,
                 "Winding03 P": 0.0,
-                "Winding03 Q": 5.0
+                "Winding03 Q": 4.0
               }
             },
             {
               "case_index": 695,
               "phases_ms": {
-                "Intersect12 P->Q": 501.0,
-                "Intersect12 Q->P": 230.0,
+                "Intersect12 P->Q": 456.0,
+                "Intersect12 Q->P": 241.0,
                 "Winding03 P": 5.0,
                 "Winding03 Q": 0.0
               }
@@ -2870,8 +2869,8 @@
             {
               "case_index": 260,
               "phases_ms": {
-                "Intersect12 P->Q": 254.0,
-                "Intersect12 Q->P": 260.0,
+                "Intersect12 P->Q": 248.0,
+                "Intersect12 Q->P": 336.0,
                 "Winding03 P": 2.0,
                 "Winding03 Q": 4.0
               }
@@ -2880,25 +2879,25 @@
               "case_index": 406,
               "phases_ms": {
                 "Intersect12 P->Q": 40.0,
-                "Intersect12 Q->P": 20.0,
-                "Winding03 P": 4.0,
+                "Intersect12 Q->P": 19.0,
+                "Winding03 P": 3.0,
                 "Winding03 Q": 0.0
               }
             },
             {
               "case_index": 551,
               "phases_ms": {
-                "Intersect12 P->Q": 247.0,
-                "Intersect12 Q->P": 162.0,
+                "Intersect12 P->Q": 357.0,
+                "Intersect12 Q->P": 243.0,
                 "Winding03 P": 5.0,
-                "Winding03 Q": 0.0
+                "Winding03 Q": 1.0
               }
             },
             {
               "case_index": 582,
               "phases_ms": {
-                "Intersect12 P->Q": 123.0,
-                "Intersect12 Q->P": 147.0,
+                "Intersect12 P->Q": 152.0,
+                "Intersect12 Q->P": 169.0,
                 "Winding03 P": 0.0,
                 "Winding03 Q": 0.0
               }
@@ -2912,35 +2911,35 @@
             {
               "case_index": 16,
               "phases_ms": {
-                "Intersect12 P->Q": 89.0,
-                "Intersect12 Q->P": 126.0,
+                "Intersect12 P->Q": 108.0,
+                "Intersect12 Q->P": 222.0,
                 "Winding03 P": 0.0,
-                "Winding03 Q": 1.0
+                "Winding03 Q": 2.0
               }
             },
             {
               "case_index": 84,
               "phases_ms": {
-                "Intersect12 P->Q": 99.0,
-                "Intersect12 Q->P": 88.0,
-                "Winding03 P": 2.0,
-                "Winding03 Q": 1.0
+                "Intersect12 P->Q": 158.0,
+                "Intersect12 Q->P": 140.0,
+                "Winding03 P": 3.0,
+                "Winding03 Q": 2.0
               }
             },
             {
               "case_index": 667,
               "phases_ms": {
-                "Intersect12 P->Q": 400.0,
-                "Intersect12 Q->P": 589.0,
+                "Intersect12 P->Q": 483.0,
+                "Intersect12 Q->P": 698.0,
                 "Winding03 P": 0.0,
-                "Winding03 Q": 3.0
+                "Winding03 Q": 4.0
               }
             },
             {
               "case_index": 695,
               "phases_ms": {
-                "Intersect12 P->Q": 486.0,
-                "Intersect12 Q->P": 255.0,
+                "Intersect12 P->Q": 505.0,
+                "Intersect12 Q->P": 247.0,
                 "Winding03 P": 5.0,
                 "Winding03 Q": 0.0
               }
@@ -2948,26 +2947,26 @@
             {
               "case_index": 260,
               "phases_ms": {
-                "Intersect12 P->Q": 186.0,
-                "Intersect12 Q->P": 225.0,
-                "Winding03 P": 3.0,
-                "Winding03 Q": 3.0
+                "Intersect12 P->Q": 267.0,
+                "Intersect12 Q->P": 324.0,
+                "Winding03 P": 2.0,
+                "Winding03 Q": 7.0
               }
             },
             {
               "case_index": 406,
               "phases_ms": {
-                "Intersect12 P->Q": 55.0,
-                "Intersect12 Q->P": 33.0,
-                "Winding03 P": 6.0,
+                "Intersect12 P->Q": 44.0,
+                "Intersect12 Q->P": 21.0,
+                "Winding03 P": 4.0,
                 "Winding03 Q": 0.0
               }
             },
             {
               "case_index": 551,
               "phases_ms": {
-                "Intersect12 P->Q": 273.0,
-                "Intersect12 Q->P": 202.0,
+                "Intersect12 P->Q": 597.0,
+                "Intersect12 Q->P": 212.0,
                 "Winding03 P": 5.0,
                 "Winding03 Q": 0.0
               }
@@ -2975,8 +2974,8 @@
             {
               "case_index": 582,
               "phases_ms": {
-                "Intersect12 P->Q": 154.0,
-                "Intersect12 Q->P": 180.0,
+                "Intersect12 P->Q": 156.0,
+                "Intersect12 Q->P": 199.0,
                 "Winding03 P": 0.0,
                 "Winding03 Q": 0.0
               }
@@ -2990,8 +2989,8 @@
             {
               "case_index": 16,
               "phases_ms": {
-                "Intersect12 P->Q": 105.0,
-                "Intersect12 Q->P": 179.0,
+                "Intersect12 P->Q": 132.0,
+                "Intersect12 Q->P": 162.0,
                 "Winding03 P": 0.0,
                 "Winding03 Q": 1.0
               }
@@ -2999,17 +2998,17 @@
             {
               "case_index": 84,
               "phases_ms": {
-                "Intersect12 P->Q": 127.0,
-                "Intersect12 Q->P": 115.0,
-                "Winding03 P": 2.0,
-                "Winding03 Q": 1.0
+                "Intersect12 P->Q": 136.0,
+                "Intersect12 Q->P": 127.0,
+                "Winding03 P": 3.0,
+                "Winding03 Q": 2.0
               }
             },
             {
               "case_index": 667,
               "phases_ms": {
-                "Intersect12 P->Q": 531.0,
-                "Intersect12 Q->P": 742.0,
+                "Intersect12 P->Q": 564.0,
+                "Intersect12 Q->P": 859.0,
                 "Winding03 P": 0.0,
                 "Winding03 Q": 4.0
               }
@@ -3017,8 +3016,8 @@
             {
               "case_index": 695,
               "phases_ms": {
-                "Intersect12 P->Q": 455.0,
-                "Intersect12 Q->P": 261.0,
+                "Intersect12 P->Q": 597.0,
+                "Intersect12 Q->P": 264.0,
                 "Winding03 P": 5.0,
                 "Winding03 Q": 0.0
               }
@@ -3026,26 +3025,26 @@
             {
               "case_index": 260,
               "phases_ms": {
-                "Intersect12 P->Q": 222.0,
-                "Intersect12 Q->P": 269.0,
-                "Winding03 P": 2.0,
-                "Winding03 Q": 4.0
+                "Intersect12 P->Q": 243.0,
+                "Intersect12 Q->P": 293.0,
+                "Winding03 P": 3.0,
+                "Winding03 Q": 6.0
               }
             },
             {
               "case_index": 406,
               "phases_ms": {
-                "Intersect12 P->Q": 63.0,
-                "Intersect12 Q->P": 34.0,
-                "Winding03 P": 6.0,
+                "Intersect12 P->Q": 53.0,
+                "Intersect12 Q->P": 27.0,
+                "Winding03 P": 3.0,
                 "Winding03 Q": 0.0
               }
             },
             {
               "case_index": 551,
               "phases_ms": {
-                "Intersect12 P->Q": 284.0,
-                "Intersect12 Q->P": 181.0,
+                "Intersect12 P->Q": 266.0,
+                "Intersect12 Q->P": 174.0,
                 "Winding03 P": 5.0,
                 "Winding03 Q": 0.0
               }
@@ -3053,8 +3052,8 @@
             {
               "case_index": 582,
               "phases_ms": {
-                "Intersect12 P->Q": 117.0,
-                "Intersect12 Q->P": 139.0,
+                "Intersect12 P->Q": 128.0,
+                "Intersect12 Q->P": 160.0,
                 "Winding03 P": 0.0,
                 "Winding03 Q": 0.0
               }
@@ -3068,72 +3067,72 @@
             {
               "case_index": 16,
               "phases_ms": {
-                "Intersect12 P->Q": 87.0,
-                "Intersect12 Q->P": 122.0,
+                "Intersect12 P->Q": 106.0,
+                "Intersect12 Q->P": 147.0,
                 "Winding03 P": 0.0,
-                "Winding03 Q": 1.0
+                "Winding03 Q": 2.0
               }
             },
             {
               "case_index": 84,
               "phases_ms": {
-                "Intersect12 P->Q": 105.0,
-                "Intersect12 Q->P": 87.0,
-                "Winding03 P": 2.0,
+                "Intersect12 P->Q": 124.0,
+                "Intersect12 Q->P": 109.0,
+                "Winding03 P": 5.0,
                 "Winding03 Q": 1.0
               }
             },
             {
               "case_index": 667,
               "phases_ms": {
-                "Intersect12 P->Q": 373.0,
-                "Intersect12 Q->P": 568.0,
+                "Intersect12 P->Q": 515.0,
+                "Intersect12 Q->P": 818.0,
                 "Winding03 P": 0.0,
-                "Winding03 Q": 4.0
+                "Winding03 Q": 5.0
               }
             },
             {
               "case_index": 695,
               "phases_ms": {
-                "Intersect12 P->Q": 485.0,
-                "Intersect12 Q->P": 287.0,
-                "Winding03 P": 7.0,
+                "Intersect12 P->Q": 501.0,
+                "Intersect12 Q->P": 254.0,
+                "Winding03 P": 5.0,
                 "Winding03 Q": 0.0
               }
             },
             {
               "case_index": 260,
               "phases_ms": {
-                "Intersect12 P->Q": 186.0,
-                "Intersect12 Q->P": 241.0,
-                "Winding03 P": 1.0,
-                "Winding03 Q": 4.0
+                "Intersect12 P->Q": 178.0,
+                "Intersect12 Q->P": 263.0,
+                "Winding03 P": 2.0,
+                "Winding03 Q": 5.0
               }
             },
             {
               "case_index": 406,
               "phases_ms": {
-                "Intersect12 P->Q": 43.0,
-                "Intersect12 Q->P": 22.0,
-                "Winding03 P": 3.0,
+                "Intersect12 P->Q": 40.0,
+                "Intersect12 Q->P": 21.0,
+                "Winding03 P": 4.0,
                 "Winding03 Q": 0.0
               }
             },
             {
               "case_index": 551,
               "phases_ms": {
-                "Intersect12 P->Q": 288.0,
-                "Intersect12 Q->P": 185.0,
-                "Winding03 P": 7.0,
-                "Winding03 Q": 1.0
+                "Intersect12 P->Q": 274.0,
+                "Intersect12 Q->P": 187.0,
+                "Winding03 P": 10.0,
+                "Winding03 Q": 0.0
               }
             },
             {
               "case_index": 582,
               "phases_ms": {
-                "Intersect12 P->Q": 128.0,
-                "Intersect12 Q->P": 155.0,
-                "Winding03 P": 0.0,
+                "Intersect12 P->Q": 150.0,
+                "Intersect12 Q->P": 153.0,
+                "Winding03 P": 1.0,
                 "Winding03 Q": 0.0
               }
             }

@@ -1,6 +1,6 @@
 {
-  "generated_at": "2026-12-09T05:21:05Z",
-  "latest_run_id": "48232717638",
+  "generated_at": "2026-12-13T16:05:41Z",
+  "latest_run_id": "49130028201",
   "runs": [
     {
       "commit_sha": "ff42ddc885e2287faa176873e38e795572e95992",
@@ -473,6 +473,32 @@
       "trigger": "release",
       "wasm": {
         "gzip_bytes": 225584
+      },
+      "workflow": "Weekly Benchmarks"
+    },
+    {
+      "commit_sha": "6141fa33dc0f8581ca07c8e30a85c2002b4d5f69",
+      "compiler": "AppleClang 17.0.0.17000013",
+      "cpu_count": 3,
+      "cpu_model": "Apple M1 (Virtual)",
+      "date": "2026-12-13",
+      "github_run_url": "https://github.com/elalish/manifold/actions/runs/49130028201",
+      "os": "macOS",
+      "result_path": "weekly/2026/12/13/49130028201/result.json",
+      "run_id": "49130028201",
+      "runner": "GitHub Actions 1000101703",
+      "sanitizer": {
+        "build_result": "success",
+        "os": "Linux",
+        "runner": "ubuntu-24.04",
+        "subset": "extended",
+        "test_result": "success"
+      },
+      "summary_path": "weekly/2026/12/13/49130028201/summary.md",
+      "timestamp": "2026-12-13T16:05:40Z",
+      "trigger": "weekly",
+      "wasm": {
+        "gzip_bytes": 225567
       },
       "workflow": "Weekly Benchmarks"
     }
