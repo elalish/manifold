@@ -21,7 +21,6 @@ let result = &cube - &hole;
 
 - [Full documentation](https://docs.rs/manifold3d)
 - [`manifold3d`](https://crates.io/crates/manifold3d): same crate, different name
-- [API coverage](https://github.com/zmerlynn/manifold-csg/blob/main/API_COVERAGE.md)
 
 ## License
 

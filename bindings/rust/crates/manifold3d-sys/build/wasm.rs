@@ -26,7 +26,7 @@ use std::{
 //
 // manifold itself is the same source tree as the host build, configured with
 // wasm32-uu/toolchain.cmake, -fno-exceptions -fno-rtti, MANIFOLD_PAR=OFF
-// and MANIFOLD_NO_IOSTREAM=ON. See docs/plans/wasm-unknown-unknown.md.
+// and MANIFOLD_NO_IOSTREAM=ON.
 
 /// The C names in `wasm32-uu/runtime/libc.c` that Rust's
 /// `compiler_builtins` may define too. Each wrapper there is behind
@@ -158,8 +158,7 @@ fn find_llvm() -> (PathBuf, PathBuf, Vec<PathBuf>) {
          \x20  - Debian: apt install clang-20 llvm-20 libc++-20-dev (libc++ 20.1.8 or later,\n\
          \x20    from apt.llvm.org on Ubuntu 24.04, whose own libc++-20 is 20.1.2)\n\
          Or set WASM_CXX_SHIM_LLVM_BIN_DIR to the directory containing clang++\n\
-         (and ensure ../include/c++/v1 contains libc++ headers).\n\
-         See docs/plans/wasm-unknown-unknown.md."
+         (and ensure ../include/c++/v1 contains libc++ headers)."
     );
 }
 

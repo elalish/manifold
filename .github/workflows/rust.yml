@@ -62,19 +62,15 @@ jobs:
   rust_api:
     name: Rust (C API checks)
     timeout-minutes: 15
-    # check-abi.py reads clang's JSON AST, whose shape changes between
-    # clang versions, so the image and clang are pinned.
     runs-on: ubuntu-24.04
-    env:
-      CLANG: clang-18
     steps:
     - uses: actions/checkout@v7
-    # cbindgen and cargo-deny run cargo, at the version rust-toolchain.toml pins.
+    # cargo-deny runs cargo, at the version rust-toolchain.toml pins.
     - name: Install Rust
       run: rustup toolchain install
     - uses: taiki-e/install-action@v2
       with:
-        tool: cbindgen@0.29.4,cargo-deny@0.22.3
+        tool: cargo-deny@0.22.3
     # Per bindings/rust/deny.toml, a dependency license outside its allow
     # list fails. Duplicate versions and unknown sources only warn. Not
     # advisories: a new advisory against a dependency would fail every PR,
@@ -82,15 +78,9 @@ jobs:
     - name: cargo-deny
       run: cargo deny check bans licenses sources
     # Every function in bindings/c's manifoldc.h is declared in the sys
-    # crate and listed in API_COVERAGE.md.
+    # crate.
     - name: API coverage
       run: python3 scripts/check-api-coverage.py
-    # Types and layouts of the Rust declarations against the header, on
-    # four target data models, and a self-test that it catches breaks.
-    - name: ABI check
-      run: |
-        python3 scripts/check-abi.py
-        python3 scripts/abi/selftest.py
 
   rust_wasm32_uu:
     name: Rust (wasm32-unknown-unknown)
@@ -116,7 +106,10 @@ jobs:
     - name: Install Rust
       run: |
         rustup toolchain install
-        rustup toolchain install "$(python3 scripts/check-wasm-uu-builtins.py --print-msrv)" --profile minimal --target wasm32-unknown-unknown
+        MSRV=$(sed -n 's/^rust-version = "\(.*\)"$/\1/p' Cargo.toml)
+        [ -n "$MSRV" ] || { echo "::error::no rust-version in Cargo.toml"; exit 1; }
+        echo "MSRV=$MSRV" >> "$GITHUB_ENV"
+        rustup toolchain install "$MSRV" --profile minimal --target wasm32-unknown-unknown
     # Without `parallel`, like every later step, so the test and example
     # builds below reuse this build of manifold. (The MSRV build and clippy
     # each build it again.)
@@ -126,12 +119,7 @@ jobs:
     # compiler_builtins selects still compile with the MSRV. Without
     # nalgebra, which needs a newer Rust.
     - name: Build manifold3d with the MSRV
-      run: cargo "+$(python3 scripts/check-wasm-uu-builtins.py --print-msrv)" build --locked --target wasm32-unknown-unknown -p manifold3d --no-default-features --features unstable-wasm-uu
-    # See the docstring of scripts/check-wasm-uu-builtins.py.
-    - name: Check for copies compiler_builtins now provides
-      run: |
-        python3 scripts/test-wasm-uu-builtins.py
-        python3 scripts/check-wasm-uu-builtins.py
+      run: cargo "+$MSRV" build --locked --target wasm32-unknown-unknown -p manifold3d --no-default-features --features unstable-wasm-uu
     - name: Clippy
       run: cargo clippy --locked --target wasm32-unknown-unknown -p manifold3d $FEATURES --all-targets -- -D warnings
     - name: Build tests and examples

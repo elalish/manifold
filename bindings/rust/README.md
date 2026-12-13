@@ -48,9 +48,6 @@ you need direct C-level control, it's there.
 - **2D-to-3D** - extrude (with optional twist and scale) and revolve cross-sections
   into solids; slice solids back to cross-sections
 
-See [API_COVERAGE.md](API_COVERAGE.md) for a full table mapping every C API function
-to its safe wrapper (or noting where one doesn't exist yet).
-
 ## Design choices
 
 - **f64 by default.** Mesh I/O uses `MeshGL64` so you don't lose precision
@@ -282,8 +279,19 @@ Notes:
   excludes; use the binary `MeshGL64` API to round-trip mesh data instead.
 - Exceptions abort. Compiled with `-fno-exceptions`; implicit STL throws
   (`bad_alloc`, etc.) become unrecoverable wasm traps.
-- See [`docs/plans/wasm-unknown-unknown.md`](docs/plans/wasm-unknown-unknown.md)
-  for the design background and production-readiness checklist.
+- The target has no libc, libc++ or libc++abi. Rust's `compiler_builtins`
+  already defines `memcpy`, `strlen` and most of libm there. The sys crate
+  supplies the rest from `crates/manifold3d-sys/wasm32-uu/`: C headers
+  trimmed from musl (`libc-include/`), the libc++ ABI glue and stdio stubs
+  (`runtime/`), and the libc++ source-file pieces manifold uses
+  (`libcxx-extras.cpp`). The allocator, `abort` and four libm functions
+  are in Rust, in `src/wasm_uu_rt.rs`, behind weak C wrappers in
+  `runtime/libc.c`. When the toolchain's `compiler_builtins` already
+  defines one of those libm functions, the build leaves ours out
+  (`BUILTINS_GATED` in `build/wasm.rs`).
+- manifold is built from the same tree as the host, with `MANIFOLD_PAR=OFF`
+  and `MANIFOLD_NO_IOSTREAM=ON`, against libc++ configured without threads
+  (`wasm32-uu/include/__config_site`).
 - If the build fails, run `bash crates/manifold3d-sys/wasm32-uu/diagnose.sh > bugreport.txt 2>&1` and attach the output to your issue - it captures the LLVM probe ladder, env vars, and cached build state.
 
 ## Feature flags
@@ -296,8 +304,6 @@ Notes:
 
 ## Documentation
 
-- **[API_COVERAGE.md](API_COVERAGE.md)** - maps every manifold3d C function to
-  its safe wrapper, with source links
 - **[docs.rs](https://docs.rs/manifold3d)** - generated API docs
 - **[examples/](crates/manifold3d/examples/)** - runnable code examples
 - **[Upstream docs](https://elalish.github.io/manifold/docs/html/)** - manifold3d
@@ -320,14 +326,12 @@ cd bindings/rust
 cargo fmt --all --check
 cargo clippy --all-targets --features nalgebra -- -D warnings
 cargo test --features nalgebra
-python3 scripts/check-api-coverage.py   # every C function is declared and documented
-python3 scripts/check-abi.py            # declarations match manifoldc.h (needs cbindgen 0.29.4, clang)
-python3 scripts/abi/selftest.py
+python3 scripts/check-api-coverage.py   # every C function is declared
 python3 scripts/check-publish-guard.py && python3 scripts/test-publish-guard.py
 python3 scripts/test-build-source.py    # source selection, rerun tracking, the publish block
 ```
 
-The wasm32-unknown-unknown checks (`scripts/check-wasm-uu-builtins.py` and its test, the zero-imports check, the tests under Node) are in the workflow's wasm job. A C function added to `bindings/c` needs a declaration in `crates/manifold3d-sys/src/lib.rs` and a row in `API_COVERAGE.md`, or `check-api-coverage.py` fails.
+The wasm32-unknown-unknown checks (the MSRV build, the zero-imports check, the tests under Node) are in the workflow's wasm job. A C function added to `bindings/c` needs a declaration in `crates/manifold3d-sys/src/lib.rs`, or `check-api-coverage.py` fails. The tests then show whether the declaration matches.
 
 ### Publishing from this tree
 

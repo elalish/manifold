@@ -17,10 +17,7 @@
 
 #![allow(non_camel_case_types)]
 
-/// The wasm32-unknown-unknown C runtime. It defines functions rather
-/// than declaring the C API, so scripts/check-abi.py leaves it out.
-///
-/// cbindgen:ignore
+/// The wasm32-unknown-unknown C runtime.
 mod wasm_uu_rt;
 
 use std::ffi::{c_char, c_void};
