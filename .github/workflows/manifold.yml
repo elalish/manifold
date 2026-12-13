@@ -266,6 +266,16 @@ jobs:
         cmake --build build
     - name: Run manifold_test
       run: ./build/test/manifold_test
+    - name: Compile each public header without transitive includes
+      # Newer libc++ releases drop compatibility includes (#2209), so check
+      # that each public header includes what it uses.
+      if: matrix.parallelization == 'OFF'
+      run: |
+        for h in include/manifold/*.h; do
+          echo "#include \"manifold/${h##*/}\"" |
+            clang++ -std=c++17 $CXXFLAGS -D_LIBCPP_REMOVE_TRANSITIVE_INCLUDES \
+              -Iinclude -Ibuild/include -fsyntax-only -x c++ - || exit 1
+        done
 
   build_gcc_codecov:
     name: code coverage
@@ -506,9 +516,9 @@ jobs:
       matrix:
         parallelization: [OFF, ON]
         shared: [OFF, ON]
-        # macos-15-intel: intel
-        # macos-latest: arm
-        os: [macos-15-intel, macos-latest]
+        # Homebrew no longer ships Intel macOS bottles, so brew builds from
+        # source there and the job times out. The wheels still cover Intel.
+        os: [macos-latest]
     runs-on: ${{matrix.os}}
     steps:
     - uses: actions/checkout@v7

@@ -112,6 +112,36 @@ TEST(Hull, Cube) {
   EXPECT_FLOAT_EQ(cube.Volume(), 1);
 }
 
+TEST(Hull, PointCloudInputOwnership) {
+  std::vector<vec3> points = {{2, 3, 4}, {0, 0, 0}, {2, 0, 0}, {0, 3, 0},
+                              {0, 0, 4}, {2, 3, 0}, {0, 3, 4}, {2, 0, 4},
+                              {1, 1, 1}, {0, 0, 0}};
+  const std::vector<vec3> original = points;
+  const Manifold hull = Manifold::Hull(points);
+  EXPECT_EQ(points, original);
+
+  // The result owns its vertices before the input is changed or released.
+  points.assign(points.size(), vec3(1000.0));
+  points.clear();
+  points.shrink_to_fit();
+  EXPECT_EQ(hull.Status(), Manifold::Error::NoError);
+  EXPECT_EQ(hull.NumVert(), 8);
+  EXPECT_EQ(hull.NumTri(), 12);
+  EXPECT_DOUBLE_EQ(hull.Volume(), 24);
+  EXPECT_DOUBLE_EQ(hull.SurfaceArea(), 52);
+
+  const Manifold temporary = Manifold::Hull(std::vector<vec3>(original));
+  EXPECT_EQ(temporary.GetMeshGL64().vertProperties,
+            hull.GetMeshGL64().vertProperties);
+  EXPECT_EQ(temporary.GetMeshGL64().triVerts, hull.GetMeshGL64().triVerts);
+
+  const std::vector<vec3> coplanar = {
+      {0, 0, 0}, {2, 0, 0}, {2, 3, 0}, {0, 3, 0}, {1, 1, 0}};
+  points = coplanar;
+  EXPECT_TRUE(Manifold::Hull(points).IsEmpty());
+  EXPECT_EQ(points, coplanar);
+}
+
 TEST(Hull, MemberUsesFinePrecision) {
   for (const auto& fixture :
        {std::make_pair(1e-8, vec3(0.0)),
@@ -149,6 +179,36 @@ TEST(Hull, BatchUsesFinePrecision) {
     EXPECT_EQ(hull.GetPrecision(), kMinRelativePrecision);
     EXPECT_EQ(hull.NumTri(), 12);
     EXPECT_NEAR(hull.Volume(), 3 * thickness, 1e-12 * thickness);
+  }
+}
+
+TEST(Hull, ThinOctahedronKeepsAllExtremePoints) {
+  for (const double width : {1e-6, 1e-9, 1e-10, 1e-11}) {
+    for (const double scale : {1e-3, 1.0, 1e3}) {
+      for (const vec3 stretch : {vec3(1, width, width), vec3(width, 1, width),
+                                 vec3(width, width, 1)}) {
+        const Manifold source = Manifold::Sphere(1, {4})
+                                    .WithPrecision(kMinRelativePrecision)
+                                    .Scale(scale * stretch);
+        ASSERT_EQ(source.Status(), Manifold::Error::NoError);
+        ASSERT_EQ(source.NumVert(), 6);
+        ASSERT_EQ(source.NumTri(), 8);
+        const MeshGL64 mesh = source.GetMeshGL64();
+        std::vector<vec3> points;
+        for (size_t i = 0; i < mesh.NumVert(); ++i)
+          points.push_back(mesh.GetVertPos(i));
+        // Repeated inputs also exercise the batch hull's initial simplex.
+        for (const Manifold& hull :
+             {source.Hull(), Manifold::Hull({source, source})}) {
+          EXPECT_EQ(hull.Status(), Manifold::Error::NoError);
+          EXPECT_EQ(hull.GetPrecision(), kMinRelativePrecision);
+          EXPECT_EQ(hull.NumVert(), 6);
+          EXPECT_EQ(hull.NumTri(), 8);
+          EXPECT_NEAR(hull.Volume() / source.Volume(), 1.0, 1e-12);
+          EXPECT_TRUE(isEveryPointInside(hull, points, 2 * hull.GetEpsilon()));
+        }
+      }
+    }
   }
 }
 

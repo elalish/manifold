@@ -23,11 +23,9 @@ import {gltfDocToManifold, importModel} from './import-model.ts';
 import {cleanup, evaluate, exportBlobURL} from './worker.ts';
 
 async function resolveExample(name: string) {
-  const [filepath] =
-      await glob(name.toLowerCase().replaceAll(' ', '-') + '.{ts,mjs,js}', {
-        cwd: resolve(import.meta.dirname, '../test/examples/'),
-        withFileTypes: true
-      });
+  const [filepath] = await glob(
+      name.toLowerCase().replaceAll(' ', '-') + '.{ts,mjs,js}',
+      {cwd: resolve(import.meta.dirname, '../examples/'), withFileTypes: true});
   if (!filepath) {
     throw new Error(`Could not find example '${name}'.`);
   }

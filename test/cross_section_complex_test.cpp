@@ -1133,6 +1133,80 @@ TEST(CrossSectionComplex, DecomposeContainmentToleranceIsSizeScaledOffOrigin) {
   EXPECT_EQ(comps[0].size(), 1);  // hole sticks out past the size-scaled eps
 }
 
+namespace {
+
+SimplePolygon RegularRing(vec2 center, double radius, int n, bool hole) {
+  SimplePolygon ring(n);
+  for (int i = 0; i < n; ++i) {
+    const double angle = (hole ? -2 : 2) * kPi * i / n;
+    ring[i] = center + radius * vec2(std::cos(angle), std::sin(angle));
+  }
+  return ring;
+}
+
+// The weekly benchmark suite also times these. Fixed repetitions make Decompose
+// time measurable without machine-dependent timing assertions.
+void ExpectDecomposeConserves(const Polygons& polys, size_t numComponents,
+                              int repetitions) {
+  const double area = TotalSignedArea(polys);
+  for (int i = 0; i < repetitions; ++i) {
+    const std::vector<Polygons> comps = DecomposeByContainment(polys);
+    ASSERT_EQ(comps.size(), numComponents);
+    double sum = 0;
+    size_t rings = 0;
+    for (const Polygons& c : comps) {
+      sum += TotalSignedArea(c);
+      rings += c.size();
+    }
+    ASSERT_EQ(rings, polys.size());
+    ASSERT_NEAR(sum, area, 1e-9 * area);
+  }
+}
+
+}  // namespace
+
+// Many small parts with disjoint bounding boxes, like a page of "o"s.
+TEST(CrossSectionComplex, DecomposeContainmentManyHoledParts) {
+  Polygons polys;
+  for (int i = 0; i < 64; ++i) {
+    for (int j = 0; j < 64; ++j) {
+      const vec2 center(3.0 * i, 3.0 * j);
+      polys.push_back(RegularRing(center, 1.0, 32, false));
+      polys.push_back(RegularRing(center, 0.5, 32, true));
+    }
+  }
+  ExpectDecomposeConserves(polys, 64 * 64, 16);
+}
+
+// Every hole lies inside one outline with many vertices: a 1024-vertex star
+// whose points alternate between radii 150 and 140.
+TEST(CrossSectionComplex, DecomposeContainmentPerforatedPlate) {
+  SimplePolygon star(1024);
+  for (int i = 0; i < 1024; ++i) {
+    const double angle = 2 * kPi * i / 1024, radius = i % 2 ? 140.0 : 150.0;
+    star[i] = radius * vec2(std::cos(angle), std::sin(angle));
+  }
+  Polygons polys = {star};
+  for (int i = 0; i < 64; ++i) {
+    for (int j = 0; j < 64; ++j) {
+      const vec2 center(3.0 * i - 96.0, 3.0 * j - 96.0);
+      polys.push_back(RegularRing(center, 0.5, 16, true));
+    }
+  }
+  ExpectDecomposeConserves(polys, 1, 8);
+}
+
+// Every ring's bounding box contains all the smaller rings' boxes.
+TEST(CrossSectionComplex, DecomposeContainmentConcentricRings) {
+  Polygons polys;
+  for (int i = 0; i < 128; ++i) {
+    const double r = 4.0 * (128 - i);
+    polys.push_back(RegularRing(vec2(0.0, 0.0), r, 64, false));
+    polys.push_back(RegularRing(vec2(0.0, 0.0), r - 1, 64, true));
+  }
+  ExpectDecomposeConserves(polys, 128, 4);
+}
+
 // Output topology balance check fails after Add on raw
 // multi-contour, near-duplicate-heavy polygons.
 TEST(CrossSectionComplex, BooleanRobustnessMergeTopologyBalance) {
@@ -1292,9 +1366,11 @@ TEST(CrossSectionComplex,
      OutEdgesToPolygonsPreservesSplitOrderAndResetsPositions) {
   // Two pinches on one walk, followed by a separate walk sharing vertex 1.
   // Splitting must keep both the emission order and the surviving vertex order,
-  // and clear the position table before processing the final walk.
-  const std::vector<vec2> verts = {{0, 0},  {1, 0},  {1, -1}, {2, -1}, {2, 0},
-                                   {2, -1}, {3, -1}, {3, 1},  {1, 1},  {0, 1}};
+  // and clear the position table before processing the final walk. At vertex
+  // 1, the walk from vertex 0 continues to vertex 2, the smallest clockwise
+  // turn, so it reaches vertices 1 and 4 twice each.
+  const std::vector<vec2> verts = {{0, 0}, {1, 0}, {1, 1},  {2, 1},  {2, 0},
+                                   {2, 1}, {3, 1}, {3, -1}, {1, -1}, {0, -1}};
   const std::vector<OutEdge> edges = {{0, 1}, {1, 2}, {2, 3}, {3, 1}, {1, 4},
                                       {4, 5}, {5, 6}, {6, 4}, {4, 7}, {7, 0},
                                       {1, 8}, {8, 9}, {9, 1}};
@@ -1713,6 +1789,24 @@ TEST(CrossSectionComplex, SweepThreeWayCrossingsExactEdges) {
   }
 }
 
+TEST(CrossSectionComplex, SweepGivesEqualPointsOneIndex) {
+  // Vertex 4 equals vertex 0 under ==, but has -0 where vertex 0 has +0. The
+  // output refers to the point by the first of the two indices and adds no
+  // vertex.
+  std::vector<vec2> verts = {{0.0, 0.0}, {1, 0}, {1, 1}, {0, 1}, {-0.0, -0.0}};
+  const std::vector<EdgeM> edges = {{0, 1}, {1, 2}, {2, 3}, {3, 4}};
+  const std::vector<OutEdge> out = SweepWinding(edges, verts, WindRule::Add);
+  EXPECT_EQ(out.size(), 4);
+  EXPECT_EQ(verts.size(), 5);
+  int atOrigin = 0;
+  for (const OutEdge& e : out) {
+    EXPECT_NE(e.v0, 4);
+    EXPECT_NE(e.v1, 4);
+    atOrigin += (e.v0 == 0) + (e.v1 == 0);
+  }
+  EXPECT_EQ(atOrigin, 2);
+}
+
 TEST(CrossSectionComplex, SweepPreservesSignedZeroRepresentative) {
   // Preserve the first live map-key representative when +0 and -0 compare
   // equal.
@@ -1825,8 +1919,8 @@ TEST(CrossSectionComplex, SweepRequeuedRemaindersExactOutput) {
         {{2, 3}, {1, 2}, {2, 2}},
         {{4, 4}, {4, 3}, {1, 2}}},
        {{{1, 2}, {2, 2}, {2, 0x1.2aaaaaaaaaaabp1}},
-        {{2, 3}, {0x1.4p1, 3}, {2, 4}},
-        {{1, 2}, {2, 0x1.5555555555555p1}, {2, 3}}}},
+        {{1, 2}, {2, 0x1.5555555555555p1}, {2, 3}},
+        {{2, 4}, {2, 3}, {0x1.4p1, 3}}}},
   };
   for (const Case& c : cases) {
     SCOPED_TRACE(c.name);

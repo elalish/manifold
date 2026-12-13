@@ -361,9 +361,9 @@ export class CrossSection {
   // Topological Operations
 
   /**
-   * This operation returns a vector of CrossSections that are topologically
+   * This operation returns a vector of CrossSections whose interiors are
    * disconnected, each containing one outline contour with zero or more
-   * holes.
+   * holes. Regions that touch only at points go in separate CrossSections.
    * @group Constructors
    */
   decompose(): CrossSection[];

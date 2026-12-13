@@ -1708,6 +1708,80 @@ TEST(Manifold, DecomposeManyUnequalComponents) {
   }
 }
 
+TEST(Manifold, DecomposePreservesPropertySeamsAndTangents) {
+  std::vector<Manifold> originals;
+  for (int i = 0; i < 12; ++i) {
+    const Manifold shape =
+        i == 0 ? Manifold::Cube(vec3(4), true) - Manifold::Cube(vec3(2), true)
+               : Manifold::Cube({1.0 + i / 12.0, 2, 3}, true);
+    originals.push_back(
+        shape.CalculateNormals(0)
+            .SetProperties(7,
+                           [i](double* out, vec3 pos, const double* in) {
+                             for (int p : {0, 1, 2}) out[p] = in[p];
+                             out[3] = pos.x;
+                             out[4] = pos.y;
+                             out[5] = pos.z;
+                             out[6] = i;
+                           })
+            .SmoothByNormals()
+            .AsOriginal()
+            .Translate({6.0 * i, 0, 0}));
+  }
+  // Compare the full payload at each triangle corner independently of vertex
+  // and face ordering. Normals create seams, and the first part has a cavity.
+  const auto corners = [](const MeshGL64& mesh) {
+    std::vector<std::vector<double>> result;
+    for (size_t run = 0; run < mesh.NumRun(); ++run) {
+      for (size_t corner = mesh.runIndex[run]; corner < mesh.runIndex[run + 1];
+           ++corner) {
+        const size_t vertex = mesh.triVerts[corner];
+        const auto begin = mesh.vertProperties.begin() + vertex * mesh.numProp;
+        std::vector<double> values(begin, begin + mesh.numProp);
+        values.push_back(mesh.runOriginalID[run]);
+        values.push_back(mesh.faceID[corner / 3]);
+        for (int j : {0, 1, 2, 3})
+          values.push_back(mesh.halfedgeTangent[4 * corner + j]);
+        result.push_back(std::move(values));
+      }
+    }
+    std::sort(result.begin(), result.end());
+    return result;
+  };
+  Manifold source =
+      Manifold::BatchBoolean(originals, OpType::Add).TriID2FaceID();
+  const MeshGL64 input = source.GetMeshGL64();
+  ASSERT_EQ(input.halfedgeTangent.size(), 4 * input.triVerts.size());
+  ASSERT_EQ(input.faceID.size(), input.NumTri());
+  const auto expected = corners(input);
+  const auto parts = source.Decompose();
+  ASSERT_EQ(parts.size(), originals.size());
+  std::vector<std::vector<double>> actual;
+  for (const Manifold& part : parts) {
+    ASSERT_EQ(part.Status(), Manifold::Error::NoError);
+    const MeshGL64 mesh = part.GetMeshGL64();
+    ASSERT_EQ(mesh.numProp, input.numProp);
+    ASSERT_EQ(mesh.halfedgeTangent.size(), 4 * mesh.triVerts.size());
+    ASSERT_EQ(mesh.faceID.size(), mesh.NumTri());
+    EXPECT_GT(mesh.NumVert(), part.NumVert());
+    EXPECT_LT(mesh.NumVert(), input.NumVert());
+    const auto payload = corners(mesh);
+    actual.insert(actual.end(), payload.begin(), payload.end());
+  }
+  std::sort(actual.begin(), actual.end());
+  EXPECT_EQ(actual, expected);
+  EXPECT_TRUE(SameMeshPayload(source.GetMeshGL64(), input));
+  source = Manifold();
+  originals.clear();
+  actual.clear();
+  for (const Manifold& part : parts) {
+    const auto payload = corners(part.GetMeshGL64());
+    actual.insert(actual.end(), payload.begin(), payload.end());
+  }
+  std::sort(actual.begin(), actual.end());
+  EXPECT_EQ(actual, expected);
+}
+
 TEST(Manifold, DecomposePreservesAllRunMetadata) {
   const Manifold outer = Manifold::Cube(vec3(1), true)
                              .AsOriginal()
@@ -2720,6 +2794,34 @@ TEST(Manifold, SimplifyThinJamb) {
   EXPECT_EQ(simplified.Genus(), 1);
   EXPECT_NEAR(simplified.Volume(), wall.Volume(), 1e-6);
   EXPECT_NEAR(simplified.SurfaceArea(), wall.SurfaceArea(), 1e-6);
+}
+
+// Weekly benchmark: partial decimation of a mixed curved and flat mesh.
+TEST(Manifold, SimplifyPartialCollapse) {
+  const Polygons polyCircle =
+      CrossSection::Circle(2, {160}).Translate({5, 0}).ToPolygons();
+  const Manifold refined =
+      (Manifold::Revolve(polyCircle, {160}) + Manifold::Cube({5, 5, 5}, true))
+          .Refine(2);
+  const Manifold simplified = refined.Simplify(1e-3);
+
+  EXPECT_EQ(simplified.Status(), Manifold::Error::NoError);
+  EXPECT_EQ(simplified.Genus(), refined.Genus());
+  EXPECT_LT(simplified.NumTri(), refined.NumTri() / 2);
+  EXPECT_NEAR(simplified.Volume(), refined.Volume(), 1e-2);
+  EXPECT_NEAR(simplified.SurfaceArea(), refined.SurfaceArea(), 1e-1);
+}
+
+// Weekly benchmark: no-op decimation at default tolerance.
+TEST(Manifold, SimplifyNoOp) {
+  const Polygons polyCircle =
+      CrossSection::Circle(2, {200}).Translate({5, 0}).ToPolygons();
+  const Manifold torus = Manifold::Revolve(polyCircle, {200});
+  const Manifold simplified = torus.Simplify();
+
+  EXPECT_EQ(simplified.Status(), Manifold::Error::NoError);
+  EXPECT_EQ(simplified.NumTri(), torus.NumTri());
+  EXPECT_NEAR(simplified.Volume(), torus.Volume(), 1e-6);
 }
 
 TEST(Manifold, MeshID) {

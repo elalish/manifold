@@ -1495,6 +1495,53 @@ TEST(Boolean, BatchBooleanThrowingPair) {
 }
 #endif
 
+TEST(Boolean, BatchUnionExtendsGroupBounds) {
+  constexpr int count = 32;
+  for (int axis : {0, 1, 2}) {
+    for (bool reverse : {false, true}) {
+      SCOPED_TRACE(testing::Message() << axis << ", " << reverse);
+      std::vector<Manifold> input;
+      for (int i = 0; i < count; ++i) {
+        vec3 position(0.0);
+        position[axis] = 3.0 * (reverse ? count - 1 - i : i);
+        input.push_back(Manifold::Cube()
+                            .WithPrecision(i % 2 ? 1e-6 : 1e-9)
+                            .Translate(position));
+      }
+      input.push_back(Manifold());
+      vec3 position(0.0);
+      position[axis] = reverse ? -0.5 : 3.0 * (count - 1) + 0.5;
+      input.push_back(Manifold::Cube().Translate(position));
+      const Manifold joined = Manifold::BatchBoolean(input, OpType::Add);
+      EXPECT_EQ(joined.Status(), Manifold::Error::NoError);
+      EXPECT_NEAR(joined.Volume(), count + 0.5, 1e-8);
+      EXPECT_EQ(joined.Decompose().size(), count);
+    }
+  }
+}
+
+TEST(Boolean, BatchUnionEmptyInputKeepsPairGrouping) {
+  const Manifold empty;
+  const Manifold a = Manifold::Cube();
+  const Manifold b = Manifold::Cube().Translate({3, 0, 0});
+  const Manifold c = Manifold::Cube().Translate({0.5, 0, 0});
+  for (bool separated : {false, true}) {
+    SCOPED_TRACE(separated);
+    std::vector<Manifold> input = {a, empty};
+    if (separated) input.push_back(b);
+    input.push_back(c);
+    const Manifold joined = Manifold::BatchBoolean(input, OpType::Add);
+    ASSERT_EQ(joined.Status(), Manifold::Error::NoError);
+    EXPECT_NEAR(joined.Volume(), separated ? 2.5 : 1.5, 1e-12);
+    // An empty child's expanded box is non-finite. Taking the coarse
+    // shortcut changes the original grouping and removes a source run,
+    // even though the volume is unchanged.
+    EXPECT_EQ(joined.NumVert(), separated ? 20 : 12);
+    EXPECT_EQ(joined.NumTri(), separated ? 32 : 20);
+    EXPECT_EQ(joined.GetMeshGL64().runOriginalID.size(), separated ? 3 : 2);
+  }
+}
+
 // Regression: Compose() in csg_tree.cpp used to read the global atomic
 // Manifold::Impl::meshIDCounter_ twice — once when shifting `triRef.meshID`
 // values and once when shifting `meshIDtransform` keys. If another thread
@@ -2169,4 +2216,53 @@ TEST(Boolean, FoldedFinNearCoincidentBoxes) {
   // handling stops producing the fold, this no longer pins anything.
   const bool folded = r.SurfaceArea() > 12;
   EXPECT_EQ(r.MatchesTriNormals(), !folded);
+}
+
+// Transformed empty operands have infinite bounds and a non-identity pending
+// transform, which must not result in NaN bounds or precision in BatchUnion.
+TEST(Boolean, BatchBooleanWithTransformedEmpty) {
+  auto emptyExtrude = []() {
+    return Manifold::Extrude(Polygons{}, 1).Translate({0, 0, -1});
+  };
+  auto emptyIntersect = []() {
+    return (Manifold::Cube(vec3(1)).Translate({5, 5, 5}) ^
+            Manifold::Cube(vec3(1)))
+        .Translate({0, 0, -1});
+  };
+
+  const Manifold pocket = Manifold::BatchBoolean(
+      {Manifold::Cube(vec3(1)),
+       Manifold::Cube(vec3(0.5)).Translate({0.25, 0.25, 0.5}), emptyExtrude()},
+      OpType::Subtract);
+  EXPECT_EQ(pocket.Status(), Manifold::Error::NoError);
+  EXPECT_EQ(pocket.Genus(), 0);
+  EXPECT_NEAR(pocket.Volume(), 0.875, 1e-6);
+  EXPECT_NEAR(pocket.SurfaceArea(), 7.0, 1e-6);
+
+  for (const Manifold& cut :
+       {Manifold::Cube(vec3(0.5)).Translate({0.5, 0.5, 0.5}),
+        Manifold::Cube(vec3(0.5))}) {
+    for (const Manifold& empty :
+         {emptyExtrude(), emptyIntersect(),
+          Manifold().Rotate(45, 0, 0).Scale({2, 2, 2}).Translate({0, 0, -1})}) {
+      const Manifold corner = Manifold::BatchBoolean(
+          {Manifold::Cube(vec3(1)), cut, empty}, OpType::Subtract);
+      EXPECT_EQ(corner.Status(), Manifold::Error::NoError);
+      EXPECT_EQ(corner.Genus(), 0);
+      EXPECT_NEAR(corner.Volume(), 0.875, 1e-6);
+      EXPECT_NEAR(corner.SurfaceArea(), 6.0, 1e-6);
+    }
+  }
+
+  const Manifold cube = Manifold::Cube(vec3(0.5));
+  for (const std::vector<Manifold>& inputs :
+       {std::vector<Manifold>{cube, emptyExtrude()},
+        std::vector<Manifold>{emptyExtrude(), cube}}) {
+    const Manifold u = Manifold::BatchBoolean(inputs, OpType::Add);
+    EXPECT_EQ(u.Status(), Manifold::Error::NoError);
+    EXPECT_TRUE(std::isfinite(u.GetPrecision()));
+    EXPECT_GT(u.GetPrecision(), 0.0);
+    EXPECT_TRUE(u.BoundingBox().IsFinite());
+    EXPECT_NEAR(u.Volume(), 0.125, 1e-6);
+  }
 }

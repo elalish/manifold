@@ -3,6 +3,7 @@
 import sys
 import sysconfig
 import threading
+import time
 from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
@@ -134,9 +135,15 @@ def from_mesh64_case(ctx):
     return lambda: ctx.from_mesh(mesh)
 
 
-# level_set() holds the GIL, but other threads run between its callbacks.
+# With the GIL, level_set() holds it, so the cancel can only run during a
+# callback. The callbacks can finish within the switch interval on a fast
+# machine, so the first one waits here until the other thread has cancelled.
 def level_set_case(ctx):
+    deadline = time.monotonic() + TIMEOUT
+
     def sdf(x, y, z):
+        while not ctx.cancelled() and time.monotonic() < deadline:
+            time.sleep(0.001)
         return 1 - (x * x + y * y + z * z) ** 0.5
 
     bounds = [-1.2, -1.2, -1.2, 1.2, 1.2, 1.2]

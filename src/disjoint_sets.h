@@ -25,7 +25,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <limits>
-#include <unordered_map>
 #include <vector>
 
 #include "parallel.h"
@@ -95,27 +94,17 @@ class DisjointSets {
   uint32_t parent(uint32_t id) const { return (uint32_t)mData[id]; }
 
   int connectedComponents(std::vector<int>& components) {
-    components.resize(mData.size());
-    int lonelyNodes = 0;
-    std::unordered_map<uint32_t, int> toLabel;
+    components.assign(mData.size(), -1);
+    int numComponents = 0;
     for (size_t i = 0; i < mData.size(); ++i) {
-      // we optimize for connected component of size 1
-      // no need to put them into the hashmap
-      uint32_t iParent = findImpl(ToIndex(i));
-      if (rank(iParent) == 0) {
-        components[i] = static_cast<int>(toLabel.size()) + lonelyNodes++;
-        continue;
-      }
-      auto iter = toLabel.find(iParent);
-      if (iter == toLabel.end()) {
-        auto s = static_cast<uint32_t>(toLabel.size()) + lonelyNodes;
-        toLabel.insert(std::make_pair(iParent, s));
-        components[i] = s;
-      } else {
-        components[i] = iter->second;
-      }
+      const uint32_t root = findImpl(ToIndex(i));
+      // A root belongs to its own component, so its output slot can cache
+      // the label even when the root follows this component's first member.
+      int& label = components[root];
+      if (label < 0) label = numComponents++;
+      components[i] = label;
     }
-    return toLabel.size() + lonelyNodes;
+    return numComponents;
   }
 
   mutable std::vector<std::atomic<uint64_t>> mData;
