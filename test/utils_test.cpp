@@ -357,7 +357,7 @@ TEST(Utils, SharedVecCopyAssignmentFromMovedFrom) {
   EXPECT_EQ(owner[0], 2);
 }
 
-#ifndef __EMSCRIPTEN__
+#if !defined(__EMSCRIPTEN__) && !defined(MANIFOLD_NO_THREADS)
 TEST(Utils, SharedVecConcurrentCopyAndDetach) {
   const SharedVec<int> source(128, 23);
   std::atomic<bool> intact = true;

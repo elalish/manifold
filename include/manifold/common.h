@@ -39,10 +39,15 @@ using MeshGL = MeshGLP<float>;
 using MeshGL64 = MeshGLP<double, uint64_t>;
 struct Box;  // defined below; needed by ExecutionContext::LevelSet
 
-// libc++ configured without threads has no std::mutex. Nothing can run
-// concurrently there, so the locks are no-ops.
-#if defined(_LIBCPP_HAS_THREADS) && !_LIBCPP_HAS_THREADS
-#define MANIFOLD_NO_THREADS
+// MANIFOLD_NO_THREADS (a CMake option) makes the locks no-ops, for a standard
+// library without std::mutex. Manifold objects are then not safe to share
+// between threads.
+#if defined(_LIBCPP_HAS_THREADS) && !_LIBCPP_HAS_THREADS && \
+    !defined(MANIFOLD_NO_THREADS)
+#error \
+    "libc++ is configured without threads. Build with MANIFOLD_NO_THREADS=ON."
+#endif
+#ifdef MANIFOLD_NO_THREADS
 class Mutex {
  public:
   constexpr Mutex() noexcept = default;
