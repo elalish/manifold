@@ -41,8 +41,9 @@ struct Box;  // defined below; needed by ExecutionContext::LevelSet
 
 // MANIFOLD_NO_THREADS (a CMake option) makes the locks no-ops, for a standard
 // library without std::mutex. Manifold objects are then not safe to share
-// between threads.
-#if defined(_LIBCPP_HAS_THREADS) && !_LIBCPP_HAS_THREADS && \
+// between threads. libc++ 19 and earlier spell it _LIBCPP_HAS_NO_THREADS.
+#if ((defined(_LIBCPP_HAS_THREADS) && !_LIBCPP_HAS_THREADS) || \
+     defined(_LIBCPP_HAS_NO_THREADS)) &&                       \
     !defined(MANIFOLD_NO_THREADS)
 #error \
     "libc++ is configured without threads. Build with MANIFOLD_NO_THREADS=ON."
