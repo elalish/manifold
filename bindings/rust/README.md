@@ -333,7 +333,7 @@ python3 scripts/check-publish-guard.py && python3 scripts/test-publish-guard.py
 python3 scripts/test-build-source.py    # source selection, rerun tracking, the publish block
 ```
 
-The wasm32-unknown-unknown checks (the MSRV build, the zero-imports check, the tests under Node) are in the workflow's wasm job. A C function added to `bindings/c` needs a declaration in `crates/manifold3d-sys/src/lib.rs`, or `check-api-coverage.py` fails. The tests then show whether the declaration matches.
+The wasm32-unknown-unknown checks (the MSRV build, the zero-imports check, the tests under Node) are in the workflow's wasm job. A C function added to `bindings/c` needs a declaration in `crates/manifold3d-sys/src/lib.rs`, or `check-api-coverage.py` fails. That check compares names only. Nothing checks that the parameter, struct and enum types in `lib.rs` match the header, so a change to one in `manifoldc.h` has to be copied by hand.
 
 ### Publishing from this tree
 
