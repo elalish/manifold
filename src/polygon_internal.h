@@ -93,7 +93,18 @@ struct HalfedgeTriangulation {
   }
 
  private:
-  std::unordered_map<uint64_t, std::vector<int>> edge2halfedge;
+  // Where size_t is 32 bits, std::hash<uint64_t> in libc++ 21 and later calls
+  // a function from libc++'s compiled library, so hash the key here.
+  struct EdgeKeyHash {
+    size_t operator()(uint64_t key) const {
+      if constexpr (sizeof(size_t) >= sizeof(uint64_t)) {
+        return std::hash<uint64_t>()(key);
+      } else {
+        return static_cast<size_t>((key * 0x9E3779B97F4A7C15ull) >> 32);
+      }
+    }
+  };
+  std::unordered_map<uint64_t, std::vector<int>, EdgeKeyHash> edge2halfedge;
 
   static uint64_t EdgeKey(int start, int end) {
     return (uint64_t{static_cast<uint32_t>(start)} << 32) |

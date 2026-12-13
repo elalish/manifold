@@ -29,7 +29,10 @@
 #include <utility>
 
 // Apple libc++ defines this only for deployment targets with PMR support.
-#if defined(__cpp_lib_memory_resource) && __cpp_lib_memory_resource >= 201603L
+// libc++ without threads is usually used without its compiled library, which
+// defines the pool resource. The pool is only an optimization, so skip it.
+#if defined(__cpp_lib_memory_resource) && \
+    __cpp_lib_memory_resource >= 201603L && !defined(MANIFOLD_NO_THREADS)
 #define MANIFOLD_POLYGON_HAS_PMR
 #endif
 
