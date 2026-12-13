@@ -333,6 +333,10 @@ install(
 if(MANIFOLD_PAR)
   set(TEMPLATE_OPTIONAL_TBB "tbb")
 endif()
+# Unlike the other options, this one changes the layout of public classes.
+if(MANIFOLD_NO_THREADS)
+  set(TEMPLATE_OPTIONAL_CFLAGS " -DMANIFOLD_NO_THREADS")
+endif()
 configure_file(
   cmake/manifold.pc.in
   ${CMAKE_CURRENT_BINARY_DIR}/manifold.pc
