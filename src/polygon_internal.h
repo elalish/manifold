@@ -94,7 +94,8 @@ struct HalfedgeTriangulation {
 
  private:
   // Where size_t is 32 bits, std::hash<uint64_t> in libc++ 21 and later calls
-  // a function from libc++'s compiled library, so hash the key here.
+  // a function from libc++'s compiled library. Hashing the key here saves a
+  // build without that library from having to supply it.
   struct EdgeKeyHash {
     size_t operator()(uint64_t key) const {
       if constexpr (sizeof(size_t) >= sizeof(uint64_t)) {

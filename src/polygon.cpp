@@ -29,8 +29,9 @@
 #include <utility>
 
 // Apple libc++ defines this only for deployment targets with PMR support.
-// A build without threads usually has no compiled libc++ either, which defines
-// the pool resource. The pool is only an optimization, so skip it.
+// A build without threads usually has no compiled libc++ either, so it would
+// have to supply the pool resource itself. The pool is only an optimization,
+// so skip it there.
 #if defined(__cpp_lib_memory_resource) && \
     __cpp_lib_memory_resource >= 201603L && !defined(MANIFOLD_NO_THREADS)
 #define MANIFOLD_POLYGON_HAS_PMR
