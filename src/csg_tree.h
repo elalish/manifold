@@ -26,6 +26,7 @@ class CsgLeafNode;
 
 class CsgNode : public std::enable_shared_from_this<CsgNode> {
  public:
+  virtual ~CsgNode() = default;
   virtual std::shared_ptr<CsgLeafNode> ToLeafNode(
       ExecutionContext::Impl* ctx = nullptr) const = 0;
   virtual std::shared_ptr<CsgNode> Transform(const mat3x4& m) const = 0;
