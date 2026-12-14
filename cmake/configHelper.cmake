@@ -13,7 +13,7 @@
 # limitations under the License.
 
 function(exportbin TARGET)
-  if(MSVC)
+  if(MSVC OR CMAKE_CXX_SIMULATE_ID STREQUAL "MSVC")
     set_target_properties(
       ${TARGET}
       PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${PROJECT_BINARY_DIR}/bin
@@ -27,7 +27,7 @@ function(exportlib TARGET)
     ${TARGET}
     PROPERTIES VERSION "${MANIFOLD_VERSION}" SOVERSION ${MANIFOLD_VERSION_MAJOR}
   )
-  if(MSVC)
+  if(MSVC OR CMAKE_CXX_SIMULATE_ID STREQUAL "MSVC")
     set_target_properties(
       ${TARGET}
       PROPERTIES

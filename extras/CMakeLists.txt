@@ -31,7 +31,7 @@ if(MANIFOLD_DEBUG OR MANIFOLD_TIMING)
   exportbin(perfPhases)
 endif()
 
-if(MANIFOLD_PAR AND NOT MSVC)
+if(MANIFOLD_PAR AND NOT (MSVC OR CMAKE_CXX_SIMULATE_ID STREQUAL "MSVC"))
   add_executable(stlTest stl_test.cpp)
   target_link_libraries(stlTest PRIVATE manifold TBB::tbb)
   target_compile_options(stlTest PRIVATE ${MANIFOLD_FLAGS})
