@@ -290,29 +290,32 @@ double InferEps(const Polygons& a, const Polygons& b) {
   return EpsilonFromScale(box.Scale());
 }
 
+namespace {
+// True when the boxes are more than `padding` apart in x or y.
+bool Separated(const Rect& a, const Rect& b, double padding) {
+  return a.max.x + padding < b.min.x || b.max.x + padding < a.min.x ||
+         a.max.y + padding < b.min.y || b.max.y + padding < a.min.y;
+}
+}  // namespace
+
 // Binary boolean over one combined edge set; Subtract flips B's multiplicity.
 Polygons Boolean2D(const Polygons& a, const Polygons& b, OpType op,
                    double eps) {
-  if (op == OpType::Intersect) {
-    Rect boundsA, boundsB;
-    AccumulateBounds(a, boundsA);
-    AccumulateBounds(b, boundsB);
-    if (boundsA.IsFinite() && boundsB.IsFinite()) {
-      if (eps <= 0.0)
-        eps = EpsilonFromScale(std::max(boundsA.Scale(), boundsB.Scale()));
-      // Retain the arrangement path when epsilon-sized vertex/edge merges
-      // could join the inputs. Strict comparisons also keep touching bounds.
-      const double padding = 2 * eps;
-      if (boundsA.max.x + padding < boundsB.min.x ||
-          boundsB.max.x + padding < boundsA.min.x ||
-          boundsA.max.y + padding < boundsB.min.y ||
-          boundsB.max.y + padding < boundsA.min.y)
-        return {};
-    }
-  }
   const int bSign = op == OpType::Subtract ? -1 : 1;
   const WindRule rule =
       op == OpType::Intersect ? WindRule::Intersect : WindRule::Add;
+  Rect boundsA, boundsB;
+  AccumulateBounds(a, boundsA);
+  AccumulateBounds(b, boundsB);
+  if (!boundsA.IsFinite() || !boundsB.IsFinite())
+    return ApplyFillRule(a, b, bSign, rule, eps);
+  if (eps <= 0.0)
+    eps = EpsilonFromScale(std::max(boundsA.Scale(), boundsB.Scale()));
+  // Vertices within eps merge, so inputs whose bounds are within 2 eps of each
+  // other can still interact.
+  const double padding = 2 * eps;
+  if (op == OpType::Intersect && Separated(boundsA, boundsB, padding))
+    return {};
   return ApplyFillRule(a, b, bSign, rule, eps);
 }
 
