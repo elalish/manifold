@@ -2838,6 +2838,63 @@ TEST(Manifold, SimplifyNoOp) {
   EXPECT_NEAR(simplified.Volume(), torus.Volume(), 1e-6);
 }
 
+TEST(Manifold, FromMeshGLMergedSoup) {
+  const MeshGL indexed = Manifold::Sphere(1, {256}).GetMeshGL();
+  const size_t numTri = indexed.NumTri();
+  MeshGL soup;
+  soup.numProp = 3;
+  soup.vertProperties.resize(numTri * 9);
+  soup.triVerts.resize(numTri * 3);
+  for (size_t i = 0; i < numTri * 3; ++i) {
+    const uint32_t v = indexed.triVerts[i];
+    soup.vertProperties[3 * i + 0] = indexed.vertProperties[3 * v + 0];
+    soup.vertProperties[3 * i + 1] = indexed.vertProperties[3 * v + 1];
+    soup.vertProperties[3 * i + 2] = indexed.vertProperties[3 * v + 2];
+    soup.triVerts[i] = static_cast<uint32_t>(i);
+  }
+  const MeshGL merged = soup.Merge();
+  ASSERT_FALSE(merged.mergeFromVert.empty());
+
+  constexpr int kReps = 8;
+  for (int r = 0; r < kReps; ++r) {
+    const Manifold m(merged);
+    ASSERT_EQ(m.Status(), Manifold::Error::NoError);
+    ASSERT_EQ(m.NumTri(), numTri);
+    ASSERT_EQ(m.NumVert(), indexed.NumVert());
+    ASSERT_EQ(m.Genus(), 0);
+  }
+}
+
+TEST(Manifold, FromMeshGLIndexed) {
+  const MeshGL indexed = Manifold::Sphere(1, {256}).GetMeshGL();
+  ASSERT_TRUE(indexed.mergeFromVert.empty());
+
+  constexpr int kReps = 8;
+  for (int r = 0; r < kReps; ++r) {
+    const Manifold m(indexed);
+    ASSERT_EQ(m.Status(), Manifold::Error::NoError);
+    ASSERT_EQ(m.NumTri(), indexed.NumTri());
+    ASSERT_EQ(m.NumVert(), indexed.NumVert());
+    ASSERT_EQ(m.Genus(), 0);
+  }
+}
+
+TEST(Manifold, FromMeshGLPropertySeams) {
+  const MeshGL seamed =
+      Manifold::Sphere(1, {256}).CalculateNormals(0).GetMeshGL();
+  ASSERT_EQ(seamed.numProp, 6u);
+  ASSERT_FALSE(seamed.mergeFromVert.empty());
+
+  constexpr int kReps = 8;
+  for (int r = 0; r < kReps; ++r) {
+    const Manifold m(seamed);
+    ASSERT_EQ(m.Status(), Manifold::Error::NoError);
+    ASSERT_EQ(m.NumTri(), seamed.NumTri());
+    ASSERT_EQ(m.NumProp(), 3);
+    ASSERT_EQ(m.Genus(), 0);
+  }
+}
+
 TEST(Manifold, MeshID) {
   const Manifold cube = Manifold::Cube();
   MeshGL cubeGL = cube.GetMeshGL();
