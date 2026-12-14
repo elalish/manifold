@@ -184,7 +184,7 @@ TEST(Manifold, SharedTopologyThrowingCallbacks) {
 }
 #endif
 
-#ifndef __EMSCRIPTEN__
+#if !defined(__EMSCRIPTEN__) && !defined(MANIFOLD_NO_THREADS)
 TEST(Manifold, SharedTopologyConcurrentCopies) {
   const Manifold source = Manifold::Sphere(1, {16}).CalculateNormals(180);
   const MeshGL64 original = source.GetMeshGL64();
@@ -1859,7 +1859,7 @@ TEST(Manifold, Sphere) {
 
 // Native-only: the WASM build is single-threaded (no pthread), so std::thread
 // construction throws, which aborts under -fno-exceptions.
-#ifndef __EMSCRIPTEN__
+#if !defined(__EMSCRIPTEN__) && !defined(MANIFOLD_NO_THREADS)
 TEST(Manifold, CircularQualityPerThread) {
   // Each thread builds with its own quality, so neither can see the other's.
   const CircularQuality coarse{0, 90.0};

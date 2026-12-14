@@ -128,6 +128,11 @@ CMake flags (usage e.g. `-DMANIFOLD_DEBUG=ON`):
   See profiling section below.
 - `ASSIMP_ENABLE=[<OFF>, ON]`: Enable integration with assimp, which is needed for some of the utilities in `extras`.
 - `MANIFOLD_STRICT=[<OFF>, ON]`: Treat compile warnings as fatal build errors.
+- `MANIFOLD_NO_THREADS=[<OFF>, ON]`: Replace manifold's internal locks with
+  no-ops, for a standard library without threads, such as libc++ configured
+  without them (e.g., `wasm32-unknown-unknown`). Manifold objects are then
+  not safe to share between threads. Also skips the `std::pmr` pool.
+  Incompatible with `MANIFOLD_PAR`.
 - `MANIFOLD_NO_IOSTREAM=[<OFF>, ON]`: Strip iostream- and filesystem-using
   bits from the public API and tests; useful for freestanding/embedded
   builds (e.g., `wasm32-unknown-unknown`). Defines both

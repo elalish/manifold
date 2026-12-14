@@ -268,7 +268,7 @@ struct Manifold::Impl {
                      ExecutionContext::Impl* ctx = nullptr) const;
 };
 
-extern std::mutex dump_lock;
+extern Mutex dump_lock;
 std::ostream& operator<<(std::ostream& stream, const Manifold::Impl& impl);
 
 // ------------------------------------------------------------------------------

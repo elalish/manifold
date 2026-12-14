@@ -252,14 +252,14 @@ CrossSection::~CrossSection() = default;
 // Explicit move ops keep `other.pathsMutex_` intact so a subsequent copy-
 // or move-assign into the moved-from object can still lock it.
 CrossSection::CrossSection(CrossSection&& other) noexcept {
-  std::lock_guard<std::mutex> lock(other.pathsMutex_);
+  std::lock_guard<Mutex> lock(other.pathsMutex_);
   paths_ = std::move(other.paths_);
   transform_ = other.transform_;
 }
 
 CrossSection& CrossSection::operator=(CrossSection&& other) noexcept {
   if (this == &other) return *this;
-  std::scoped_lock lock(pathsMutex_, other.pathsMutex_);
+  ScopedLock<Mutex, Mutex> lock(pathsMutex_, other.pathsMutex_);
   paths_ = std::move(other.paths_);
   transform_ = other.transform_;
   return *this;
@@ -273,14 +273,14 @@ CrossSection& CrossSection::operator=(CrossSection&& other) noexcept {
  * const methods.
  */
 CrossSection::CrossSection(const CrossSection& other) {
-  std::lock_guard<std::mutex> lock(other.pathsMutex_);
+  std::lock_guard<Mutex> lock(other.pathsMutex_);
   paths_ = other.paths_;
   transform_ = other.transform_;
 }
 
 CrossSection& CrossSection::operator=(const CrossSection& other) {
   if (this == &other) return *this;
-  std::scoped_lock lock(pathsMutex_, other.pathsMutex_);
+  ScopedLock<Mutex, Mutex> lock(pathsMutex_, other.pathsMutex_);
   paths_ = other.paths_;
   transform_ = other.transform_;
   return *this;
@@ -399,7 +399,7 @@ CrossSection::CrossSection(const Rect& rect) {
 }
 
 std::shared_ptr<const PathImpl> CrossSection::GetPaths() const {
-  std::lock_guard<std::mutex> lock(pathsMutex_);
+  std::lock_guard<Mutex> lock(pathsMutex_);
   if (transform_ == mat2x3(la::identity)) return paths_;
   paths_ = shared_paths(TransformPolygons(paths_->paths_, transform_));
   transform_ = mat2x3(la::identity);
@@ -611,7 +611,7 @@ CrossSection CrossSection::Mirror(const vec2 normal) const {
 CrossSection CrossSection::Transform(const mat2x3& m) const {
   // A non-finite transform is a no-op rather than poisoning coords.
   if (!AllFinite(m)) return *this;
-  std::lock_guard<std::mutex> lock(pathsMutex_);
+  std::lock_guard<Mutex> lock(pathsMutex_);
   CrossSection transformed;
   transformed.transform_ = m * Mat3(transform_);
   transformed.paths_ = paths_;
@@ -841,7 +841,7 @@ std::vector<int> CrossSection::WindingNumber(
 size_t CrossSection::NumVert() const {
   // Affine transforms preserve contour sizes. Keep them deferred when only
   // the topology is requested, without copying or rounding vertex positions.
-  std::lock_guard<std::mutex> lock(pathsMutex_);
+  std::lock_guard<Mutex> lock(pathsMutex_);
   size_t numVert = 0;
   for (const auto& path : paths_->paths_) numVert += path.size();
   return numVert;
@@ -852,7 +852,7 @@ size_t CrossSection::NumVert() const {
  * CrossSection.
  */
 size_t CrossSection::NumContour() const {
-  std::lock_guard<std::mutex> lock(pathsMutex_);
+  std::lock_guard<Mutex> lock(pathsMutex_);
   return paths_->paths_.size();
 }
 
@@ -860,7 +860,7 @@ size_t CrossSection::NumContour() const {
  * Does the CrossSection contain any contours?
  */
 bool CrossSection::IsEmpty() const {
-  std::lock_guard<std::mutex> lock(pathsMutex_);
+  std::lock_guard<Mutex> lock(pathsMutex_);
   return paths_->paths_.empty();
 }
 

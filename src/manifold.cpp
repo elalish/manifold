@@ -196,7 +196,7 @@ Manifold& Manifold::operator=(Manifold&&) noexcept = default;
 // below must handle a moved-from Manifold on either side.
 Manifold::Manifold(const Manifold& other) {
   if (!other.pNodeMutex_) return;
-  std::lock_guard<std::mutex> lock(*other.pNodeMutex_);
+  std::lock_guard<Mutex> lock(*other.pNodeMutex_);
   pNode_ = other.pNode_;
   AtomicStoreShared(&ctx_, AtomicLoadShared(&other.ctx_));
 }
@@ -225,8 +225,8 @@ Manifold Manifold::FromImpl(std::shared_ptr<Impl> pImpl) {
 Manifold& Manifold::operator=(const Manifold& other) {
   if (this != &other) {
     if (!other.pNodeMutex_) return *this = Manifold(other);
-    if (!pNodeMutex_) pNodeMutex_ = std::make_shared<std::mutex>();
-    std::scoped_lock lock(*pNodeMutex_, *other.pNodeMutex_);
+    if (!pNodeMutex_) pNodeMutex_ = std::make_shared<Mutex>();
+    ScopedLock<Mutex, Mutex> lock(*pNodeMutex_, *other.pNodeMutex_);
     pNode_ = other.pNode_;
     AtomicStoreShared(&ctx_, AtomicLoadShared(&other.ctx_));
   }
@@ -249,12 +249,12 @@ Manifold Manifold::WithContext(const ExecutionContext& ctx) const {
 }
 
 std::shared_ptr<CsgNode> Manifold::LoadPNode() const {
-  std::lock_guard<std::mutex> lock(*pNodeMutex_);
+  std::lock_guard<Mutex> lock(*pNodeMutex_);
   return pNode_;
 }
 
 CsgLeafNode& Manifold::GetCsgLeafNode(ExecutionContext::Impl* ctx) const {
-  std::lock_guard<std::mutex> lock(*pNodeMutex_);
+  std::lock_guard<Mutex> lock(*pNodeMutex_);
   if (pNode_->GetNodeType() != CsgNodeType::Leaf) {
     // Reset the counters only when Booleans remain to evaluate. An evaluated
     // op node counts as one leaf, so a call with no Boolean work leaves the

@@ -103,13 +103,13 @@ CsgLeafNode::CsgLeafNode(std::shared_ptr<const Manifold::Impl> pImpl_,
 
 CsgLeafNode::CsgLeafNode(const CsgLeafNode& other)
     : relPrecision_(other.relPrecision_) {
-  std::lock_guard<std::mutex> lock(other.mutex_);
+  std::lock_guard<Mutex> lock(other.mutex_);
   pImpl_ = other.pImpl_;
   transform_ = other.transform_;
 }
 
 std::shared_ptr<const Manifold::Impl> CsgLeafNode::GetImpl() const {
-  std::lock_guard<std::mutex> lock(mutex_);
+  std::lock_guard<Mutex> lock(mutex_);
   if (transform_ == mat3x4(la::identity) &&
       pImpl_->relPrecision_ == relPrecision_)
     return pImpl_;
@@ -125,7 +125,7 @@ std::shared_ptr<const Manifold::Impl> CsgLeafNode::GetImpl() const {
 
 std::shared_ptr<CsgLeafNode> CsgLeafNode::WithPrecision(
     double relPrecision) const {
-  std::lock_guard<std::mutex> lock(mutex_);
+  std::lock_guard<Mutex> lock(mutex_);
   return std::make_shared<CsgLeafNode>(pImpl_, transform_, relPrecision);
 }
 
@@ -135,7 +135,7 @@ std::shared_ptr<CsgLeafNode> CsgLeafNode::ToLeafNode(
 }
 
 std::shared_ptr<CsgNode> CsgLeafNode::Transform(const mat3x4& m) const {
-  std::lock_guard<std::mutex> lock(mutex_);
+  std::lock_guard<Mutex> lock(mutex_);
   return std::make_shared<CsgLeafNode>(pImpl_, m * Mat4(transform_),
                                        relPrecision_);
 }
@@ -146,7 +146,7 @@ Box CsgLeafNode::GetBoundingBox() const {
   // Compute transformed bounding box without triggering full mesh transform.
   // This is an approximation - the actual bounding box of the transformed mesh
   // may be tighter, but this is sufficient for overlap checks.
-  std::lock_guard<std::mutex> lock(mutex_);
+  std::lock_guard<Mutex> lock(mutex_);
   const Box& box = pImpl_->bBox_;
   // An empty leaf has infinite bounds, where 0 * +/-inf in the loop below
   // produces NaN.
@@ -172,7 +172,7 @@ Box CsgLeafNode::GetBoundingBox() const {
 }
 
 size_t CsgLeafNode::NumVert() const {
-  std::lock_guard<std::mutex> lock(mutex_);
+  std::lock_guard<Mutex> lock(mutex_);
   return pImpl_->NumVert();
 }
 

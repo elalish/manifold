@@ -17,6 +17,7 @@
 #include <functional>
 #include <limits>
 #include <memory>
+#include <mutex>
 #include <vector>
 
 #if defined(MANIFOLD_DEBUG) || defined(MANIFOLD_TIMING)
@@ -37,6 +38,28 @@ struct MeshGLP;
 using MeshGL = MeshGLP<float>;
 using MeshGL64 = MeshGLP<double, uint64_t>;
 struct Box;  // defined below; needed by ExecutionContext::LevelSet
+
+// MANIFOLD_NO_THREADS (a CMake option) makes the locks no-ops, for a standard
+// library without std::mutex. Manifold objects are then not safe to share
+// between threads. libc++ 19 and earlier spell it _LIBCPP_HAS_NO_THREADS.
+#if ((defined(_LIBCPP_HAS_THREADS) && !_LIBCPP_HAS_THREADS) || \
+     defined(_LIBCPP_HAS_NO_THREADS)) &&                       \
+    !defined(MANIFOLD_NO_THREADS)
+#error \
+    "libc++ is configured without threads. Build with MANIFOLD_NO_THREADS=ON."
+#endif
+#ifdef MANIFOLD_NO_THREADS
+class Mutex {
+ public:
+  constexpr Mutex() noexcept = default;
+  Mutex(const Mutex&) = delete;
+  Mutex& operator=(const Mutex&) = delete;
+  void lock() {}
+  void unlock() {}
+};
+#else
+using Mutex = std::mutex;
+#endif
 
 /** @addtogroup Math
  * @ingroup Core

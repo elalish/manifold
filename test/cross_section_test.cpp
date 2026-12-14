@@ -3482,7 +3482,7 @@ TEST(CrossSection, InformationMatchesTransformedContours) {
 
 // Native-only: the WASM build is single-threaded (no pthread), so std::thread
 // construction throws, which aborts under -fno-exceptions.
-#ifndef __EMSCRIPTEN__
+#if !defined(__EMSCRIPTEN__) && !defined(MANIFOLD_NO_THREADS)
 TEST(CrossSection, ConcurrentConstAccessorsAreRaceFree) {
   // Meaningful under TSan (the upstream continuous-fuzz lane builds with it):
   // 16 threads materialize the lazy transform and read const accessors.

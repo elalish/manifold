@@ -13,7 +13,6 @@
 // limitations under the License.
 
 #pragma once
-#include <mutex>
 
 #include "manifold/manifold.h"
 #include "utils.h"
@@ -87,7 +86,7 @@ class CsgLeafNode final : public CsgNode {
   mutable mat3x4 transform_ = la::identity;
   // Lazy realization mutates these through const accessors on a shared node,
   // so every access takes mutex_.
-  mutable std::mutex mutex_;
+  mutable Mutex mutex_;
   // Applied to pImpl_ by GetImpl(). Const, so it is read without mutex_.
   const double relPrecision_;
 };

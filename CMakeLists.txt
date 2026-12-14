@@ -57,6 +57,11 @@ option(
 )
 option(MANIFOLD_PAR "Enable Parallel backend" OFF)
 option(
+  MANIFOLD_NO_THREADS
+  "Replace manifold's locks with no-ops, for a standard library without threads such as libc++ configured without them. Manifold objects are then not safe to share between threads. Incompatible with MANIFOLD_PAR."
+  OFF
+)
+option(
   MANIFOLD_OPTIMIZED
   "Force optimized build, even with debugging enabled"
   OFF
@@ -111,6 +116,10 @@ if(MANIFOLD_NO_IOSTREAM AND (MANIFOLD_DEBUG OR MANIFOLD_TIMING))
   message(FATAL_ERROR
     "MANIFOLD_NO_IOSTREAM is incompatible with MANIFOLD_DEBUG / MANIFOLD_TIMING "
     "(those options use std::cout for diagnostic output).")
+endif()
+
+if(MANIFOLD_NO_THREADS AND MANIFOLD_PAR)
+  message(FATAL_ERROR "MANIFOLD_NO_THREADS is incompatible with MANIFOLD_PAR.")
 endif()
 
 # Always build position independent code for relocatability
@@ -323,6 +332,10 @@ install(
 # PkgConfig file
 if(MANIFOLD_PAR)
   set(TEMPLATE_OPTIONAL_TBB "tbb")
+endif()
+# Unlike the other options, this one changes the layout of public classes.
+if(MANIFOLD_NO_THREADS)
+  set(TEMPLATE_OPTIONAL_CFLAGS " -DMANIFOLD_NO_THREADS")
 endif()
 configure_file(
   cmake/manifold.pc.in

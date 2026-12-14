@@ -203,19 +203,20 @@ jobs:
       uses: awalsh128/cache-apt-pkgs-action@v2
       with:
         packages: cmake clang libgtest-dev
-    - name: Configure + build with MANIFOLD_NO_IOSTREAM=ON, MANIFOLD_TEST=ON
+    - name: Configure + build with MANIFOLD_NO_IOSTREAM=ON, MANIFOLD_NO_THREADS=ON, MANIFOLD_TEST=ON
       run: |
         cmake \
           -DCMAKE_BUILD_TYPE=Release \
           -DCMAKE_C_COMPILER=clang \
           -DCMAKE_CXX_COMPILER=clang++ \
           -DMANIFOLD_NO_IOSTREAM=ON \
+          -DMANIFOLD_NO_THREADS=ON \
           -DMANIFOLD_STRICT=ON \
           -DMANIFOLD_TEST=ON \
           -DMANIFOLD_PYBIND=OFF \
           . -B build
         cmake --build build
-    - name: Run manifold_test (iostream-using TESTs are gated out)
+    - name: Run manifold_test (iostream- and thread-using TESTs are gated out)
       run: ./build/test/manifold_test
     - name: Verify conflict guard fires (NO_IOSTREAM + DEBUG)
       run: |
@@ -224,6 +225,14 @@ jobs:
           echo "FAIL: configure should have failed for NO_IOSTREAM + DEBUG"
           exit 1
         fi
+    - name: Verify conflict guard fires (NO_THREADS + PAR)
+      run: |
+        if cmake -DMANIFOLD_NO_THREADS=ON -DMANIFOLD_PAR=ON \
+                 . -B /tmp/conflict-par > /tmp/conflict-par.log 2>&1; then
+          echo "FAIL: configure should have failed for NO_THREADS + PAR"
+          exit 1
+        fi
+        grep "incompatible with MANIFOLD_PAR" /tmp/conflict-par.log
 
   build_libcxx_hardened:
     name: Libc++ hardened (clang, EXTENSIVE, TBB:${{matrix.parallelization}})
