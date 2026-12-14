@@ -194,7 +194,7 @@ jobs:
         ./scripts/test-cmake.sh
 
   build_no_iostream:
-    name: NO_IOSTREAM, NO_THREADS (clang)
+    name: NO_IOSTREAM (clang)
     timeout-minutes: 20
     runs-on: ubuntu-latest
     steps:
