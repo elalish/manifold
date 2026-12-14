@@ -449,12 +449,12 @@ CrossSection CrossSection::Circle(double radius, CircularQuality quality) {
  */
 CrossSection CrossSection::Boolean(const CrossSection& second,
                                    OpType op) const {
-  // GetPaths() returns a snapshot aliasing each source's paths_, which stays
-  // alive for this call, so bind by reference instead of deep-copying.
-  const Polygons& a = GetPaths()->paths_;
-  const Polygons& b = second.GetPaths()->paths_;
+  const auto pathsA = GetPaths(), pathsB = second.GetPaths();
+  const Polygons& a = pathsA->paths_;
+  const Polygons& b = pathsB->paths_;
   const double eps = InferEps(a, b);
-  return CrossSection(shared_paths(Boolean2D(a, b, op, eps), eps));
+  return CrossSection(
+      shared_paths(Boolean2D(a, b, op, eps, pathsA->eps_, pathsB->eps_), eps));
 }
 
 /**
@@ -468,11 +468,14 @@ CrossSection CrossSection::BatchBoolean(
 
   if (op == OpType::Intersect) {
     Polygons result = crossSections[0].GetPaths()->paths_;
-    double eps = 0;
+    double eps = crossSections[0].GetPaths()->eps_;
     for (size_t i = 1; i < crossSections.size() && !result.empty(); ++i) {
-      const auto& clip = crossSections[i].GetPaths()->paths_;
+      const auto clipPaths = crossSections[i].GetPaths();
+      const Polygons& clip = clipPaths->paths_;
+      const double resultEps = eps;
       eps = InferEps(result, clip);
-      result = Boolean2D(result, clip, OpType::Intersect, eps);
+      result = Boolean2D(result, clip, OpType::Intersect, eps, resultEps,
+                         clipPaths->eps_);
     }
     return CrossSection(shared_paths(std::move(result), eps));
   }
@@ -482,9 +485,15 @@ CrossSection CrossSection::BatchBoolean(
     const auto& paths = crossSections[i].GetPaths()->paths_;
     clips.insert(clips.end(), paths.begin(), paths.end());
   }
-  const auto& subject = crossSections[0].GetPaths()->paths_;
+  const auto subjectPaths = crossSections[0].GetPaths();
+  const Polygons& subject = subjectPaths->paths_;
   const double eps = InferEps(subject, clips);
-  return CrossSection(shared_paths(Boolean2D(subject, clips, op, eps), eps));
+  // Clips from different CrossSections can overlap each other, so pass the
+  // clips' eps only when there is one clip CrossSection.
+  const double clipsEps =
+      crossSections.size() == 2 ? crossSections[1].GetPaths()->eps_ : 0.0;
+  return CrossSection(shared_paths(
+      Boolean2D(subject, clips, op, eps, subjectPaths->eps_, clipsEps), eps));
 }
 
 /**

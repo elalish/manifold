@@ -291,6 +291,9 @@ double InferEps(const Polygons& a, const Polygons& b) {
 }
 
 namespace {
+// Contours at most this many eps thick go through the sweep. See Boolean2D.
+constexpr double kSkipThickness = 4;
+
 // True when the boxes are more than `padding` apart in x or y.
 bool Separated(const Rect& a, const Rect& b, double padding) {
   return a.max.x + padding < b.min.x || b.max.x + padding < a.min.x ||
@@ -299,8 +302,16 @@ bool Separated(const Rect& a, const Rect& b, double padding) {
 }  // namespace
 
 // Binary boolean over one combined edge set; Subtract flips B's multiplicity.
-Polygons Boolean2D(const Polygons& a, const Polygons& b, OpType op,
-                   double eps) {
+//
+// A contour more than 2 eps outside the other operand's bounds can't merge
+// with or cross the other operand, so Boolean2D copies or drops it without
+// sweeping it, with two exceptions. A sweep at a larger eps than the one that
+// produced an operand can remove features the earlier sweep kept, so an
+// operand skips the sweep only if `aEps` or `bEps` is at least eps. Sweeping a
+// thin hole without its outline removes the hole, so an operand with a thin
+// contour outside the other operand's bounds goes through the sweep whole.
+Polygons Boolean2D(const Polygons& a, const Polygons& b, OpType op, double eps,
+                   double aEps, double bEps) {
   const int bSign = op == OpType::Subtract ? -1 : 1;
   const WindRule rule =
       op == OpType::Intersect ? WindRule::Intersect : WindRule::Add;
@@ -316,7 +327,64 @@ Polygons Boolean2D(const Polygons& a, const Polygons& b, OpType op,
   const double padding = 2 * eps;
   if (op == OpType::Intersect && Separated(boundsA, boundsB, padding))
     return {};
-  return ApplyFillRule(a, b, bSign, rule, eps);
+  const bool skipA = aEps >= eps, skipB = bEps >= eps;
+  if (!skipA && !skipB) return ApplyFillRule(a, b, bSign, rule, eps);
+
+  enum Route : uint8_t { kSweep, kDrop, kCopy };
+  // `keep` is whether the result includes contours outside `other`. Returns
+  // whether any contour skips the sweep.
+  auto routeAll = [&](const Polygons& polys, const Rect& other, bool skip,
+                      bool keep, std::vector<Route>& routes) {
+    routes.assign(polys.size(), kSweep);
+    if (!skip) return false;
+    bool any = false;
+    for (size_t i = 0; i < polys.size(); ++i) {
+      Rect box;
+      for (const vec2& v : polys[i]) box.Union(v);
+      if (!Separated(box, other, padding)) continue;
+      // Thickness here is area divided by the longer side of the bounding box.
+      const vec2 size = box.Size();
+      if (std::fabs(SignedArea(polys[i])) <=
+          kSkipThickness * eps * std::max(size.x, size.y)) {
+        routes.assign(polys.size(), kSweep);
+        return false;
+      }
+      routes[i] = keep ? kCopy : kDrop;
+      any = true;
+    }
+    return any;
+  };
+  std::vector<Route> routesA, routesB;
+  const bool skippedA =
+      routeAll(a, boundsB, skipA, op != OpType::Intersect, routesA);
+  const bool skippedB = routeAll(b, boundsA, skipB, op == OpType::Add, routesB);
+  if (!skippedA && !skippedB) return ApplyFillRule(a, b, bSign, rule, eps);
+  // The bounds ignore NaN coordinates, so check for them before copying
+  // contours.
+  if (!AllFinite(a) || !AllFinite(b)) return {};
+
+  Polygons sweptA, sweptB, copied;
+  for (size_t i = 0; i < a.size(); ++i) {
+    if (routesA[i] == kSweep) sweptA.push_back(a[i]);
+    if (routesA[i] == kCopy) copied.push_back(a[i]);
+  }
+  for (size_t i = 0; i < b.size(); ++i) {
+    if (routesB[i] == kSweep) sweptB.push_back(b[i]);
+    if (routesB[i] == kCopy) copied.push_back(b[i]);
+  }
+  // The sweep outputs nothing under Subtract when no contour of `a` is left,
+  // and under Intersect when either operand has none left.
+  const bool sweep =
+      op == OpType::Add
+          ? !sweptA.empty() || !sweptB.empty()
+          : !sweptA.empty() && (op == OpType::Subtract || !sweptB.empty());
+  Polygons out;
+  // Pass eps from the full operands: ApplyFillRule can infer a smaller one from
+  // the swept contours alone.
+  if (sweep) out = ApplyFillRule(sweptA, sweptB, bSign, rule, eps);
+  out.insert(out.end(), std::make_move_iterator(copied.begin()),
+             std::make_move_iterator(copied.end()));
+  return out;
 }
 
 // ===== Vertex merge =====
