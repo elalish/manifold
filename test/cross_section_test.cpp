@@ -3800,6 +3800,187 @@ TEST(CrossSection, IntersectionBoundsRetainOverlaps) {
   EXPECT_EQ((inSolid ^ ring).Area(), 1);
 }
 
+// A 3x3 grid of unit squares, each with a centered 0.5 x 0.5 hole, and a unit
+// square clip over the corner of the cell at the origin. The clip covers a
+// quarter of that cell's hole and is at least 0.5 from the other eight cells.
+TEST(CrossSection, BooleanContoursOutsideOtherBounds) {
+  Polygons cells;
+  for (int y = 0; y < 3; ++y) {
+    for (int x = 0; x < 3; ++x) {
+      const vec2 o(2.0 * x, 2.0 * y);
+      cells.push_back({o, o + vec2(1, 0), o + vec2(1, 1), o + vec2(0, 1)});
+      cells.push_back({o + vec2(0.25, 0.25), o + vec2(0.25, 0.75),
+                       o + vec2(0.75, 0.75), o + vec2(0.75, 0.25)});
+    }
+  }
+  const CrossSection grid(cells);
+  ASSERT_EQ(grid.NumContour(), 18);
+  ASSERT_DOUBLE_EQ(grid.Area(), 6.75);
+  const auto clip = CrossSection::Square({1, 1}).Translate({0.5, 0.5});
+  const double overlap = 0.25 - 0.0625;
+
+  const auto difference = grid - clip;
+  EXPECT_DOUBLE_EQ(difference.Area(), 6.75 - overlap);
+  // The clipped cell's hole opens into the notch, leaving one contour.
+  EXPECT_EQ(difference.NumContour(), 17);
+  const auto sum = grid + clip;
+  EXPECT_DOUBLE_EQ(sum.Area(), 6.75 + 1 - overlap);
+  EXPECT_EQ(sum.NumContour(), 18);
+  const auto product = grid ^ clip;
+  EXPECT_DOUBLE_EQ(product.Area(), overlap);
+  EXPECT_EQ(product.NumContour(), 1);
+
+  EXPECT_DOUBLE_EQ((clip - grid).Area(), 1 - overlap);
+  EXPECT_EQ((clip - grid).NumContour(), 2);
+  EXPECT_DOUBLE_EQ((clip + grid).Area(), sum.Area());
+  EXPECT_EQ((clip + grid).NumContour(), 18);
+  EXPECT_DOUBLE_EQ((clip ^ grid).Area(), overlap);
+
+  const auto far = CrossSection::Square({1, 1}).Translate({10, 10});
+  const auto batchDifference =
+      CrossSection::BatchBoolean({grid, clip, far}, OpType::Subtract);
+  EXPECT_DOUBLE_EQ(batchDifference.Area(), difference.Area());
+  EXPECT_EQ(batchDifference.NumContour(), 17);
+  EXPECT_EQ((grid - far).NumContour(), 18);
+  EXPECT_DOUBLE_EQ((grid - far).Area(), 6.75);
+  EXPECT_TRUE((grid ^ far).IsEmpty());
+  const auto batchSum =
+      CrossSection::BatchBoolean({grid, clip, far}, OpType::Add);
+  EXPECT_DOUBLE_EQ(batchSum.Area(), sum.Area() + 1);
+  EXPECT_EQ(batchSum.NumContour(), 19);
+  EXPECT_DOUBLE_EQ((grid + far).Area(), 7.75);
+  EXPECT_EQ((grid + far).NumContour(), 19);
+}
+
+// A square whose edge touches the ring's outer edge, or lies 1e-12 from it,
+// less than eps, merges with the ring.
+TEST(CrossSection, BooleanContoursTouchingOtherBounds) {
+  const auto square = CrossSection::Square({1, 1});
+  const auto ring = CrossSection::Square({3, 3}) -
+                    CrossSection::Square({1, 1}).Translate({1, 1});
+  for (const double gap : {0.0, 1e-12}) {
+    const auto right = square.Translate({3 + gap, 1});
+    EXPECT_NEAR((ring + right).Area(), 9, 1e-9);
+    EXPECT_EQ((ring + right).NumContour(), 2);
+    EXPECT_NEAR((right + ring).Area(), 9, 1e-9);
+    EXPECT_EQ((right + ring).NumContour(), 2);
+    EXPECT_NEAR((ring - right).Area(), 8, 1e-9);
+    EXPECT_EQ((ring - right).NumContour(), 2);
+    EXPECT_TRUE((ring ^ right).IsEmpty());
+  }
+}
+
+// Scaling a square to zero height, or to a height below eps, flattens its
+// contour. Booleans remove the flattened contour even when it lies far from the
+// other operand.
+TEST(CrossSection, BooleanCollapsedContoursOutsideOtherBounds) {
+  const auto far = CrossSection::Square({1, 1}).Translate({5, 5});
+  for (const double height : {0.0, 1e-12}) {
+    const auto collapsed = CrossSection::Square({1, 1}).Scale({1, height});
+    for (const auto& result :
+         {collapsed + far, far + collapsed, far - collapsed}) {
+      EXPECT_EQ(result.NumContour(), 1);
+      EXPECT_DOUBLE_EQ(result.Area(), 1);
+    }
+    EXPECT_TRUE((collapsed - far).IsEmpty());
+    EXPECT_TRUE((collapsed ^ far).IsEmpty());
+  }
+}
+
+namespace {
+// A 10 x 10 square with a spike 5 long and 1e-8 wide on its right side. The
+// spike is wider than eps at the square's own scale, so constructing the
+// CrossSection keeps it.
+CrossSection SpikedSquare() {
+  const double w = 1e-8;
+  return CrossSection(Polygons{{{0, 0},
+                                {10, 0},
+                                {10, 5 - w / 2},
+                                {15, 5},
+                                {10, 5 + w / 2},
+                                {10, 10},
+                                {0, 10}}});
+}
+
+// The largest x of the vertices of `cs` with x below `below`.
+double MaxXBelow(const CrossSection& cs, double below) {
+  double maxX = -std::numeric_limits<double>::infinity();
+  for (const auto& contour : cs.ToPolygons())
+    for (const vec2& v : contour)
+      if (v.x < below) maxX = std::max(maxX, v.x);
+  return maxX;
+}
+}  // namespace
+
+// Eps grows with the largest coordinate of either operand. A square at 1e4
+// raises it above the spike's width, so the boolean removes the spike, although
+// the square is far from it.
+TEST(CrossSection, BooleanRemovesFeaturesThinnerThanEps) {
+  const CrossSection spiked = SpikedSquare();
+  ASSERT_EQ(MaxXBelow(spiked, 100), 15);
+  const auto far = CrossSection::Square({1, 1}).Translate({1e4, 1e4});
+  EXPECT_EQ(MaxXBelow(spiked + far, 100), 10);
+  EXPECT_EQ(MaxXBelow(far + spiked, 100), 10);
+  EXPECT_EQ(MaxXBelow(spiked - far, 100), 10);
+  EXPECT_EQ(
+      MaxXBelow(CrossSection::BatchBoolean({spiked, far}, OpType::Add), 100),
+      10);
+}
+
+// The spiked square translated to 1e4 still has the spike, which is thinner
+// than eps at that scale. A boolean with a square 100 away removes it.
+TEST(CrossSection, BooleanRemovesFeaturesThinnerThanEpsAfterTranslate) {
+  const auto spiked = SpikedSquare().Translate({1e4, 1e4});
+  ASSERT_EQ(MaxXBelow(spiked, 1e4 + 50), 1e4 + 15);
+  const auto near = CrossSection::Square({1, 1}).Translate({1e4 + 100, 1e4});
+  EXPECT_EQ(MaxXBelow(spiked + near, 1e4 + 50), 1e4 + 10);
+  EXPECT_EQ(MaxXBelow(near + spiked, 1e4 + 50), 1e4 + 10);
+  EXPECT_EQ(MaxXBelow(spiked - near, 1e4 + 50), 1e4 + 10);
+}
+
+// A 10 x 10 square with a hole 8 long and 5e-8 tall, about 2 eps at the scale
+// of 1e4. Subtracting a square at 1e4 that doesn't reach it gives a result
+// that comes from a sweep at that eps and keeps the hole. Subtracting a second
+// square there keeps it too.
+TEST(CrossSection, BooleanKeepsThinHoleOfResult) {
+  const double h = 5e-8;
+  const CrossSection shape(Polygons{{{0, 0}, {10, 0}, {10, 10}, {0, 10}},
+                                    {{1, 5}, {1, 5 + h}, {9, 5 + h}, {9, 5}}});
+  const auto unit = CrossSection::Square({1, 1});
+  const auto first = shape - unit.Translate({1e4, 1e4});
+  ASSERT_EQ(first.NumContour(), 2);
+  const auto second = first - unit.Translate({1e4, 9e3});
+  EXPECT_EQ(second.NumContour(), 2);
+  EXPECT_DOUBLE_EQ(second.Area(), first.Area());
+}
+
+// The grid from BooleanContoursOutsideOtherBounds and a copy shifted 12 to the
+// right, whose largest coordinates are 5 and 17, on either side of 16.
+TEST(CrossSection, BooleanOperandsOnEitherSideOfPowerOfTwo) {
+  Polygons cells;
+  for (int y = 0; y < 3; ++y) {
+    for (int x = 0; x < 3; ++x) {
+      const vec2 o(2.0 * x, 2.0 * y);
+      cells.push_back({o, o + vec2(1, 0), o + vec2(1, 1), o + vec2(0, 1)});
+      cells.push_back({o + vec2(0.25, 0.25), o + vec2(0.25, 0.75),
+                       o + vec2(0.75, 0.75), o + vec2(0.75, 0.25)});
+    }
+  }
+  Polygons moved = cells;
+  for (auto& contour : moved)
+    for (vec2& v : contour) v.x += 12;
+  const CrossSection grid(cells), past16(moved);
+  for (const auto& sum : {grid + past16, past16 + grid}) {
+    EXPECT_EQ(sum.NumContour(), 36);
+    EXPECT_DOUBLE_EQ(sum.Area(), 13.5);
+  }
+  EXPECT_EQ((grid - past16).NumContour(), 18);
+  EXPECT_DOUBLE_EQ((grid - past16).Area(), 6.75);
+  EXPECT_EQ((past16 - grid).NumContour(), 18);
+  EXPECT_DOUBLE_EQ((past16 - grid).Area(), 6.75);
+  EXPECT_TRUE((grid ^ past16).IsEmpty());
+}
+
 TEST(CrossSection, BatchIntersectionNonemptyAndOtherOperations) {
   const std::vector<CrossSection> sections = {
       CrossSection::Square({10, 10}),
