@@ -35,6 +35,7 @@ import {RuntimeError} from './error.ts';
 import * as exportModel from './export-model.ts';
 import * as garbageCollector from './garbage-collector.ts';
 import * as gltfNode from './gltf-node.ts'
+import {formatLogArguments} from './log-format.ts';
 import * as scenebuilder from './scene-builder.ts';
 import {getSourceMappedStackTrace, isWebWorker} from './util.ts';
 import {getManifoldModule, setWasmUrl as setManifoldWasmUrl} from './wasm.ts';
@@ -341,16 +342,7 @@ const initializeWebWorker = (): void => {
     console.debug('Intercepting console.log() in manifoldCAD worker.');
     if (self.console) {
       self.console.log = function(...args) {
-        let message = '';
-        for (const arg of args) {
-          if (arg == null) {
-            message += 'undefined';
-          } else if (typeof arg == 'object') {
-            message += JSON.stringify(arg, null, 4);
-          } else {
-            message += arg.toString();
-          }
-        }
+        const message = formatLogArguments(args);
         self.postMessage({type: 'log', message} as MessageFromWorker.Log);
       };
     };
