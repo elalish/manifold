@@ -7,7 +7,7 @@ below keep their own licenses.
 | File | License | Covers |
 |---|---|---|
 | `LICENSE-musl` | MIT | the C headers in `libc-include/` trimmed from musl (through wasi-libc's musl tree): `math.h`, `stdio.h`, `stdlib.h`, and the musl-derived parts of `features.h` and `bits/alltypes.h` |
-| `LICENSE-llvm` | Apache-2.0 WITH LLVM-exception (libc++'s `LICENSE.TXT` at `llvmorg-20.1.8`) | `include/__config_site` (adapted from libc++'s), and the parts of `libcxx-extras.cpp` adapted from libc++'s `src/memory.cpp`, `src/new_helpers.cpp` and `src/memory_resource.cpp` |
+| `LICENSE-llvm` | Apache-2.0 WITH LLVM-exception (libc++'s `LICENSE.TXT` at `llvmorg-20.1.8`) | `include/__config_site` (adapted from libc++'s), and the parts of `libcxx-extras.cpp` adapted from libc++'s `src/memory.cpp` and `src/new_helpers.cpp` |
 
 These files came to this crate from wasm-cxx-shim, which carries the
 same texts.

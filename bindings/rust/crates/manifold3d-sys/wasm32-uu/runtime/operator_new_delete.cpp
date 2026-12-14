@@ -3,12 +3,12 @@
 // Reference for the symbol set + signatures we're replacing:
 //   https://github.com/llvm/llvm-project/blob/main/libcxx/src/new.cpp
 //
-// Provides the variants manifold, its C bindings, its tests and
-// wasm32-uu/libcxx-extras.cpp reference:
+// Provides the variants manifold, its C bindings and its tests reference,
+// and the aligned pair:
 //   operator new(size_t)              everywhere
 //   operator new(size_t, nothrow_t)   manifold (libc++'s temporary
 //                                     buffer for std::stable_sort)
-//   operator new(size_t, align_val_t) libcxx-extras.cpp (pmr)
+//   operator new(size_t, align_val_t) nothing in manifold at the moment
 //   operator delete(void*), (void*, size_t), (void*, align_val_t)
 //
 // The sized aligned delete is left out: only -O0 code references it

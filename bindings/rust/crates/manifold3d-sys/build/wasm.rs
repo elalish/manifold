@@ -13,8 +13,7 @@ use std::{
 // itself:
 //   - wasm32-uu/libc-include/  the C headers manifold and libc++ compile
 //                              against (trimmed from musl)
-//   - wasm32-uu/include/       our __config_site, <mutex> and <memory>
-//                              overrides for libc++'s headers
+//   - wasm32-uu/include/       our __config_site for libc++'s headers
 //   - wasm32-uu/runtime/ and   the libc++ ABI glue, the stdio stubs and
 //     libcxx-extras.cpp        libc.c (the weak C names), built into
 //                              libmanifold_wasm_rt.a below
@@ -26,7 +25,7 @@ use std::{
 //
 // manifold itself is the same source tree as the host build, configured with
 // wasm32-uu/toolchain.cmake, -fno-exceptions -fno-rtti, MANIFOLD_PAR=OFF
-// and MANIFOLD_NO_IOSTREAM=ON.
+// MANIFOLD_NO_IOSTREAM=ON and MANIFOLD_NO_THREADS=ON.
 
 /// The C names in `wasm32-uu/runtime/libc.c` that Rust's
 /// `compiler_builtins` may define too. Each wrapper there is behind
@@ -249,8 +248,8 @@ pub fn build_wasm_unknown_unknown() {
              constraints (no exceptions, no OBJ I/O, requires LLVM 20+)."
         );
     }
-    // manifold is built against libc++ without threads here, so its locks
-    // are no-ops. That is only sound while no second thread can exist, and the
+    // manifold is built with MANIFOLD_NO_THREADS here, so its locks are
+    // no-ops. That is only sound while no second thread can exist, and the
     // atomics feature (shared memory, Web Workers) would make the Sync impls
     // on Manifold and CrossSection a data race.
     let features = env::var("CARGO_CFG_TARGET_FEATURE").unwrap_or_default();
@@ -324,8 +323,8 @@ pub fn build_wasm_unknown_unknown() {
     // ---- Stage 2: configure + build manifold ----------------------------
     //
     // The include chain, highest priority first:
-    //   wasm32-uu/include      our __config_site, <mutex> and <memory>
-    //                          overrides, which must shadow libc++'s
+    //   wasm32-uu/include      our __config_site, which must shadow
+    //                          libc++'s
     //   <llvm>/include/c++/v1  libc++'s headers
     //   wasm32-uu/libc-include the C headers (trimmed from musl)
     // -nostdlibinc drops the host's system include dirs but keeps clang's
@@ -382,6 +381,7 @@ pub fn build_wasm_unknown_unknown() {
             "-DMANIFOLD_PAR=OFF",
             "-DMANIFOLD_DEBUG=OFF",
             "-DMANIFOLD_NO_IOSTREAM=ON",
+            "-DMANIFOLD_NO_THREADS=ON",
         ])
         .args(crate::cmake_launcher_args())
         .status()
@@ -411,7 +411,7 @@ pub fn build_wasm_unknown_unknown() {
     // runtime/ holds the libc++ ABI glue (operator new/delete, __cxa_*,
     // __next_prime, __libcpp_verbose_abort) and the stdio stubs, and
     // libcxx-extras.cpp the libc++ source-file pieces (shared_ptr
-    // internals, pmr), and runtime/libc.c the weak C names over the
+    // internals), and runtime/libc.c the weak C names over the
     // allocator, abort and libm functions in src/wasm_uu_rt.rs. Everything
     // else comes from Rust's compiler_builtins.
     let llvm_nm = sibling_tool(&clangpp, "llvm-nm");

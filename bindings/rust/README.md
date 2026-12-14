@@ -264,7 +264,7 @@ Notes:
 - The C++ runtime pieces the crate adds for libc++ are strong symbols,
   unlike the C names and `new`/`delete`: the `__cxa_*` functions,
   `std::__next_prime`, `std::__libcpp_verbose_abort`, and the
-  `shared_ptr` and `pmr` pieces in `wasm32-uu/libcxx-extras.cpp`. Another
+  `shared_ptr` pieces in `wasm32-uu/libcxx-extras.cpp`. Another
   C++ library in the same wasm that brings its own copies gets
   duplicate-symbol errors.
 - libc++ runs in its "fast" hardening mode, so an out-of-bounds access
@@ -272,8 +272,8 @@ Notes:
   `operator[]`) traps instead of reading past the end. manifold's own
   `Vec` is not checked.
 - The `parallel` feature is unavailable on this target (no threads in
-  default `wasm32-unknown-unknown`). The build is single-threaded, with
-  manifold's locks as no-ops, so it fails when the toolchain reports the
+  default `wasm32-unknown-unknown`). manifold is built with
+  `MANIFOLD_NO_THREADS=ON`, so its locks are no-ops, and the build fails when the toolchain reports the
   `atomics` target feature (nightly). Stable does not report it, but its
   prebuilt std cannot link shared memory either.
 - OBJ I/O is unavailable on this target (`Manifold::from_obj`/`to_obj` and
@@ -292,9 +292,9 @@ Notes:
   `runtime/libc.c`. When the toolchain's `compiler_builtins` already
   defines one of those libm functions, the build leaves ours out
   (`BUILTINS_GATED` in `build/wasm.rs`).
-- manifold is built from the same tree as the host, with `MANIFOLD_PAR=OFF`
-  and `MANIFOLD_NO_IOSTREAM=ON`, against libc++ configured without threads
-  (`wasm32-uu/include/__config_site`).
+- manifold is built from the same tree as the host, with `MANIFOLD_PAR=OFF`,
+  `MANIFOLD_NO_IOSTREAM=ON` and `MANIFOLD_NO_THREADS=ON`, against libc++
+  configured without threads (`wasm32-uu/include/__config_site`).
 - If the build fails, run `bash crates/manifold3d-sys/wasm32-uu/diagnose.sh > bugreport.txt 2>&1` and attach the output to your issue - it captures the LLVM probe ladder, env vars, and cached build state.
 
 ## Feature flags
