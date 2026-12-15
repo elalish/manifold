@@ -1194,15 +1194,6 @@ async function createEditor() {
       openName = exampleFunctions.keys().next().value;
     }
   }
-  switchTo(openName);
-  // Otherwise the address keeps what was asked for, so a reload tries again.
-  if (runtimeFailed && !heldScript) {
-    history.replaceState(
-        null, '',
-        locationHash ? '#' + locationHash :
-                       `#v=${version}&${encodeURIComponent(requestedName)}`);
-  }
-
   editor.onDidChangeModelContent(e => {
     const activeName = currentFileElement.textContent;
 
@@ -1236,6 +1227,15 @@ async function createEditor() {
     // And if we're here, the user made an edit.
     runButton.disabled = false;
   });
+
+  switchTo(openName);
+  // Otherwise the address keeps what was asked for, so a reload tries again.
+  if (runtimeFailed && !heldScript) {
+    history.replaceState(
+        null, '',
+        locationHash ? '#' + locationHash :
+                       `#v=${version}&${encodeURIComponent(requestedName)}`);
+  }
 
   window.onresize = () => {
     editor.layout({});

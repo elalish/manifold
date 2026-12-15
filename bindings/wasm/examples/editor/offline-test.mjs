@@ -283,6 +283,7 @@ async function newPage(context) {
     Object.defineProperty(navigator, 'clipboard', {
       value: {writeText: async text => window.copied.push(text)},
     });
+    self.MonacoEnvironment = {globalAPI: true};
     window.downloads = [];
     const click = HTMLAnchorElement.prototype.click;
     HTMLAnchorElement.prototype.click = function() {
@@ -594,6 +595,42 @@ try {
       () => document.querySelector('#console-log')
                 .textContent.includes('Run canceled'),
       {timeout: 10000});
+
+  await choose(page, 'Intro');
+  check(await current(page) === 'Intro', 'paste test did not start on Intro');
+  const pasteCode = `import {Manifold} from 'manifold-3d/manifoldCAD';
+export default Manifold.cube([12, 8, 4]);
+`;
+  await page.evaluate(code => {
+    const editors = window.monaco.editor.getEditors();
+    if (editors.length !== 1) throw new Error('expected one editor');
+    editors[0].setValue(code);
+  }, pasteCode);
+  await page.waitForFunction(
+      () => document.querySelector('#current').textContent !== 'Intro',
+      {timeout: 30000});
+  const newName = await current(page);
+  check(newName !== 'Intro', 'a new script was not created from the paste');
+  check(
+      await page.evaluate(
+          name => localStorage.getItem('ManifoldCAD' + name) !== null, newName),
+      `the new script ${newName} was not saved`);
+  check(await run(page) === 'done', 'the pasted script did not run');
+  await choose(page, 'Intro');
+  check((await shownText(page)).includes('manifold-3d/manifoldCAD'),
+      'Intro no longer shows its import');
+  check(
+      !(await page.evaluate(() => localStorage.getItem('ManifoldCADIntro'))),
+      'Intro was saved over in storage');
+  await page.reload({waitUntil: 'domcontentloaded', timeout: 15000});
+  await waitForEditor(page);
+  check(await current(page) === newName, `after reload opened ${await current(page)}`);
+  check(
+      (await shownText(page)).includes('cube([12, 8, 4])'),
+      `after reload the pasted code is missing`);
+  await choose(page, 'Intro');
+  check(await current(page) === 'Intro', 'could not switch back to Intro');
+  check(await run(page) === 'done', 'Intro did not run after switching back');
 
   // A v= link runs on its runtime in place, and is saved with it.
   await open(
