@@ -457,6 +457,8 @@ Manifold Manifold::Revolve(const Polygons& crossSection,
   }
 
   pImpl_->CreateHalfedges(triVertsDH);
+  // Axis verts between other axis verts are in no triangle of a full revolve.
+  pImpl_->RemoveUnreferencedVerts();
   pImpl_->CalculateBBox();
   pImpl_->SortGeometry();
   pImpl_->SetFaceAndVertNormals();
