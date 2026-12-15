@@ -77,7 +77,6 @@ jobs:
         \`v$VERSION\` tag into this branch before merging.
         EOF
         fi
-        sed -i 's/^        //' /tmp/pr-body.md
         gh pr create \
           --base "$BASE" \
           --title "Move the editor's v$MAJOR runtime to $VERSION" \
