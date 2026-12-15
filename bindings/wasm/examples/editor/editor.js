@@ -585,7 +585,7 @@ function saveCurrent() {
 window.onpagehide = saveCurrent;
 window.beforeunload = saveCurrent;
 
-let switching = false;
+let switchingModel = null;
 let isExample = true;
 function syncCurrentEditVisibility(scriptName) {
   if (!currentEditElement) return;
@@ -598,7 +598,6 @@ let resetCamera = true;
 
 function switchTo(scriptName) {
   if (editor) {
-    switching = true;
     currentFileElement.textContent = scriptName;
     try {
       setScript('currentName', scriptName);
@@ -612,6 +611,7 @@ function switchTo(scriptName) {
                              getScript(scriptName) ?? '';
     window.location.hash = linkHash(scriptName);
     const model = getModelForScript(scriptName);
+    switchingModel = model;
     editor.setModel(model);
     resetCamera = true;
     // Another script's model is not this one's to show or save.
@@ -625,6 +625,9 @@ function switchTo(scriptName) {
     // onDidChangeModelContent.  This will cause some UI updates, but will also
     // get monaco-editor-auto-typings to update types.
     model.setValue(code);
+    switchingModel = null;
+    editor.setScrollTop(0);
+    runButton.disabled = false;
   }
 }
 
@@ -1197,13 +1200,9 @@ async function createEditor() {
   editor.onDidChangeModelContent(e => {
     const activeName = currentFileElement.textContent;
 
-    // The user switched models.
-    if (switching) {
-      switching = false;
-      editor.setScrollTop(0);
-      runButton.disabled = false;
-      return;
-    }
+    // The user switched models. Suppress all model-content events produced while
+    // Monaco installs the selected model, not just the first one.
+    if (switchingModel === editor.getModel()) return;
 
     // monaco-editor-auto-typings loaded types.  Do nothing.
     if (autoTypings?.isResolving && e.changes.isFlush) {
