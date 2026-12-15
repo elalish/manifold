@@ -14,6 +14,8 @@
 
 #include <pthread.h>
 
+#include <algorithm>
+#include <array>
 #include <atomic>
 #include <future>
 
@@ -95,3 +97,36 @@ void SimpleCube(const std::vector<CubeOp>& inputs) {
 }
 
 FUZZ_TEST(ManifoldFuzz, SimpleCube).WithDomains(CsgDomain);
+
+void BoxIntersectionVolume(const std::array<int, 3>& sizeA,
+                           const std::array<int, 3>& sizeB,
+                           const std::array<int, 3>& offset) {
+  const Manifold a = Manifold::Cube(vec3(sizeA[0], sizeA[1], sizeA[2]));
+  const Manifold b = Manifold::Cube(vec3(sizeB[0], sizeB[1], sizeB[2]))
+                         .Translate(vec3(offset[0], offset[1], offset[2]));
+
+  // Compute the exact volume from the input intervals on each axis.
+  int expectedVolume = 1;
+  for (int axis = 0; axis < 3; ++axis) {
+    const int start = std::max(0, offset[axis]);
+    const int end = std::min(sizeA[axis], offset[axis] + sizeB[axis]);
+    expectedVolume *= std::max(0, end - start);
+  }
+
+  const Manifold intersection = a ^ b;
+  ASSERT_EQ(intersection.Status(), Manifold::Error::NoError);
+  EXPECT_NEAR(intersection.Volume(), expectedVolume, 1e-8);
+}
+
+FUZZ_TEST(ManifoldFuzz, BoxIntersectionVolume)
+    .WithDomains(ArrayOf<3>(InRange(1, 8)), ArrayOf<3>(InRange(1, 8)),
+                 ArrayOf<3>(InRange(-8, 8)))
+    .WithSeeds({
+        {{4, 3, 2}, {3, 3, 3}, {2, -1, 1}},  // Partial overlap.
+        {{4, 3, 2}, {3, 3, 3}, {5, -1, 1}},  // Disjoint.
+        {{4, 3, 2}, {3, 3, 3}, {4, -1, 1}},  // Face contact.
+        {{4, 3, 2}, {3, 3, 3}, {4, 3, 1}},   // Edge contact.
+        {{4, 3, 2}, {3, 3, 3}, {4, 3, 2}},   // Corner contact.
+        {{4, 3, 2}, {4, 3, 2}, {0, 0, 0}},   // Identical.
+        {{4, 4, 4}, {2, 2, 2}, {1, 1, 1}},   // B is fully inside A.
+    });
