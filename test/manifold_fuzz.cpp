@@ -17,7 +17,9 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <cmath>
 #include <future>
+#include <limits>
 
 #include "fuzztest/fuzztest.h"
 #include "gtest/gtest.h"
@@ -98,35 +100,205 @@ void SimpleCube(const std::vector<CubeOp>& inputs) {
 
 FUZZ_TEST(ManifoldFuzz, SimpleCube).WithDomains(CsgDomain);
 
-void BoxIntersectionVolume(const std::array<int, 3>& sizeA,
-                           const std::array<int, 3>& sizeB,
-                           const std::array<int, 3>& offset) {
-  const Manifold a = Manifold::Cube(vec3(sizeA[0], sizeA[1], sizeA[2]));
-  const Manifold b = Manifold::Cube(vec3(sizeB[0], sizeB[1], sizeB[2]))
-                         .Translate(vec3(offset[0], offset[1], offset[2]));
+// The tests below intersect two boxes and compare Manifold's volume with a
+// reference computed without Manifold.
+//
+// Tolerance: epsilon * (area(A) + area(B)), plus roundoff in Volume(). This
+// is an empirical model, not a bound Manifold documents or guarantees: if
+// every result vertex stays within epsilon of the exact surface, the volume
+// changes by about epsilon times the result's area, and that area is at most
+// area(A) + area(B). It matches the scale at which Manifold::Impl::IsVug()
+// calls a volume indeterminate, so a result thinner than epsilon may even have
+// a small negative volume (see the seeds). A failure means the result is
+// outside this model and should be investigated, not that it is proven wrong.
+namespace {
 
-  // Compute the exact volume from the input intervals on each axis.
-  int expectedVolume = 1;
-  for (int axis = 0; axis < 3; ++axis) {
-    const int start = std::max(0, offset[axis]);
-    const int end = std::min(sizeA[axis], offset[axis] + sizeB[axis]);
-    expectedVolume *= std::max(0, end - start);
+using Int3 = std::array<int, 3>;
+
+vec3 ToVec3(const Int3& v) { return vec3(v[0], v[1], v[2]); }
+
+double BoxArea(const vec3& s) {
+  return 2 * (s.x * s.y + s.y * s.z + s.z * s.x);
+}
+
+void ExpectIntersectionVolume(const Manifold& a, const Manifold& b,
+                              const vec3& sizeA, const vec3& sizeB,
+                              double expected) {
+  const Manifold result = a ^ b;
+  ASSERT_EQ(result.Status(), Manifold::Error::NoError);
+  const double epsilon = std::max(a.GetEpsilon(), b.GetEpsilon());
+  // Volume() sums triple products of absolute coordinates.
+  const double extent =
+      std::max(a.BoundingBox().Scale(), b.BoundingBox().Scale());
+  const double roundoff =
+      64 * std::numeric_limits<double>::epsilon() * extent * extent * extent;
+  EXPECT_NEAR(result.Volume(), expected,
+              epsilon * (BoxArea(sizeA) + BoxArea(sizeB)) + roundoff);
+}
+
+}  // namespace
+
+enum class BoxRelation { Overlap, Contained, NearContact, Disjoint };
+
+// Both boxes share one frame. Per local axis, B's offset from A is chosen by
+// `relation` (using `position`, 1..15, on each axis):
+//   Overlap:     B partly overlaps A on every axis.
+//   Contained:   the smaller box lies inside the larger on every axis.
+//   NearContact: on the first `axisCount` axes, B touches A's face (min or max
+//                side), moved by nudge * 2^nudgeExponent (a thin overlap, exact
+//                contact or a small gap); other axes overlap. axisCount 1, 2
+//                and 3 give face, edge and corner contact.
+//   Disjoint:    the first `axisCount` axes are separated by 1/4 to 2.
+// Then both boxes get the same rotation, translation and power-of-two scale.
+// The exact volume is the product of the per-axis interval overlaps. Every
+// offset is a multiple of 1/16 plus nudge * 2^-30 or coarser, so every step
+// of the reference is exact in double.
+void BoxIntersectionVolume(const Int3& sizeA, const Int3& sizeB,
+                           BoxRelation relation, int axisCount,
+                           const Int3& position, int nudge, int nudgeExponent,
+                           const Int3& degrees, const Int3& shift,
+                           int scaleExponent, bool finePrecision) {
+  const double scale = std::ldexp(1.0, scaleExponent);
+  const vec3 sA = ToVec3(sizeA), sB = ToVec3(sizeB);
+  vec3 offset;
+  double expected = scale * scale * scale;
+  for (int i = 0; i < 3; ++i) {
+    const double a = sA[i], b = sB[i];
+    const int t = position[i];
+    const bool special = i < axisCount;
+    const double overlap = -b + (a + b) * t / 16;  // in (-b, a)
+    switch (relation) {
+      case BoxRelation::Overlap:
+        offset[i] = overlap;
+        break;
+      case BoxRelation::Contained:  // B in A if a >= b, else A in B
+        offset[i] = (a - b) * (t - 1) / 16;
+        break;
+      case BoxRelation::NearContact:
+        offset[i] = special
+                        ? (t < 8 ? -b : a) + std::ldexp(nudge, nudgeExponent)
+                        : overlap;
+        break;
+      case BoxRelation::Disjoint:
+        offset[i] =
+            special ? (t < 8 ? -b - t / 4.0 : a + (t - 7) / 4.0) : overlap;
+        break;
+    }
+    expected *=
+        std::max(0.0, std::min(a, offset[i] + b) - std::max(0.0, offset[i]));
   }
-
-  const Manifold intersection = a ^ b;
-  ASSERT_EQ(intersection.Status(), Manifold::Error::NoError);
-  EXPECT_NEAR(intersection.Volume(), expectedVolume, 1e-8);
+  const double precision =
+      finePrecision ? kMinRelativePrecision : kDefaultRelativePrecision;
+  const auto place = [&](const Manifold& box) {
+    return box.Rotate(degrees[0], degrees[1], degrees[2])
+        .Translate(ToVec3(shift))
+        .Scale(vec3(scale))
+        .WithPrecision(precision);
+  };
+  ExpectIntersectionVolume(place(Manifold::Cube(sA)),
+                           place(Manifold::Cube(sB).Translate(offset)),
+                           scale * sA, scale * sB, expected);
 }
 
 FUZZ_TEST(ManifoldFuzz, BoxIntersectionVolume)
     .WithDomains(ArrayOf<3>(InRange(1, 8)), ArrayOf<3>(InRange(1, 8)),
-                 ArrayOf<3>(InRange(-8, 8)))
+                 ElementOf({BoxRelation::Overlap, BoxRelation::Contained,
+                            BoxRelation::NearContact, BoxRelation::Disjoint}),
+                 InRange(1, 3), ArrayOf<3>(InRange(1, 15)), InRange(-4, 4),
+                 InRange(-30, -10), ArrayOf<3>(InRange(-180, 180)),
+                 ArrayOf<3>(InRange(-8, 8)), InRange(-12, 12),
+                 Arbitrary<bool>())
     .WithSeeds({
-        {{4, 3, 2}, {3, 3, 3}, {2, -1, 1}},  // Partial overlap.
-        {{4, 3, 2}, {3, 3, 3}, {5, -1, 1}},  // Disjoint.
-        {{4, 3, 2}, {3, 3, 3}, {4, -1, 1}},  // Face contact.
-        {{4, 3, 2}, {3, 3, 3}, {4, 3, 1}},   // Edge contact.
-        {{4, 3, 2}, {3, 3, 3}, {4, 3, 2}},   // Corner contact.
-        {{4, 3, 2}, {4, 3, 2}, {0, 0, 0}},   // Identical.
-        {{4, 4, 4}, {2, 2, 2}, {1, 1, 1}},   // B is fully inside A.
+        // Axis-aligned: partial overlap, B inside A, identical boxes, face,
+        // edge and corner contact, and disjoint.
+        {{4, 3, 2},
+         {3, 3, 3},
+         BoxRelation::Overlap,
+         1,
+         {7, 3, 11},
+         0,
+         -20,
+         {},
+         {},
+         0,
+         false},
+        {{4, 4, 4},
+         {2, 2, 2},
+         BoxRelation::Contained,
+         1,
+         {8, 8, 8},
+         0,
+         -20,
+         {},
+         {},
+         0,
+         false},
+        {{4, 3, 2},
+         {4, 3, 2},
+         BoxRelation::Contained,
+         1,
+         {1, 1, 1},
+         0,
+         -20,
+         {},
+         {},
+         0,
+         false},
+        {{4, 3, 2},
+         {3, 3, 3},
+         BoxRelation::NearContact,
+         1,
+         {8, 3, 11},
+         0,
+         -20,
+         {},
+         {},
+         0,
+         false},
+        {{4, 3, 2},
+         {3, 3, 3},
+         BoxRelation::NearContact,
+         2,
+         {8, 8, 11},
+         0,
+         -20,
+         {},
+         {},
+         0,
+         false},
+        {{4, 3, 2},
+         {3, 3, 3},
+         BoxRelation::NearContact,
+         3,
+         {8, 8, 8},
+         0,
+         -20,
+         {},
+         {},
+         0,
+         false},
+        {{4, 3, 2},
+         {3, 3, 3},
+         BoxRelation::Disjoint,
+         1,
+         {8, 3, 11},
+         0,
+         -20,
+         {},
+         {},
+         0,
+         false},
+        // Found by fuzzing: a 2^-21 x 2^-21 x 1.25 overlap, thinner than
+        // epsilon, gives volume -1.9e-13 (exact 2.8e-13): indeterminate.
+        {{2, 2, 2},
+         {2, 2, 2},
+         BoxRelation::NearContact,
+         2,
+         {8, 8, 11},
+         -1,
+         -21,
+         {-75, 136, 37},
+         {6, -4, 0},
+         0,
+         false},
     });
