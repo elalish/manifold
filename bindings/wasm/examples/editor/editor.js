@@ -260,6 +260,16 @@ const ensureMonacoSuggestLoadedMemoized = memoizeAsync(
     ]),
     {resetOnReject: true});
 
+const ensureMonacoEditingLoaded = memoizeAsync(
+    () => Promise.all([
+      import(
+          'monaco-editor/esm/vs/editor/contrib/bracketMatching/browser/bracketMatching.js'),
+      import('monaco-editor/esm/vs/editor/contrib/find/browser/findController.js'),
+      import(
+          'monaco-editor/esm/vs/editor/contrib/wordHighlighter/browser/wordHighlighter.js'),
+    ]),
+    {resetOnReject: true});
+
 function ensureMonacoNavigationLoaded() {
   // Minimal contributions that enable clickable links + hover + "go to
   // definition" without pulling the full `editor.all` bundle up-front.
@@ -1009,8 +1019,11 @@ async function createEditor() {
   const monacoModules = await loadMonacoModules();
   monaco = monacoModules.monaco;
   const {editorWorker, tsWorker} = monacoModules;
-  await ensureMonacoSuggestLoaded();
-  await ensureMonacoNavigationLoaded();
+  await Promise.all([
+    ensureMonacoSuggestLoaded(),
+    ensureMonacoNavigationLoaded(),
+    ensureMonacoEditingLoaded(),
+  ]);
   self.MonacoEnvironment = {
     getWorker: (_, label) => {
       if (label === 'typescript' || label === 'javascript') {
