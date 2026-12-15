@@ -264,7 +264,8 @@ const ensureMonacoEditingLoaded = memoizeAsync(
     () => Promise.all([
       import(
           'monaco-editor/esm/vs/editor/contrib/bracketMatching/browser/bracketMatching.js'),
-      import('monaco-editor/esm/vs/editor/contrib/find/browser/findController.js'),
+      import(
+          'monaco-editor/esm/vs/editor/contrib/find/browser/findController.js'),
       import(
           'monaco-editor/esm/vs/editor/contrib/wordHighlighter/browser/wordHighlighter.js'),
     ]),

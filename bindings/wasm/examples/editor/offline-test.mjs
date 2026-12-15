@@ -344,9 +344,10 @@ try {
   await editorPage.keyboard.press('Home');
   for (let i = 0; i < 8; i++) await editorPage.keyboard.press('ArrowRight');
   await editorPage.waitForFunction(
-      () => document.querySelectorAll(
-                '#editor .wordHighlight, #editor .wordHighlightStrong, ' +
-                '#editor .wordHighlightText')
+      () => document
+                .querySelectorAll(
+                    '#editor .wordHighlight, #editor .wordHighlightStrong, ' +
+                    '#editor .wordHighlightText')
                 .length >= 2,
       {timeout: 30000});
   await editorPage.keyboard.down('Control');
