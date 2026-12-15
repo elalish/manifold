@@ -38,7 +38,20 @@ def repo(tmp_path):
     for f in files:
         (tmp_path / f).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy(ROOT / f, tmp_path / f)
+    # Version lines that are not the crates', which set_version.py must
+    # leave alone.
+    with open(tmp_path / "bindings/rust/Cargo.toml", "a") as f:
+        f.write(DECOYS)
     return tmp_path
+
+
+DECOYS = """
+[workspace.dependencies.decoy-table]
+version = "9.8.7"
+
+[workspace.dependencies.decoy-pin]
+version = "=9.8.6"
+"""
 
 
 def run(root, version):
@@ -74,14 +87,12 @@ def read_versions(root):
     }
 
 
-RUST_CRATES = ["manifold-csg", "manifold-csg-sys", "manifold3d", "manifold3d-sys"]
-
-
 def rust_versions(root):
     """The Rust workspace's version, if every place that carries it agrees.
 
-    The workspace version, the exact pins in [workspace.dependencies] and
-    each crate's Cargo.lock entry. A disagreement shows up as a set.
+    The workspace version, the pins on the crates in [workspace.dependencies]
+    and the Cargo.lock entry of every workspace member, which are the entries
+    with no source. A disagreement shows up as a set.
     """
     rust = root / "bindings/rust"
     manifest = tomllib.loads((rust / "Cargo.toml").read_text())["workspace"]
@@ -89,11 +100,10 @@ def rust_versions(root):
     found |= {
         dep["version"].removeprefix("=")
         for dep in manifest["dependencies"].values()
-        if dep["version"].startswith("=")
+        if "path" in dep
     }
     lock = tomllib.loads((rust / "Cargo.lock").read_text())
-    locked = {p["name"]: p["version"] for p in lock["package"]}
-    found |= {locked[name] for name in RUST_CRATES}
+    found |= {p["version"] for p in lock["package"] if "source" not in p}
     return found.pop() if len(found) == 1 else found
 
 
@@ -125,6 +135,18 @@ def test_every_ecosystem_gets_its_form(repo, version, python):
             "rust": version,
         }
         assert run(repo, version).stdout.startswith("Already at")
+        assert (repo / "bindings/rust/Cargo.toml").read_text().endswith(DECOYS)
+
+
+def test_rust_carrier_that_stops_matching_fails(repo):
+    # One crate's lock entry in a form the edit does not expect: the bump
+    # must fail rather than leave that entry behind.
+    lock = repo / "bindings/rust/Cargo.lock"
+    text = lock.read_text()
+    lock.write_text(
+        text.replace('name = "manifold-csg"\n', 'name = "manifold-csg"\n\n', 1)
+    )
+    assert run(repo, "4.1.0").returncode != 0
 
 
 @pytest.mark.parametrize(
