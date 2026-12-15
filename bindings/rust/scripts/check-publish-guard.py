@@ -10,9 +10,11 @@ scripts/set_version.py at the repo root sets.
   true`), and the workspace version equals manifold's, as
   bindings/wasm/package.json records it.
 - Exactly three dependencies connect them: each facade on its crate, and
-  `manifold3d` on `manifold3d-sys`. Each must be an exact `=<version>` pin,
-  so all four resolve to the same release. No other edge may exist, in any
-  dependency table, target-specific ones included.
+  `manifold3d` on `manifold3d-sys`. Each must come from the workspace's
+  [workspace.dependencies] (`dep.workspace = true`), the one place
+  set_version.py edits, and be an exact `=<version>` pin there, so all four
+  resolve to the same release. No other edge may exist, in any dependency
+  table, target-specific ones included.
 - Only `manifold3d-sys` has `links`.
 - Each must say `publish = false` for now: they cannot be published from
   the manifold tree until the manifold source is bundled. When the staging
@@ -59,13 +61,15 @@ def dep_tables(manifest):
 
 
 def internal_deps(manifest, workspace_deps):
-    """[(table, crate, requirement)] for every entry naming one of the four."""
+    """[(table, crate, requirement, inherited)] for every entry naming one of
+    the four. inherited is whether it says `dep.workspace = true`."""
     deps = []
     for table, entries in dep_tables(manifest):
         for key, spec in entries.items():
             # `dep.workspace = true` takes its package and version from the
             # root's [workspace.dependencies], under the same key.
-            if isinstance(spec, dict) and spec.get("workspace") is True:
+            inherited = isinstance(spec, dict) and spec.get("workspace") is True
+            if inherited:
                 spec = workspace_deps.get(key, {})
             # `dep = "1.0"` is a bare requirement, and `alias = { package =
             # "dep", ... }` renames one. Neither may slip past the check.
@@ -74,7 +78,7 @@ def internal_deps(manifest, workspace_deps):
             else:
                 dep, req = spec.get("package", key), spec.get("version")
             if dep in EDGES:
-                deps.append((table, dep, req))
+                deps.append((table, dep, req, inherited))
     return deps
 
 
@@ -104,9 +108,12 @@ def main():
 
         target = EDGES[name]
         matching = []
-        for table, dep, req in internal_deps(manifest, workspace_deps):
+        for table, dep, req, inherited in internal_deps(manifest, workspace_deps):
             if dep == target and table == "dependencies":
                 matching.append(req)
+                if not inherited:
+                    problems.append(f"{name}: must take {target} from the workspace "
+                                    f"(`{target}.workspace = true`)")
             else:
                 problems.append(f"{name}: must not depend on {dep} in [{table}]")
         if target is None:

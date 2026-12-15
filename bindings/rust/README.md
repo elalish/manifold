@@ -347,7 +347,7 @@ Nothing publishes from this tree yet. The published `manifold3d-sys` is meant to
 - All four crates say `publish = false`, so `cargo publish` refuses them, whatever flags or config are set. `scripts/check-publish-guard.py` requires it.
 - `cargo package` fails for each of them. The build scripts of `manifold3d` and the facades fail a packaged copy that says `publish = false`, and the sys crate fails a packaged copy without its bundled `manifold-src/`. `--no-verify`, or a cargo `links` override for the sys crate, still writes a `.crate`, which cargo will not publish.
 
-When the staging tool lands, `publish` and the guard's rule flip, and the `publish = false` checks in the build scripts go. The crates' version is set with the rest of manifold's, by `scripts/set_version.py` at the repo root, so on master it is a pre-release such as `4.1.0-alpha.0`. `check-publish-guard.py` checks that all four inherit it, that it matches `bindings/wasm/package.json`, and that they pin each other with `=`.
+When the staging tool lands, `publish` and the guard's rule flip, and the `publish = false` checks in the build scripts go. The crates' version is set with the rest of manifold's, by `scripts/set_version.py` at the repo root, so on master it is a pre-release such as `4.1.0-alpha.0`. `check-publish-guard.py` checks that all four inherit it, that it matches `bindings/wasm/package.json`, and that they pin each other with `=` through `[workspace.dependencies]`.
 
 ## License
 

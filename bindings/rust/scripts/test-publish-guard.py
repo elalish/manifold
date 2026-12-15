@@ -81,7 +81,7 @@ def main():
         ("workspace off manifold's version", workspace(r'^version = "[^"]+"', f'version = "{OTHER}"'), True, "not manifold's"),
         ("pin not exact", workspace(r'(manifold3d-sys = \{.*version = ")=', r"\1"), True, "expected '="),
         ("pin to another version", workspace(r'(manifold3d = \{.*version = "=)[^"]+', rf"\g<1>{OTHER}"), True, "expected '="),
-        ("pin written out in the crate", dep_line("manifold-csg-sys", "manifold3d-sys", f'manifold3d-sys = {{ {path_sys}, version = "={V}" }}'), False, None),
+        ("pin written out in the crate", dep_line("manifold-csg-sys", "manifold3d-sys", f'manifold3d-sys = {{ {path_sys}, version = "={V}" }}'), True, "from the workspace"),
         ("bare string pin", dep_line("manifold-csg-sys", "manifold3d-sys", f'manifold3d-sys = "{V}"'), True, "expected '="),
         ("facade with no dependency", dep_line("manifold-csg-sys", "manifold3d-sys", ""), True, "0 times"),
         ("safe crate on the sys facade, via alias", dep_line("manifold3d", "manifold3d-sys", f'manifold3d-sys = {{ package = "manifold-csg-sys", path = "../manifold-csg-sys", version = "={V}" }}'), True, "must not depend on manifold-csg-sys"),
