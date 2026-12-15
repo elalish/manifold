@@ -266,7 +266,7 @@ Notes:
 - The C++ runtime pieces the crate adds for libc++ are strong symbols,
   unlike the C names and `new`/`delete`: the `__cxa_*` functions,
   `std::__next_prime`, `std::__libcpp_verbose_abort`, and the
-  `shared_ptr` pieces, `std::nothrow` and `std::__throw_bad_alloc` in
+  `shared_ptr` pieces and `std::nothrow` in
   `wasm32-uu/libcxx-extras.cpp`. Another
   C++ library in the same wasm that brings its own copies gets
   duplicate-symbol errors.

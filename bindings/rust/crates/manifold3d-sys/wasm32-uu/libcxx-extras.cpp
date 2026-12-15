@@ -8,8 +8,7 @@
 // libc++.a, so the build compiles them here:
 //   * std::__1::__shared_count / __shared_weak_count out-of-line
 //     methods (from libc++'s src/memory.cpp)
-//   * std::nothrow global, std::__throw_bad_alloc (from libc++'s
-//     src/new_helpers.cpp)
+//   * the std::nothrow global (from libc++'s src/new_helpers.cpp)
 //
 // Including <memory> couples this file to libc++'s `__shared_count` /
 // `__shared_weak_count` class layout. If a libc++ release changes it,
@@ -33,15 +32,11 @@
 #include <new>
 #include <typeinfo>
 
-// ---- std::nothrow + __throw_bad_alloc (from new_helpers.cpp) ----
+// ---- std::nothrow (from new_helpers.cpp) ----
 
 namespace std {  // intentionally NOT versioned (matches libc++ upstream)
 
 const nothrow_t nothrow{};
-
-[[noreturn]] void __throw_bad_alloc() {
-    __builtin_trap();
-}
 
 }  // namespace std
 
