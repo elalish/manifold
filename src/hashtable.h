@@ -16,7 +16,7 @@
 
 #include <atomic>
 
-#ifdef _MSC_VER
+#ifdef MANIFOLD_MSVC
 #include <intrin.h>
 #endif
 
@@ -29,7 +29,7 @@ using hash_fun_t = uint64_t(uint64_t);
 inline constexpr uint64_t kOpen = std::numeric_limits<uint64_t>::max();
 
 inline uint32_t ClzSizeT(size_t value) {
-#ifdef _MSC_VER
+#ifdef MANIFOLD_MSVC
 #if defined(_WIN64)
   unsigned long index = 0;
   if (_BitScanReverse64(&index, static_cast<uint64_t>(value))) {

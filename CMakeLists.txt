@@ -172,8 +172,14 @@ if(CMAKE_EXPORT_COMPILE_COMMANDS AND NOT EMSCRIPTEN)
   )
 endif()
 
+include(${PROJECT_SOURCE_DIR}/cmake/configHelper.cmake)
+
+if(MANIFOLD_MSVC_ABI)
+  list(APPEND MANIFOLD_FLAGS -DNOMINMAX -D_CRT_SECURE_NO_WARNINGS)
+endif()
+
 if(MSVC)
-  list(APPEND MANIFOLD_FLAGS /DNOMINMAX /bigobj /fp:precise)
+  list(APPEND MANIFOLD_FLAGS /bigobj /fp:precise)
   if(MANIFOLD_STRICT)
     list(APPEND MANIFOLD_FLAGS /WX)
   endif()
@@ -250,7 +256,6 @@ if("${isSystemDir}" STREQUAL "-1")
 endif("${isSystemDir}" STREQUAL "-1")
 
 include(${PROJECT_SOURCE_DIR}/cmake/manifoldDeps.cmake)
-include(${PROJECT_SOURCE_DIR}/cmake/configHelper.cmake)
 
 add_subdirectory(src)
 add_subdirectory(bindings)

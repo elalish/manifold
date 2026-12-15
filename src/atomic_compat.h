@@ -151,7 +151,7 @@ class AtomicRef {
 
 // Suppresses every deprecation inside its region, so keep the regions to a
 // single expression. Neither GCC nor Clang offers per-symbol suppression.
-#if defined(_MSC_VER) && !defined(__clang__)
+#ifdef MANIFOLD_MSVC
 #define MANIFOLD_IGNORE_DEPRECATED_BEGIN \
   __pragma(warning(push)) __pragma(warning(disable : 4996))
 #define MANIFOLD_IGNORE_DEPRECATED_END __pragma(warning(pop))
