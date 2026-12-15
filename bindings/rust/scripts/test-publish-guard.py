@@ -14,10 +14,14 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import tomllib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-V = "4.1.0-alpha.0"
+# The version scripts/set_version.py last set, and one it never sets.
+with open(ROOT / "Cargo.toml", "rb") as f:
+    V = tomllib.load(f)["workspace"]["package"]["version"]
+OTHER = "0.0.1"
 
 
 def copy_tree(dst):
@@ -74,9 +78,9 @@ def main():
         ("publish = true", crate("manifold-csg", r"^publish = false$", "publish = true"), True, "must say `publish = false`"),
         ("publish = []", crate("manifold3d", r"^publish = false$", "publish = []"), True, "must say `publish = false`"),
         ("a crate's own version", crate("manifold-csg-sys", r"^version\.workspace = true$", f'version = "{V}"'), True, "version.workspace"),
-        ("workspace off manifold's version", workspace(r'^version = "[^"]+"', 'version = "4.1.0"'), True, "not manifold's"),
+        ("workspace off manifold's version", workspace(r'^version = "[^"]+"', f'version = "{OTHER}"'), True, "not manifold's"),
         ("pin not exact", workspace(r'(manifold3d-sys = \{.*version = ")=', r"\1"), True, "expected '="),
-        ("pin to another version", workspace(r'(manifold3d = \{.*version = "=)[^"]+', r"\g<1>4.0.0"), True, "expected '="),
+        ("pin to another version", workspace(r'(manifold3d = \{.*version = "=)[^"]+', rf"\g<1>{OTHER}"), True, "expected '="),
         ("pin written out in the crate", dep_line("manifold-csg-sys", "manifold3d-sys", f'manifold3d-sys = {{ {path_sys}, version = "={V}" }}'), False, None),
         ("bare string pin", dep_line("manifold-csg-sys", "manifold3d-sys", f'manifold3d-sys = "{V}"'), True, "expected '="),
         ("facade with no dependency", dep_line("manifold-csg-sys", "manifold3d-sys", ""), True, "0 times"),

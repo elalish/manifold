@@ -14,7 +14,7 @@ SCRIPT = ROOT / "scripts" / "set_version.py"
 
 @pytest.fixture
 def repo(tmp_path):
-    """A copy of every file set_version.py edits."""
+    """A copy of every file set_version.py edits, and the Rust publish guard."""
     files = [
         "CMakeLists.txt",
         "pyproject.toml",
@@ -26,6 +26,11 @@ def repo(tmp_path):
         "scripts/test-pkgconfig.sh",
         "bindings/rust/Cargo.toml",
         "bindings/rust/Cargo.lock",
+        "bindings/rust/scripts/check-publish-guard.py",
+        "bindings/rust/scripts/test-publish-guard.py",
+    ] + [
+        p.relative_to(ROOT).as_posix()
+        for p in ROOT.glob("bindings/rust/crates/*/Cargo.toml")
     ] + [
         p.relative_to(ROOT).as_posix()
         for p in ROOT.glob("bindings/wasm/examples/*/package-lock.json")
@@ -178,6 +183,19 @@ def test_every_carrier_follows(repo, version):
     assert f"MANIFOLD_VERSION_NUMBER({packed})" in cmake
     pc = (repo / "scripts/test-pkgconfig.sh").read_text()
     assert f"MANIFOLD_VERSION_NUMBER({packed})" in pc
+
+
+@pytest.mark.parametrize("version", ["4.1.0", "4.2.0-alpha.0"])
+def test_rust_publish_guard_follows(repo, version):
+    # rust.yml runs the guard and its test on the release PR this opens.
+    assert run(repo, version).returncode == 0
+    for script in ["check-publish-guard.py", "test-publish-guard.py"]:
+        result = subprocess.run(
+            [sys.executable, repo / "bindings/rust/scripts" / script],
+            capture_output=True,
+            text=True,
+        )
+        assert result.returncode == 0, script + result.stdout + result.stderr
 
 
 def test_repo_versions_agree(repo):
