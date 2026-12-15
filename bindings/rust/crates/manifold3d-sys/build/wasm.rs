@@ -24,7 +24,7 @@ use std::{
 // functions, strlen, and the rest of the libm manifold calls.
 //
 // manifold itself is the same source tree as the host build, configured with
-// wasm32-uu/toolchain.cmake, -fno-exceptions -fno-rtti, MANIFOLD_PAR=OFF
+// wasm32-uu/toolchain.cmake, -fno-exceptions -fno-rtti, MANIFOLD_PAR=OFF,
 // MANIFOLD_NO_IOSTREAM=ON and MANIFOLD_NO_THREADS=ON.
 
 /// The C names in `wasm32-uu/runtime/libc.c` that Rust's
@@ -323,8 +323,7 @@ pub fn build_wasm_unknown_unknown() {
     // ---- Stage 2: configure + build manifold ----------------------------
     //
     // The include chain, highest priority first:
-    //   wasm32-uu/include      our __config_site, which must shadow
-    //                          libc++'s
+    //   wasm32-uu/include      our __config_site, which must shadow libc++'s
     //   <llvm>/include/c++/v1  libc++'s headers
     //   wasm32-uu/libc-include the C headers (trimmed from musl)
     // -nostdlibinc drops the host's system include dirs but keeps clang's

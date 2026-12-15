@@ -266,7 +266,8 @@ Notes:
 - The C++ runtime pieces the crate adds for libc++ are strong symbols,
   unlike the C names and `new`/`delete`: the `__cxa_*` functions,
   `std::__next_prime`, `std::__libcpp_verbose_abort`, and the
-  `shared_ptr` pieces in `wasm32-uu/libcxx-extras.cpp`. Another
+  `shared_ptr` pieces, `std::nothrow` and `std::__throw_bad_alloc` in
+  `wasm32-uu/libcxx-extras.cpp`. Another
   C++ library in the same wasm that brings its own copies gets
   duplicate-symbol errors.
 - libc++ runs in its "fast" hardening mode, so an out-of-bounds access
@@ -275,9 +276,10 @@ Notes:
   `Vec` is not checked.
 - The `parallel` feature is unavailable on this target (no threads in
   default `wasm32-unknown-unknown`). manifold is built with
-  `MANIFOLD_NO_THREADS=ON`, so its locks are no-ops, and the build fails when the toolchain reports the
-  `atomics` target feature (nightly). Stable does not report it, but its
-  prebuilt std cannot link shared memory either.
+  `MANIFOLD_NO_THREADS=ON`, so its locks are no-ops, and the build
+  fails when the toolchain reports the `atomics` target feature
+  (nightly). Stable does not report it, but its prebuilt std cannot
+  link shared memory either.
 - OBJ I/O is unavailable on this target (`Manifold::from_obj`/`to_obj` and
   `MeshGL64::from_obj`/`to_obj` are `#[cfg]`-elided). Manifold's iostream-
   based OBJ paths depend on libc++ machinery the freestanding wasm build
@@ -320,7 +322,7 @@ Notes:
   - [0.3.4 -> 0.4.0](https://github.com/zmerlynn/manifold-csg/blob/main/MIGRATION_0.3.4_TO_0.4.0.md) - optional `nalgebra` dependency moves to 0.35; no API change.
   - [0.4.2 -> 0.5.0](https://github.com/zmerlynn/manifold-csg/blob/main/MIGRATION_0.4.2_TO_0.5.0.md) - upstream manifold 4.0: removed smoothing and tolerance APIs, `as_original(id)`, fill-rule and `compose` changes, per-call `CircularQuality`, normals in channels 3-5.
 
-  These guides live in zmerlynn/manifold-csg, where the crates came from. A condensed [CHANGELOG.md](https://github.com/zmerlynn/manifold-csg/blob/main/crates/manifold3d/CHANGELOG.md) ships inside the crate and flags behavioral (non-compile-breaking) changes.
+  These guides live in zmerlynn/manifold-csg, where the crates came from. A condensed [CHANGELOG.md](crates/manifold3d/CHANGELOG.md) ships inside the crate and flags behavioral (non-compile-breaking) changes.
 
 ## Working on the bindings
 
