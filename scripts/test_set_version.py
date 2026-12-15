@@ -15,26 +15,30 @@ SCRIPT = ROOT / "scripts" / "set_version.py"
 @pytest.fixture
 def repo(tmp_path):
     """A copy of every file set_version.py edits, and the Rust publish guard."""
-    files = [
-        "CMakeLists.txt",
-        "pyproject.toml",
-        "flake.nix",
-        "bindings/wasm/package.json",
-        "bindings/wasm/manifold-cad/package.json",
-        "bindings/wasm/package-lock.json",
-        "scripts/test-cmake.sh",
-        "scripts/test-pkgconfig.sh",
-        "bindings/rust/Cargo.toml",
-        "bindings/rust/Cargo.lock",
-        "bindings/rust/scripts/check-publish-guard.py",
-        "bindings/rust/scripts/test-publish-guard.py",
-    ] + [
-        p.relative_to(ROOT).as_posix()
-        for p in ROOT.glob("bindings/rust/crates/*/Cargo.toml")
-    ] + [
-        p.relative_to(ROOT).as_posix()
-        for p in ROOT.glob("bindings/wasm/examples/*/package-lock.json")
-    ]
+    files = (
+        [
+            "CMakeLists.txt",
+            "pyproject.toml",
+            "flake.nix",
+            "bindings/wasm/package.json",
+            "bindings/wasm/manifold-cad/package.json",
+            "bindings/wasm/package-lock.json",
+            "scripts/test-cmake.sh",
+            "scripts/test-pkgconfig.sh",
+            "bindings/rust/Cargo.toml",
+            "bindings/rust/Cargo.lock",
+            "bindings/rust/scripts/check-publish-guard.py",
+            "bindings/rust/scripts/test-publish-guard.py",
+        ]
+        + [
+            p.relative_to(ROOT).as_posix()
+            for p in ROOT.glob("bindings/rust/crates/*/Cargo.toml")
+        ]
+        + [
+            p.relative_to(ROOT).as_posix()
+            for p in ROOT.glob("bindings/wasm/examples/*/package-lock.json")
+        ]
+    )
     for f in files:
         (tmp_path / f).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy(ROOT / f, tmp_path / f)
@@ -138,6 +142,34 @@ def test_every_ecosystem_gets_its_form(repo, version, python):
         assert (repo / "bindings/rust/Cargo.toml").read_text().endswith(DECOYS)
 
 
+def reorder_package(text):
+    # version after another key in [workspace.package].
+    return re.sub(
+        r'(\[workspace\.package\]\n)(version = "[^"]+"\n)(.*\n)', r"\1\3\2", text
+    )
+
+
+def reorder_pins(text):
+    # version before path in each pin's inline table.
+    return re.sub(r'\{ (path = "[^"]+"), (version = "[^"]+")', r"{ \2, \1", text)
+
+
+def crlf(text):
+    return text.replace("\n", "\r\n")
+
+
+@pytest.mark.parametrize("reformat", [reorder_package, reorder_pins, crlf])
+def test_rust_manifest_format_does_not_matter(repo, reformat):
+    manifest = repo / "bindings/rust/Cargo.toml"
+    original = manifest.read_bytes().decode()
+    changed = reformat(original)
+    assert changed != original
+    manifest.write_bytes(changed.encode())
+    result = run(repo, "4.1.0")
+    assert result.returncode == 0, result.stderr
+    assert read_versions(repo)["rust"] == "4.1.0"
+
+
 def test_rust_carrier_that_stops_matching_fails(repo):
     # One crate's lock entry in a form the edit does not expect: the bump
     # must fail rather than leave that entry behind.
@@ -209,7 +241,7 @@ def test_every_carrier_follows(repo, version):
     assert f"MANIFOLD_VERSION_NUMBER({packed})" in pc
 
 
-@pytest.mark.parametrize("version", ["4.1.0", "4.2.0-alpha.0"])
+@pytest.mark.parametrize("version", ["4.1.0", "4.2.0-alpha.0", "0.0.1"])
 def test_rust_publish_guard_follows(repo, version):
     # rust.yml runs the guard and its test on the release PR this opens.
     assert run(repo, version).returncode == 0

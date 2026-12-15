@@ -18,10 +18,10 @@ import tomllib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-# The version scripts/set_version.py last set, and one it never sets.
+# The version scripts/set_version.py last set, and another one.
 with open(ROOT / "Cargo.toml", "rb") as f:
     V = tomllib.load(f)["workspace"]["package"]["version"]
-OTHER = "0.0.1"
+OTHER = "0.0.1" if V != "0.0.1" else "0.0.2"
 
 
 def copy_tree(dst):
