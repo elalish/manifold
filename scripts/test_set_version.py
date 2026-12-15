@@ -3,6 +3,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tomllib
 from pathlib import Path
 
 import pytest
@@ -23,6 +24,8 @@ def repo(tmp_path):
         "bindings/wasm/package-lock.json",
         "scripts/test-cmake.sh",
         "scripts/test-pkgconfig.sh",
+        "bindings/rust/Cargo.toml",
+        "bindings/rust/Cargo.lock",
     ] + [
         p.relative_to(ROOT).as_posix()
         for p in ROOT.glob("bindings/wasm/examples/*/package-lock.json")
@@ -62,7 +65,31 @@ def read_versions(root):
         "nix": re.search(
             r'manifold-version = "(.*)"', (root / "flake.nix").read_text()
         )[1],
+        "rust": rust_versions(root),
     }
+
+
+RUST_CRATES = ["manifold-csg", "manifold-csg-sys", "manifold3d", "manifold3d-sys"]
+
+
+def rust_versions(root):
+    """The Rust workspace's version, if every place that carries it agrees.
+
+    The workspace version, the exact pins in [workspace.dependencies] and
+    each crate's Cargo.lock entry. A disagreement shows up as a set.
+    """
+    rust = root / "bindings/rust"
+    manifest = tomllib.loads((rust / "Cargo.toml").read_text())["workspace"]
+    found = {manifest["package"]["version"]}
+    found |= {
+        dep["version"].removeprefix("=")
+        for dep in manifest["dependencies"].values()
+        if dep["version"].startswith("=")
+    }
+    lock = tomllib.loads((rust / "Cargo.lock").read_text())
+    locked = {p["name"]: p["version"] for p in lock["package"]}
+    found |= {locked[name] for name in RUST_CRATES}
+    return found.pop() if len(found) == 1 else found
 
 
 @pytest.mark.parametrize(
@@ -90,6 +117,7 @@ def test_every_ecosystem_gets_its_form(repo, version, python):
             "pin": version,
             "python": python,
             "nix": version,
+            "rust": version,
         }
         assert run(repo, version).stdout.startswith("Already at")
 

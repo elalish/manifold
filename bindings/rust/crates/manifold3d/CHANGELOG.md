@@ -7,6 +7,14 @@ migration guides live at the repo root and are linked below.
 Watch especially for **behavioral** changes marked below: these compile cleanly
 but change output, so the compiler will not catch them for you.
 
+## Unreleased
+
+- All four crates now carry manifold's version, and pin each other exactly.
+  `manifold3d` goes from 0.5.x to manifold's version, and `manifold3d-sys`
+  drops the `100 * upstream_patch + n` numbering below. Manifold 4.0.1 is
+  skipped, since `manifold3d-sys` 4.0.1 is already published. Depend on
+  `manifold3d` with the manifold version you want.
+
 ## 0.5.1
 
 No source or API changes required. Carried by `manifold3d-sys` 4.0.1,

@@ -4,7 +4,7 @@ name = "manifold-csg-sys"
 # this tree".
 publish = false
 description = "Raw FFI bindings to the manifold3d C API (facade crate - re-exports manifold3d-sys)"
-version = "4.0.1"
+version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -19,7 +19,7 @@ parallel = ["manifold3d-sys/parallel"]
 unstable-wasm-uu = ["manifold3d-sys/unstable-wasm-uu"]
 
 [dependencies]
-manifold3d-sys = { path = "../manifold3d-sys", version = "=4.0.1", default-features = false }
+manifold3d-sys.workspace = true
 
 [package.metadata.docs.rs]
 features = ["parallel"]

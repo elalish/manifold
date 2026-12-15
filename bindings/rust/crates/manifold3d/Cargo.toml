@@ -23,7 +23,7 @@ nalgebra = ["dep:nalgebra"]
 unstable-wasm-uu = ["manifold3d-sys/unstable-wasm-uu"]
 
 [dependencies]
-manifold3d-sys = { path = "../manifold3d-sys", version = "~4.0.1", default-features = false }
+manifold3d-sys.workspace = true
 thiserror = "2"
 nalgebra = { version = "0.35", optional = true }
 

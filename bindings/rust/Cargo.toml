@@ -9,12 +9,20 @@ members = [
 # rust-version, so it does not break the MSRV build.
 resolver = "3"
 
+# The four crates ship at manifold's version, which scripts/set_version.py at
+# the repo root sets here, in the pins below and in Cargo.lock.
 [workspace.package]
-version = "0.5.1"
+version = "4.1.0-alpha.0"
 edition = "2024"
 license = "Apache-2.0"
 repository = "https://github.com/elalish/manifold"
 rust-version = "1.85"
+
+# The facades and the safe crate pin the crate under them exactly, so all
+# four always resolve to the same version.
+[workspace.dependencies]
+manifold3d-sys = { path = "crates/manifold3d-sys", version = "=4.1.0-alpha.0", default-features = false }
+manifold3d = { path = "crates/manifold3d", version = "=4.1.0-alpha.0", default-features = false }
 
 [workspace.lints.rust]
 unsafe_op_in_unsafe_fn = "deny"

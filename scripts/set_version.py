@@ -125,6 +125,27 @@ def set_version(
             re.compile(r"(MANIFOLD_VERSION_NUMBER\()\d+,\s*\d+,\s*\d+(\))"),
             rf"\g<1>{major}, {minor}, {patch}\g<2>",
         ),
+        # The Rust crates share the version too. The workspace sets it for
+        # all four, and its [workspace.dependencies] pins it exactly, so the
+        # crates always resolve to each other. Cargo.lock records it for
+        # each, and CI builds with --locked.
+        (
+            Path("bindings/rust/Cargo.toml"),
+            re.compile(rf'(?m)^(version = "){SEMVER}(")'),
+            rf"\g<1>{full}\g<2>",
+        ),
+        (
+            Path("bindings/rust/Cargo.toml"),
+            re.compile(rf'(version = "=){SEMVER}(")'),
+            rf"\g<1>{full}\g<2>",
+        ),
+        (
+            Path("bindings/rust/Cargo.lock"),
+            re.compile(
+                rf'(name = "(?:manifold3d|manifold-csg)(?:-sys)?"\nversion = "){SEMVER}(")'
+            ),
+            rf"\g<1>{full}\g<2>",
+        ),
     ]
 
     # The lockfiles embed the version in their manifold-3d entries. Editing

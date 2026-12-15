@@ -64,21 +64,21 @@ checksum = "b6d2cec3eae94f9f509c767b45932f1ada8350c4bdb85af2fcab4a3c14807981"
 
 [[package]]
 name = "manifold-csg"
-version = "0.5.1"
+version = "4.1.0-alpha.0"
 dependencies = [
  "manifold3d",
 ]
 
 [[package]]
 name = "manifold-csg-sys"
-version = "4.0.1"
+version = "4.1.0-alpha.0"
 dependencies = [
  "manifold3d-sys",
 ]
 
 [[package]]
 name = "manifold3d"
-version = "0.5.1"
+version = "4.1.0-alpha.0"
 dependencies = [
  "approx 0.7.0",
  "manifold3d-sys",
@@ -88,7 +88,7 @@ dependencies = [
 
 [[package]]
 name = "manifold3d-sys"
-version = "4.0.1"
+version = "4.1.0-alpha.0"
 dependencies = [
  "libm",
 ]

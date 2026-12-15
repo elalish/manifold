@@ -20,7 +20,7 @@ nalgebra = ["manifold3d/nalgebra"]
 unstable-wasm-uu = ["manifold3d/unstable-wasm-uu"]
 
 [dependencies]
-manifold3d = { path = "../manifold3d", version = "=0.5.1", default-features = false }
+manifold3d.workspace = true
 
 [package.metadata.docs.rs]
 features = ["nalgebra", "parallel"]

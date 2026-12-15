@@ -99,6 +99,8 @@ complete, runnable examples.
 | [`manifold3d-sys`](crates/manifold3d-sys/) | Raw FFI bindings to the full C API |
 | [`manifold-csg`](crates/manifold-csg/) / [`manifold-csg-sys`](crates/manifold-csg-sys/) | The same two crates under their names before 0.5.0. Each re-exports its `manifold3d` counterpart at the same version. |
 
+All four crates carry manifold's version, like the npm and Python packages: `manifold3d` 4.1.0 wraps manifold 4.1.0. Releases from zmerlynn/manifold-csg used their own numbers (`manifold3d` 0.5.x, `manifold3d-sys` 4.0.1), so the crates skip manifold 4.0.1, which crates.io already has.
+
 ## Build requirements
 
 - Rust 1.85+, or 1.89+ with the `nalgebra` feature (nalgebra 0.35 needs it)
@@ -343,7 +345,7 @@ Nothing publishes from this tree yet. The published `manifold3d-sys` is meant to
 - All four crates say `publish = false`, so `cargo publish` refuses them, whatever flags or config are set. `scripts/check-publish-guard.py` requires it.
 - `cargo package` fails for each of them. The build scripts of `manifold3d` and the facades fail a packaged copy that says `publish = false`, and the sys crate fails a packaged copy without its bundled `manifold-src/`. `--no-verify`, or a cargo `links` override for the sys crate, still writes a `.crate`, which cargo will not publish.
 
-When the staging tool lands, `publish` and the guard's rule flip, and the `publish = false` checks in the build scripts go. The sys crate's version stays at the last one published from zmerlynn/manifold-csg until then, while this tree builds the next manifold release.
+When the staging tool lands, `publish` and the guard's rule flip, and the `publish = false` checks in the build scripts go. The crates' version is set with the rest of manifold's, by `scripts/set_version.py` at the repo root, so on master it is a pre-release such as `4.1.0-alpha.0`. `check-publish-guard.py` checks that all four inherit it, that it matches `bindings/wasm/package.json`, and that they pin each other with `=`.
 
 ## License
 

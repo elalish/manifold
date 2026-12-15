@@ -4,9 +4,7 @@ name = "manifold3d-sys"
 # this tree".
 publish = false
 description = "Raw FFI bindings to the manifold3d C API for constructive solid geometry"
-# The last version published from zmerlynn/manifold-csg. The version
-# scheme for releases from this tree is settled with the publishing work.
-version = "4.0.1"
+version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license = "Apache-2.0 AND MIT AND Apache-2.0 WITH LLVM-exception"

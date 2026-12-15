@@ -1,55 +1,52 @@
 #!/usr/bin/env python3
-"""Check the four Rust crates' publish settings and the pins between them.
+"""Check the four Rust crates' versions, the pins between them, and `publish`.
 
-The four published crates are `manifold-csg`, `manifold-csg-sys`,
-`manifold3d` and `manifold3d-sys`.
+The four crates are `manifold3d-sys` and `manifold3d`, which hold the code,
+and `manifold-csg-sys` and `manifold-csg`, which re-export them under their
+names before 0.5.0. They ship at manifold's version, which
+scripts/set_version.py at the repo root sets.
 
-- Each of the four must say `publish = false` for now: they cannot be
-  published from the manifold tree until the manifold source is bundled.
-  When the staging tool lands, this rule flips back to forbidding it.
-- None may carry a pre-release suffix, which would block a release.
-- Each dependency between the four must match the crate it points at. A
-  facade on its canonical crate (sys on sys, safe on safe) must be an exact
-  `=<version>` pin, so the two ship in lockstep. The safe crate on the sys
-  crate must be `~<version>` or `=<version>`, since upstream minors can break
-  the C API and a bare `<version>` means any later minor. Otherwise a
-  publish could ship a pin to a version that does not exist, or a facade
-  that drifts from its canonical. A facade's own version must also equal its
-  canonical's, and no other edge between the four may exist, in any
+- Each crate takes its version from the workspace (`version.workspace =
+  true`), and the workspace version equals manifold's, as
+  bindings/wasm/package.json records it.
+- Exactly three dependencies connect them: each facade on its crate, and
+  `manifold3d` on `manifold3d-sys`. Each must be an exact `=<version>` pin,
+  so all four resolve to the same release. No other edge may exist, in any
   dependency table, target-specific ones included.
+- Only `manifold3d-sys` has `links`.
+- Each must say `publish = false` for now: they cannot be published from
+  the manifold tree until the manifold source is bundled. When the staging
+  tool lands, this rule flips back to forbidding it.
 
     python3 scripts/check-publish-guard.py
 """
 
+import json
 import sys
 import tomllib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-CRATES = [
-    "manifold-csg",
-    "manifold-csg-sys",
-    "manifold3d",
-    "manifold3d-sys",
-]
-SYS = {"manifold-csg-sys", "manifold3d-sys"}
+PACKAGE_JSON = ROOT.parent / "wasm/package.json"
+CRATES = ["manifold3d-sys", "manifold3d", "manifold-csg-sys", "manifold-csg"]
+# The one dependency each crate has on another of the four.
+EDGES = {
+    "manifold3d-sys": None,
+    "manifold3d": "manifold3d-sys",
+    "manifold-csg-sys": "manifold3d-sys",
+    "manifold-csg": "manifold3d",
+}
+DEP_TABLES = ("dependencies", "dev-dependencies", "build-dependencies")
+
+# What every crate's `publish` must be until the source is bundled. The
+# boolean, not `[]`: cargo writes `[]` into a packaged manifest as a line the
+# build scripts' packaged-copy check would not match.
+PUBLISH = False
 
 
 def load(path):
     with open(path, "rb") as f:
         return tomllib.load(f)
-
-
-# Each crate's partner under the other name.
-PARTNER = {
-    "manifold3d-sys": "manifold-csg-sys",
-    "manifold-csg-sys": "manifold3d-sys",
-    "manifold3d": "manifold-csg",
-    "manifold-csg": "manifold3d",
-}
-
-
-DEP_TABLES = ("dependencies", "dev-dependencies", "build-dependencies")
 
 
 def dep_tables(manifest):
@@ -61,8 +58,8 @@ def dep_tables(manifest):
             yield f"target.{cfg}.{t}", target.get(t, {})
 
 
-def internal_deps(manifest, versions, workspace_deps):
-    """[(table, target crate, requirement)] for every entry naming one of the four."""
+def internal_deps(manifest, workspace_deps):
+    """[(table, crate, requirement)] for every entry naming one of the four."""
     deps = []
     for table, entries in dep_tables(manifest):
         for key, spec in entries.items():
@@ -76,108 +73,56 @@ def internal_deps(manifest, versions, workspace_deps):
                 dep, req = key, spec
             else:
                 dep, req = spec.get("package", key), spec.get("version")
-            if dep in versions:
+            if dep in EDGES:
                 deps.append((table, dep, req))
     return deps
 
 
-def check_edges(manifests, versions, workspace_deps):
-    """The three dependencies between the four.
-
-    manifold3d-sys and manifold3d hold the code, and manifold-csg-sys and
-    manifold-csg are their facades. Exactly these edges may exist: each
-    facade -> its canonical crate, an exact `=<version>`, and manifold3d ->
-    manifold3d-sys, which must be `~<version>` or `=<version>`. `~` keeps it
-    below the next upstream minor, which can break the C API, and at or
-    above the declarations it was built against. Only manifold3d-sys may
-    have `links`.
-    """
-    canon_sys, canon_safe = "manifold3d-sys", "manifold3d"
-    with_links = [n for n in SYS if manifests[n]["package"].get("links")]
-    if with_links != [canon_sys]:
-        return [f"only {canon_sys} may have `links`, found {with_links}"]
-    expected = {
-        PARTNER[canon_sys]: (canon_sys, "exact"),
-        PARTNER[canon_safe]: (canon_safe, "exact"),
-        canon_safe: (canon_sys, "sys"),
-        canon_sys: None,
-    }
-    problems = []
-    for name in CRATES:
-        entries = internal_deps(manifests[name], versions, workspace_deps)
-        want = expected[name]
-        if want is None:
-            for _, dep, _ in entries:
-                problems.append(f"{name}: must not depend on {dep}")
-            continue
-        target, kind = want
-        if kind == "exact" and versions[name] != versions[target]:
-            problems.append(
-                f"{name}: version {versions[name]} differs from {target} {versions[target]}, "
-                "but a facade ships at its canonical crate's version"
-            )
-        # The one expected edge, once, in [dependencies]. Anything else, an
-        # extra crate, a second entry or another table, is an extra edge.
-        matching = []
-        for table, dep, req in entries:
-            if dep == target and table == "dependencies":
-                matching.append(req)
-            else:
-                problems.append(f"{name}: depends on {dep} in [{table}], expected only {target} in [dependencies]")
-        if not matching:
-            problems.append(f"{name}: has no dependency on {target}")
-            continue
-        if len(matching) > 1:
-            problems.append(f"{name}: depends on {target} {len(matching)} times, expected once")
-        req, version = matching[0], versions[target]
-        if kind == "exact":
-            ok = req == f"={version}"
-        else:
-            ok = req in (f"~{version}", f"={version}")
-        if not ok:
-            problems.append(
-                f"{name}: depends on {target} {req!r}, which does not match {target} {version}"
-            )
-    return problems
-
-
-# What every crate's `publish` must be until the source is bundled. The
-# boolean, not `[]`: cargo writes `[]` into a packaged manifest as a line the
-# build scripts' packaged-copy check would not match.
-PUBLISH = False
-
-
 def main():
     workspace = load(ROOT / "Cargo.toml")["workspace"]
-    workspace_version = workspace["package"]["version"]
+    version = workspace["package"]["version"]
+    workspace_deps = workspace.get("dependencies", {})
     problems = []
-    manifests = {}
-    versions = {}
-    for name in CRATES:
-        manifest = load(ROOT / "crates" / name / "Cargo.toml")
-        version = manifest["package"]["version"]
-        if isinstance(version, dict):  # version.workspace = true
-            version = workspace_version
-        manifests[name] = manifest
-        versions[name] = version
+
+    manifold = json.loads(PACKAGE_JSON.read_text())["version"]
+    if version != manifold:
+        problems.append(
+            f"workspace version {version} is not manifold's {manifold}. "
+            "Set it with scripts/set_version.py at the repo root"
+        )
 
     for name in CRATES:
-        package = manifests[name]["package"]
-        version = versions[name]
+        manifest = load(ROOT / "crates" / name / "Cargo.toml")
+        package = manifest["package"]
+        if package.get("version") != {"workspace": True}:
+            problems.append(f"{name}: must say `version.workspace = true`")
         if package.get("publish", True) is not PUBLISH:
             problems.append(f"{name}: must say `publish = false` until the manifold source is bundled "
                             "(see the README, 'Publishing from this tree')")
-        if "-" in version:
-            problems.append(f"{name}: pre-release version {version} would block its release")
+        if bool(package.get("links")) != (name == "manifold3d-sys"):
+            problems.append(f"{name}: only manifold3d-sys may have `links`")
 
-    problems += check_edges(manifests, versions, workspace.get("dependencies", {}))
+        target = EDGES[name]
+        matching = []
+        for table, dep, req in internal_deps(manifest, workspace_deps):
+            if dep == target and table == "dependencies":
+                matching.append(req)
+            else:
+                problems.append(f"{name}: must not depend on {dep} in [{table}]")
+        if target is None:
+            continue
+        if len(matching) != 1:
+            problems.append(f"{name}: depends on {target} {len(matching)} times, expected once")
+        for req in matching:
+            if req != f"={version}":
+                problems.append(f"{name}: depends on {target} {req!r}, expected '={version}'")
 
     for p in problems:
         print(f"::error::{p}")
     if problems:
         print("See scripts/check-publish-guard.py's docstring.")
         return 1
-    print(f"publish guard: ok ({len(CRATES)} crates)")
+    print(f"publish guard: ok ({len(CRATES)} crates at {version})")
     return 0
 
 
