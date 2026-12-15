@@ -133,7 +133,12 @@ def set_version(
         # files is left alone, and a carrier that stops matching fails here.
         (
             Path("bindings/rust/Cargo.toml"),
-            re.compile(rf'(\[workspace\.package\]\nversion = "){SEMVER}(")'),
+            # The version key anywhere in [workspace.package], up to the
+            # next table header.
+            re.compile(
+                rf'(?ms)(^\[workspace\.package\]\s*$(?:(?!^\[).)*?^version\s*=\s*")'
+                rf'{SEMVER}(")'
+            ),
             rf"\g<1>{full}\g<2>",
         ),
     ]
@@ -142,7 +147,7 @@ def set_version(
             (
                 Path("bindings/rust/Cargo.toml"),
                 re.compile(
-                    rf'(?m)^({crate} = \{{ path = "[^"]+", version = "=){SEMVER}(")'
+                    rf'(?m)^({crate}\s*=\s*\{{[^\n]*?\bversion\s*=\s*"=){SEMVER}(")'
                 ),
                 rf"\g<1>{full}\g<2>",
             )
