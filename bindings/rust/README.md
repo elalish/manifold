@@ -265,9 +265,8 @@ Notes:
   keep using Rust's allocator.
 - The C++ runtime pieces the crate adds for libc++ are strong symbols,
   unlike the C names and `new`/`delete`: the `__cxa_*` functions,
-  `std::__next_prime`, `std::__libcpp_verbose_abort`, and the
-  `shared_ptr` pieces and `std::nothrow` in
-  `wasm32-uu/libcxx-extras.cpp`. Another
+  `std::__next_prime`, `std::__libcpp_verbose_abort`, `std::nothrow`,
+  and the `shared_ptr` pieces in `wasm32-uu/libcxx-extras.cpp`. Another
   C++ library in the same wasm that brings its own copies gets
   duplicate-symbol errors.
 - libc++ runs in its "fast" hardening mode, so an out-of-bounds access

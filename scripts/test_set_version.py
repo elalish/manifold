@@ -146,7 +146,9 @@ def test_rust_carrier_that_stops_matching_fails(repo):
     lock.write_text(
         text.replace('name = "manifold-csg"\n', 'name = "manifold-csg"\n\n', 1)
     )
-    assert run(repo, "4.1.0").returncode != 0
+    result = run(repo, "4.1.0")
+    assert result.returncode != 0
+    assert "Cargo.lock: no match" in result.stderr, result.stderr
 
 
 @pytest.mark.parametrize(
