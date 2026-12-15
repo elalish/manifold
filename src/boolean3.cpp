@@ -830,6 +830,9 @@ Vec<int> Manifold::Impl::PointWinding(VecView<const vec3> points) const {
 std::vector<RayHit> Manifold::Impl::RayCast(vec3 origin, vec3 endpoint) const {
   ZoneScoped;
   if (IsEmpty()) return {};
+  if (!la::all(la::isfinite(origin)) || !la::all(la::isfinite(endpoint))) {
+    return {};
+  }
   const vec3 dir = endpoint - origin;
   if (la::dot(dir, dir) == 0.0) return {};
 
