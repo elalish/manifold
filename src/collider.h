@@ -19,7 +19,7 @@
 #include "utils.h"
 #include "vec.h"
 
-#if defined(_MSC_VER) && !defined(__clang__)
+#ifdef MANIFOLD_MSVC
 #include <intrin.h>
 #endif
 
@@ -37,7 +37,7 @@ constexpr int kSequentialThreshold = 512;
 // Fundamental constants
 constexpr int kRoot = 1;
 
-#if defined(_MSC_VER) && !defined(__clang__)
+#ifdef MANIFOLD_MSVC
 
 #ifndef _WINDEF_
 using DWORD = unsigned long;
@@ -133,7 +133,7 @@ struct CreateRadixTree {
   int PrefixLength(uint32_t a, uint32_t b) const {
 // count-leading-zeros is used to find the number of identical highest-order
 // bits
-#if defined(_MSC_VER) && !defined(__clang__)
+#ifdef MANIFOLD_MSVC
     // return __lzcnt(a ^ b);
     return clz(a ^ b);
 #else

@@ -172,7 +172,9 @@ if(CMAKE_EXPORT_COMPILE_COMMANDS AND NOT EMSCRIPTEN)
   )
 endif()
 
-if(MSVC OR CMAKE_CXX_SIMULATE_ID STREQUAL "MSVC")
+include(${PROJECT_SOURCE_DIR}/cmake/configHelper.cmake)
+
+if(MANIFOLD_MSVC_ABI)
   list(APPEND MANIFOLD_FLAGS -DNOMINMAX -D_CRT_SECURE_NO_WARNINGS)
 endif()
 
@@ -254,7 +256,6 @@ if("${isSystemDir}" STREQUAL "-1")
 endif("${isSystemDir}" STREQUAL "-1")
 
 include(${PROJECT_SOURCE_DIR}/cmake/manifoldDeps.cmake)
-include(${PROJECT_SOURCE_DIR}/cmake/configHelper.cmake)
 
 add_subdirectory(src)
 add_subdirectory(bindings)
