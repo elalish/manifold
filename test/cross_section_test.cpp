@@ -3578,6 +3578,131 @@ TEST(CrossSection, OffsetDoesNotInflateToleranceDownstream) {
   EXPECT_EQ(slivR.NumVert(), slivF.NumVert());
 }
 
+TEST(CrossSection, OffsetConcaveCornerLeavesNoHoleOrIsland) {
+  // Concave corners v0 and v2 on either side of convex v1, 0.022 and 0.008
+  // away. Without v0 in the offset ring, the chord from v0's endPrev to its
+  // startNext crosses v1's join and leaves a region of winding 0: a hole in
+  // the dilated sliver, and an island when the sliver is a hole of an inset
+  // plate. Round joins show this with 12 segments (the default for delta 1.5)
+  // but not with 16 or more, so pin the count; Bevel joins show it at any
+  // count, with a hole of area 0.41 that reaches within 0.17 of the input.
+  const SimplePolygon sliver = {{0.606049, 4.873517},    {0.616137, 4.853595},
+                                {0.622306, 4.859088},    {2.636269, 3.005457},
+                                {-14.543714, 19.047682}, {-15.1632, 18.254622}};
+  const CrossSection cs(sliver);
+  const CrossSection plate = CrossSection::Square({100, 100}, true) - cs;
+  // 1.43574 from the input; its projection lies on edge v5-v0
+  const vec2 nearEdge = {-0.56, 3.98};
+  for (auto jt :
+       {CrossSection::JoinType::Round, CrossSection::JoinType::Bevel}) {
+    const CrossSection grown = cs.Offset(1.5, jt, 2, {12});
+    EXPECT_EQ(grown.NumContour(), 1u) << "join " << static_cast<int>(jt);
+    EXPECT_EQ(grown.WindingNumber({nearEdge})[0], 1)
+        << "join " << static_cast<int>(jt);
+    EXPECT_EQ(grown.Offset(-1.5, jt, 2, {12}).Decompose().size(), 1u)
+        << "join " << static_cast<int>(jt);
+    const CrossSection inset = plate.Offset(-1.5, jt, 2, {12});
+    EXPECT_EQ(inset.NumContour(), 2u) << "join " << static_cast<int>(jt);
+    EXPECT_EQ(inset.Decompose().size(), 1u) << "join " << static_cast<int>(jt);
+    EXPECT_EQ(inset.WindingNumber({nearEdge})[0], 0)
+        << "join " << static_cast<int>(jt);
+  }
+}
+
+TEST(CrossSection, OffsetCrossingAtExactCollapse) {
+  // Squares with sides of exactly 10 and 106 and inradii 5 and 53, rotated
+  // so that the bounding-box collapse check leaves them to the offset. At
+  // the inradius the corners' crossings coincide; rounded apart, they must
+  // not leave a contour that a later offset regrows.
+  const auto round = CrossSection::JoinType::Round;
+  const CrossSection small(SimplePolygon{{1, -7}, {7, 1}, {-1, 7}, {-7, -1}});
+  const CrossSection big(
+      SimplePolygon{{-17, -73}, {73, -17}, {17, 73}, {-73, 17}});
+  for (const auto& [square, r] :
+       {std::pair{small, 5.0}, std::pair{big, 53.0}}) {
+    const CrossSection gone = square.Offset(-r, round, 2, {12});
+    EXPECT_TRUE(gone.IsEmpty()) << r;
+    EXPECT_TRUE(gone.Offset(1, round, 2, {12}).IsEmpty()) << r;
+    EXPECT_TRUE(square.Offset(-r * (1 + 1e-6), round, 2, {12}).IsEmpty()) << r;
+    // just short of the inradius: a square of side 2e-6 * r remains
+    const CrossSection rest = square.Offset(-r * (1 - 1e-6), round, 2, {12});
+    EXPECT_EQ(rest.NumContour(), 1u) << r;
+    EXPECT_NEAR(rest.Area(), 4e-12 * r * r, 1e-13 * r * r) << r;
+  }
+}
+
+TEST(CrossSection, OffsetIgnoresCollapsedDistantContour) {
+  // A contour the offset erases must not raise the tolerance for the rest
+  // (one that survives does). A strip 2e-5 wide remains of the body.
+  const CrossSection body = CrossSection::Square({4, 2}, true);
+  const CrossSection distant =
+      CrossSection::Square({0.5, 0.5}, true).Translate({1e8, -1e8});
+  const CrossSection combined = body + distant;
+  ASSERT_EQ(combined.NumContour(), 2u);
+  const CrossSection inset = combined.Offset(-0.99999);
+  EXPECT_EQ(inset.NumContour(), 1u);
+  EXPECT_NEAR(inset.Area(), 4.00004e-5, 1e-10);
+}
+
+TEST(CrossSection, OffsetTinyInsetWithHugeMiterLimit) {
+  // The miter limit must not overflow the bound on the merge tolerance, and
+  // only bounds Miter joins.
+  const CrossSection circle =
+      CrossSection::Circle(2, {64}).Translate({1e8, -1e8});
+  const double delta = -1.999 * std::cos(kPi / 64);
+  for (auto jt :
+       {CrossSection::JoinType::Round, CrossSection::JoinType::Miter,
+        CrossSection::JoinType::Square, CrossSection::JoinType::Bevel}) {
+    const CrossSection inset = circle.Offset(delta, jt, 2);
+    EXPECT_EQ(inset.NumContour(), 1u) << "join " << static_cast<int>(jt);
+    for (double limit : {1e5, std::numeric_limits<double>::max()}) {
+      const CrossSection large = circle.Offset(delta, jt, limit);
+      EXPECT_EQ(large.NumContour(), 1u)
+          << "join " << static_cast<int>(jt) << " limit " << limit;
+      EXPECT_NEAR(large.Area(), inset.Area(), 1e-9)
+          << "join " << static_cast<int>(jt) << " limit " << limit;
+    }
+  }
+}
+
+TEST(CrossSection, OffsetKeepsTinyInsetFarFromOrigin) {
+  // The inset leaves a 64-gon of circumradius ~0.001; at 1e8 from the
+  // origin its corners lie closer together than the merge tolerance.
+  const CrossSection circle = CrossSection::Circle(1, {64});
+  const double inset = -0.999 * std::cos(kPi / 64);
+  for (const vec2 at : {vec2(0, 0), vec2(1e8, -1e8)}) {
+    const CrossSection result = circle.Translate(at).Offset(inset);
+    EXPECT_EQ(result.NumContour(), 1u) << at.x;
+    EXPECT_NEAR(result.Area(), 3.13655e-6, 1e-9) << at.x;
+  }
+}
+
+TEST(CrossSection, OffsetKeepsThinRemainderFarFromOrigin) {
+  // The crossings on opposite sides of a thin remainder are not adjacent, so
+  // the fill merges them once the remainder is about one merge tolerance
+  // wide (1.8e-4 here). At three tolerances it must survive, with an area
+  // close to the exact inset's; three-point joins return 1.5 times that.
+  const double a = 175;
+  const CrossSection rhombus(SimplePolygon{{a, 0}, {0, 1}, {-a, 0}, {0, -1}});
+  const double inradius = a / std::hypot(a, 1.0);
+  const double k = 2.77e-4;  // the remainder is the rhombus scaled by k
+  const CrossSection inset =
+      rhombus.Translate({1e8, -1e8}).Offset(-inradius * (1 - k));
+  EXPECT_EQ(inset.NumContour(), 1u);
+  EXPECT_NEAR(inset.Area(), 2 * a * k * k, 0.2 * 2 * a * k * k);
+}
+
+TEST(CrossSection, OffsetKeepsShrinkingHoleInLargePlate) {
+  // A triangular hole of inradius 0.5 in a plate 2000 wide, shrunk to
+  // inradius 5e-11: the plate's merge tolerance must not close it.
+  const CrossSection plate =
+      CrossSection::Square({2000, 2000}, true) - CrossSection::Circle(1, {3});
+  const CrossSection result =
+      plate.Offset(0.5 * (1 - 1e-10), CrossSection::JoinType::Bevel);
+  EXPECT_EQ(result.NumContour(), 2u);
+  EXPECT_EQ(result.WindingNumber({{0, 0}})[0], 0);
+}
+
 TEST(CrossSection, PublicOffsetSquareInsetCapStaysOnSolidSide) {
   SimplePolygon L = {{0, 0}, {2, 0}, {2, 1}, {1, 1}, {1, 2}, {0, 2}};
 
