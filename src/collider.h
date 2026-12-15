@@ -13,6 +13,8 @@
 // limitations under the License.
 
 #pragma once
+#include <cmath>
+
 #include "execution_impl.h"
 #include "manifold/common.h"
 #include "parallel.h"
@@ -407,6 +409,42 @@ class Collider {
                   ExecutionContext::Impl* ctx = nullptr) const {
     auto f = [queriesIn](const int i) { return queriesIn[i]; };
     Collisions<selfCollision>(recorder, f, queriesIn.size(), parallel, ctx);
+  }
+
+  // record updates best with the distance to the closest leaf seen so far.
+  template <typename Record>
+  void Nearest(vec3 point, double& best, Record record) const {
+    using namespace collider_internal;
+    if (nodeBBox_.empty()) return;
+    const auto bound = [&](int node) {
+      const Box& box = nodeBBox_[node];
+      const vec3 d =
+          la::max(vec3(0.0), la::max(box.min - point, point - box.max));
+      return std::hypot(d.x, d.y, d.z);
+    };
+
+    struct Entry {
+      int node;
+      double distance;
+    };
+    const int root = internalChildren_.empty() ? Leaf2Node(0) : kRoot;
+    // At most one deferred sibling per level of the 62-bit radix tree.
+    Entry stack[64] = {{root, bound(root)}};
+    int size = 1;
+    while (size > 0 && best > 0.0) {
+      const Entry entry = stack[--size];
+      if (entry.distance >= best) continue;
+      if (IsLeaf(entry.node)) {
+        record(Node2Leaf(entry.node));
+        continue;
+      }
+      const auto [left, right] = internalChildren_[Node2Internal(entry.node)];
+      Entry nearer = {left, bound(left)};
+      Entry farther = {right, bound(right)};
+      if (farther.distance < nearer.distance) std::swap(nearer, farther);
+      if (farther.distance < best) stack[size++] = farther;
+      if (nearer.distance < best) stack[size++] = nearer;
+    }
   }
 
   static uint32_t MortonCode(vec3 position, Box bBox) {

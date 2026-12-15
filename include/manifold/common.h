@@ -232,6 +232,20 @@ struct RayHit {
 };
 
 /**
+ * @brief Result of a nearest-surface query against a Manifold.
+ *
+ * The IDs follow the same convention as RayHit. If several triangles are
+ * equally close, the result describes one of them.
+ */
+struct SurfacePoint {
+  uint32_t originalID = 0;
+  uint32_t faceID = 0;
+  /// Euclidean distance to the surface, or infinity if there is no result.
+  double distance = std::numeric_limits<double>::infinity();
+  vec3 position = vec3(0.0);
+};
+
+/**
  * @brief Observe and control a long-running Manifold evaluation.
  *
  * Attach to a Manifold via Manifold::WithContext(ctx); the next *eager* op

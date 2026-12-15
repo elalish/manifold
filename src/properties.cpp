@@ -528,4 +528,99 @@ double Manifold::Impl::MinGap(const Manifold::Impl& other,
   return sqrt(minDistanceSquared);
 };
 
+namespace {
+// Use the face projection inside the triangle and the closest edge otherwise.
+// The edge path also handles degenerate triangles.
+double PointTriangleDistance(vec3 p, const std::array<vec3, 3>& tri,
+                             vec3& closest) {
+  const std::array<vec3, 3> edge = {tri[1] - tri[0], tri[2] - tri[1],
+                                    tri[0] - tri[2]};
+  const vec3 normal = la::cross(edge[0], edge[1]);
+  const double normalLen2 = la::dot(normal, normal);
+
+  if (normalLen2 > 0.0 && std::isfinite(normalLen2)) {
+    const double va = la::dot(p - tri[1], la::cross(normal, edge[1]));
+    const double vb = la::dot(p - tri[2], la::cross(normal, edge[2]));
+    const double vc = la::dot(p - tri[0], la::cross(normal, edge[0]));
+    if (va > 0.0 && vb > 0.0 && vc > 0.0) {
+      const double sum = va + vb + vc;
+      if (std::isfinite(sum) && sum > 0.0) {
+        // Anchor the interpolation at the vertex with the largest weight.
+        const double w[3] = {va, vb, vc};
+        const int k = (vb > va && vb >= vc) ? 1 : (vc > va && vc > vb) ? 2 : 0;
+        const vec3 delta = edge[k] * (w[(k + 1) % 3] / sum) -
+                           edge[(k + 2) % 3] * (w[(k + 2) % 3] / sum);
+        closest = tri[k] + delta;
+        const vec3 diff = (tri[k] - p) + delta;
+        return std::hypot(diff.x, diff.y, diff.z);
+      }
+    }
+  }
+
+  double best = std::numeric_limits<double>::infinity();
+  for (int i = 0; i < 3; ++i) {
+    const vec3& v0 = tri[i];
+    const vec3& v1 = tri[(i + 1) % 3];
+    const vec3& e = edge[i];
+    const vec3 ap = p - v0;
+    const vec3 bp = p - v1;
+    const double ee = la::dot(e, e);
+    const double dotA = la::dot(ap, e);
+    const double dotB = la::dot(bp, e);
+    vec3 diff;
+    vec3 cand;
+    // Project relative to the nearer endpoint to preserve small residuals.
+    if (!(ee > 0.0 && std::isfinite(ee)) || dotA <= 0.0) {
+      diff = ap;
+      cand = v0;
+    } else if (dotB >= 0.0) {
+      diff = bp;
+      cand = v1;
+    } else if (dotA <= -dotB) {
+      const double t = la::clamp(dotA / ee, 0.0, 1.0);
+      diff = ap - e * t;
+      cand = v0 + e * t;
+    } else {
+      const double s = la::clamp(-dotB / ee, 0.0, 1.0);
+      diff = bp + e * s;
+      cand = v1 - e * s;
+    }
+    const double distance = std::hypot(diff.x, diff.y, diff.z);
+    if (i == 0 || distance < best) {
+      best = distance;
+      closest = cand;
+    }
+  }
+  return best;
+}
+}  // namespace
+
+std::vector<SurfacePoint> Manifold::Impl::NearestPoint(
+    VecView<const vec3> points) const {
+  ZoneScoped;
+  std::vector<SurfacePoint> out(points.size());
+  if (IsEmpty()) return out;
+  for_each_n(
+      autoPolicy(points.size()), countAt(0_uz), points.size(), [&](size_t i) {
+        const vec3 point = points[i];
+        if (!la::all(la::isfinite(point))) return;
+        SurfacePoint& hit = out[i];
+        collider_.Nearest(point, hit.distance, [&](int tri) {
+          std::array<vec3, 3> verts;
+          for (int j : {0, 1, 2}) {
+            verts[j] = vertPos_[halfedge_.Start(3 * tri + j)];
+          }
+          vec3 closest;
+          const double distance = PointTriangleDistance(point, verts, closest);
+          if (distance < hit.distance) {
+            const TriRef& ref = meshRelation_.triRef[tri];
+            hit = {static_cast<uint32_t>(ref.originalID),
+                   static_cast<uint32_t>(std::max(ref.faceID, 0)), distance,
+                   closest};
+          }
+        });
+      });
+  return out;
+}
+
 }  // namespace manifold

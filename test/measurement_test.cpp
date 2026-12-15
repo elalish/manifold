@@ -18,6 +18,7 @@
 //   - `DistanceTriangleTriangleSquared` (the per-triangle primitive
 //     MinGap is built on)
 
+#include <cmath>
 #include <limits>
 #include <utility>
 
@@ -797,5 +798,83 @@ TEST(Measurement, WindingMatchesRayCastParity) {
     const size_t hits = cube.RayCast(p, {p.x, p.y, p.z + 1e6}).size();
     EXPECT_EQ(winding[i] != 0, hits % 2 == 1)
         << "mismatch at (" << p.x << "," << p.y << "," << p.z << ")";
+  }
+}
+
+TEST(Measurement, NearestPointCube) {
+  const auto cube = Manifold::Cube();
+  const auto hits = cube.NearestPoint({{2, 0.25, 0.75},
+                                       {2, 2, 0.25},
+                                       {2, 2, 2},
+                                       {0.375, 0.5, 0.75},
+                                       {0, 0.25, 0.75},
+                                       {1e155, 0.25, 0.75}});
+  const vec3 expected[] = {{1, 0.25, 0.75},
+                           {1, 1, 0.25},
+                           {1, 1, 1},
+                           {0.375, 0.5, 1},
+                           {0, 0.25, 0.75}};
+  const double distances[] = {1, std::sqrt(2.0), std::sqrt(3.0), 0.25, 0};
+  ASSERT_EQ(hits.size(), 6u);
+  for (size_t i = 0; i < 5; ++i) {
+    EXPECT_DOUBLE_EQ(hits[i].distance, distances[i]);
+    EXPECT_DOUBLE_EQ(la::length(hits[i].position - expected[i]), 0);
+  }
+  EXPECT_DOUBLE_EQ(hits.back().distance, 1e155);
+  EXPECT_TRUE(cube.NearestPoint({}).empty());
+  EXPECT_TRUE(std::isinf(Manifold().NearestPoint({{0, 0, 0}})[0].distance));
+  const double nan = std::numeric_limits<double>::quiet_NaN();
+  EXPECT_TRUE(std::isinf(cube.NearestPoint({{nan, 0, 0}})[0].distance));
+}
+
+TEST(Measurement, NearestPointScaledFace) {
+  const double scale = 1e62;
+  const auto cube = Manifold::Cube().Scale(vec3(scale));
+  const auto hits = cube.NearestPoint({scale * vec3(2, 0.25, 0.375)});
+  ASSERT_EQ(hits.size(), 1u);
+  EXPECT_DOUBLE_EQ(hits[0].distance / scale, 1);
+  EXPECT_NEAR(la::length(hits[0].position / scale - vec3(1, 0.25, 0.375)), 0,
+              1e-14);
+}
+
+TEST(Measurement, NearestPointMatchesBruteForce) {
+  MeshGL64 input = Manifold::Cube({1, 2, 3}, true).Refine(3).GetMeshGL64();
+  const auto originalID = Manifold::ReserveIDs(1);
+  input.runOriginalID = {originalID};
+  input.faceID.resize(input.NumTri());
+  for (size_t i = 0; i < input.NumTri(); ++i) input.faceID[i] = 100 + i;
+  const auto solid = Manifold(input).Scale({-1, 1.5, 0.7}).Rotate(13, 41, -28);
+  const MeshGL64 mesh = solid.GetMeshGL64();
+  const std::vector<vec3> points = {
+      {2, 1.1, 1}, {-3.2, 1.1, -1}, {0.6, 0.2, -2.7}, {0.25, -0.3, 0.08}};
+  const auto hits = solid.NearestPoint(points);
+  ASSERT_EQ(hits.size(), points.size());
+  ASSERT_EQ(mesh.faceID.size(), mesh.NumTri());
+  for (size_t i = 0; i < points.size(); ++i) {
+    const vec3 p = points[i];
+    double best = std::numeric_limits<double>::infinity();
+    bool foundFace = false;
+    for (size_t tri = 0; tri < mesh.NumTri(); ++tri) {
+      vec3 v[3];
+      for (int j : {0, 1, 2})
+        v[j] = mesh.GetVertPos(mesh.triVerts[3 * tri + j]);
+      const vec3 n = la::normalize(la::cross(v[1] - v[0], v[2] - v[0]));
+      const double offset = la::dot(p - v[0], n);
+      if (PointOnTri(mesh, tri, p - offset * n, 1e-12))
+        best = std::min(best, std::abs(offset));
+      for (int j : {0, 1, 2}) {
+        const vec3 edge = v[(j + 1) % 3] - v[j];
+        const double t =
+            la::clamp(la::dot(p - v[j], edge) / la::length2(edge), 0.0, 1.0);
+        best = std::min(best, la::length(p - (v[j] + t * edge)));
+      }
+      if (mesh.faceID[tri] == hits[i].faceID &&
+          PointOnTri(mesh, tri, hits[i].position, 1e-12))
+        foundFace = true;
+    }
+    EXPECT_NEAR(hits[i].distance, best, 1e-12) << i;
+    EXPECT_NEAR(la::length(p - hits[i].position), best, 1e-12) << i;
+    EXPECT_EQ(hits[i].originalID, originalID) << i;
+    EXPECT_TRUE(foundFace) << i;
   }
 }
