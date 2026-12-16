@@ -538,22 +538,19 @@ double PointTriangleDistance(vec3 p, const std::array<vec3, 3>& tri,
   const vec3 normal = la::cross(edge[0], edge[1]);
   const double normalLen2 = la::dot(normal, normal);
 
-  if (normalLen2 > 0.0 && std::isfinite(normalLen2)) {
-    const double va = la::dot(p - tri[1], la::cross(normal, edge[1]));
-    const double vb = la::dot(p - tri[2], la::cross(normal, edge[2]));
-    const double vc = la::dot(p - tri[0], la::cross(normal, edge[0]));
-    if (va > 0.0 && vb > 0.0 && vc > 0.0) {
-      const double sum = va + vb + vc;
-      if (std::isfinite(sum) && sum > 0.0) {
-        // Anchor the interpolation at the vertex with the largest weight.
-        const double w[3] = {va, vb, vc};
-        const int k = (vb > va && vb >= vc) ? 1 : (vc > va && vc > vb) ? 2 : 0;
-        const vec3 delta = edge[k] * (w[(k + 1) % 3] / sum) -
-                           edge[(k + 2) % 3] * (w[(k + 2) % 3] / sum);
-        closest = tri[k] + delta;
-        const vec3 diff = (tri[k] - p) + delta;
-        return std::hypot(diff.x, diff.y, diff.z);
-      }
+  vec3 weights;
+  if (normalLen2 > 0.0 && std::isfinite(normalLen2) &&
+      PointProjectsInsideTriangle(p, tri, edge, normal, weights)) {
+    const double sum = weights.x + weights.y + weights.z;
+    if (std::isfinite(sum)) {
+      // Anchor the interpolation at the vertex with the largest weight.
+      int k = weights.y > weights.x ? 1 : 0;
+      if (weights.z > weights[k]) k = 2;
+      const vec3 delta = edge[k] * (weights[(k + 1) % 3] / sum) -
+                         edge[(k + 2) % 3] * (weights[(k + 2) % 3] / sum);
+      closest = tri[k] + delta;
+      const vec3 diff = (tri[k] - p) + delta;
+      return std::hypot(diff.x, diff.y, diff.z);
     }
   }
 
@@ -595,16 +592,19 @@ double PointTriangleDistance(vec3 p, const std::array<vec3, 3>& tri,
 }
 }  // namespace
 
-std::vector<SurfacePoint> Manifold::Impl::NearestPoint(
+std::vector<RayHit> Manifold::Impl::NearestPoint(
     VecView<const vec3> points) const {
   ZoneScoped;
-  std::vector<SurfacePoint> out(points.size());
-  if (IsEmpty()) return out;
+  RayHit miss;
+  miss.distance = std::numeric_limits<double>::infinity();
+  std::vector<RayHit> out(points.size(), miss);
+  if (points.empty() || IsEmpty()) return out;
+  const Vec<int> winding = PointWinding(points);
   for_each_n(
       autoPolicy(points.size()), countAt(0_uz), points.size(), [&](size_t i) {
         const vec3 point = points[i];
         if (!la::all(la::isfinite(point))) return;
-        SurfacePoint& hit = out[i];
+        RayHit& hit = out[i];
         collider_.Nearest(point, hit.distance, [&](int tri) {
           std::array<vec3, 3> verts;
           for (int j : {0, 1, 2}) {
@@ -615,10 +615,15 @@ std::vector<SurfacePoint> Manifold::Impl::NearestPoint(
           if (distance < hit.distance) {
             const TriRef& ref = meshRelation_.triRef[tri];
             hit = {static_cast<uint32_t>(ref.originalID),
-                   static_cast<uint32_t>(std::max(ref.faceID, 0)), distance,
-                   closest};
+                   static_cast<uint32_t>(std::max(ref.faceID, 0)),
+                   distance,
+                   closest,
+                   faceNormal_[tri],
+                   0};
           }
         });
+        if (hit.distance > 0.0 && std::isfinite(hit.distance))
+          hit.crossing = winding[i] != 0 ? -1 : 1;
       });
   return out;
 }

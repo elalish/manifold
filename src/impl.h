@@ -162,7 +162,7 @@ struct Manifold::Impl {
   bool HasSimpleProps() const;
   bool IsConvex() const;
   bool IsVug() const;
-  std::vector<SurfacePoint> NearestPoint(VecView<const vec3> points) const;
+  std::vector<RayHit> NearestPoint(VecView<const vec3> points) const;
   double MinGap(const Impl& other, double searchLength) const;
 
   // boolean3.cpp

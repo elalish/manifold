@@ -21,6 +21,21 @@
 
 namespace manifold {
 
+// Return the unnormalized barycentric weights of a strict face-interior
+// projection. The weight at each vertex comes from its opposite edge.
+inline bool PointProjectsInsideTriangle(vec3 point,
+                                        const std::array<vec3, 3>& triangle,
+                                        const std::array<vec3, 3>& edges,
+                                        vec3 normal, vec3& weights) {
+  for (int i = 0; i < 3; ++i) {
+    const double weight =
+        la::dot(point - triangle[i], la::cross(normal, edges[i]));
+    if (!(weight > 0.0)) return false;
+    weights[(i + 2) % 3] = weight;
+  }
+  return true;
+}
+
 // From NVIDIA-Omniverse PhysX - BSD 3-Clause "New" or "Revised" License
 // https://github.com/NVIDIA-Omniverse/PhysX/blob/main/LICENSE.md
 // https://github.com/NVIDIA-Omniverse/PhysX/blob/main/physx/source/geomutils/src/sweep/GuSweepCapsuleCapsule.cpp
@@ -169,20 +184,11 @@ inline auto DistanceTriangleTriangleSquared(const std::array<vec3, 3>& p,
 
       const vec3& qIndex = q[index];
 
-      vec3 V = qIndex - p[0];
-      vec3 Z = la::cross(Sn, Sv[0]);
-      if (la::dot(V, Z) > 0.0) {
-        V = qIndex - p[1];
-        Z = la::cross(Sn, Sv[1]);
-        if (la::dot(V, Z) > 0.0) {
-          V = qIndex - p[2];
-          Z = la::cross(Sn, Sv[2]);
-          if (la::dot(V, Z) > 0.0) {
-            vec3 cp = qIndex + Sn * Tp[index] / Snl;
-            vec3 cq = qIndex;
-            return la::dot(cp - cq, cp - cq);
-          }
-        }
+      vec3 weights;
+      if (PointProjectsInsideTriangle(qIndex, p, Sv, Sn, weights)) {
+        vec3 cp = qIndex + Sn * Tp[index] / Snl;
+        vec3 cq = qIndex;
+        return la::dot(cp - cq, cp - cq);
       }
     }
   }
@@ -208,20 +214,11 @@ inline auto DistanceTriangleTriangleSquared(const std::array<vec3, 3>& p,
 
       const vec3& pIndex = p[index];
 
-      vec3 V = pIndex - q[0];
-      vec3 Z = la::cross(Tn, Tv[0]);
-      if (la::dot(V, Z) > 0.0) {
-        V = pIndex - q[1];
-        Z = la::cross(Tn, Tv[1]);
-        if (la::dot(V, Z) > 0.0) {
-          V = pIndex - q[2];
-          Z = la::cross(Tn, Tv[2]);
-          if (la::dot(V, Z) > 0.0) {
-            vec3 cp = pIndex;
-            vec3 cq = pIndex + Tn * Sp[index] / Tnl;
-            return la::dot(cp - cq, cp - cq);
-          }
-        }
+      vec3 weights;
+      if (PointProjectsInsideTriangle(pIndex, q, Tv, Tn, weights)) {
+        vec3 cp = pIndex;
+        vec3 cq = pIndex + Tn * Sp[index] / Tnl;
+        return la::dot(cp - cq, cp - cq);
       }
     }
   }

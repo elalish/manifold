@@ -1324,10 +1324,11 @@ std::vector<RayHit> Manifold::RayCast(vec3 origin, vec3 endpoint) const {
 
 /**
  * Returns the closest point on the surface for each query point, in input
- * order. An empty manifold or a non-finite query gives a result with infinite
- * distance.
+ * order. Each hit describes one of the closest triangles and reports a
+ * Euclidean distance in model units. An empty manifold or a non-finite query
+ * gives a result with infinite distance.
  */
-std::vector<SurfacePoint> Manifold::NearestPoint(
+std::vector<RayHit> Manifold::NearestPoint(
     const std::vector<vec3>& points) const {
   if (points.empty()) return {};
   return GetCsgLeafNode().GetImpl()->NearestPoint(

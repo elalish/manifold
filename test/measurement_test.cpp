@@ -821,10 +821,31 @@ TEST(Measurement, NearestPointCube) {
     EXPECT_DOUBLE_EQ(la::length(hits[i].position - expected[i]), 0);
   }
   EXPECT_DOUBLE_EQ(hits.back().distance, 1e155);
+  EXPECT_EQ(hits[0].crossing, 1);
+  EXPECT_EQ(hits[3].crossing, -1);
+  EXPECT_EQ(hits[4].crossing, 0);
+  EXPECT_EQ(hits[0].normal, vec3(1, 0, 0));
+  EXPECT_EQ(hits[3].normal, vec3(0, 0, 1));
   EXPECT_TRUE(cube.NearestPoint({}).empty());
-  EXPECT_TRUE(std::isinf(Manifold().NearestPoint({{0, 0, 0}})[0].distance));
+  const auto empty = Manifold().NearestPoint({{0, 0, 0}})[0];
+  EXPECT_TRUE(std::isinf(empty.distance));
+  EXPECT_EQ(empty.crossing, 0);
   const double nan = std::numeric_limits<double>::quiet_NaN();
-  EXPECT_TRUE(std::isinf(cube.NearestPoint({{nan, 0, 0}})[0].distance));
+  const auto invalid = cube.NearestPoint({{nan, 0, 0}})[0];
+  EXPECT_TRUE(std::isinf(invalid.distance));
+  EXPECT_EQ(invalid.crossing, 0);
+}
+
+TEST(Measurement, NearestPointHollowShell) {
+  const Manifold shell =
+      Manifold::Cube(vec3(4), true) - Manifold::Cube(vec3(2), true);
+  const auto hits = shell.NearestPoint({{0.75, 0, 0}, {1.25, 0, 0}});
+  ASSERT_EQ(hits.size(), 2u);
+  EXPECT_EQ(hits[0].position, vec3(1, 0, 0));
+  EXPECT_EQ(hits[1].position, hits[0].position);
+  EXPECT_EQ(hits[0].normal, vec3(-1, 0, 0));
+  EXPECT_EQ(hits[0].crossing, 1);
+  EXPECT_EQ(hits[1].crossing, -1);
 }
 
 TEST(Measurement, NearestPointScaledFace) {
