@@ -98,7 +98,19 @@ let timesAccessor: Accessor;
 let weightsAccessor: Accessor;
 let weightsSampler: AnimationSampler;
 let hasAnimation: boolean;
+function validateMotion(
+    value: unknown, type: 'translation'|'rotation'|'scale',
+    node: BaseGLTFNode): Vec3 {
+  if (!Array.isArray(value) || value.length !== 3 ||
+      ![0, 1, 2].every(
+          i => typeof value[i] === 'number' && Number.isFinite(value[i]))) {
+    const nodeName = node.name ? ` "${node.name}"` : '';
+    throw new TypeError(
+        `Invalid GLTFNode${nodeName}.${type}: expected a 3-element array of finite numbers.`);
+  }
 
+  return value as Vec3;
+}
 export function cleanup() {
   manifold2morph.clear();
   animationMode = 'loop';
@@ -118,7 +130,7 @@ export function addMotion(
     return null;
   }
   if (typeof motion !== 'function') {
-    return motion;
+    return validateMotion(motion, type, node);
   }
 
   const nFrames = timesAccessor.getCount();
@@ -126,9 +138,11 @@ export function addMotion(
   const frames = new Float32Array(nEl * nFrames);
   for (let i = 0; i < nFrames; ++i) {
     const x = i / (nFrames - 1);
-    const m = motion(
-        animationMode !== 'ping-pong' ? x :
-                                        (1 - Math.cos(x * 2 * Math.PI)) / 2);
+    const m = validateMotion(
+        motion(
+            animationMode !== 'ping-pong' ? x :
+                                            (1 - Math.cos(x * 2 * Math.PI)) / 2),
+        type, node);
     frames.set(nEl === 4 ? euler2quat(m) : m, nEl * i);
   }
 
@@ -145,10 +159,13 @@ export function addMotion(
                       .setTargetPath(type)
                       .setTargetNode(out)
                       .setSampler(sampler);
+  const initialMotion = validateMotion(motion(0), type, node);
+
   animation.addSampler(sampler);
   animation.addChannel(channel);
   hasAnimation = true;
-  return motion(0);
+
+  return initialMotion;
 }
 
 /**
