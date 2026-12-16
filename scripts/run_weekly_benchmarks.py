@@ -22,6 +22,7 @@ DEFAULT_GTEST_FILTER = ":".join(
         "Boolean.ConvexExtrusionCrossing",
         "Boolean.OverlappingZExtrusions",
         "Boolean.IntersectingVGrooves",
+        "Boolean.GyroidDifference",
         "CrossSection.BatchBoolean",
         "CrossSectionComplex.MergeVertsSharedColumns",
         "CrossSectionComplex.MergeVertsGrid",
