@@ -362,13 +362,51 @@ export const bundleCode =
       resolveDir = options.resolveDir ?? dirname(options.filename);
       sourceUrl = pathToFileURL(options.filename).href;
     }
+    const config = await getEsbuildConfig(options);
+    const input: esbuild.StdinOptions = {
+      contents: insertMetaData(code, sourceUrl),
+      sourcefile: options.filename,
+      resolveDir,
+      loader: 'ts',
+    };
+    try {
+      const built = await esbuild.build({...config, stdin: input});
+      return built.outputFiles![0].text;
+    } catch (error) {
+      const errors = (error as esbuild.BuildFailure).errors;
+      if (!errors?.length || !errors.every(({text}) =>
+              text.startsWith('Top-level await is currently not supported'))) {
+        throw error;
+      }
+    }
+
+    // esbuild requires ESM for top-level await. Export through the worker's
+    // module object so the generated code still runs in its AsyncFunction.
+    const model: esbuild.Plugin = {
+      name: 'manifold-model',
+      setup(build) {
+        build.onResolve({filter: /^manifold:model$/}, args => {
+          if (args.namespace === 'model' || args.importer !== '<stdin>') {
+            return;
+          }
+          return {path: options.filename || '<stdin>', namespace: 'model'};
+        });
+        build.onLoad({filter: /.*/, namespace: 'model'}, () => ({
+          contents: input.contents,
+          resolveDir: input.resolveDir,
+          loader: input.loader,
+        }));
+      }
+    };
     const built = await esbuild.build({
-      ...(await getEsbuildConfig(options)),
+      ...config,
+      format: 'esm',
+      supported: {'import-meta': false},
+      plugins: [model, ...config.plugins!],
       stdin: {
-        contents: insertMetaData(code, sourceUrl),
-        sourcefile: options.filename,
-        resolveDir,
-        loader: 'ts',
+        contents: `import * as model from 'manifold:model';
+          export {};
+          module.exports = model;`,
       }
     });
     return built.outputFiles![0].text;
