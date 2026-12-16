@@ -32,6 +32,10 @@ namespace {
 // an absurd segment count cannot blow up the vertex count.
 constexpr int kMaxRoundJoinSegments = 1 << 15;
 
+// A miter join is squared once 1 + dot(nPrev, nNext) falls below this, which
+// bounds a miter point to sqrt(2 / kMinMiterDenom) * |delta| from its vertex.
+constexpr double kMinMiterDenom = 2e-12;
+
 struct ScaledDirection {
   vec2 unit = vec2(0, 0);
   double scale = 0;
@@ -160,9 +164,8 @@ void AppendJoin(SimplePolygon& out, vec2 V, vec2 nPrev, vec2 nNext,
       // 2/miterLimit^2 underflows miterTieTol (i.e. for very large
       // miterLimit). Independently square such degenerate-sharp corners so
       // the emitted coordinate stays bounded by sqrt(2 / kMinMiterDenom) *
-      // |delta|; 2e-12 caps it at ~1e6 * |delta|, far beyond any meaningful
-      // miter, so honest finite limits are unaffected.
-      constexpr double kMinMiterDenom = 2e-12;
+      // |delta|, about 1e6 * |delta|: far beyond any meaningful miter, so
+      // honest finite limits are unaffected.
       if (dotN + miterTieTol < miterCosThresh || 1.0 + dotN < kMinMiterDenom) {
         AppendSquareJoin(out, V, nPrev, nNext, delta);
       } else {
@@ -189,7 +192,8 @@ void AppendJoin(SimplePolygon& out, vec2 V, vec2 nPrev, vec2 nNext,
 // the solid for delta > 0, regardless of ring orientation, and the
 // convex/concave decision depends only on `cross * sign(delta)`.
 SimplePolygon OffsetContour(const SimplePolygon& contour, double delta,
-                            JoinType jt, double miterLimit, int segments) {
+                            JoinType jt, double miterLimit, int segments,
+                            double mergeTol) {
   const int n = static_cast<int>(contour.size());
   if (n < 3 || delta == 0) return contour;
   const double deltaSign = (delta >= 0) ? 1.0 : -1.0;
@@ -266,14 +270,41 @@ SimplePolygon OffsetContour(const SimplePolygon& contour, double delta,
     }
     const bool convex = cross * deltaSign > 0;
     if (!convex) {
-      // Concave joins intentionally leave a self-intersection that the final
-      // Positive union resolves, keeping the correct corner fill (matching
-      // Clipper2's offset cleanup). endPrev and startNext suffice; the original
-      // vertex V is redundant - the union fills the same region with or without
-      // it, V only changes the corner's winding multiplicity. That holds only
-      // because Offset skips contours that collapse entirely (see
-      // CollapsesUnderOffset); Clipper2 emits V, which also removes those.
+      // The two offset edges cross at the miter point, |x| from their offset
+      // endpoints along each edge. If the crossing lies within the first half
+      // of both adjacent edges, neither neighboring join reaches it, and it
+      // is the corner of the offset: one point, no self-intersection to
+      // resolve. This keeps insets of dense convex outlines fast.
+      //
+      // That argument is local. Without V, the ring's crossings are input
+      // vertices of the fill, which merges those within its tolerance, so
+      // near a collapse or the precision limit a region could vanish or a
+      // collapsed one survive; the three-point join keeps both right. So
+      // each edge must keep more than 4 * mergeTol between the crossings of
+      // its two ends (the factor is a margin, not derived). Crossings on
+      // opposite sides of a remainder about one tolerance wide can still
+      // merge and erase it.
+      const double dotN = dot(nPrev, nNext);
+      if (!besideShort && dotN > -0.999) {
+        const double x =
+            std::fabs(delta * la::cross(nPrev, nNext) / (1 + dotN));
+        const double room = 2 * x + 4 * mergeTol;
+        if (room * room < la::length2(ePrev) &&
+            room * room < la::length2(eNext)) {
+          out.push_back(MiterPoint(V, nPrev, nNext, delta));
+          continue;
+        }
+      }
+      // Otherwise: concave joins intentionally leave a self-intersection that
+      // the final Positive union resolves, keeping the correct corner fill
+      // (matching Clipper2's offset cleanup). Emit V between endPrev and
+      // startNext, as Clipper2 does: the chord endPrev-startNext alone can
+      // cross the join of a corner closer than |delta| and leave a region of
+      // winding 0 (a hole in a dilation, an island in an inset). Here always
+      // emit V: keeping the chord but dropping V (as older Clipper2 did at
+      // nearly straight corners) brings those regions back.
       out.push_back(endPrev);
+      out.push_back(V);
       out.push_back(startNext);
       continue;
     }
@@ -302,15 +333,8 @@ SimplePolygon OffsetContour(const SimplePolygon& contour, double delta,
 // True when the offset erases the region `contour` bounds (an outer under
 // inset or a hole under dilation): the region fits within the narrower side
 // of its bounding box, so |delta| of at least half that side leaves nothing.
-//
-// The fill rule cannot drop such a contour by itself. The offset edge normals
-// turn once around the ring, so once |delta| exceeds about the contour's
-// circumradius, the offset ring is a loop of radius ~|delta| with the original
-// orientation, and Positive fill keeps it as a phantom island or hole. Smaller
-// over-insets self-intersect and cancel, except on near-circles, whose
-// circumradius is their inradius. Since the circumradius is at least half the
-// narrower box side, this check fires first. Emitting the original vertex at
-// concave joins, as Clipper2 does, gives the same results but is slower.
+// The fill rule removes such a contour too. Skipping it saves that work and
+// keeps its coordinates out of the fill's tolerance.
 bool CollapsesUnderOffset(const SimplePolygon& contour, double delta) {
   // The ring contracts when its orientation (CCW outer, CW hole) opposes the
   // offset direction. A zero-area ring has no orientation; leave it to
@@ -349,11 +373,33 @@ Polygons Offset(const Polygons& in, double delta, JoinType jt,
   const int segments =
       std::min(std::max(quality.SegmentsFor(std::fabs(delta)), 3),
                kMaxRoundJoinSegments);
-  Polygons offsetRings;
-  offsetRings.reserve(in.size());
+  // Contours the offset erases are skipped and stay out of the tolerance.
+  std::vector<const SimplePolygon*> kept;
+  kept.reserve(in.size());
+  Rect box;
   for (const auto& ring : in) {
     if (ring.size() < 3 || CollapsesUnderOffset(ring, delta)) continue;
-    auto off = OffsetContour(ring, delta, jt, miterLimit, segments);
+    kept.push_back(&ring);
+    for (const auto& v : ring) box.Union(v);
+  }
+  if (kept.empty()) return {};
+  // A bound on the fill's merge tolerance, known before offsetting: no offset
+  // vertex lies farther than `reach` from the box of the contours that are
+  // offset. If the bound is not finite, no concave join ends at its crossing.
+  const double maxMiter =
+      std::min(ValidMiterLimit(miterLimit), std::sqrt(2 / kMinMiterDenom));
+  const double reach =
+      std::fabs(delta) * (jt == JoinType::Miter    ? maxMiter
+                          : jt == JoinType::Square ? std::sqrt(2.0)
+                                                   : 1.0);
+  const double scale = box.Scale() + reach;
+  const double mergeTol = std::isfinite(scale)
+                              ? EpsilonFromScale(scale)
+                              : std::numeric_limits<double>::infinity();
+  Polygons offsetRings;
+  offsetRings.reserve(kept.size());
+  for (const SimplePolygon* ring : kept) {
+    auto off = OffsetContour(*ring, delta, jt, miterLimit, segments, mergeTol);
     if (off.size() >= 3) offsetRings.push_back(std::move(off));
   }
   if (offsetRings.empty()) return {};
@@ -361,8 +407,7 @@ Polygons Offset(const Polygons& in, double delta, JoinType jt,
   // Resolve self-intersecting offset rings (e.g. when delta exceeds a
   // thin feature's half-width and the offset pinches itself into multiple
   // loops). CrossSection storage is normal-oriented before reaching Offset,
-  // so Positive/Add cleanup keeps the filled side for both dilation and inset
-  // once erased contours are skipped.
+  // so Positive/Add cleanup keeps the filled side for both dilation and inset.
   // This is fill-rule application at machine eps, not tolerance decimation -
   // the caller can Simplify the result if it wants collinear verts removed.
   return ApplyFillRule(offsetRings, eps, WindRule::Add);

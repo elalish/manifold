@@ -50,6 +50,16 @@ TEST(Measurement, RayCastMiss) {
   EXPECT_EQ(cube.RayCast(vec3(10, 10, -5), vec3(10, 10, 5)).size(), 0);
 }
 
+TEST(Measurement, RayCastNonFinite) {
+  const Manifold cube = Manifold::Cube(vec3(2), true);
+  const double nan = std::numeric_limits<double>::quiet_NaN();
+  const double inf = std::numeric_limits<double>::infinity();
+  EXPECT_TRUE(cube.RayCast(vec3(nan, 0, 0), vec3(5, 0, 0)).empty());
+  EXPECT_TRUE(cube.RayCast(vec3(-5, 0, 0), vec3(nan, 0, 0)).empty());
+  EXPECT_TRUE(cube.RayCast(vec3(-5, 0, 0), vec3(inf, 0, 0)).empty());
+  EXPECT_TRUE(cube.RayCast(vec3(-inf, 0, 0), vec3(5, 0, 0)).empty());
+}
+
 TEST(Measurement, RayCastDiagonal) {
   // Diagonal ray — not axis-aligned
   Manifold cube = Manifold::Cube(vec3(1), true);

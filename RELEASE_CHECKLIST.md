@@ -12,7 +12,7 @@
 1. Verify the npm [manifold-cad](https://www.npmjs.com/package/manifold-cad?activeTab=code) package looks good - unpacked size should be around 2MB, and it should depend on exactly the `manifold-3d` version just released.
 1. Verify PyPI [package](https://pypi.org/project/manifold3d/#files) looks good - a bunch of built distributions ranging from ~600kB to ~1.1MB.
 1. Publishing an X.Y.0 release from master also opens a PR that moves master to the next X.(Y+1).0-alpha.0. Once the checks above pass, approve its workflows and merge it. If no PR appears, run Prepare release on master with `X.(Y+1).0-alpha.0`.
-1. If this is the newest release of its major, once it is on npm, move the editor's runtime for this major to it, or add one for a new major, as in [Editor runtimes](#editor-runtimes), in a PR to master. manifoldcad.org runs the new release once that merges.
+1. If this is the newest release of its major, the Bump editor runtime workflow opens a PR to master that moves the editor's runtime for this major to it, once it is on npm. Approve its workflows and merge it. manifoldcad.org runs the new release once that merges. A new major has no runtime to move yet, so add its runtime by hand, as in [Editor runtimes](#editor-runtimes).
 1. If there's a problem with release deployment, the release workflows can be triggered separately, manually for any branch, under the Actions tab. Deploy documentation takes only master or a release tag, see [Deploying manually](#deploying-manually).
 
 ## Patch releases
@@ -97,7 +97,15 @@ runtime copied from npm at build time:
   `bindings/wasm/examples/editor/runtimes/vX/examples/`, copied from the
   release's tag, with an `examples.json` in the order of the tag's editor.
 
-To move a major version's runtime to a new release X.Y.Z, change its aliases:
+A full release moves its major version's runtime itself: the Bump editor
+runtime workflow runs scripts/bump_runtime.sh and opens a PR with the steps
+below. It only does this for the newest release of a major that already has a
+runtime. If no PR appears, for example after a release from a branch without
+that workflow, run Bump editor runtime from the Actions tab on master with
+the version.
+
+To move a major version's runtime to a new release X.Y.Z by hand, change its
+aliases:
 
 ```
 cd bindings/wasm/examples/editor

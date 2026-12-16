@@ -411,16 +411,38 @@ Manifold::Impl::Impl(const MeshGLP<Precision, I>& meshGL,
   const auto numProp = meshGL.numProp - 3;
   numProp_ = numProp;
   properties_.resize_nofill(meshGL.NumVert() * numProp);
-  // This will have unreferenced duplicate positions that will be removed by
-  // Impl::RemoveUnreferencedVerts().
-  vertPos_.resize_nofill(meshGL.NumVert());
 
-  for (size_t i = 0; i < meshGL.NumVert(); ++i) {
-    for (const int j : {0, 1, 2})
-      vertPos_[i][j] = meshGL.vertProperties[meshGL.numProp * i + j];
-    for (size_t j = 0; j < numProp; ++j)
-      properties_[i * numProp + j] =
-          meshGL.vertProperties[meshGL.numProp * i + 3 + j];
+  // Keep merge targets in input order for ties in SortVerts().
+  if (numProp == 0 && !prop2vert.empty()) {
+    std::vector<int> old2compact(numVert, -1);
+    for (size_t v = 0; v < numVert; ++v) {
+      old2compact[prop2vert[v]] = 1;
+    }
+    int compactNumVert = 0;
+    for (size_t v = 0; v < numVert; ++v) {
+      if (old2compact[v] == 1) old2compact[v] = compactNumVert++;
+    }
+    vertPos_.resize_nofill(compactNumVert);
+    const Precision* vp = meshGL.vertProperties.data();
+    for (size_t i = 0; i < numVert; ++i) {
+      const int dst = old2compact[i];
+      if (dst >= 0) {
+        vertPos_[dst] = vec3(vp[3 * i], vp[3 * i + 1], vp[3 * i + 2]);
+      }
+    }
+    for (size_t v = 0; v < numVert; ++v) {
+      prop2vert[v] = old2compact[prop2vert[v]];
+    }
+  } else {
+    vertPos_.resize_nofill(meshGL.NumVert());
+
+    for (size_t i = 0; i < meshGL.NumVert(); ++i) {
+      for (const int j : {0, 1, 2})
+        vertPos_[i][j] = meshGL.vertProperties[meshGL.numProp * i + j];
+      for (size_t j = 0; j < numProp; ++j)
+        properties_[i * numProp + j] =
+            meshGL.vertProperties[meshGL.numProp * i + 3 + j];
+    }
   }
 
   halfedgeTangent_.resize_nofill(meshGL.halfedgeTangent.size() / 4);

@@ -1312,7 +1312,7 @@ double Manifold::MinGap(const Manifold& other, double searchLength) const {
 
 /**
  * Cast a ray segment against this manifold, returning all hits sorted by
- * distance from origin.
+ * distance from origin. A non-finite origin or endpoint gives no hits.
  *
  * @param origin The start point of the ray segment.
  * @param endpoint The end point of the ray segment.

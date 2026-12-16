@@ -28,6 +28,11 @@ const start = Date.now();
 while (Date.now() - start < 60000) {}
 export default Manifold.cube(1);
 `,
+  brief: `import {Manifold} from 'manifold-3d/manifoldCAD';
+const start = Date.now();
+while (Date.now() - start < 3000) {}
+export default Manifold.cube(1);
+`,
   'open=foo': `import {Manifold} from 'manifold-3d/manifoldCAD';
 export default Manifold.cube(3);
 `,
@@ -513,6 +518,82 @@ try {
       {timeout: 10000});
   await choose(page, 'legacy');
   check(await run(page) === 'done', 'nothing ran after cancel');
+
+  // Only the script that made a model saves it, under its own name.
+  const saveBoth = () => page.evaluate(() => {
+    const before = window.downloads.length;
+    document.querySelector('#glb').click();
+    document.querySelector('#threemf').click();
+    return window.downloads.slice(before);
+  });
+  await choose(page, 'Intro');
+  const unrun = await saveBoth();
+  check(
+      unrun.length === 0,
+      `Intro saved before it ran: ${JSON.stringify(unrun)}`);
+  check(await run(page) === 'done', 'Intro did not run');
+  await page.waitForFunction(
+      () => !document.querySelector('#threemf').disabled, {timeout: 30000});
+  const ran = await saveBoth();
+  check(
+      ran.map(({name}) => name).join() === 'Intro.glb,Intro.3mf' &&
+          ran[0].href === await viewerSrc(page),
+      `Intro saved ${JSON.stringify(ran)}`);
+  // A run that ends after a switch leaves the new script unsaved and ready
+  // to run.
+  await choose(page, 'brief');
+  await page.waitForFunction(
+      () => !document.querySelector('#compile').disabled, {timeout: 30000});
+  await page.click('#compile');
+  await page.waitForFunction(
+      () => document.querySelector('#compile').classList.contains('cancel'),
+      {timeout: 10000});
+  await choose(page, 'Intro');
+  await page.waitForFunction(
+      () => !document.querySelector('#compile').classList.contains('cancel'),
+      {timeout: 30000});
+  await new Promise(done => setTimeout(done, 1000));
+  const switched = await saveBoth();
+  check(
+      switched.length === 0,
+      `brief saved as ${JSON.stringify(switched.map(({name}) => name))}`);
+  check(
+      !await page.$eval('#compile', button => button.disabled),
+      'Intro cannot run after brief ended');
+  // Files that come after the next run starts are not its model. Intro's
+  // run ends, and before its files come, brief opens and runs.
+  await page.evaluate(() => {
+    const button = document.querySelector('#compile');
+    new MutationObserver((_, observer) => {
+      if (button.classList.contains('cancel')) return;
+      observer.disconnect();
+      [...document.querySelectorAll('#fileDropdown button.item')]
+          .find(item => item.textContent.trim() === 'brief')
+          .click();
+      button.click();
+      window.revoked = [];
+      const revoke = URL.revokeObjectURL;
+      URL.revokeObjectURL = url => {
+        window.revoked.push(url);
+        revoke.call(URL, url);
+      };
+    }).observe(button, {attributes: true, attributeFilter: ['class']});
+    button.click();
+  });
+  // Intro's 3MF comes last: dropped, or taken for brief's.
+  await page.waitForFunction(
+      () => window.revoked?.length >= 2 ||
+          !document.querySelector('#threemf').disabled,
+      {timeout: 30000});
+  const late = await saveBoth();
+  check(
+      late.length === 0,
+      `Intro saved as ${JSON.stringify(late.map(({name}) => name))}`);
+  await page.click('#compile');
+  await page.waitForFunction(
+      () => document.querySelector('#console-log')
+                .textContent.includes('Run canceled'),
+      {timeout: 10000});
 
   // A v= link runs on its runtime in place, and is saved with it.
   await open(

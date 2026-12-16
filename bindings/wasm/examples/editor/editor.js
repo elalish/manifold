@@ -614,6 +614,12 @@ function switchTo(scriptName) {
     const model = getModelForScript(scriptName);
     editor.setModel(model);
     resetCamera = true;
+    // Another script's model is not this one's to show or save.
+    if (output.name !== scriptName) {
+      clearOutput();
+      mv.showPoster?.();
+      poster.textContent = 'Run to see this model';
+    }
 
     // Either editor.setValue() or model.setValue() will trigger
     // onDidChangeModelContent.  This will cause some UI updates, but will also
@@ -692,6 +698,7 @@ function addEdit(button) {
       removeScript(label.textContent);
       setScriptRuntime(label.textContent, null);
       if (heldScript?.name === label.textContent) heldScript = null;
+      if (runName === label.textContent) runName = null;
       if (unversionedScript === label.textContent) unversionedScript = null;
       if (currentFileElement.textContent == label.textContent) {
         switchTo(exampleFunctions.keys().next().value);
@@ -735,6 +742,8 @@ function startRenameCurrentScript() {
       setScriptRuntime(newName, recordedRuntime(oldName));
       setScriptRuntime(oldName, null);
       if (heldScript?.name === oldName) heldScript.name = newName;
+      if (output.name === oldName) output.name = newName;
+      if (runName === oldName) runName = newName;
       if (unversionedScript === oldName) unversionedScript = newName;
       history.replaceState(null, '', linkHash(newName));
       for (const item of fileDropdown.children) {
@@ -1214,7 +1223,11 @@ async function createEditor() {
     // Copy it into a new script.
     if (isExample && exampleFunctions.get(activeName) != editor.getValue()) {
       const cursor = editor.getPosition();
-      newItem(editor.getValue()).button.click();
+      const copy = newItem(editor.getValue());
+      // The copy starts as the example, so it keeps the example's model.
+      if (output.name === activeName) output.name = copy.name;
+      if (runName === activeName) runName = copy.name;
+      copy.button.click();
       editor.setPosition(cursor);
       runButton.disabled = false;
       return;
@@ -1697,16 +1710,22 @@ function finishRun() {
   consoleElement.textContent = log.substring(log.indexOf('\n') + 1);
 }
 
+// The latest model, and the script that made it.
 const output = {
+  name: null,
   glbURL: null,
   threeMFURL: null
 };
+// The script the latest run was started for.
+let runName = null;
 
 function clearOutput() {
   if (output.glbURL) URL.revokeObjectURL(output.glbURL);
   if (output.threeMFURL) URL.revokeObjectURL(output.threeMFURL);
+  output.name = null;
   output.glbURL = null;
   output.threeMFURL = null;
+  glbButton.disabled = true;
   threemfButton.disabled = true;
 }
 
@@ -1782,16 +1801,29 @@ function onWorkerMessage(e) {
 
   } else if (message?.type === 'done') {
     setScript('safe', 'true');
+    finishRun();
+    // The script was switched away from while it ran.
+    if (runName !== currentFileElement.textContent) return;
     e.target.postMessage({type: 'export', extension: 'glb'});
     e.target.postMessage({type: 'export', extension: '3mf'});
-
-    finishRun();
+    // The saved files are out of date until the new ones come.
+    glbButton.disabled = true;
+    threemfButton.disabled = true;
     runButton.disabled = true;
 
   } else if (message?.type === 'blob') {
+    // The worker answers in order, so files that come during a run are from
+    // an earlier one.
+    if (runButton.classList.contains('cancel') ||
+        runName !== currentFileElement.textContent) {
+      URL.revokeObjectURL(message.blobURL);
+      return;
+    }
+    output.name = runName;
     if (message.extension === 'glb') {
       if (output.glbURL) URL.revokeObjectURL(output.glbURL);
       output.glbURL = message.blobURL;
+      glbButton.disabled = false;
       // Record view to maintain on reload
       camera.orbit = mv.getCameraOrbit();
       camera.target = mv.getCameraTarget();
@@ -1818,12 +1850,15 @@ async function run() {
     files[`./${filename}`] = contents;
   }
   const filename = currentFileElement.textContent;
+  runName = filename;
+  poster.textContent = 'Running...';
   const code = editor.getValue();
   let worker;
   try {
     worker = await manifoldWorker;
   } catch (error) {
     finishRun();
+    poster.textContent = 'Run to see this model';
     console.log(`The ${versionLabel(runtimeVersion)} runtime is not running: ${
         error.message}`);
     return;
@@ -1864,8 +1899,7 @@ function clickSave(saveButton, extension, outputName) {
     }
     const link = document.createElement('a');
 
-    link.download =
-        `${currentFileElement.textContent.trim() || 'manifold'}.${extension}`;
+    link.download = `${output.name.trim() || 'manifold'}.${extension}`;
 
     link.href = output[outputName];
     link.click();
