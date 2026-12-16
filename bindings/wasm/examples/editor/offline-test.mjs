@@ -16,12 +16,24 @@ const scripts = {
   good: `import {Manifold} from 'manifold-3d/manifoldCAD';
 export default Manifold.cube(2);
 `,
+  goodScale: `import {Manifold, GLTFNode} from 'manifold-3d/manifoldCAD';
+const node = new GLTFNode();
+node.manifold = Manifold.cube([10, 10, 10], true);
+node.scale = [2, 2, 2];
+export default node;
+`,
   legacy: `import {Manifold} from 'manifold-3d/manifoldCAD';
 export default Manifold.cube(4);
 `,
   bad: `import {Manifold} from 'manifold-3d/manifoldCAD';
 throw new Error('deliberate model error');
 export default Manifold.cube(1);
+`,
+  badScale: `import {Manifold, GLTFNode} from 'manifold-3d/manifoldCAD';
+const node = new GLTFNode();
+node.manifold = Manifold.cube([10, 10, 10], true);
+node.scale = 2;
+export default node;
 `,
   slow: `import {Manifold} from 'manifold-3d/manifoldCAD';
 const start = Date.now();
@@ -503,6 +515,54 @@ try {
   check(
       (await consoleText(page)).includes('deliberate model error'),
       'the error message is missing');
+
+  // Invalid transforms clear the viewer and allow recovery.
+  await choose(page, 'goodScale');
+  check(
+      await pick(page, 'alpha') === 'done',
+      'valid scale did not render before invalid scale');
+
+  const previousModel = await viewerSrc(page);
+  check(previousModel, 'there is no model before the invalid scale test');
+
+  // Replace the code without switching scripts.
+  const replaceEditorCode = async code => {
+    await page.click('#editor .view-lines');
+
+    const modifier = process.platform === 'darwin' ? 'Meta' : 'Control';
+    await page.keyboard.down(modifier);
+    try {
+      await page.keyboard.press('A');
+    } finally {
+      await page.keyboard.up(modifier);
+    }
+
+    await page.keyboard.type(code);
+  };
+
+  await replaceEditorCode(scripts.badScale);
+  check(await run(page) === 'error', 'bad scale did not fail');
+  check(
+      (await consoleText(page)).includes('Invalid GLTFNode.scale'),
+      'the invalid scale error is missing');
+  check(
+      !(await viewerSrc(page)),
+      'the previous model was not cleared after the invalid scale');
+
+  // Restore a valid transform in the same script.
+  await replaceEditorCode(scripts.goodScale);
+  check(
+      await run(page) === 'done',
+      'valid scale did not run after invalid scale');
+
+  const recoveredModel = await viewerSrc(page);
+  check(
+      recoveredModel && recoveredModel !== previousModel,
+      'the viewer did not recover with a new model');
+  check(
+      await pick(page, '3') === 'done',
+      'valid scale did not render after switching back to v3');
+
   await choose(page, 'slow');
   await page.waitForFunction(
       () => !document.querySelector('#compile').disabled, {timeout: 30000});
@@ -518,7 +578,6 @@ try {
       {timeout: 10000});
   await choose(page, 'legacy');
   check(await run(page) === 'done', 'nothing ran after cancel');
-
   // Only the script that made a model saves it, under its own name.
   const saveBoth = () => page.evaluate(() => {
     const before = window.downloads.length;
@@ -842,8 +901,9 @@ try {
   await choose(firstVisitor, 'legacy');
   const clickTrash = () => firstVisitor.evaluate(
       () => [...document.querySelectorAll('#fileDropdown .item')]
-                .find(item => item.querySelector('span')?.textContent ===
-                          'legacy')
+                .find(
+                    item =>
+                        item.querySelector('span')?.textContent === 'legacy')
                 .querySelector('.trash')
                 .click());
   await clickTrash();

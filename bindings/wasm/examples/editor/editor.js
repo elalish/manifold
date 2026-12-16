@@ -1720,6 +1720,8 @@ const output = {
 let runName = null;
 
 function clearOutput() {
+  mv.src = null;
+
   if (output.glbURL) URL.revokeObjectURL(output.glbURL);
   if (output.threeMFURL) URL.revokeObjectURL(output.threeMFURL);
   output.name = null;
