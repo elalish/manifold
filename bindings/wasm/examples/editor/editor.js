@@ -585,7 +585,7 @@ function saveCurrent() {
 window.onpagehide = saveCurrent;
 window.beforeunload = saveCurrent;
 
-let switching = false;
+let switchingModel = null;
 let isExample = true;
 function syncCurrentEditVisibility(scriptName) {
   if (!currentEditElement) return;
@@ -598,7 +598,6 @@ let resetCamera = true;
 
 function switchTo(scriptName) {
   if (editor) {
-    switching = true;
     currentFileElement.textContent = scriptName;
     try {
       setScript('currentName', scriptName);
@@ -612,19 +611,26 @@ function switchTo(scriptName) {
                              getScript(scriptName) ?? '';
     window.location.hash = linkHash(scriptName);
     const model = getModelForScript(scriptName);
-    editor.setModel(model);
-    resetCamera = true;
-    // Another script's model is not this one's to show or save.
-    if (output.name !== scriptName) {
-      clearOutput();
-      mv.showPoster?.();
-      poster.textContent = 'Run to see this model';
-    }
+    switchingModel = model;
+    try {
+      editor.setModel(model);
+      resetCamera = true;
+      // Another script's model is not this one's to show or save.
+      if (output.name !== scriptName) {
+        clearOutput();
+        mv.showPoster?.();
+        poster.textContent = 'Run to see this model';
+      }
 
-    // Either editor.setValue() or model.setValue() will trigger
-    // onDidChangeModelContent.  This will cause some UI updates, but will also
-    // get monaco-editor-auto-typings to update types.
-    model.setValue(code);
+      // Either editor.setValue() or model.setValue() will trigger
+      // onDidChangeModelContent.  This will cause some UI updates, but will
+      // also get monaco-editor-auto-typings to update types.
+      model.setValue(code);
+    } finally {
+      switchingModel = null;
+    }
+    editor.setScrollTop(0);
+    runButton.disabled = false;
   }
 }
 
@@ -1194,25 +1200,12 @@ async function createEditor() {
       openName = exampleFunctions.keys().next().value;
     }
   }
-  switchTo(openName);
-  // Otherwise the address keeps what was asked for, so a reload tries again.
-  if (runtimeFailed && !heldScript) {
-    history.replaceState(
-        null, '',
-        locationHash ? '#' + locationHash :
-                       `#v=${version}&${encodeURIComponent(requestedName)}`);
-  }
-
   editor.onDidChangeModelContent(e => {
     const activeName = currentFileElement.textContent;
 
-    // The user switched models.
-    if (switching) {
-      switching = false;
-      editor.setScrollTop(0);
-      runButton.disabled = false;
-      return;
-    }
+    // The user switched models. Suppress all model-content events produced
+    // while Monaco installs the selected model, not just the first one.
+    if (switchingModel === editor.getModel()) return;
 
     // monaco-editor-auto-typings loaded types.  Do nothing.
     if (autoTypings?.isResolving && e.changes.isFlush) {
@@ -1236,6 +1229,15 @@ async function createEditor() {
     // And if we're here, the user made an edit.
     runButton.disabled = false;
   });
+
+  switchTo(openName);
+  // Otherwise the address keeps what was asked for, so a reload tries again.
+  if (runtimeFailed && !heldScript) {
+    history.replaceState(
+        null, '',
+        locationHash ? '#' + locationHash :
+                       `#v=${version}&${encodeURIComponent(requestedName)}`);
+  }
 
   window.onresize = () => {
     editor.layout({});
