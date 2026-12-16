@@ -374,8 +374,10 @@ export const bundleCode =
       return built.outputFiles![0].text;
     } catch (error) {
       const errors = (error as esbuild.BuildFailure).errors;
-      if (!errors?.length || !errors.every(({text}) =>
-              text.startsWith('Top-level await is currently not supported'))) {
+      if (!errors?.length ||
+          !errors.every(
+              ({text}) => text.startsWith(
+                  'Top-level await is currently not supported'))) {
         throw error;
       }
     }
@@ -391,11 +393,12 @@ export const bundleCode =
           }
           return {path: options.filename || '<stdin>', namespace: 'model'};
         });
-        build.onLoad({filter: /.*/, namespace: 'model'}, () => ({
-          contents: input.contents,
-          resolveDir: input.resolveDir,
-          loader: input.loader,
-        }));
+        build.onLoad(
+            {filter: /.*/, namespace: 'model'}, () => ({
+                                                  contents: input.contents,
+                                                  resolveDir: input.resolveDir,
+                                                  loader: input.loader,
+                                                }));
       }
     };
     const built = await esbuild.build({

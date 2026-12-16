@@ -32,11 +32,12 @@ beforeEach(() => worker.cleanup());
 
 suite('From a string, the worker will', () => {
   test('Import a GLB using top-level await', async () => {
-    const model =
-        pathToFileURL(resolve(import.meta.dirname, './fixtures/models/box.glb'));
+    const model = pathToFileURL(
+        resolve(import.meta.dirname, './fixtures/models/box.glb'));
     const code = `
       import {importManifold} from 'manifold-cad/manifoldCAD';
-      const model = await importManifold(new URL(${JSON.stringify(model.href)}));
+      const model = await importManifold(new URL(${
+        JSON.stringify(model.href)}));
       export default model;`;
     const result = await worker.evaluate(code);
     expect(countVertices(result)).toBeGreaterThan(0);
