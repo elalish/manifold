@@ -105,8 +105,8 @@ function validateMotion(
       ![0, 1, 2].every(
           i => typeof value[i] === 'number' && Number.isFinite(value[i]))) {
     const nodeName = node.name ? ` "${node.name}"` : '';
-    throw new TypeError(
-        `Invalid GLTFNode${nodeName}.${type}: expected a 3-element array of finite numbers.`);
+    throw new TypeError(`Invalid GLTFNode${nodeName}.${
+        type}: expected a 3-element array of finite numbers.`);
   }
 
   return value as Vec3;
@@ -140,8 +140,9 @@ export function addMotion(
     const x = i / (nFrames - 1);
     const m = validateMotion(
         motion(
-            animationMode !== 'ping-pong' ? x :
-                                            (1 - Math.cos(x * 2 * Math.PI)) / 2),
+            animationMode !== 'ping-pong' ?
+                x :
+                (1 - Math.cos(x * 2 * Math.PI)) / 2),
         type, node);
     frames.set(nEl === 4 ? euler2quat(m) : m, nEl * i);
   }

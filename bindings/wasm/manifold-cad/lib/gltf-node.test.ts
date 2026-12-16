@@ -237,36 +237,30 @@ suite('GLTFNode transform validation', () => {
   `;
 
   test.each(['translation', 'rotation', 'scale'] as const)(
-      'rejects scalar fixed %s values',
-      async property => {
+      'rejects scalar fixed %s values', async property => {
         const script = createScript(property, '2');
 
         await expect(worker.evaluate(script))
-            .rejects.toThrow(
-                `Invalid GLTFNode.${property}: expected a 3-element array of finite numbers.`);
+            .rejects.toThrow(`Invalid GLTFNode.${
+                property}: expected a 3-element array of finite numbers.`);
       });
 
   test.each(['translation', 'rotation', 'scale'] as const)(
-      'rejects scalar animated %s values',
-      async property => {
+      'rejects scalar animated %s values', async property => {
         const script = createScript(property, '(t) => 1 + t');
 
         await expect(worker.evaluate(script))
-            .rejects.toThrow(
-                `Invalid GLTFNode.${property}: expected a 3-element array of finite numbers.`);
+            .rejects.toThrow(`Invalid GLTFNode.${
+                property}: expected a 3-element array of finite numbers.`);
       });
 
-  test.each([
-    '[NaN, 1, 1]',
-    '[Infinity, 1, 1]',
-    '[1, 2]',
-    '[1, 2, 3, 4]'
-  ])('rejects invalid scale vector %s', async value => {
-    const script = createScript('scale', value);
+  test.each(['[NaN, 1, 1]', '[Infinity, 1, 1]', '[1, 2]', '[1, 2, 3, 4]'])(
+      'rejects invalid scale vector %s', async value => {
+        const script = createScript('scale', value);
 
-    await expect(worker.evaluate(script))
-        .rejects.toThrow(/Invalid GLTFNode.scale/);
-  });
+        await expect(worker.evaluate(script))
+            .rejects.toThrow(/Invalid GLTFNode.scale/);
+      });
 
   test('accepts a valid fixed scale', async () => {
     const script = createScript('scale', '[2, 2, 2]');
@@ -275,8 +269,7 @@ suite('GLTFNode transform validation', () => {
   });
 
   test('accepts a valid animated scale', async () => {
-    const script = createScript(
-        'scale', '(t) => [1 + t, 1 + t, 1 + t]');
+    const script = createScript('scale', '(t) => [1 + t, 1 + t, 1 + t]');
 
     await expect(worker.evaluate(script)).resolves.toBeDefined();
   });
