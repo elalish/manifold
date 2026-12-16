@@ -334,46 +334,21 @@ const getEsbuildConfig =
   };
 };
 
-export const bundleFile = async(
-    entrypoint: string, options: BundlerOptions = {}): Promise<string> => {
-  try {
-    const built = await esbuild.build({
-      ...(await getEsbuildConfig({...options, filename: entrypoint})),
-      entryPoints: [entrypoint],
-    });
-    return built.outputFiles![0].text;
-  } catch (error) {
-    if ((error as any).errors?.length) {
-      throw new BundlerError(error as esbuild.BuildFailure);
-    } else {
-      throw error;
-    }
-  }
-};
+type BundlerInput = {
+  entrypoint: string
+}|{stdin: esbuild.StdinOptions};
 
-export const bundleCode =
-    async(code: string, options: BundlerOptions = {}): Promise<string> => {
+async function bundle(
+    input: BundlerInput, options: BundlerOptions): Promise<string> {
   try {
-    let resolveDir: string|undefined;
-    let sourceUrl = `file://${options.filename}`;
-    if (isNode() && options.filename) {
-      const {dirname} = await import('node:path');
-      const {pathToFileURL} = await import('node:url');
-      resolveDir = options.resolveDir ?? dirname(options.filename);
-      sourceUrl = pathToFileURL(options.filename).href;
-    }
     const config = await getEsbuildConfig(options);
-    const input: esbuild.StdinOptions = {
-      contents: insertMetaData(code, sourceUrl),
-      sourcefile: options.filename,
-      resolveDir,
-      loader: 'ts',
-    };
+    const entry =
+        'entrypoint' in input ? {entryPoints: [input.entrypoint]} : input;
     try {
-      const built = await esbuild.build({...config, stdin: input});
+      const built = await esbuild.build({...config, ...entry});
       return built.outputFiles![0].text;
     } catch (error) {
-      const errors = (error as esbuild.BuildFailure).errors;
+      const errors = (error as esbuild.BuildFailure)?.errors;
       if (!errors?.length ||
           !errors.every(
               ({text}) => text.startsWith(
@@ -391,14 +366,21 @@ export const bundleCode =
           if (args.namespace === 'model' || args.importer !== '<stdin>') {
             return;
           }
+          if ('entrypoint' in input) {
+            // Keep file resolution and the model's top-level CAD context.
+            return build.resolve(input.entrypoint, {
+              kind: 'entry-point',
+              resolveDir: args.resolveDir,
+            });
+          }
           return {path: options.filename || '<stdin>', namespace: 'model'};
         });
-        build.onLoad(
-            {filter: /.*/, namespace: 'model'}, () => ({
-                                                  contents: input.contents,
-                                                  resolveDir: input.resolveDir,
-                                                  loader: input.loader,
-                                                }));
+        if ('stdin' in input) {
+          const {contents, resolveDir, loader} = input.stdin;
+          build.onLoad(
+              {filter: /.*/, namespace: 'model'},
+              () => ({contents, resolveDir, loader}));
+        }
       }
     };
     const built = await esbuild.build({
@@ -410,14 +392,42 @@ export const bundleCode =
         contents: `import * as model from 'manifold:model';
           export {};
           module.exports = model;`,
+        resolveDir: 'entrypoint' in input && isNode() ? process.cwd() :
+                                                        undefined,
       }
     });
     return built.outputFiles![0].text;
   } catch (error) {
-    if ((error as any).errors?.length) {
-      throw new BundlerError(error as esbuild.BuildFailure);
-    } else {
-      throw error;
+    const failure = error as esbuild.BuildFailure;
+    if (failure?.errors?.length) {
+      throw new BundlerError(failure);
     }
+    throw error;
   }
+}
+
+export const bundleFile =
+    (entrypoint: string, options: BundlerOptions = {}): Promise<string> =>
+        bundle({entrypoint}, {...options, filename: entrypoint});
+
+export const bundleCode =
+    async(code: string, options: BundlerOptions = {}): Promise<string> => {
+  let resolveDir: string|undefined;
+  let sourceUrl = `file://${options.filename}`;
+  if (isNode() && options.filename) {
+    const {dirname} = await import('node:path');
+    const {pathToFileURL} = await import('node:url');
+    resolveDir = options.resolveDir ?? dirname(options.filename);
+    sourceUrl = pathToFileURL(options.filename).href;
+  }
+  return bundle(
+      {
+        stdin: {
+          contents: insertMetaData(code, sourceUrl),
+          sourcefile: options.filename,
+          resolveDir,
+          loader: 'ts',
+        },
+      },
+      options);
 };

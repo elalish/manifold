@@ -149,6 +149,14 @@ suite('From a string, the worker will', () => {
 });
 
 suite('From the filesystem, the worker will', () => {
+  test('Import a GLB using top-level await from a file', async () => {
+    const filename = resolve(
+        import.meta.dirname, './fixtures/importManifoldTopLevelAwait.mjs');
+    const bundle = await bundleFile(filename);
+    const result = await worker.evaluate(bundle, {doNotBundle: true});
+    expect(countVertices(result)).toBeGreaterThan(0);
+  });
+
   test('Build a model', async () => {
     const filename = resolve(import.meta.dirname, './fixtures/unitSphere.mjs');
     const bundle = await bundleFile(filename);
