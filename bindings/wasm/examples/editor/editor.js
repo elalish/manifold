@@ -612,20 +612,23 @@ function switchTo(scriptName) {
     window.location.hash = linkHash(scriptName);
     const model = getModelForScript(scriptName);
     switchingModel = model;
-    editor.setModel(model);
-    resetCamera = true;
-    // Another script's model is not this one's to show or save.
-    if (output.name !== scriptName) {
-      clearOutput();
-      mv.showPoster?.();
-      poster.textContent = 'Run to see this model';
-    }
+    try {
+      editor.setModel(model);
+      resetCamera = true;
+      // Another script's model is not this one's to show or save.
+      if (output.name !== scriptName) {
+        clearOutput();
+        mv.showPoster?.();
+        poster.textContent = 'Run to see this model';
+      }
 
-    // Either editor.setValue() or model.setValue() will trigger
-    // onDidChangeModelContent.  This will cause some UI updates, but will also
-    // get monaco-editor-auto-typings to update types.
-    model.setValue(code);
-    switchingModel = null;
+      // Either editor.setValue() or model.setValue() will trigger
+      // onDidChangeModelContent.  This will cause some UI updates, but will
+      // also get monaco-editor-auto-typings to update types.
+      model.setValue(code);
+    } finally {
+      switchingModel = null;
+    }
     editor.setScrollTop(0);
     runButton.disabled = false;
   }
@@ -1200,8 +1203,8 @@ async function createEditor() {
   editor.onDidChangeModelContent(e => {
     const activeName = currentFileElement.textContent;
 
-    // The user switched models. Suppress all model-content events produced while
-    // Monaco installs the selected model, not just the first one.
+    // The user switched models. Suppress all model-content events produced
+    // while Monaco installs the selected model, not just the first one.
     if (switchingModel === editor.getModel()) return;
 
     // monaco-editor-auto-typings loaded types.  Do nothing.
