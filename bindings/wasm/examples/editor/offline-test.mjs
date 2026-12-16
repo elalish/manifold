@@ -408,6 +408,24 @@ export default Manifold.cube([12, 8, 4]);
       'the pasted script was not restored after reload');
   check(await settle(page, '') === 'done', 'the pasted script did not rerun');
 
+  // Start a run and edit the same script in one turn so the worker can't
+  // finish before the edit.
+  const beforeEdit = await viewerSrc(page);
+  await page.evaluate((code, edit) => {
+    const editor = window.monaco.editor.getEditors()[0];
+    editor.setValue(code);
+    document.querySelector('#compile').click();
+    editor.setValue(edit);
+  }, scripts.good, pasteCode);
+  check(await settle(page, beforeEdit) === 'done', 'the first run failed');
+  check(
+      !await page.$eval('#compile', button => button.disabled),
+      'Run was disabled after editing the script during a run');
+  check(await run(page) === 'done', 'the edited script did not run');
+  check(
+      await page.$eval('#compile', button => button.disabled),
+      'Run stayed enabled after running the unchanged script');
+
   await choose(page, 'Intro');
   check(await editorCode(page) === introCode, 'the paste changed Intro');
   check(
