@@ -30,7 +30,7 @@ target_link_options(
     ${CMAKE_CURRENT_SOURCE_DIR}/bindings.js
     --bind
     -sALLOW_TABLE_GROWTH=1
-    -sEXPORTED_RUNTIME_METHODS=addFunction,removeFunction
+    -sEXPORTED_RUNTIME_METHODS=addFunction,removeFunction,HEAPU8
     -sMODULARIZE=1
     -sEXPORT_ES6=1
     -sDYNAMIC_EXECUTION=0
