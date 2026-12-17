@@ -43,6 +43,31 @@ TEST(Smooth, Tetrahedron) {
   if (options.exportModels) WriteTestOBJ("smoothTet.obj", smooth);
 }
 
+TEST(Smooth, RefinePreservesMaterialBoundary) {
+  MeshGL64 mesh = Manifold::Cube().GetMeshGL64();
+  // Only the last triangle has the second material.
+  const auto id = Manifold::ReserveIDs(2);
+  mesh.runOriginalID = {id, id + 1};
+  mesh.runIndex = {0, 33, 36};
+  mesh.runFlags = {0, 0};
+  const Manifold smooth = Manifold(mesh).CalculateNormals().SmoothByNormals();
+  const MeshGL64 out = smooth.Refine(2).GetMeshGL64();
+  EXPECT_EQ(out.runOriginalID, mesh.runOriginalID);
+  ASSERT_EQ(out.runIndex.size(), 3u);
+  EXPECT_EQ(out.runIndex[2] - out.runIndex[1], 4 * 3);
+}
+
+TEST(Smooth, RefinePreservesFaceIDs) {
+  MeshGL64 mesh = Manifold::Cube().GetMeshGL64();
+  for (size_t i = 0; i < mesh.NumTri(); ++i) mesh.faceID.push_back(i);
+  const Manifold smooth = Manifold(mesh).CalculateNormals().SmoothByNormals();
+  const MeshGL64 out = smooth.Refine(2).GetMeshGL64();
+  ASSERT_EQ(out.NumTri(), 4 * mesh.NumTri());
+  for (auto id : mesh.faceID) {
+    EXPECT_EQ(std::count(out.faceID.begin(), out.faceID.end(), id), 4);
+  }
+}
+
 TEST(Smooth, RefineQuads) {
   Manifold source = Manifold::Cylinder(2, 1, -1, {12}).CalculateNormals();
   const Box bbox = source.BoundingBox();
