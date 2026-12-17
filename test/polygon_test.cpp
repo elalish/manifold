@@ -183,6 +183,27 @@ void ExpectValidTriangulation(const Polygons& polys,
   EXPECT_NEAR(area, polyArea, 1e-9 * std::abs(polyArea));
 }
 
+// Checks every pair of triangle edges for a proper crossing.
+void ExpectNoCrossings(const Polygons& polys,
+                       const std::vector<ivec3>& triangles) {
+  const SimplePolygon vertices = Vertices(polys);
+  std::vector<std::pair<vec2, vec2>> edges;
+  for (const ivec3& tri : triangles) {
+    for (const int i : {0, 1, 2})
+      edges.emplace_back(vertices[tri[i]], vertices[tri[(i + 1) % 3]]);
+  }
+  for (size_t i = 0; i < edges.size(); ++i) {
+    const auto [a, b] = edges[i];
+    for (size_t j = i + 1; j < edges.size(); ++j) {
+      const auto [c, d] = edges[j];
+      const bool crossing =
+          la::cross(b - a, c - a) * la::cross(b - a, d - a) < 0 &&
+          la::cross(d - c, a - c) * la::cross(d - c, b - c) < 0;
+      ASSERT_FALSE(crossing) << "edges " << i << " and " << j;
+    }
+  }
+}
+
 // An axis-aligned rectangle, counterclockwise, or clockwise for a hole.
 SimplePolygon Rectangle(vec2 min, vec2 max, bool hole) {
   SimplePolygon rect = {min, {max.x, min.y}, max, {min.x, max.y}};
@@ -307,10 +328,8 @@ TEST(TriangulatorReuse, RepeatedCoordinatesWithHole) {
     EXPECT_EQ(Triangulate(polys), triangles);
   }
 
-  SimplePolygon vertices = polys[0];
-  vertices.insert(vertices.end(), polys[1].begin(), polys[1].end());
+  const SimplePolygon vertices = Vertices(polys);
   double area = 0;
-  std::vector<std::pair<vec2, vec2>> edges;
   for (const ivec3& tri : triangles) {
     const vec2 a = vertices[tri.x];
     const vec2 b = vertices[tri.y];
@@ -318,24 +337,12 @@ TEST(TriangulatorReuse, RepeatedCoordinatesWithHole) {
     const double triArea = la::cross(b - a, c - a) / 2;
     EXPECT_GE(triArea, 0);
     area += triArea;
-    edges.emplace_back(a, b);
-    edges.emplace_back(b, c);
-    edges.emplace_back(c, a);
   }
   EXPECT_DOUBLE_EQ(area, 2 * teeth - 24);
 
-  // Shared edges and endpoint contacts are allowed; transverse crossings
-  // would indicate that an active vertex was lost when rebuilding the tree.
-  for (size_t i = 0; i < edges.size(); ++i) {
-    const auto [a, b] = edges[i];
-    for (size_t j = i + 1; j < edges.size(); ++j) {
-      const auto [c, d] = edges[j];
-      const bool crossing =
-          la::cross(b - a, c - a) * la::cross(b - a, d - a) < 0 &&
-          la::cross(d - c, a - c) * la::cross(d - c, b - c) < 0;
-      ASSERT_FALSE(crossing) << "edges " << i << " and " << j;
-    }
-  }
+  // Crossings would indicate that an active vertex was lost when rebuilding
+  // the tree.
+  ExpectNoCrossings(polys, triangles);
 }
 
 // Benchmark: Face2Tri reuses a triangulator across faces on each thread.
@@ -451,6 +458,79 @@ TEST(Triangulation, ConcentricRings) {
   std::vector<ivec3> triangles;
   EXPECT_NO_THROW(triangles = Triangulate(polys));
   ExpectValidTriangulation(polys, triangles);
+}
+
+// A bridge that crosses an edge makes triangle edges cross. These layouts are
+// small enough to check every pair of triangle edges.
+TEST(Triangulation, NoCrossingEdgesWithHoles) {
+  std::vector<std::pair<std::string, Polygons>> layouts;
+  layouts.push_back({"grid", GridOfSquareHoles(6)});
+  for (const uint64_t seed : {1, 2, 3, 4}) {
+    layouts.push_back(
+        {"scattered " + std::to_string(seed), ScatteredRoundHoles(6, seed)});
+  }
+
+  // Each cell holds concentric squares: a hole, an island in it, a hole in
+  // that, and an island in that.
+  Polygons nested = {Rectangle({0, 0}, {4, 4}, false)};
+  for (int i = 0; i < 4; ++i) {
+    for (int j = 0; j < 4; ++j) {
+      for (int k = 0; k < 4; ++k) {
+        const double margin = 0.05 + 0.1 * k;
+        nested.push_back(Rectangle({i + margin, j + margin},
+                                   {i + 1 - margin, j + 1 - margin},
+                                   k % 2 == 0));
+      }
+    }
+  }
+  layouts.push_back({"nested", nested});
+
+  // Separate islands, each with one hole.
+  Polygons islands;
+  for (int i = 0; i < 6; ++i) {
+    for (int j = 0; j < 6; ++j) {
+      islands.push_back(
+          Rectangle({i + 0.1, j + 0.1}, {i + 0.9, j + 0.9}, false));
+      islands.push_back(
+          Rectangle({i + 0.3, j + 0.3}, {i + 0.7, j + 0.7}, true));
+    }
+  }
+  layouts.push_back({"islands", islands});
+
+  // Square holes in a checkerboard, touching at their corners.
+  Polygons checkerboard = {Rectangle({-1, -1}, {7, 7}, false)};
+  for (int i = 0; i < 6; ++i) {
+    for (int j = 0; j < 6; ++j) {
+      if ((i + j) % 2 == 0)
+        checkerboard.push_back(
+            Rectangle({i + 0.0, j + 0.0}, {i + 1.0, j + 1.0}, true));
+    }
+  }
+  layouts.push_back({"checkerboard", checkerboard});
+
+  // A comb with a column of holes in each tooth. The edges along the teeth
+  // span nearly the whole height.
+  const int teeth = 6;
+  SimplePolygon comb = {{0, 0}, {teeth, 0}};
+  for (int i = teeth - 1; i >= 0; --i) {
+    comb.push_back({i + 0.8, 4});
+    comb.push_back({i + 0.2, 4});
+    if (i > 0) comb.push_back({i + 0.0, 0.5});
+  }
+  Polygons combWithHoles = {comb};
+  for (int i = 0; i < teeth; ++i) {
+    for (int j = 1; j < 4; ++j)
+      combWithHoles.push_back(
+          Rectangle({i + 0.4, j + 0.0}, {i + 0.6, j + 0.4}, true));
+  }
+  layouts.push_back({"comb", combWithHoles});
+
+  for (const auto& [name, polys] : layouts) {
+    SCOPED_TRACE(name);
+    const std::vector<ivec3> triangles = Triangulate(polys);
+    ExpectValidTriangulation(polys, triangles);
+    ExpectNoCrossings(polys, triangles);
+  }
 }
 
 // The triangulator must not build fans on smooth contours. Each clipped ear
