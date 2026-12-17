@@ -171,7 +171,7 @@ export interface GLTFMaterial {
  */
 export abstract class BaseGLTFNode {
   /** @internal */
-  private _parent?: BaseGLTFNode;
+  readonly #parent?: BaseGLTFNode;
   name?: string;
 
   // Internally, gltf-transform stores transformations as separate translation,
@@ -192,11 +192,11 @@ export abstract class BaseGLTFNode {
   scale?: Vec3|((t: number) => Vec3);
 
   constructor(parent?: BaseGLTFNode) {
-    this._parent = parent;
+    this.#parent = parent;
   }
 
   get parent() {
-    return this._parent;
+    return this.#parent;
   }
 
   /**
