@@ -113,7 +113,6 @@ function writeManifold(
   // Material
   const id2properties = new Map<number, Properties>();
   for (const id of manifoldMesh.runOriginalID!) {
-    // This manifold object was not imported.
     const material = getMaterialByID(id) || backupMaterial;
     id2properties.set(id, {
       material: getCachedMaterial(doc, material),

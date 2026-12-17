@@ -214,6 +214,12 @@ export abstract class BaseGLTFNode {
  */
 export class GLTFNode extends BaseGLTFNode {
   manifold?: Manifold;
+
+  /**
+   * Fallback material for geometry runs that have no material assigned.
+   * Use `setMaterial()` to replace materials already assigned to the manifold,
+   * including materials registered by `importManifold()`.
+   */
   material?: GLTFMaterial;
 
   clone(newParent?: BaseGLTFNode) {
