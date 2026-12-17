@@ -74,6 +74,10 @@ def sphere_sdf(x, y, z):
     return 1 - (x * x + y * y + z * z) ** 0.5
 
 
+def sphere_batch(points):
+    return 1 - np.linalg.norm(points, axis=1)
+
+
 BOUNDS = [-1.2, -1.2, -1.2, 1.2, 1.2, 1.2]
 SQUARE = CrossSection.square((1, 1))
 CUBE = Manifold.cube()
@@ -106,6 +110,18 @@ CATEGORIES = {
         [
             (IC, lambda: Manifold.level_set(sphere_sdf, BOUNDS, 0)),
             (IC, lambda: Manifold.level_set(sphere_sdf, BOUNDS[3:] + BOUNDS[:3], 0.5)),
+        ],
+    ),
+    "Manifold.level_set_batch": (
+        A,
+        [
+            (IC, lambda: Manifold.level_set_batch(sphere_batch, BOUNDS, 0)),
+            (
+                IC,
+                lambda: Manifold.level_set_batch(
+                    sphere_batch, BOUNDS[3:] + BOUNDS[:3], 0.5
+                ),
+            ),
         ],
     ),
     "Manifold.hull_points": (A, []),
@@ -279,6 +295,21 @@ CATEGORIES = {
             ),
         ],
     ),
+    "ExecutionContext.level_set_batch": (
+        D,
+        [
+            (
+                IC,
+                lambda: ExecutionContext().level_set_batch(sphere_batch, BOUNDS, 0),
+            ),
+            (
+                IC,
+                lambda: ExecutionContext().level_set_batch(
+                    sphere_batch, BOUNDS[3:] + BOUNDS[:3], 0.5
+                ),
+            ),
+        ],
+    ),
     "CircularQuality.segments_for": (C, []),
     "CircularQuality.for_divisions": (C, []),
     "triangulate": (C, []),
@@ -313,6 +344,9 @@ CANCEL = {
         lambda ctx: ctx.from_mesh(CUBE.to_mesh64()),
     ],
     "ExecutionContext.level_set": [lambda ctx: ctx.level_set(sphere_sdf, BOUNDS, 0.5)],
+    "ExecutionContext.level_set_batch": [
+        lambda ctx: ctx.level_set_batch(sphere_batch, BOUNDS, 0.5)
+    ],
 }
 
 CLASSES = [Manifold, CrossSection, ExecutionContext, CircularQuality]

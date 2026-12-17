@@ -66,6 +66,18 @@ manifold__level_set__sdf__bounds__edge_length__level__tolerance__can_parallel:
   surface. Defaults to -1, which will return the interpolated
   crossing-point based on the two nearest grid points. Small positive values
   will require more sdf evaluations per output vertex.
+manifold__level_set_batch__sdf__bounds__edge_length__level__tolerance__can_parallel:
+  The same as level_set(), but sdf is evaluated on many points per call, which
+  is much faster than one Python call per point. The result is identical to
+  level_set() with the equivalent per-point function.
+  :param sdf: A function sdf(points), which takes an (N, 3) array of points
+  and returns an array of their N signed distances. It is called once per
+  chunk of up to 65536 points, including for the surface refinement a
+  positive tolerance asks for.
+  :param bounds: See level_set().
+  :param edge_length: See level_set().
+  :param level: See level_set().
+  :param tolerance: See level_set().
 manifold__status:
   Returns the error status of this Manifold without raising. Calls that
   evaluate a Manifold with an error raise ManifoldError instead, so this is

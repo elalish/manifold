@@ -295,6 +295,13 @@ const CATEGORIES: Record<string, Entry> = {
     code: 'InvalidConstruction',
     cancel: ctx => ctx.levelSet(sdf, box, 0.5)
   },
+  'ExecutionContext.levelSetBatch': {
+    cat: 'D',
+    call: () =>
+        keep(new wasm.ExecutionContext()).levelSetBatch(() => {}, box, -1),
+    code: 'InvalidConstruction',
+    cancel: ctx => ctx.levelSetBatch(() => {}, box, 0.5)
+  },
   'ExecutionContext.delete':
       {cat: 'C', call: () => new wasm.ExecutionContext().delete()},
 

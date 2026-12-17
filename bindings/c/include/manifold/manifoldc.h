@@ -106,6 +106,12 @@ ManifoldManifold* manifold_level_set_seq(ManifoldSdf sdf,
                                          const ManifoldBox* bounds,
                                          double edge_length, double level,
                                          double tolerance, void* ctx);
+// Like manifold_level_set, but sdf is called with chunks of up to 65536 points
+// at a time, and only ever from the calling thread, so it needs no _seq form.
+ManifoldManifold* manifold_level_set_batch(ManifoldBatchSdf sdf,
+                                           const ManifoldBox* bounds,
+                                           double edge_length, double level,
+                                           double tolerance, void* ctx);
 
 // Manifold Vectors
 
@@ -313,6 +319,10 @@ ManifoldManifold* manifold_execution_context_level_set(
 ManifoldManifold* manifold_execution_context_level_set_seq(
     ManifoldExecutionContext* ec, ManifoldSdf sdf, const ManifoldBox* bounds,
     double edge_length, double level, double tolerance, void* sdf_context);
+ManifoldManifold* manifold_execution_context_level_set_batch(
+    ManifoldExecutionContext* ec, ManifoldBatchSdf sdf,
+    const ManifoldBox* bounds, double edge_length, double level,
+    double tolerance, void* sdf_context);
 ManifoldManifold* manifold_execution_context_of_meshgl(
     ManifoldExecutionContext* ec, const ManifoldMeshGL* mesh);
 ManifoldManifold* manifold_execution_context_of_meshgl64(

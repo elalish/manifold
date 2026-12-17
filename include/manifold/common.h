@@ -38,6 +38,8 @@ struct MeshGLP;
 using MeshGL = MeshGLP<float>;
 using MeshGL64 = MeshGLP<double, uint64_t>;
 struct Box;  // defined below; needed by ExecutionContext::LevelSet
+template <typename T>
+class VecView;  // defined in vec_view.h; needed by LevelSetBatch
 
 // MANIFOLD_NO_THREADS (a CMake option) makes the locks no-ops, for a standard
 // library without std::mutex. Manifold objects are then not safe to share
@@ -328,6 +330,12 @@ class ExecutionContext {
   Manifold LevelSet(std::function<double(vec3)> sdf, Box bounds,
                     double edgeLength, double level = 0, double tolerance = -1,
                     bool canParallel = true);
+  /// Eager ctx-aware `Manifold::LevelSetBatch`, the same as LevelSet above,
+  /// and cancel is also checked between batch calls.
+  Manifold LevelSetBatch(
+      std::function<void(VecView<const vec3>, VecView<double>)> sdf, Box bounds,
+      double edgeLength, double level = 0, double tolerance = -1,
+      bool canParallel = true);
 
   /// @internal Opaque implementation. Defined in src/execution_impl.h;
   /// accessible only to internal code that includes that header.

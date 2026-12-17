@@ -656,9 +656,8 @@ export class Manifold {
    *
    * @param sdf Writes the signed distance of each point to values. points
    *     holds count points as x, y, z triples, and values has count entries.
-   *     The grid is sampled in chunks of up to 65536 points. With a positive
-   *     tolerance, the surface refinement afterwards calls it with one point
-   *     at a time.
+   *     It is called with chunks of up to 65536 points, including for the
+   *     surface refinement a positive tolerance asks for.
    * @param bounds See levelSet().
    * @param edgeLength See levelSet().
    * @param level See levelSet().

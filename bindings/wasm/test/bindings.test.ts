@@ -348,6 +348,35 @@ suite('Manifold Bindings', () => {
     cancelCtx.delete();
   });
 
+  test('ExecutionContext.levelSetBatch refines in batches', () => {
+    const {Manifold, ExecutionContext} = manifoldModule;
+    const bounds = {min: [-1.5, -1.5, -1.5], max: [1.5, 1.5, 1.5]} as const;
+    const counts: number[] = [];
+    const batch =
+        (points: Float64Array, values: Float64Array, count: number) => {
+          counts.push(count);
+          for (let i = 0; i < count; i++) {
+            const [x, y, z] = points.subarray(3 * i, 3 * i + 3);
+            values[i] = 1 - Math.sqrt(x * x + y * y + z * z);
+          }
+        };
+    const coarse = Manifold.levelSetBatch(batch, bounds, 0.05);
+    const gridCalls = counts.length;
+    counts.length = 0;
+    const ctx = new ExecutionContext();
+    const viaCtx = ctx.levelSetBatch(batch, bounds, 0.05, 0, 1e-6);
+    const plain = Manifold.levelSetBatch(batch, bounds, 0.05, 0, 1e-6);
+    expect(ctx.progress()).toEqual(1);
+    expect(viaCtx.getMesh().vertProperties)
+        .toEqual(plain.getMesh().vertProperties);
+    // Refinement adds a few calls per search step, not one per point.
+    expect(counts.length / 2 - gridCalls).toBeLessThan(60);
+    coarse.delete();
+    viaCtx.delete();
+    plain.delete();
+    ctx.delete();
+  });
+
   test('levelSetBatch gives the same mesh as levelSet', () => {
     const {Manifold} = manifoldModule;
     const sphere = (x: number, y: number, z: number) =>
