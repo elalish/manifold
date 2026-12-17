@@ -206,6 +206,7 @@ EMSCRIPTEN_BINDINGS(whatever) {
   function("_Triangulate", &js::TriangulatePacked);
   function("_Revolve", &Manifold::Revolve);
   function("_LevelSet", &man_js::LevelSet);
+  function("_LevelSetBatch", &man_js::LevelSetBatch);
   function("_Merge", &js::Merge<float, uint32_t>);
   function("_Merge64", &js::Merge<double, uint64_t>);
   function("_FromMesh", &man_js::FromMeshJS<float, uint32_t>);

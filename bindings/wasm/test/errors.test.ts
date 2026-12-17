@@ -100,6 +100,11 @@ const CATEGORIES: Record<string, Entry> = {
     call: () => wasm.Manifold.levelSet(sdf, box, -1),
     code: 'InvalidConstruction'
   },
+  'Manifold.levelSetBatch': {
+    cat: 'A',
+    call: () => wasm.Manifold.levelSetBatch(() => {}, box, -1),
+    code: 'InvalidConstruction'
+  },
   'Manifold.hull': {cat: 'A', call: () => wasm.Manifold.hull([bad()])},
   'Manifold.reserveIDs': {cat: 'C', call: () => wasm.Manifold.reserveIDs(1)},
   'Manifold.union': {cat: 'C', call: () => wasm.Manifold.union(bad(), good())},

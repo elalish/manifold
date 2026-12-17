@@ -649,6 +649,27 @@ export class Manifold {
       sdf: (point: Vec3) => number, bounds: Box, edgeLength: number,
       level?: number, tolerance?: number): Manifold;
 
+  /**
+   * The same as levelSet(), but the sdf is evaluated on many points per call,
+   * which is much faster than calling it once per point. The result is the
+   * same as levelSet() with the equivalent per-point function.
+   *
+   * @param sdf Writes the signed distance of each point to values. points
+   *     holds count points as x, y, z triples, and values has count entries.
+   *     The grid is sampled in chunks of up to 65536 points. With a positive
+   *     tolerance, the surface refinement afterwards calls it with one point
+   *     at a time.
+   * @param bounds See levelSet().
+   * @param edgeLength See levelSet().
+   * @param level See levelSet().
+   * @param tolerance See levelSet().
+   * @group Constructors
+   */
+  static levelSetBatch(
+      sdf: (points: Float64Array, values: Float64Array, count: number) => void,
+      bounds: Box, edgeLength: number, level?: number,
+      tolerance?: number): Manifold;
+
   // Transformations
 
   /**

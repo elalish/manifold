@@ -34,6 +34,8 @@ constexpr double kS = 0.25;
 constexpr double kD = 1 / kS - 1;
 // Maximum number of opposed verts (of 7) to allow collapse.
 constexpr int kMaxOpposed = 3;
+// Grid points per callback in LevelSetBatch.
+constexpr uint64_t kBatchChunk = 1 << 16;
 
 ivec3 TetTri0(int i) {
   constexpr ivec3 tetTri0[16] = {{-1, -1, -1},  //
@@ -135,18 +137,69 @@ vec3 Bound(vec3 pos, vec3 origin, vec3 spacing, ivec3 gridSize) {
   return min(max(pos, origin), origin + spacing * (vec3(gridSize) - 1));
 }
 
-double BoundedSDF(ivec4 gridIndex, vec3 origin, vec3 spacing, ivec3 gridSize,
-                  double level, std::function<double(vec3)> sdf) {
+// Grid steps from gridIndex to the nearest face of the bounds. Negative means
+// the point is outside the bounds, where the sdf is not sampled.
+int BoundDist(ivec4 gridIndex, ivec3 gridSize) {
   const ivec3 xyz(gridIndex);
   const int lowerBoundDist = minelem(xyz);
   const int upperBoundDist = minelem(gridSize - xyz);
-  const int boundDist = std::min(lowerBoundDist, upperBoundDist - gridIndex.w);
+  return std::min(lowerBoundDist, upperBoundDist - gridIndex.w);
+}
 
+// Points on the bounds are kept outside the surface, closing it there.
+double ClampToBounds(double d, int boundDist) {
+  return boundDist == 0 ? std::min(d, 0.0) : d;
+}
+
+double BoundedSDF(ivec4 gridIndex, vec3 origin, vec3 spacing, ivec3 gridSize,
+                  double level, std::function<double(vec3)> sdf) {
+  const int boundDist = BoundDist(gridIndex, gridSize);
   if (boundDist < 0) {
     return 0.0;
   }
   const double d = sdf(Position(gridIndex, origin, spacing)) - level;
-  return boundDist == 0 ? std::min(d, 0.0) : d;
+  return ClampToBounds(d, boundDist);
+}
+
+// Fills voxels like BoundedSDF does, but with one batchSdf call per chunk of
+// grid points instead of one sdf call per point.
+void BatchedVoxels(
+    VecView<double> voxels,
+    const std::function<void(VecView<const vec3>, VecView<double>)>& batchSdf,
+    double level, vec3 origin, vec3 spacing, ivec3 gridSize, ivec3 gridPow,
+    ExecutionContext::Impl* ctx) {
+  const uint64_t maxIndex = voxels.size();
+  std::vector<vec3> points;
+  std::vector<uint64_t> pointIndex;
+  std::vector<double> values;
+  points.reserve(std::min(maxIndex, kBatchChunk));
+  pointIndex.reserve(points.capacity());
+  for (uint64_t start = 0; start < maxIndex; start += kBatchChunk) {
+    if (IsCancelled(ctx)) return;
+    const uint64_t end = std::min(maxIndex, start + kBatchChunk);
+    points.clear();
+    pointIndex.clear();
+    for (uint64_t idx = start; idx < end; ++idx) {
+      const ivec4 gridIndex = DecodeIndex(idx, gridPow) - kVoxelOffset;
+      if (BoundDist(gridIndex, gridSize) < 0) {
+        voxels[idx] = 0.0;
+        continue;
+      }
+      points.push_back(Position(gridIndex, origin, spacing));
+      pointIndex.push_back(idx);
+    }
+    if (points.empty()) continue;
+
+    values.assign(points.size(), NAN);
+    batchSdf(VecView<const vec3>(points.data(), points.size()),
+             VecView<double>(values.data(), values.size()));
+    for (size_t i = 0; i < points.size(); ++i) {
+      const uint64_t idx = pointIndex[i];
+      const ivec4 gridIndex = DecodeIndex(idx, gridPow) - kVoxelOffset;
+      voxels[idx] =
+          ClampToBounds(values[i] - level, BoundDist(gridIndex, gridSize));
+    }
+  }
 }
 
 double CrossingFraction(double d0, double d1) {
@@ -492,14 +545,47 @@ Manifold Manifold::LevelSet(std::function<double(vec3)> sdf, Box bounds,
   return Manifold(pImpl);
 }
 
+/**
+ * The same as LevelSet(), but the sdf is evaluated on many points per call.
+ * This is much faster for bindings, where each call into the host language
+ * is expensive. The result is identical to LevelSet() with the equivalent
+ * per-point function.
+ *
+ * @param sdf A function `void(VecView<const vec3> points,
+ * VecView<double> values)`, which writes the signed distance of each point to
+ * the matching entry of values. The grid is sampled in chunks of up to 65536
+ * points, one call per chunk, never from more than one thread at a time. With
+ * a positive tolerance, the surface refinement afterwards calls it with one
+ * point at a time, from parallel threads unless canParallel is false.
+ * @param bounds See LevelSet().
+ * @param edgeLength See LevelSet().
+ * @param level See LevelSet().
+ * @param tolerance See LevelSet().
+ * @param canParallel See LevelSet().
+ */
+Manifold Manifold::LevelSetBatch(
+    std::function<void(VecView<const vec3>, VecView<double>)> sdf, Box bounds,
+    double edgeLength, double level, double tolerance, bool canParallel) {
+  auto pointSdf = [sdf](vec3 point) {
+    double value = NAN;
+    sdf(VecView<const vec3>(&point, 1), VecView<double>(&value, 1));
+    return value;
+  };
+  auto pImpl = std::make_shared<Impl>();
+  pImpl->CreateLevelSet(pointSdf, bounds, edgeLength, level, tolerance,
+                        canParallel, nullptr, sdf);
+  return Manifold(pImpl);
+}
+
 // Shared body of Manifold::LevelSet and ExecutionContext::LevelSet. Populates
 // this (empty) Impl. When ctx is non-null, the grid loops check cancel per
 // chunk and the ADVANCE_PHASE_OR_RETURN sites credit Progress(); their count
 // must equal kPhasesPerLevelSet (whose docstring enumerates the phases).
-void Manifold::Impl::CreateLevelSet(std::function<double(vec3)> sdf, Box bounds,
-                                    double edgeLength, double level,
-                                    double tolerance, bool canParallel,
-                                    ExecutionContext::Impl* ctx) {
+void Manifold::Impl::CreateLevelSet(
+    std::function<double(vec3)> sdf, Box bounds, double edgeLength,
+    double level, double tolerance, bool canParallel,
+    ExecutionContext::Impl* ctx,
+    std::function<void(VecView<const vec3>, VecView<double>)> batchSdf) {
   MANIFOLD_BEGIN_PHASE_TIMING();
   // Pre-cancel wins over the (potentially large) voxel allocation and the
   // sampling pass below.
@@ -564,12 +650,18 @@ void Manifold::Impl::CreateLevelSet(std::function<double(vec3)> sdf, Box bounds,
   Vec<double> voxels(maxIndex);
   // Per-chunk cancel only: a cancel cannot interrupt a single in-flight user
   // sdf evaluation, same granularity as the other eager ops.
-  for_each_n(
-      pol, countAt(0_uz), maxIndex, ctx,
-      [&voxels, sdf, level, origin, spacing, gridSize, gridPow](uint64_t idx) {
-        voxels[idx] = BoundedSDF(DecodeIndex(idx, gridPow) - kVoxelOffset,
-                                 origin, spacing, gridSize, level, sdf);
-      });
+  if (batchSdf) {
+    BatchedVoxels(voxels, batchSdf, level, origin, spacing, gridSize, gridPow,
+                  ctx);
+  } else {
+    for_each_n(pol, countAt(0_uz), maxIndex, ctx,
+               [&voxels, sdf, level, origin, spacing, gridSize,
+                gridPow](uint64_t idx) {
+                 voxels[idx] =
+                     BoundedSDF(DecodeIndex(idx, gridPow) - kVoxelOffset,
+                                origin, spacing, gridSize, level, sdf);
+               });
+  }
   ADVANCE_PHASE_OR_RETURN(ctx);
 
   const uint64_t tableSizeCap =
