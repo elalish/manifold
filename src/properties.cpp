@@ -528,70 +528,6 @@ double Manifold::Impl::MinGap(const Manifold::Impl& other,
   return sqrt(minDistanceSquared);
 };
 
-namespace {
-// Use the face projection inside the triangle and the closest edge otherwise.
-// The edge path also handles degenerate triangles.
-double PointTriangleDistance(vec3 p, const std::array<vec3, 3>& tri,
-                             vec3& closest) {
-  const std::array<vec3, 3> edge = {tri[1] - tri[0], tri[2] - tri[1],
-                                    tri[0] - tri[2]};
-  const vec3 normal = la::cross(edge[0], edge[1]);
-  const double normalLen2 = la::dot(normal, normal);
-
-  vec3 weights;
-  if (normalLen2 > 0.0 && std::isfinite(normalLen2) &&
-      PointProjectsInsideTriangle(p, tri, edge, normal, weights)) {
-    const double sum = weights.x + weights.y + weights.z;
-    if (std::isfinite(sum)) {
-      // Anchor the interpolation at the vertex with the largest weight.
-      int k = weights.y > weights.x ? 1 : 0;
-      if (weights.z > weights[k]) k = 2;
-      const vec3 delta = edge[k] * (weights[(k + 1) % 3] / sum) -
-                         edge[(k + 2) % 3] * (weights[(k + 2) % 3] / sum);
-      closest = tri[k] + delta;
-      const vec3 diff = (tri[k] - p) + delta;
-      return std::hypot(diff.x, diff.y, diff.z);
-    }
-  }
-
-  double best = std::numeric_limits<double>::infinity();
-  for (int i = 0; i < 3; ++i) {
-    const vec3& v0 = tri[i];
-    const vec3& v1 = tri[(i + 1) % 3];
-    const vec3& e = edge[i];
-    const vec3 ap = p - v0;
-    const vec3 bp = p - v1;
-    const double ee = la::dot(e, e);
-    const double dotA = la::dot(ap, e);
-    const double dotB = la::dot(bp, e);
-    vec3 diff;
-    vec3 cand;
-    // Project relative to the nearer endpoint to preserve small residuals.
-    if (!(ee > 0.0 && std::isfinite(ee)) || dotA <= 0.0) {
-      diff = ap;
-      cand = v0;
-    } else if (dotB >= 0.0) {
-      diff = bp;
-      cand = v1;
-    } else if (dotA <= -dotB) {
-      const double t = la::clamp(dotA / ee, 0.0, 1.0);
-      diff = ap - e * t;
-      cand = v0 + e * t;
-    } else {
-      const double s = la::clamp(-dotB / ee, 0.0, 1.0);
-      diff = bp + e * s;
-      cand = v1 - e * s;
-    }
-    const double distance = std::hypot(diff.x, diff.y, diff.z);
-    if (i == 0 || distance < best) {
-      best = distance;
-      closest = cand;
-    }
-  }
-  return best;
-}
-}  // namespace
-
 std::vector<RayHit> Manifold::Impl::NearestPoint(
     VecView<const vec3> points) const {
   ZoneScoped;
@@ -600,31 +536,53 @@ std::vector<RayHit> Manifold::Impl::NearestPoint(
   std::vector<RayHit> out(points.size(), miss);
   if (points.empty() || IsEmpty()) return out;
   const Vec<int> winding = PointWinding(points);
-  for_each_n(
-      autoPolicy(points.size()), countAt(0_uz), points.size(), [&](size_t i) {
-        const vec3 point = points[i];
-        if (!la::all(la::isfinite(point))) return;
-        RayHit& hit = out[i];
-        collider_.Nearest(point, hit.distance, [&](int tri) {
-          std::array<vec3, 3> verts;
-          for (int j : {0, 1, 2}) {
-            verts[j] = vertPos_[halfedge_.Start(3 * tri + j)];
-          }
-          vec3 closest;
-          const double distance = PointTriangleDistance(point, verts, closest);
-          if (distance < hit.distance) {
-            const TriRef& ref = meshRelation_.triRef[tri];
-            hit = {static_cast<uint32_t>(ref.originalID),
-                   static_cast<uint32_t>(std::max(ref.faceID, 0)),
-                   distance,
-                   closest,
-                   faceNormal_[tri],
-                   0};
-          }
-        });
-        if (hit.distance > 0.0 && std::isfinite(hit.distance))
-          hit.crossing = winding[i] != 0 ? -1 : 1;
+  const auto query = [&](size_t i) {
+    const vec3 point = points[i];
+    if (!la::all(la::isfinite(point))) return;
+    RayHit& hit = out[i];
+    const auto nearest = [&](auto measure) {
+      double best = miss.distance;
+      collider_.Nearest(point, best, measure, [&](int tri) {
+        std::array<vec3, 3> verts;
+        for (int j : {0, 1, 2}) {
+          verts[j] = vertPos_[halfedge_.Start(3 * tri + j)];
+        }
+        vec3 closest;
+        const double distance =
+            PointTriangleDistance(point, verts, closest, measure);
+        if (distance < best) {
+          best = distance;
+          const TriRef& ref = meshRelation_.triRef[tri];
+          hit = {static_cast<uint32_t>(ref.originalID),
+                 static_cast<uint32_t>(std::max(ref.faceID, 0)),
+                 0.0,
+                 closest,
+                 faceNormal_[tri],
+                 0};
+        }
       });
+      return best;
+    };
+
+    const double bestSquared = nearest([](vec3 d) { return la::length2(d); });
+    if (bestSquared >= std::numeric_limits<double>::min() &&
+        std::isfinite(bestSquared)) {
+      hit.distance = std::sqrt(bestSquared);
+    } else {
+      // Squaring can overflow or underflow, affecting traversal and
+      // ties. Repeat in distance units when the squared result is
+      // out of range.
+      hit.distance = nearest([](vec3 d) {
+        const double scale = la::maxelem(la::abs(d));
+        return scale > 0.0 && std::isfinite(scale)
+                   ? scale * la::length(d / scale)
+                   : scale;
+      });
+    }
+    if (hit.distance > 0.0 && std::isfinite(hit.distance))
+      hit.crossing = winding[i] != 0 ? -1 : 1;
+  };
+  for_each_n(autoPolicy(points.size()), countAt(0_uz), points.size(), query);
   return out;
 }
 

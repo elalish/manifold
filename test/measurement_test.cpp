@@ -649,6 +649,16 @@ TEST(Measurement, TriangleDistanceOverlapping) {
   EXPECT_FLOAT_EQ(distance, 0);
 }
 
+TEST(Measurement, TriangleDistanceEdgeThroughFace) {
+  const std::array<vec3, 3> p = {vec3(-2, -2, 0), vec3(2, -2, 0),
+                                 vec3(0, 2, 0)};
+  const std::array<vec3, 3> q = {vec3(-0.25, 0, -1), vec3(0.75, 0, 1),
+                                 vec3(-0.75, 0.25, 1)};
+  // An edge crosses the other triangle's interior without touching its edges.
+  EXPECT_DOUBLE_EQ(DistanceTriangleTriangleSquared(p, q), 0.0);
+  EXPECT_DOUBLE_EQ(DistanceTriangleTriangleSquared(q, p), 0.0);
+}
+
 TEST(Measurement, NearParallelEdgeDistance) {
   for (double angle : {1e-4, 1e-6, 1e-8}) {
     for (double scale : {1.0, 1e6}) {
@@ -844,6 +854,14 @@ TEST(Measurement, NearestPointCube) {
   const auto invalid = cube.NearestPoint({{nan, 0, 0}})[0];
   EXPECT_TRUE(std::isinf(invalid.distance));
   EXPECT_EQ(invalid.crossing, 0);
+}
+
+TEST(Measurement, NearestPointPreservesTinyDistance) {
+  const auto cube = Manifold::Cube();
+  const double distance = 1e-200;
+  const auto hit = cube.NearestPoint({{-distance, 0.25, 0.75}}).front();
+  EXPECT_DOUBLE_EQ(hit.distance, distance);
+  EXPECT_EQ(hit.position, vec3(0, 0.25, 0.75));
 }
 
 TEST(Measurement, NearestPointHollowShell) {

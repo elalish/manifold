@@ -411,16 +411,17 @@ class Collider {
     Collisions<selfCollision>(recorder, f, queriesIn.size(), parallel, ctx);
   }
 
-  // record updates best with the distance to the closest leaf seen so far.
-  template <typename Record>
-  void Nearest(vec3 point, double& best, Record record) const {
+  // measure converts a displacement to the same units used by best.
+  // record updates best with the closest leaf seen so far.
+  template <typename Measure, typename Record>
+  void Nearest(vec3 point, double& best, Measure measure, Record record) const {
     using namespace collider_internal;
     if (nodeBBox_.empty()) return;
     const auto bound = [&](int node) {
       const Box& box = nodeBBox_[node];
       const vec3 d =
           la::max(vec3(0.0), la::max(box.min - point, point - box.max));
-      return std::hypot(d.x, d.y, d.z);
+      return measure(d);
     };
 
     struct Entry {

@@ -15,6 +15,7 @@
 #pragma once
 
 #include <array>
+#include <cmath>
 #include <cstdint>
 
 #include "manifold/common.h"
@@ -34,6 +35,74 @@ inline bool PointProjectsInsideTriangle(vec3 point,
     weights[(i + 2) % 3] = weight;
   }
   return true;
+}
+
+inline double ClampedSegmentParameter(double projection, double lengthSquared) {
+  return lengthSquared != 0.0 ? la::clamp(projection / lengthSquared, 0.0, 1.0)
+                              : 0.0;
+}
+
+// Use the face projection inside the triangle and the closest edge otherwise.
+// The edge path also handles degenerate triangles.
+template <typename Measure>
+double PointTriangleDistance(vec3 p, const std::array<vec3, 3>& tri,
+                             vec3& closest, Measure measure) {
+  const std::array<vec3, 3> edge = {tri[1] - tri[0], tri[2] - tri[1],
+                                    tri[0] - tri[2]};
+  const vec3 normal = la::cross(edge[0], edge[1]);
+  const double normalLen2 = la::dot(normal, normal);
+
+  vec3 weights;
+  if (normalLen2 > 0.0 && std::isfinite(normalLen2) &&
+      PointProjectsInsideTriangle(p, tri, edge, normal, weights)) {
+    const double sum = weights.x + weights.y + weights.z;
+    if (std::isfinite(sum)) {
+      // Anchor the interpolation at the vertex with the largest weight.
+      int k = weights.y > weights.x ? 1 : 0;
+      if (weights.z > weights[k]) k = 2;
+      const vec3 delta = edge[k] * (weights[(k + 1) % 3] / sum) -
+                         edge[(k + 2) % 3] * (weights[(k + 2) % 3] / sum);
+      closest = tri[k] + delta;
+      const vec3 diff = (tri[k] - p) + delta;
+      return measure(diff);
+    }
+  }
+
+  double best = std::numeric_limits<double>::infinity();
+  for (int i = 0; i < 3; ++i) {
+    const vec3& v0 = tri[i];
+    const vec3& v1 = tri[(i + 1) % 3];
+    const vec3& e = edge[i];
+    const vec3 ap = p - v0;
+    const vec3 bp = p - v1;
+    const double ee = la::dot(e, e);
+    const double dotA = la::dot(ap, e);
+    const double dotB = la::dot(bp, e);
+    vec3 diff;
+    vec3 cand;
+    // Project relative to the nearer endpoint to preserve small residuals.
+    if (!(ee > 0.0 && std::isfinite(ee)) || dotA <= 0.0) {
+      diff = ap;
+      cand = v0;
+    } else if (dotB >= 0.0) {
+      diff = bp;
+      cand = v1;
+    } else if (dotA <= -dotB) {
+      const double t = ClampedSegmentParameter(dotA, ee);
+      diff = ap - e * t;
+      cand = v0 + e * t;
+    } else {
+      const double s = ClampedSegmentParameter(-dotB, ee);
+      diff = bp + e * s;
+      cand = v1 - e * s;
+    }
+    const double distance = measure(diff);
+    if (i == 0 || distance < best) {
+      best = distance;
+      closest = cand;
+    }
+  }
+  return best;
 }
 
 // From NVIDIA-Omniverse PhysX - BSD 3-Clause "New" or "Revised" License
@@ -87,14 +156,14 @@ inline void EdgeEdgeDist(vec3& x, vec3& y,  // closest points
     // otherwise, clamp u, recompute and clamp t
     if (u < 0.0) {
       u = 0.0;
-      t = ADotA != 0.0 ? la::clamp(ADotT / ADotA, 0.0, 1.0) : 0.0;
+      t = ClampedSegmentParameter(ADotT, ADotA);
     } else if (u > 1.0) {
       u = 1.0;
-      t = ADotA != 0.0 ? la::clamp((ADotB + ADotT) / ADotA, 0.0, 1.0) : 0.0;
+      t = ClampedSegmentParameter(ADotB + ADotT, ADotA);
     }
   } else {
     u = 0.0;
-    t = ADotA != 0.0 ? la::clamp(ADotT / ADotA, 0.0, 1.0) : 0.0;
+    t = ClampedSegmentParameter(ADotT, ADotA);
   }
   x = p + a * t;
   y = q + b * u;
