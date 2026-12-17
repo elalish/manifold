@@ -102,8 +102,24 @@ function copyImportedMaterial(
   // We need to copy it into place.
   const sourceDoc = getDocumentByID(matIn.sourceRunID!)!;
   const sourceMaterial = matIn.sourceMaterial!;
+  const sourceExtensions = sourceDoc.getRoot().listExtensionsUsed();
   const resolve = getPropertyResolver(doc, sourceDoc);
-  copyToDocument(doc, sourceDoc, [sourceMaterial], resolve);
+  copyToDocument(doc, sourceDoc, [sourceMaterial], property => {
+    // The resolver visits the material's dependencies, including extensions
+    // on texture infos. Register each extension before creating its copy.
+    if (property instanceof GLTFTransform.ExtensionProperty) {
+      const sourceExtension = sourceExtensions.find(
+          extension => extension.extensionName === property.extensionName);
+      if (sourceExtension) {
+        type ExtensionConstructor = new (doc: GLTFTransform.Document) =>
+            GLTFTransform.Extension;
+        const targetExtension = doc.createExtension(
+            sourceExtension.constructor as ExtensionConstructor);
+        if (sourceExtension.isRequired()) targetExtension.setRequired(true);
+      }
+    }
+    return resolve(property);
+  });
   return resolve(sourceMaterial) as GLTFTransform.Material;
 }
 
