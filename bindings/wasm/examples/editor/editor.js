@@ -1360,7 +1360,7 @@ function bindViewer(viewer) {
   mv = viewer;
 
   const sceneSymbol = Object.getOwnPropertySymbols(viewer).find(
-    symbol => symbol.description === 'scene');
+      symbol => symbol.description === 'scene');
 
   if (!sceneSymbol) {
     throw new Error('Could not find model-viewer scene');
