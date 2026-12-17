@@ -22,6 +22,7 @@
 #include <fstream>
 #endif
 #include <limits>
+#include <random>
 #include <thread>
 #include <utility>
 
@@ -140,6 +141,107 @@ EdgeStats MeasureEdges(const SimplePolygon& poly,
           interiorLength / perimeter};
 }
 
+// The vertices of polys in Triangulate's index order.
+SimplePolygon Vertices(const Polygons& polys) {
+  SimplePolygon vertices;
+  for (const SimplePolygon& poly : polys)
+    vertices.insert(vertices.end(), poly.begin(), poly.end());
+  return vertices;
+}
+
+// Checks triangle count, winding, and total area.
+void ExpectValidTriangulation(const Polygons& polys,
+                              const std::vector<ivec3>& triangles) {
+  const SimplePolygon vertices = Vertices(polys);
+  double scale = 0;
+  for (const vec2& v : vertices)
+    scale = std::max({scale, std::abs(v.x), std::abs(v.y)});
+  const double epsilon = scale * kMinRelativePrecision;
+
+  int expectedNumTri = vertices.size();
+  double polyArea = 0;
+  for (const SimplePolygon& poly : polys) {
+    double area = 0;
+    for (size_t i = 0; i < poly.size(); ++i)
+      area += la::cross(poly[i], poly[(i + 1) % poly.size()]) / 2;
+    expectedNumTri += area < 0 ? 2 : -2;
+    polyArea += area;
+  }
+  ASSERT_EQ(triangles.size(), expectedNumTri);
+
+  double area = 0;
+  for (const ivec3& tri : triangles) {
+    const vec2 a = vertices[tri.x];
+    const vec2 b = vertices[tri.y];
+    const vec2 c = vertices[tri.z];
+    const double triArea = la::cross(b - a, c - a) / 2;
+    const double longest =
+        std::max({la::length(b - a), la::length(c - b), la::length(a - c)});
+    EXPECT_GE(triArea, -epsilon * longest);
+    area += triArea;
+  }
+  EXPECT_NEAR(area, polyArea, 1e-9 * std::abs(polyArea));
+}
+
+// An axis-aligned rectangle, counterclockwise, or clockwise for a hole.
+SimplePolygon Rectangle(vec2 min, vec2 max, bool hole) {
+  SimplePolygon rect = {min, {max.x, min.y}, max, {min.x, max.y}};
+  if (hole) std::reverse(rect.begin(), rect.end());
+  return rect;
+}
+
+// A regular polygon, counterclockwise, or clockwise for a hole.
+SimplePolygon RegularPolygon(vec2 center, double radius, int numVert,
+                             double phase, bool hole) {
+  SimplePolygon poly;
+  for (int i = 0; i < numVert; ++i) {
+    const double angle = phase + kTwoPi * i / numVert;
+    poly.push_back(center + radius * vec2(std::cos(angle), std::sin(angle)));
+  }
+  if (hole) std::reverse(poly.begin(), poly.end());
+  return poly;
+}
+
+// An n x n square of unit cells, each with a centered square hole half its
+// width.
+Polygons GridOfSquareHoles(int n) {
+  Polygons polys = {Rectangle({0, 0}, vec2(static_cast<double>(n)), false)};
+  for (int i = 0; i < n; ++i)
+    for (int j = 0; j < n; ++j)
+      polys.push_back(
+          Rectangle({i + 0.25, j + 0.25}, {i + 0.75, j + 0.75}, true));
+  return polys;
+}
+
+// An n x n square of unit cells, each with a round hole of random size, offset
+// and vertex count, listed in random order.
+Polygons ScatteredRoundHoles(int n, uint64_t seed) {
+  // Raw engine output and integer arithmetic, which are portable, unlike
+  // <random>'s distributions and std::shuffle.
+  std::mt19937_64 rng(seed);
+  auto unit = [&rng]() {
+    return static_cast<double>(rng() >> 11) * (1.0 / 9007199254740992.0);
+  };
+  Polygons holes;
+  for (int i = 0; i < n; ++i) {
+    for (int j = 0; j < n; ++j) {
+      const double radius = 0.1 + 0.25 * unit();
+      const vec2 center(i + 0.5 + (0.4 - radius) * (2 * unit() - 1),
+                        j + 0.5 + (0.4 - radius) * (2 * unit() - 1));
+      const int numVert = 6 + static_cast<int>(rng() % 26);
+      holes.push_back(
+          RegularPolygon(center, radius, numVert, kTwoPi * unit(), true));
+    }
+  }
+  for (int i = holes.size() - 1; i > 0; --i) {
+    const int j = static_cast<int>(rng() % static_cast<uint64_t>(i + 1));
+    std::swap(holes[i], holes[j]);
+  }
+  Polygons polys = {Rectangle({0, 0}, vec2(static_cast<double>(n)), false)};
+  polys.insert(polys.end(), holes.begin(), holes.end());
+  return polys;
+}
+
 #ifndef MANIFOLD_NO_IOSTREAM
 void RegisterPolygonTestsFile(const std::string& filename) {
   const std::vector<PolygonCorpusEntry> corpus = ReadPolygonCorpus(filename);
@@ -236,6 +338,29 @@ TEST(TriangulatorReuse, RepeatedCoordinatesWithHole) {
   }
 }
 
+// Benchmark: Face2Tri reuses a triangulator across faces on each thread.
+TEST(TriangulatorReuse, SmallFacesAfterLargeFace) {
+  const Polygons largeFace = {RegularPolygon(vec2(0.0), 10, 50000, 0, false),
+                              Rectangle({-1, -1}, {1, 1}, true)};
+  const Polygons smallFace = {Rectangle({0, 0}, {4, 4}, false),
+                              Rectangle({1, 1}, {3, 3}, true)};
+  const PolygonsIdx largeIndexed = IndexPolygons(largeFace);
+  const PolygonsIdx smallIndexed = IndexPolygons(smallFace);
+  PolygonTriangulatorStore triangulators;
+  PolygonTriangulator& triangulator = triangulators.local();
+
+  EXPECT_EQ(TriangulateIdxHalfedges(largeIndexed, -1, false, triangulator)
+                .Triangles()
+                .size(),
+            50004);
+  for (int i = 0; i < 10000; ++i) {
+    ASSERT_EQ(TriangulateIdxHalfedges(smallIndexed, -1, false, triangulator)
+                  .Triangles()
+                  .size(),
+              8);
+  }
+}
+
 #if MANIFOLD_PAR == 1 && !defined(__EMSCRIPTEN__)
 TEST(TriangulatorReuse, IsThreadLocal) {
   const Polygons large = StarPolygon(64);
@@ -300,6 +425,32 @@ TEST(Triangulation, LargeConvexContour) {
   std::vector<ivec3> triangles;
   EXPECT_NO_THROW(triangles = Triangulate(polys));
   EXPECT_EQ(triangles.size(), numVert - 2);
+}
+
+TEST(Triangulation, GridOfSquareHoles) {
+  const Polygons polys = GridOfSquareHoles(64);
+  std::vector<ivec3> triangles;
+  EXPECT_NO_THROW(triangles = Triangulate(polys));
+  ExpectValidTriangulation(polys, triangles);
+}
+
+TEST(Triangulation, ScatteredRoundHoles) {
+  const Polygons polys = ScatteredRoundHoles(48, 2278);
+  std::vector<ivec3> triangles;
+  EXPECT_NO_THROW(triangles = Triangulate(polys));
+  ExpectValidTriangulation(polys, triangles);
+}
+
+// Benchmark: the rightmost vertices of all contours have the same
+// y-coordinate.
+TEST(Triangulation, ConcentricRings) {
+  const int numHoles = 1024;
+  Polygons polys;
+  for (int radius = 2 * numHoles; radius > 0; --radius)
+    polys.push_back(RegularPolygon(vec2(0.0), radius, 16, 0, radius % 2 == 1));
+  std::vector<ivec3> triangles;
+  EXPECT_NO_THROW(triangles = Triangulate(polys));
+  ExpectValidTriangulation(polys, triangles);
 }
 
 // The triangulator must not build fans on smooth contours. Each clipped ear
