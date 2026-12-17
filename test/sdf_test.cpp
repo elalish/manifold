@@ -416,11 +416,14 @@ struct BatchOf {
   std::shared_ptr<std::vector<size_t>> callSizes =
       std::make_shared<std::vector<size_t>>();
   std::shared_ptr<Box> sampled = std::make_shared<Box>();
-  // Refinement with canParallel may call it from several threads.
+  // LevelSetBatch never calls it from two threads at once; the lock only
+  // checks that.
   std::shared_ptr<std::mutex> mutex = std::make_shared<std::mutex>();
 
   void operator()(VecView<const vec3> points, VecView<double> values) const {
-    std::lock_guard<std::mutex> lock(*mutex);
+    std::unique_lock<std::mutex> lock(*mutex, std::try_to_lock);
+    EXPECT_TRUE(lock.owns_lock());
+    if (!lock.owns_lock()) lock.lock();
     EXPECT_EQ(points.size(), values.size());
     callSizes->push_back(points.size());
     for (size_t i = 0; i < points.size(); ++i) {
@@ -493,6 +496,35 @@ TEST(SDF, BatchChunks) {
   EXPECT_EQ(std::accumulate(sizes.begin(), sizes.end(), size_t(0)), pointCalls);
   EXPECT_EQ(batch.sampled->min, pointSampled.min);
   EXPECT_EQ(batch.sampled->max, pointSampled.max);
+}
+
+// Refinement runs its root searches in lockstep, so a positive tolerance adds
+// a few calls per search step rather than one call per point.
+TEST(SDF, BatchRefinement) {
+  const auto gyroid = [](vec3 p) {
+    return la::sin(p.x) * la::cos(p.y) + la::sin(p.y) * la::cos(p.z) +
+           la::sin(p.z) * la::cos(p.x);
+  };
+  const Box bounds = {vec3(-10), vec3(10)};
+  auto coarse = MakeBatch(gyroid);
+  Manifold::LevelSetBatch(coarse, bounds, 0.5, 0, -1);
+  auto fine = MakeBatch(gyroid);
+  const Manifold refined = Manifold::LevelSetBatch(fine, bounds, 0.5, 0, 1e-6);
+  ExpectSameMesh(refined, Manifold::LevelSet(gyroid, bounds, 0.5, 0, 1e-6));
+
+  const std::vector<size_t>& gridSizes = *coarse.callSizes;
+  const std::vector<size_t>& sizes = *fine.callSizes;
+  ASSERT_GT(sizes.size(), gridSizes.size());
+  // The grid is sampled the same way either way.
+  EXPECT_TRUE(std::equal(gridSizes.begin(), gridSizes.end(), sizes.begin()));
+  const size_t refineCalls = sizes.size() - gridSizes.size();
+  const size_t refinePoints =
+      std::accumulate(sizes.begin() + gridSizes.size(), sizes.end(), size_t(0));
+  for (size_t size : sizes) EXPECT_LE(size, 1 << 16);
+  // Two passes of searches, each of at most about 30 steps from an edge of
+  // length 0.5 * sqrt(3) down to 1e-6.
+  EXPECT_LE(refineCalls, 60);
+  EXPECT_GT(refinePoints, 100 * refineCalls);
 }
 
 // The level set of an sdf that only applies to the bounds closes on them.
