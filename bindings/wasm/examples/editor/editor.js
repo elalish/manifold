@@ -868,6 +868,7 @@ function useRuntime(
   manifoldWorker = worker;
   if (runButton.classList.contains('cancel')) finishRun();
   // The old worker made these, and they went with it.
+  threeMFRequest = null;
   clearOutput();
   // At startup the viewer may not be defined yet, with nothing to hide.
   mv.showPoster?.();
@@ -1710,14 +1711,22 @@ function finishRun() {
   const log = consoleElement.textContent;
   // Remove "Running..."
   consoleElement.textContent = log.substring(log.indexOf('\n') + 1);
+  updateThreeMFButton();
 }
 
-// The latest model, and the script that made it.
+// The latest model, the script that made it, and the worker that holds it.
+// The 3MF is made only when Save 3MF asks for it.
 const output = {
   name: null,
+  worker: null,
   glbURL: null,
   threeMFURL: null
 };
+// Counts the models output has held, so that a 3MF made for one is not taken
+// for a later one.
+let outputGeneration = 0;
+// The 3MF asked of a worker that has not answered yet: {worker, generation}.
+let threeMFRequest = null;
 // The script the latest run was started for.
 let runName = null;
 
@@ -1725,10 +1734,21 @@ function clearOutput() {
   if (output.glbURL) URL.revokeObjectURL(output.glbURL);
   if (output.threeMFURL) URL.revokeObjectURL(output.threeMFURL);
   output.name = null;
+  output.worker = null;
   output.glbURL = null;
   output.threeMFURL = null;
+  ++outputGeneration;
   glbButton.disabled = true;
-  threemfButton.disabled = true;
+  updateThreeMFButton();
+}
+
+// Save 3MF is ready when Save GLB is. A 3MF is not made during a run, nor
+// asked for again before the last request is answered.
+function updateThreeMFButton() {
+  const exporting = threeMFRequest?.generation === outputGeneration;
+  threemfButton.textContent = exporting ? 'Exporting 3MF...' : 'Save 3MF';
+  threemfButton.disabled = glbButton.disabled || threeMFRequest != null ||
+      (!output.threeMFURL && runButton.classList.contains('cancel'));
 }
 
 // Start a runtime's worker. Resolves to it once it is ready, or rejects if it
@@ -1761,6 +1781,9 @@ function startWorker(runtime) {
 // Replace the current runtime's worker with a fresh one.
 function restartWorker() {
   manifoldWorker.then(worker => worker.terminate(), () => {});
+  // The old worker's files and model go with it, and it answers nothing more.
+  threeMFRequest = null;
+  clearOutput();
   manifoldWorker = startWorker(runtimes.get(runtimeVersion));
   manifoldWorker.catch(error => {
     console.log(`The ${versionLabel(runtimeVersion)} runtime did not restart: ${
@@ -1771,7 +1794,17 @@ function restartWorker() {
 function onWorkerMessage(e) {
   const message = e.data;
 
-  if (message?.type === 'error') {
+  // The worker makes a 3MF in one step, so its answer comes before that of
+  // anything asked after it. If the 3MF fails, the model is still good.
+  if (message?.type === 'error' && threeMFRequest?.worker === e.target) {
+    const {generation} = threeMFRequest;
+    threeMFRequest = null;
+    if (generation === outputGeneration) {
+      console.log(`Save 3MF failed: ${message.name}: ${message.message}`);
+    }
+    updateThreeMFButton();
+
+  } else if (message?.type === 'error') {
     // Clean up.
     setScript('safe', 'false');
     finishRun();
@@ -1807,11 +1840,23 @@ function onWorkerMessage(e) {
     // The script was switched away from while it ran.
     if (runName !== currentFileElement.textContent) return;
     e.target.postMessage({type: 'export', extension: 'glb'});
-    e.target.postMessage({type: 'export', extension: '3mf'});
     // The saved files are out of date until the new ones come.
     glbButton.disabled = true;
-    threemfButton.disabled = true;
+    updateThreeMFButton();
     runButton.disabled = true;
+
+  } else if (message?.type === 'blob' && message.extension === '3mf') {
+    // Keep a 3MF only if it was asked for, of this worker, for this model.
+    const request = threeMFRequest;
+    if (request?.worker === e.target) threeMFRequest = null;
+    if (request?.worker === e.target &&
+        request.generation === outputGeneration) {
+      output.threeMFURL = message.blobURL;
+      saveThreeMF();
+    } else {
+      URL.revokeObjectURL(message.blobURL);
+    }
+    updateThreeMFButton();
 
   } else if (message?.type === 'blob') {
     // The worker answers in order, so files that come during a run are from
@@ -1824,8 +1869,14 @@ function onWorkerMessage(e) {
     output.name = runName;
     if (message.extension === 'glb') {
       if (output.glbURL) URL.revokeObjectURL(output.glbURL);
+      // A 3MF of the model before is not this one's.
+      if (output.threeMFURL) URL.revokeObjectURL(output.threeMFURL);
+      output.threeMFURL = null;
+      output.worker = e.target;
+      ++outputGeneration;
       output.glbURL = message.blobURL;
       glbButton.disabled = false;
+      updateThreeMFButton();
       // Record view to maintain on reload
       camera.orbit = mv.getCameraOrbit();
       camera.target = mv.getCameraTarget();
@@ -1833,10 +1884,6 @@ function onWorkerMessage(e) {
       mv.fieldOfView = 'auto';
 
       mv.src = output.glbURL;
-    } else if (message?.extension === '3mf') {
-      if (output.threeMFURL) URL.revokeObjectURL(output.threeMFURL);
-      output.threeMFURL = message.blobURL;
-      threemfButton.disabled = false;
     }
   }
 }
@@ -1845,6 +1892,7 @@ async function run() {
   saveCurrent();
   setScript('safe', 'false');
   enableCancel();
+  updateThreeMFButton();
   clearConsole();
   console.log('Running...');
   const files = {};
@@ -1889,15 +1937,21 @@ runButton.onclick = function() {
   }
 };
 
-function clickSave(saveButton, extension, outputName) {
+// Save a file of the model. With `make`, a file not made yet is asked for, and
+// saved when it comes.
+function clickSave(saveButton, extension, outputName, make = null) {
   const container = saveButton.parentElement;
   return () => {
-    if (!output[outputName]) return;
+    if (!output[outputName] && !make) return;
     const oldSave = saveContainer.firstElementChild;
     if (oldSave !== container) {
       saveDropdown.insertBefore(oldSave, saveDropdown.firstElementChild);
       saveContainer.insertBefore(container, saveDropdown);
       container.appendChild(saveArrow.parentElement);
+    }
+    if (!output[outputName]) {
+      make();
+      return;
     }
     const link = document.createElement('a');
 
@@ -1911,5 +1965,15 @@ function clickSave(saveButton, extension, outputName) {
 const glbButton = document.querySelector('#glb');
 glbButton.onclick = clickSave(glbButton, 'glb', 'glbURL');
 
+// Ask the worker that holds the model for its 3MF.
+function requestThreeMF() {
+  if (!output.worker || threeMFRequest || threemfButton.disabled) return;
+  output.worker.postMessage({type: 'export', extension: '3mf'});
+  threeMFRequest = {worker: output.worker, generation: outputGeneration};
+  updateThreeMFButton();
+}
+
 const threemfButton = document.querySelector('#threemf');
-threemfButton.onclick = clickSave(threemfButton, '3mf', 'threeMFURL');
+const saveThreeMF =
+    clickSave(threemfButton, '3mf', 'threeMFURL', requestThreeMF);
+threemfButton.onclick = saveThreeMF;
