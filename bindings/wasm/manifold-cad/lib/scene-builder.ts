@@ -141,8 +141,18 @@ function writeManifold(
   }
 }
 
+/**
+ * A CrossSection is magenta by default, and visible from both sides.
+ */
+function getCrossSectionMaterial(
+    doc: Document, material: GLTFMaterial): Material {
+  return getCachedMaterial(
+      doc, {baseColorFactor: [1, 0, 1], ...material, doubleSided: true});
+}
+
 function writeCrossSection(
-    doc: Document, node: Node, nodeDef: CrossSectionGLTFNode) {
+    doc: Document, node: Node, nodeDef: CrossSectionGLTFNode,
+    backupMaterial: GLTFMaterial = {}) {
   node.setName(nodeDef.name || `CrossSection_${nodeDef.runID}`);
   const cs = nodeDef.crossSection!;
 
@@ -166,11 +176,7 @@ function writeCrossSection(
   // Material.
   const id2properties = new Map<number, Properties>();
   id2properties.set(nodeDef.runID, {
-    material: getCachedMaterial(doc, {
-      baseColorFactor: [1, 0, 1],
-      ...(nodeDef.material ?? {}),
-      doubleSided: true
-    }),
+    material: getCrossSectionMaterial(doc, backupMaterial),
     // CrossSection does not have vertex attributes beyond position.
     attributes: ['POSITION']
   });
@@ -249,7 +255,7 @@ function createNodeFromCache(
   if (cachedNodes == null) {
     // Cache miss.
     if (nodeDef instanceof CrossSectionGLTFNode) {
-      writeCrossSection(doc, node, nodeDef);
+      writeCrossSection(doc, node, nodeDef, material);
     } else {
       writeManifold(doc, node, nodeDef as GLTFNode, material);
     }
@@ -264,9 +270,17 @@ function createNodeFromCache(
     if (cachedNode == null) {
       // ...but not for this material.
       const [oldMaterial, oldNode] = cachedNodes.entries().next().value!;
-      cloneNodeNewMaterial(
-          doc, node, oldNode, getCachedMaterial(doc, material),
-          getCachedMaterial(doc, oldMaterial));
+      if (nodeDef instanceof CrossSectionGLTFNode) {
+        // A CrossSection is written as a single primitive.
+        const [primitive] = oldNode.getMesh()!.listPrimitives();
+        cloneNodeNewMaterial(
+            doc, node, oldNode, getCrossSectionMaterial(doc, material),
+            primitive.getMaterial()!);
+      } else {
+        cloneNodeNewMaterial(
+            doc, node, oldNode, getCachedMaterial(doc, material),
+            getCachedMaterial(doc, oldMaterial));
+      }
       cachedNodes.set(material, node);
     } else {
       // ...for this exact material.
