@@ -1359,8 +1359,8 @@ let paused = false;
 function bindViewer(viewer) {
   mv = viewer;
 
-  const sceneSymbol = Object.getOwnPropertySymbols(viewer)
-      .find(symbol => symbol.description === 'scene');
+  const sceneSymbol = Object.getOwnPropertySymbols(viewer).find(
+    symbol => symbol.description === 'scene');
 
   if (!sceneSymbol) {
     throw new Error('Could not find model-viewer scene');
@@ -1408,14 +1408,14 @@ function bindViewer(viewer) {
         const fov = viewer.getFieldOfView();
 
         if ([
-          orbit.theta,
-          orbit.phi,
-          orbit.radius,
-          target.x,
-          target.y,
-          target.z,
-          fov,
-        ].every(Number.isFinite)) {
+              orbit.theta,
+              orbit.phi,
+              orbit.radius,
+              target.x,
+              target.y,
+              target.z,
+              fov,
+            ].every(Number.isFinite)) {
           camera.orbit = orbit;
           camera.target = target;
           camera.fov = fov;
@@ -1428,10 +1428,7 @@ function bindViewer(viewer) {
       return;
     }
 
-    scene.setTarget(
-        camera.target.x,
-        camera.target.y,
-        camera.target.z);
+    scene.setTarget(camera.target.x, camera.target.y, camera.target.z);
 
     viewer.cameraOrbit = camera.orbit.toString();
     viewer.fieldOfView = camera.fov.toString() + 'deg';
