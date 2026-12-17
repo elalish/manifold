@@ -57,6 +57,10 @@ DEFAULT_GTEST_FILTER = ":".join(
         "Polygon.Zebra3",
         "Triangulation.LargeSmoothContour",
         "Triangulation.LargeConvexContour",
+        "Triangulation.GridOfSquareHoles",
+        "Triangulation.ScatteredRoundHoles",
+        "Triangulation.ConcentricRings",
+        "TriangulatorReuse.SmallFacesAfterLargeFace",
         "ExecutionContextFromMeshGL.CancelConcurrent",
     ]
 )
