@@ -1796,6 +1796,11 @@ function onWorkerMessage(e) {
 
   // The worker makes a 3MF in one step, so its answer comes before that of
   // anything asked after it. If the 3MF fails, the model is still good.
+  // This holds only while the 3MF exporter never really awaits (it uses
+  // zipSync): the worker's onmessage handlers are not serialized. An exporter
+  // that awaits would let a Run start mid-export, and its error would be taken
+  // for the 3MF's. That would need a request id echoed by the worker, but the
+  // published runtimes send none, so this fallback would still be needed.
   if (message?.type === 'error' && threeMFRequest?.worker === e.target) {
     const {generation} = threeMFRequest;
     threeMFRequest = null;
