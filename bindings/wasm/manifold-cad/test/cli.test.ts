@@ -39,6 +39,13 @@ suite('When executed, the CLI will', () => {
     await expect(execCLI('unitSphere.mjs')).resolves.toBeDefined();
   });
 
+  test('Export a GLB from a script using top-level await', async () => {
+    const outfile = path.join(resultPath, 'top-level-await.glb');
+    await execCLI('importManifoldTopLevelAwait.mjs', outfile);
+    const glb = await fs.readFile(outfile);
+    expect(glb.toString('ascii', 0, 4)).toBe('glTF');
+  });
+
   test('Fail to build a known-bad model', async () => {
     await expect(execCLI('unitSphereNoManifoldImport.mjs'))
         .rejects.toThrow('Manifold is not defined');
