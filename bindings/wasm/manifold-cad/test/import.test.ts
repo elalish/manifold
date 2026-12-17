@@ -16,6 +16,7 @@ import {Document} from '@gltf-transform/core';
 import {getSceneVertexCount, VertexCountMethod} from '@gltf-transform/functions';
 import {readFile} from 'node:fs/promises';
 import {resolve} from 'node:path';
+import {pathToFileURL} from 'node:url';
 import {afterEach, beforeEach, expect, suite, test, vi} from 'vitest';
 
 import {bundleFile} from '../lib/bundler.ts';
@@ -30,6 +31,18 @@ const countVertices = (doc: Document) => {
 beforeEach(() => worker.cleanup());
 
 suite('From a string, the worker will', () => {
+  test('Import a GLB using top-level await', async () => {
+    const model = pathToFileURL(
+        resolve(import.meta.dirname, './fixtures/models/box.glb'));
+    const code = `
+      import {importManifold} from 'manifold-cad/manifoldCAD';
+      const model = await importManifold(new URL(${
+        JSON.stringify(model.href)}));
+      export default model;`;
+    const result = await worker.evaluate(code);
+    expect(countVertices(result)).toBeGreaterThan(0);
+  });
+
   test('Build a model', async () => {
     const filename = resolve(import.meta.dirname, './fixtures/unitSphere.mjs');
     const code = await readFile(filename, 'utf-8');
@@ -136,6 +149,14 @@ suite('From a string, the worker will', () => {
 });
 
 suite('From the filesystem, the worker will', () => {
+  test('Import a GLB using top-level await from a file', async () => {
+    const filename = resolve(
+        import.meta.dirname, './fixtures/importManifoldTopLevelAwait.mjs');
+    const bundle = await bundleFile(filename);
+    const result = await worker.evaluate(bundle, {doNotBundle: true});
+    expect(countVertices(result)).toBeGreaterThan(0);
+  });
+
   test('Build a model', async () => {
     const filename = resolve(import.meta.dirname, './fixtures/unitSphere.mjs');
     const bundle = await bundleFile(filename);

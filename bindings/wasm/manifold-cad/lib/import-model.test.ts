@@ -13,6 +13,7 @@
 // limitations under the License.
 
 import {Accessor, Document} from '@gltf-transform/core';
+import {KHRMaterialsTransmission, KHRMaterialsVolume, KHRTextureTransform, type Transform, type Transmission, type Volume} from '@gltf-transform/extensions';
 import * as validator from 'gltf-validator';
 import type {Vec3} from 'manifold-3d';
 import * as fs from 'node:fs/promises';
@@ -21,7 +22,9 @@ import {afterEach, beforeAll, expect, suite, test} from 'vitest';
 import {equalsVec3Array, meshToVec3Array} from '../test/util.ts';
 
 import {toArrayBuffer} from './export-model.ts';
+import {fromArrayBuffer} from './gltf-io.ts';
 import * as importer from './import-model.ts';
+import {manifoldToGLTFDoc} from './scene-builder.ts';
 import * as wasm from './wasm.ts';
 import * as worker from './worker.ts';
 
@@ -71,6 +74,58 @@ suite('importManifold()', () => {
     const model = await importer.importManifold(
         new URL('../test/fixtures/models/box.glb', import.meta.url));
     expect(model.volume()).to.be.closeTo(100 * 100 * 100, 1);
+  });
+
+  test('preserves material extensions when exporting to GLB', async () => {
+    const mimetype = 'model/gltf-binary';
+    const bytes = await fs.readFile(
+        new URL('../test/fixtures/models/space.glb', import.meta.url));
+    const source = await fromArrayBuffer(Uint8Array.from(bytes).buffer);
+    const [material] = source.getRoot().listMaterials();
+    const texture = material.getBaseColorTexture()!;
+    const transmission = source.createExtension(KHRMaterialsTransmission)
+                             .setRequired(true)
+                             .createTransmission()
+                             .setTransmissionFactor(0.8)
+                             .setTransmissionTexture(texture);
+    const transform = source.createExtension(KHRTextureTransform)
+                          .createTransform()
+                          .setOffset([0.25, 0.125]);
+    transmission.getTransmissionTextureInfo()!.setExtension(
+        KHRTextureTransform.EXTENSION_NAME, transform);
+    const volume = source.createExtension(KHRMaterialsVolume)
+                       .createVolume()
+                       .setThicknessFactor(0.5)
+                       .setAttenuationDistance(2);
+    material.setExtension(KHRMaterialsTransmission.EXTENSION_NAME, transmission)
+        .setExtension(KHRMaterialsVolume.EXTENSION_NAME, volume);
+
+    const model = await importer.importManifold(
+        await toArrayBuffer(source, {mimetype}), {mimetype});
+    try {
+      const output = await manifoldToGLTFDoc(model);
+      const roundTrip =
+          await fromArrayBuffer(await toArrayBuffer(output, {mimetype}));
+      const [result] = roundTrip.getRoot().listMaterials();
+      const exportedTransmission = result.getExtension<Transmission>(
+          KHRMaterialsTransmission.EXTENSION_NAME);
+      const exportedVolume =
+          result.getExtension<Volume>(KHRMaterialsVolume.EXTENSION_NAME);
+      expect(exportedTransmission?.getTransmissionFactor()).toBe(0.8);
+      expect(exportedTransmission?.getTransmissionTexture()?.getImage())
+          .toEqual(texture.getImage());
+      const exportedTransform =
+          exportedTransmission?.getTransmissionTextureInfo()
+              ?.getExtension<Transform>(KHRTextureTransform.EXTENSION_NAME);
+      expect(exportedTransform?.getOffset()).toEqual([0.25, 0.125]);
+      expect(exportedVolume?.getThicknessFactor()).toBe(0.5);
+      expect(exportedVolume?.getAttenuationDistance()).toBe(2);
+      expect(roundTrip.getRoot().listExtensionsRequired().map(
+                 extension => extension.extensionName))
+          .toContain(KHRMaterialsTransmission.EXTENSION_NAME);
+    } finally {
+      model.delete();
+    }
   });
 
   test('throws when model is not manifold', async () => {

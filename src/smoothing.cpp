@@ -325,6 +325,8 @@ void Manifold::Impl::MarkQuads(const Vec<bool>& fixedHalfedge) {
                if (!halfedge_.IsForward(edge)) return;
                const int pair = halfedge_.Pair(edge);
                if (fixedHalfedge[edge] || fixedHalfedge[pair]) return;
+               // A quad has one source face and no seam along its diagonal.
+               if (!Continuous(edge)) return;
                const ivec4 quad = {NextHalfedge(edge), PrevHalfedge(edge),
                                    NextHalfedge(pair), PrevHalfedge(pair)};
                const vec4 points = {

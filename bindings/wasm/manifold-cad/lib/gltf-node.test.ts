@@ -80,7 +80,7 @@ suite('GLTFNode', () => {
 
     expect(clone).toBeInstanceOf(BaseGLTFNode);
     expect(clone).toBeInstanceOf(GLTFNode);
-    expect(clone.parent).toEqual(parent);
+    expect(clone.parent).toBe(parent);
   });
 
   test('clone(newParent)', () => {
@@ -91,7 +91,7 @@ suite('GLTFNode', () => {
 
     expect(clone).toBeInstanceOf(BaseGLTFNode);
     expect(clone).toBeInstanceOf(GLTFNode);
-    expect(clone.parent).toEqual(cloneParent);
+    expect(clone.parent).toBe(cloneParent);
   });
 });
 
@@ -104,7 +104,7 @@ suite('GLTFNodeTracked', () => {
     expect(clone).toBeInstanceOf(BaseGLTFNode);
     expect(clone).toBeInstanceOf(GLTFNode);
     expect(clone).toBeInstanceOf(GLTFNodeTracked);
-    expect(clone.parent).toEqual(parent);
+    expect(clone.parent).toBe(parent);
   });
 
   test('clone(newParent)', () => {
@@ -116,7 +116,7 @@ suite('GLTFNodeTracked', () => {
     expect(clone).toBeInstanceOf(BaseGLTFNode);
     expect(clone).toBeInstanceOf(GLTFNode);
     expect(clone).toBeInstanceOf(GLTFNodeTracked);
-    expect(clone.parent).toEqual(cloneParent);
+    expect(clone.parent).toBe(cloneParent);
   });
 });
 
@@ -132,7 +132,7 @@ suite('VisualizationGLTFNode', () => {
     expect(clone).toBeInstanceOf(BaseGLTFNode);
     expect(clone).toBeInstanceOf(VisualizationGLTFNode);
     expect(clone.document).toEqual(doc);
-    expect(clone.parent).toEqual(parent);
+    expect(clone.parent).toBe(parent);
   });
 
   test('clone(newParent)', async () => {
@@ -147,7 +147,7 @@ suite('VisualizationGLTFNode', () => {
     expect(clone).toBeInstanceOf(BaseGLTFNode);
     expect(clone).toBeInstanceOf(VisualizationGLTFNode);
     expect(clone.document).toEqual(doc);
-    expect(clone.parent).toEqual(cloneParent);
+    expect(clone.parent).toBe(cloneParent);
   });
 });
 
@@ -159,7 +159,7 @@ suite('CrossSectionGTLFNode', () => {
 
     expect(clone).toBeInstanceOf(BaseGLTFNode);
     expect(clone).toBeInstanceOf(CrossSectionGLTFNode);
-    expect(clone.parent).toEqual(parent);
+    expect(clone.parent).toBe(parent);
   });
 
   test('clone(newParent)', async () => {
@@ -170,7 +170,7 @@ suite('CrossSectionGTLFNode', () => {
 
     expect(clone).toBeInstanceOf(BaseGLTFNode);
     expect(clone).toBeInstanceOf(CrossSectionGLTFNode);
-    expect(clone.parent).toEqual(cloneParent);
+    expect(clone.parent).toBe(cloneParent);
   });
 });
 
