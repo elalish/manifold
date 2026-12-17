@@ -791,9 +791,12 @@ class EarClip {
       }
     };
 
-    for (const VertItr first : outers_) {
-      Loop(first, CheckEdge);
-    }
+    // InterpY2X returns NAN for edges that don't come within epsilon of
+    // start's y. Pad the band to allow for rounding.
+    const Rect band(
+        {-std::numeric_limits<double>::infinity(), start->pos.y - 2 * epsilon_},
+        {std::numeric_limits<double>::infinity(), start->pos.y + 2 * epsilon_});
+    ForOuterEdgesNear(band, CheckEdge);
 
     if (connector == polygon_.end()) {
       PRINT("hole did not find an outer contour!");
@@ -840,11 +843,27 @@ class EarClip {
       }
     };
 
-    for (const VertItr first : outers_) {
-      Loop(first, CheckVert);
-    }
+    // Bound the search by start and both endpoints of edge, which contain the
+    // triangle that CheckVert searches. Pad the box to allow for rounding.
+    Rect box(start->pos, edge->pos);
+    box.Union(edge->right->pos);
+    box.min -= 2 * epsilon_;
+    box.max += 2 * epsilon_;
+    ForOuterEdgesNear(box, CheckVert);
 
     return connector;
+  }
+
+  // Calls f on each vert of the outer polygons whose edge to the next vert
+  // has a bounding box that overlaps box, in the order of the outer polygons
+  // and of each polygon's verts.
+  template <typename F>
+  void ForOuterEdgesNear(const Rect& box, F f) {
+    for (const VertItr first : outers_) {
+      Loop(first, [&](VertItr v) {
+        if (Rect(v->pos, v->right->pos).DoesOverlap(box)) f(v);
+      });
+    }
   }
 
   // Creates a keyhole between the start vert of a hole and the connector vert
