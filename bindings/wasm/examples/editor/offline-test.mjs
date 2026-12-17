@@ -560,10 +560,8 @@ export default Manifold.cube([12, 8, 4]);
   const previousModel = await viewerSrc(page);
   check(previousModel, 'there is no model before the invalid scale test');
 
-  // Replace the code without switching scripts.
   const replaceEditorCode = async code => {
     await page.click('#editor .view-lines');
-
     const modifier = process.platform === 'darwin' ? 'Meta' : 'Control';
     await page.keyboard.down(modifier);
     try {
@@ -571,7 +569,6 @@ export default Manifold.cube([12, 8, 4]);
     } finally {
       await page.keyboard.up(modifier);
     }
-
     await page.keyboard.type(code);
   };
 
@@ -584,7 +581,6 @@ export default Manifold.cube([12, 8, 4]);
       !(await viewerSrc(page)),
       'the previous model was not cleared after the invalid scale');
 
-  // Restore a valid transform in the same script.
   await replaceEditorCode(scripts.goodScale);
   check(
       await run(page) === 'done',
@@ -594,10 +590,135 @@ export default Manifold.cube([12, 8, 4]);
   check(
       recoveredModel && recoveredModel !== previousModel,
       'the viewer did not recover with a new model');
+
   check(
       await pick(page, '3') === 'done',
       'valid scale did not render after switching back to v3');
 
+  // Feed a malformed GLB directly to model-viewer, bypassing worker validation.
+  await choose(page, 'goodScale');
+  check(
+      await pick(page, 'alpha') === 'done',
+      'valid scale did not render before malformed GLB');
+
+  const malformedModel = await page.$eval('#viewer', async viewer => {
+    const source = await (await fetch(viewer.src)).arrayBuffer();
+    const header = new DataView(source);
+
+    if (header.getUint32(0, true) !== 0x46546c67 ||
+        header.getUint32(4, true) !== 2 ||
+        header.getUint32(16, true) !== 0x4e4f534a) {
+      throw new Error('Unexpected GLB structure');
+    }
+
+    const jsonLength = header.getUint32(12, true);
+    const gltf = JSON.parse(
+        new TextDecoder()
+            .decode(new Uint8Array(source, 20, jsonLength))
+            .trim());
+
+    const node = gltf.nodes.find(node => Array.isArray(node.scale));
+    if (!node) {
+      throw new Error('No scaled GLTF node found in exported model');
+    }
+
+    // A scalar is invalid for glTF node scale and produces NaN transforms.
+    node.scale = 2;
+
+    const json = new TextEncoder().encode(JSON.stringify(gltf));
+    const paddedLength = Math.ceil(json.length / 4) * 4;
+    const tail = new Uint8Array(source, 20 + jsonLength);
+
+    const malformed = new ArrayBuffer(20 + paddedLength + tail.length);
+    const output = new DataView(malformed);
+
+    output.setUint32(0, 0x46546c67, true);
+    output.setUint32(4, 2, true);
+    output.setUint32(8, malformed.byteLength, true);
+    output.setUint32(12, paddedLength, true);
+    output.setUint32(16, 0x4e4f534a, true);
+
+    const bytes = new Uint8Array(malformed);
+    bytes.fill(0x20, 20, 20 + paddedLength);
+    bytes.set(json, 20);
+    bytes.set(tail, 20 + paddedLength);
+
+    const badUrl = URL.createObjectURL(
+        new Blob([malformed], {type: 'model/gltf-binary'}));
+
+    const loaded = new Promise((resolve, reject) => {
+      const timeout = setTimeout(
+          () => reject(new Error('Malformed GLB load timed out')), 30000);
+
+      viewer.addEventListener('load', () => {
+        clearTimeout(timeout);
+        resolve();
+      }, {once: true});
+
+      viewer.addEventListener('error', event => {
+        clearTimeout(timeout);
+        reject(new Error(
+            `Malformed GLB failed to load: ${event.detail?.type ?? 'unknown'}`));
+      }, {once: true});
+    });
+
+    viewer.src = badUrl;
+    await viewer.updateComplete;
+    await loaded;
+
+    const dimensions = viewer.getDimensions();
+    const center = viewer.getBoundingBoxCenter();
+
+    return {
+      url: badUrl,
+      nonFiniteBounds: [
+        dimensions.x, dimensions.y, dimensions.z,
+        center.x, center.y, center.z,
+      ].some(value => !Number.isFinite(value)),
+    };
+  });
+
+  check(
+      malformedModel.nonFiniteBounds,
+      'malformed GLB did not produce non-finite viewer bounds');
+
+  // Switching scripts should replace the corrupted viewer.
+  check(
+      await chooseOn(page, 'legacy', '3') === 'done',
+      'valid model did not load after clearing the malformed viewer');
+
+  await page.evaluate(
+      url => URL.revokeObjectURL(url), malformedModel.url);
+
+  // Verify that both model bounds and camera state are valid.
+  const recoveredState = await page.$eval('#viewer', viewer => {
+    const dimensions = viewer.getDimensions();
+    const center = viewer.getBoundingBoxCenter();
+    const orbit = viewer.getCameraOrbit();
+    const target = viewer.getCameraTarget();
+
+    return {
+      finiteBounds: [
+        dimensions.x, dimensions.y, dimensions.z,
+        center.x, center.y, center.z,
+      ].every(Number.isFinite),
+
+      finiteCamera: [
+        orbit.theta, orbit.phi, orbit.radius,
+        target.x, target.y, target.z,
+        viewer.getFieldOfView(),
+        viewer.getIdealAspect(),
+      ].every(Number.isFinite),
+    };
+  });
+
+  check(
+      recoveredState.finiteBounds,
+      'viewer bounds remained invalid after recovery');
+
+  check(
+      recoveredState.finiteCamera,
+      'camera or framing state remained invalid after recovery');
   await choose(page, 'slow');
   await page.waitForFunction(
       () => !document.querySelector('#compile').disabled, {timeout: 30000});
