@@ -228,13 +228,13 @@ class SparseSamples {
     const uint64_t last = EncodeIndex(ivec4(gridSize_, 1), gridPow_);
     ForEachTile(pol, ctx, [&](size_t, ivec3 begin, ivec3 end) {
       // Each invocation has its own functor, as in the dense parallel scan.
-      auto near = f;
+      auto visitSite = f;
       for (int x = begin.x; x < end.x; ++x)
         for (int y = begin.y; y < end.y; ++y)
           for (int z = begin.z; z < end.z; ++z)
             for (int w : {0, 1}) {
               const auto index = EncodeIndex(ivec4(x, y, z, w), gridPow_);
-              if (index < last) near(index);
+              if (index < last) visitSite(index);
             }
     });
   }
