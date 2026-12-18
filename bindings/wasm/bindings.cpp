@@ -95,7 +95,8 @@ EMSCRIPTEN_BINDINGS(whatever) {
       .function("_FromMesh", &man_js::ExecutionContextFromMesh<float, uint32_t>)
       .function("_FromMesh64",
                 &man_js::ExecutionContextFromMesh<double, uint64_t>)
-      .function("_LevelSet", &man_js::ExecutionContextLevelSet);
+      .function("_LevelSet", &man_js::ExecutionContextLevelSet)
+      .function("_LevelSetBatch", &man_js::ExecutionContextLevelSetBatch);
 
   register_vector<RayHit>("Vector_rayHit");
   register_vector<vec3>("Vector_vec3");
@@ -206,6 +207,7 @@ EMSCRIPTEN_BINDINGS(whatever) {
   function("_Triangulate", &js::TriangulatePacked);
   function("_Revolve", &Manifold::Revolve);
   function("_LevelSet", &man_js::LevelSet);
+  function("_LevelSetBatch", &man_js::LevelSetBatch);
   function("_Merge", &js::Merge<float, uint32_t>);
   function("_Merge64", &js::Merge<double, uint64_t>);
   function("_FromMesh", &man_js::FromMeshJS<float, uint32_t>);

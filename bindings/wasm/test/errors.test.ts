@@ -100,6 +100,11 @@ const CATEGORIES: Record<string, Entry> = {
     call: () => wasm.Manifold.levelSet(sdf, box, -1),
     code: 'InvalidConstruction'
   },
+  'Manifold.levelSetBatch': {
+    cat: 'A',
+    call: () => wasm.Manifold.levelSetBatch(() => {}, box, -1),
+    code: 'InvalidConstruction'
+  },
   'Manifold.hull': {cat: 'A', call: () => wasm.Manifold.hull([bad()])},
   'Manifold.reserveIDs': {cat: 'C', call: () => wasm.Manifold.reserveIDs(1)},
   'Manifold.union': {cat: 'C', call: () => wasm.Manifold.union(bad(), good())},
@@ -289,6 +294,13 @@ const CATEGORIES: Record<string, Entry> = {
     call: () => keep(new wasm.ExecutionContext()).levelSet(sdf, box, -1),
     code: 'InvalidConstruction',
     cancel: ctx => ctx.levelSet(sdf, box, 0.5)
+  },
+  'ExecutionContext.levelSetBatch': {
+    cat: 'D',
+    call: () =>
+        keep(new wasm.ExecutionContext()).levelSetBatch(() => {}, box, -1),
+    code: 'InvalidConstruction',
+    cancel: ctx => ctx.levelSetBatch(() => {}, box, 0.5)
   },
   'ExecutionContext.delete':
       {cat: 'C', call: () => new wasm.ExecutionContext().delete()},
