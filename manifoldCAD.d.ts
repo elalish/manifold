@@ -23,8 +23,7 @@ export declare type AnimationMode = 'loop' | 'ping-pong';
  * @group Scene Graph
  */
 export declare abstract class BaseGLTFNode {
-    /** @internal */
-    private _parent?;
+    #private;
     name?: string;
     translation?: Vec3 | ((t: number) => Vec3);
     /**
