@@ -1428,7 +1428,7 @@ function bindViewer(viewer) {
       return;
     }
 
-    scene.setTarget(camera.target.x, camera.target.y, camera.target.z);
+    viewer.cameraTarget = camera.target.toString();
 
     viewer.cameraOrbit = camera.orbit.toString();
     viewer.fieldOfView = camera.fov.toString() + 'deg';
@@ -1919,10 +1919,9 @@ function onWorkerMessage(e) {
       consoleElement.textContent += errorText + '\r\n';
     }
     consolePane.scrollTop = consolePane.scrollHeight;
-    mv.showPoster();
-    poster.textContent = 'Error';
 
     clearOutput();
+    poster.textContent = 'Error';
 
     // Start all over again.  Stop the old worker first, or it stays alive
     // with its wasm memory after every error.

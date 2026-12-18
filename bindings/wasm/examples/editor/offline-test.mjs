@@ -181,11 +181,16 @@ async function settle(page, previous) {
     const button = document.querySelector('#compile');
     const poster = document.querySelector('#poster').textContent.trim();
     const viewer = document.querySelector('#viewer').src;
-    if (button.classList.contains('cancel')) return false;
+
     if (poster === 'Error') return 'error';
-    if (viewer && viewer !== previous) return 'done';
+
+    if (!button.classList.contains('cancel') && viewer && viewer !== previous) {
+      return 'done';
+    }
+
     return false;
   }, {timeout: 60000, polling: 100}, previous);
+
   return result.jsonValue();
 }
 
@@ -620,6 +625,7 @@ export default Manifold.cube([12, 8, 4]);
       'valid scale did not render before malformed GLB');
 
   const malformedModel = await page.$eval('#viewer', async viewer => {
+    const goodUrl = viewer.src;
     const source = await (await fetch(viewer.src)).arrayBuffer();
     const header = new DataView(source);
 
@@ -686,13 +692,28 @@ export default Manifold.cube([12, 8, 4]);
 
     const dimensions = viewer.getDimensions();
     const center = viewer.getBoundingBoxCenter();
+    const orbit = viewer.getCameraOrbit();
+    const target = viewer.getCameraTarget();
+    const fieldOfView = viewer.getFieldOfView();
+    const idealAspect = viewer.getIdealAspect();
 
     return {
       url: badUrl,
+      goodUrl,
       nonFiniteBounds: [
         dimensions.x, dimensions.y, dimensions.z,
         center.x, center.y, center.z,
       ].some(value => !Number.isFinite(value)),
+      nonFiniteCamera: ![
+        orbit.theta,
+        orbit.phi,
+        orbit.radius,
+        target.x,
+        target.y,
+        target.z,
+        fieldOfView,
+        idealAspect,
+      ].every(Number.isFinite),
     };
   });
 
@@ -700,10 +721,96 @@ export default Manifold.cube([12, 8, 4]);
       malformedModel.nonFiniteBounds,
       'malformed GLB did not produce non-finite viewer bounds');
 
+  check(
+      malformedModel.nonFiniteCamera,
+      'malformed GLB did not produce non-finite camera state');
+
+  // Check whether clearing src and resetting camera state on the same viewer is
+  // enough to recover from a malformed GLB.
+  const sameViewerRecovery = await page.$eval(
+      '#viewer', async (viewer, goodUrl) => {
+        viewer.src = null;
+        await viewer.updateComplete;
+
+        viewer.cameraTarget = 'auto';
+        viewer.cameraOrbit = 'auto auto auto';
+        viewer.fieldOfView = 'auto';
+        await viewer.updateComplete;
+
+        const loaded = new Promise((resolve, reject) => {
+          const timeout = setTimeout(
+              () => reject(new Error('Same-viewer recovery timed out')),
+              30000);
+
+          viewer.addEventListener('load', () => {
+            clearTimeout(timeout);
+            resolve();
+          }, {once: true});
+
+          viewer.addEventListener('error', event => {
+            clearTimeout(timeout);
+            reject(new Error(
+                `Same-viewer recovery failed: ${
+                  event.detail?.type ?? 'unknown'}`));
+          }, {once: true});
+        });
+
+        viewer.src = goodUrl;
+        await viewer.updateComplete;
+        await loaded;
+
+        viewer.cameraTarget = 'auto';
+        viewer.cameraOrbit = 'auto auto auto';
+        viewer.fieldOfView = 'auto';
+        viewer.jumpCameraToGoal();
+        await viewer.updateComplete;
+
+        const dimensions = viewer.getDimensions();
+        const center = viewer.getBoundingBoxCenter();
+        const orbit = viewer.getCameraOrbit();
+        const target = viewer.getCameraTarget();
+
+        return {
+          finiteBounds: [
+            dimensions.x, dimensions.y, dimensions.z,
+            center.x, center.y, center.z,
+          ].every(Number.isFinite),
+          finiteCamera: [
+            orbit.theta,
+            orbit.phi,
+            orbit.radius,
+            target.x,
+            target.y,
+            target.z,
+            viewer.getFieldOfView(),
+            viewer.getIdealAspect(),
+          ].every(Number.isFinite),
+        };
+      },
+      malformedModel.goodUrl);
+
+  check(
+      sameViewerRecovery.finiteBounds,
+      'same-viewer recovery did not restore finite bounds');
+
+  // If this fails after a @google/model-viewer upgrade, upstream may have fixed
+  // the NaN camera poisoning and replacing the element may no longer be needed.
+  check(
+      !sameViewerRecovery.finiteCamera,
+      'same-viewer recovery unexpectedly restored the corrupted camera state');
+
   // Switching scripts should replace the corrupted viewer.
+  const corruptedViewer = await page.$('#viewer');
+
   check(
       await chooseOn(page, 'legacy', '3') === 'done',
       'valid model did not load after clearing the malformed viewer');
+
+  check(
+      await corruptedViewer.evaluate(viewer => !viewer.isConnected),
+      'the corrupted viewer element was not replaced');
+
+  await corruptedViewer.dispose();
 
   await page.evaluate(
       url => URL.revokeObjectURL(url), malformedModel.url);
