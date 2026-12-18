@@ -411,40 +411,40 @@ class Collider {
     Collisions<selfCollision>(recorder, f, queriesIn.size(), parallel, ctx);
   }
 
-  // measure converts a displacement to the same units used by best.
-  // record updates best with the closest leaf seen so far.
-  template <typename Measure, typename Record>
-  void Nearest(vec3 point, double& best, Measure measure, Record record) const {
+  // record updates bestSquared with the closest leaf seen so far.
+  template <typename Record>
+  void Nearest(vec3 point, double& bestSquared, Record record) const {
     using namespace collider_internal;
     if (nodeBBox_.empty()) return;
-    const auto bound = [&](int node) {
+    const auto boundSquared = [&](int node) {
       const Box& box = nodeBBox_[node];
       const vec3 d =
           la::max(vec3(0.0), la::max(box.min - point, point - box.max));
-      return measure(d);
+      return la::length2(d);
     };
 
     struct Entry {
       int node;
-      double distance;
+      double distanceSquared;
     };
     const int root = internalChildren_.empty() ? Leaf2Node(0) : kRoot;
     // At most one deferred sibling per level of the 62-bit radix tree.
-    Entry stack[64] = {{root, bound(root)}};
+    Entry stack[64] = {{root, boundSquared(root)}};
     int size = 1;
-    while (size > 0 && best > 0.0) {
+    while (size > 0 && bestSquared > 0.0) {
       const Entry entry = stack[--size];
-      if (entry.distance >= best) continue;
+      if (entry.distanceSquared >= bestSquared) continue;
       if (IsLeaf(entry.node)) {
         record(Node2Leaf(entry.node));
         continue;
       }
       const auto [left, right] = internalChildren_[Node2Internal(entry.node)];
-      Entry nearer = {left, bound(left)};
-      Entry farther = {right, bound(right)};
-      if (farther.distance < nearer.distance) std::swap(nearer, farther);
-      if (farther.distance < best) stack[size++] = farther;
-      if (nearer.distance < best) stack[size++] = nearer;
+      Entry nearer = {left, boundSquared(left)};
+      Entry farther = {right, boundSquared(right)};
+      if (farther.distanceSquared < nearer.distanceSquared)
+        std::swap(nearer, farther);
+      if (farther.distanceSquared < bestSquared) stack[size++] = farther;
+      if (nearer.distanceSquared < bestSquared) stack[size++] = nearer;
     }
   }
 

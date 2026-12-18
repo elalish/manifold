@@ -540,45 +540,27 @@ std::vector<RayHit> Manifold::Impl::NearestPoint(
     const vec3 point = points[i];
     if (!la::all(la::isfinite(point))) return;
     RayHit& hit = out[i];
-    const auto nearest = [&](auto measure) {
-      double best = miss.distance;
-      collider_.Nearest(point, best, measure, [&](int tri) {
-        std::array<vec3, 3> verts;
-        for (int j : {0, 1, 2}) {
-          verts[j] = vertPos_[halfedge_.Start(3 * tri + j)];
-        }
-        vec3 closest;
-        const double distance =
-            PointTriangleDistance(point, verts, closest, measure);
-        if (distance < best) {
-          best = distance;
-          const TriRef& ref = meshRelation_.triRef[tri];
-          hit = {static_cast<uint32_t>(ref.originalID),
-                 static_cast<uint32_t>(std::max(ref.faceID, 0)),
-                 0.0,
-                 closest,
-                 faceNormal_[tri],
-                 0};
-        }
-      });
-      return best;
-    };
-
-    const double bestSquared = nearest([](vec3 d) { return la::length2(d); });
-    if (bestSquared >= std::numeric_limits<double>::min() &&
-        std::isfinite(bestSquared)) {
-      hit.distance = std::sqrt(bestSquared);
-    } else {
-      // Squaring can overflow or underflow, affecting traversal and
-      // ties. Repeat in distance units when the squared result is
-      // out of range.
-      hit.distance = nearest([](vec3 d) {
-        const double scale = la::maxelem(la::abs(d));
-        return scale > 0.0 && std::isfinite(scale)
-                   ? scale * la::length(d / scale)
-                   : scale;
-      });
-    }
+    double bestSquared = miss.distance;
+    collider_.Nearest(point, bestSquared, [&](int tri) {
+      std::array<vec3, 3> verts;
+      for (int j = 0; j < 3; ++j) {
+        verts[j] = vertPos_[halfedge_.Start(3 * tri + j)];
+      }
+      vec3 closest;
+      const double distanceSquared =
+          PointTriangleDistanceSquared(point, verts, closest);
+      if (distanceSquared < bestSquared) {
+        bestSquared = distanceSquared;
+        const TriRef& ref = meshRelation_.triRef[tri];
+        hit = {static_cast<uint32_t>(ref.originalID),
+               static_cast<uint32_t>(std::max(ref.faceID, 0)),
+               0.0,
+               closest,
+               faceNormal_[tri],
+               0};
+      }
+    });
+    hit.distance = std::sqrt(bestSquared);
     if (hit.distance > 0.0 && std::isfinite(hit.distance))
       hit.crossing = winding[i] != 0 ? -1 : 1;
   };

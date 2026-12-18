@@ -44,9 +44,9 @@ inline double ClampedSegmentParameter(double projection, double lengthSquared) {
 
 // Use the face projection inside the triangle and the closest edge otherwise.
 // The edge path also handles degenerate triangles.
-template <typename Measure>
-double PointTriangleDistance(vec3 p, const std::array<vec3, 3>& tri,
-                             vec3& closest, Measure measure) {
+inline double PointTriangleDistanceSquared(vec3 p,
+                                           const std::array<vec3, 3>& tri,
+                                           vec3& closest) {
   const std::array<vec3, 3> edge = {tri[1] - tri[0], tri[2] - tri[1],
                                     tri[0] - tri[2]};
   const vec3 normal = la::cross(edge[0], edge[1]);
@@ -64,11 +64,11 @@ double PointTriangleDistance(vec3 p, const std::array<vec3, 3>& tri,
                          edge[(k + 2) % 3] * (weights[(k + 2) % 3] / sum);
       closest = tri[k] + delta;
       const vec3 diff = (tri[k] - p) + delta;
-      return measure(diff);
+      return la::length2(diff);
     }
   }
 
-  double best = std::numeric_limits<double>::infinity();
+  double bestSquared = std::numeric_limits<double>::infinity();
   for (int i = 0; i < 3; ++i) {
     const vec3& v0 = tri[i];
     const vec3& v1 = tri[(i + 1) % 3];
@@ -96,13 +96,13 @@ double PointTriangleDistance(vec3 p, const std::array<vec3, 3>& tri,
       diff = bp + e * s;
       cand = v1 - e * s;
     }
-    const double distance = measure(diff);
-    if (i == 0 || distance < best) {
-      best = distance;
+    const double distanceSquared = la::length2(diff);
+    if (i == 0 || distanceSquared < bestSquared) {
+      bestSquared = distanceSquared;
       closest = cand;
     }
   }
-  return best;
+  return bestSquared;
 }
 
 // From NVIDIA-Omniverse PhysX - BSD 3-Clause "New" or "Revised" License

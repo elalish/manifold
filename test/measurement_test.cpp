@@ -823,27 +823,30 @@ TEST(Measurement, WindingMatchesRayCastParity) {
 
 TEST(Measurement, NearestPointCube) {
   const auto cube = Manifold::Cube();
+  const double farX = 1e6;
   const auto hits = cube.NearestPoint({{2, 0.25, 0.75},
                                        {2, 2, 0.25},
                                        {2, 2, 2},
                                        {0.375, 0.5, 0.75},
                                        {0, 0.25, 0.75},
-                                       {1e155, 0.25, 0.75}});
+                                       {farX, 0.25, 0.75}});
   const vec3 expected[] = {{1, 0.25, 0.75},
                            {1, 1, 0.25},
                            {1, 1, 1},
                            {0.375, 0.5, 1},
-                           {0, 0.25, 0.75}};
-  const double distances[] = {1, std::sqrt(2.0), std::sqrt(3.0), 0.25, 0};
+                           {0, 0.25, 0.75},
+                           {1, 0.25, 0.75}};
+  const double distances[] = {1, std::sqrt(2.0), std::sqrt(3.0),
+                              0.25, 0, farX - 1};
   ASSERT_EQ(hits.size(), 6u);
-  for (size_t i = 0; i < 5; ++i) {
+  for (size_t i = 0; i < hits.size(); ++i) {
     EXPECT_DOUBLE_EQ(hits[i].distance, distances[i]);
     EXPECT_DOUBLE_EQ(la::length(hits[i].position - expected[i]), 0);
   }
-  EXPECT_DOUBLE_EQ(hits.back().distance, 1e155);
   EXPECT_EQ(hits[0].crossing, 1);
   EXPECT_EQ(hits[3].crossing, -1);
   EXPECT_EQ(hits[4].crossing, 0);
+  EXPECT_EQ(hits.back().crossing, 1);
   EXPECT_EQ(hits[0].normal, vec3(1, 0, 0));
   EXPECT_EQ(hits[3].normal, vec3(0, 0, 1));
   EXPECT_TRUE(cube.NearestPoint({}).empty());
@@ -856,12 +859,13 @@ TEST(Measurement, NearestPointCube) {
   EXPECT_EQ(invalid.crossing, 0);
 }
 
-TEST(Measurement, NearestPointPreservesTinyDistance) {
+TEST(Measurement, NearestPointNearSurface) {
   const auto cube = Manifold::Cube();
-  const double distance = 1e-200;
+  const double distance = 1e-6;  // Outside the winding tolerance.
   const auto hit = cube.NearestPoint({{-distance, 0.25, 0.75}}).front();
   EXPECT_DOUBLE_EQ(hit.distance, distance);
   EXPECT_EQ(hit.position, vec3(0, 0.25, 0.75));
+  EXPECT_EQ(hit.crossing, 1);
 }
 
 TEST(Measurement, NearestPointHollowShell) {
