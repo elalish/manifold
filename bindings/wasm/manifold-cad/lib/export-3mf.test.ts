@@ -13,6 +13,7 @@
 // limitations under the License.
 
 import * as GLTFTransform from '@gltf-transform/core';
+import {XMLParser, XMLValidator} from 'fast-xml-parser';
 import {unzipSync} from 'fflate';
 import {afterEach, beforeAll, expect, suite, test} from 'vitest';
 
@@ -168,6 +169,37 @@ suite('toArrayBuffer with manifold models', () => {
         const model = await importManifold3MF(result, {mimetype: 'model/3mf'});
         expect(model.volume()).toBeCloseTo(16, 1);
       });
+});
+
+suite('toArrayBuffer escapes XML text', () => {
+  beforeAll(async () => await wasm.getManifoldModule());
+  afterEach(async () => worker.cleanup());
+
+  test('node names and header text with XML characters', async () => {
+    const name = `Nut & Bolt "M3" <x> isn't`;
+    const title = `Tom & Jerry's <model>`;
+    const script =
+        `import {Manifold, GLTFNode} from 'manifold-3d/manifoldCAD';\n` +
+        `const node = new GLTFNode();\n` +
+        `node.name = ${JSON.stringify(name)};\n` +
+        `node.manifold = Manifold.cube([1, 1, 1]);\n` +
+        `export default node;`;
+    const doc = await worker.evaluate(script);
+    const result = await toArrayBuffer3MF(doc, {header: {title}});
+    const files = unzipSync(new Uint8Array(result));
+    const modelXml = new TextDecoder().decode(files['3D/3dmodel.model']);
+    expect(XMLValidator.validate(modelXml)).toBe(true);
+
+    const parsed = new XMLParser({ignoreAttributes: false}).parse(modelXml);
+    const objects = [parsed.model.resources.object].flat();
+    expect(objects.map((o: any) => o['@_name'])).toContain(name);
+    const metadata = [parsed.model.metadata].flat();
+    expect(metadata.find((m: any) => m['@_name'] === 'Title')['#text'])
+        .toBe(title);
+
+    const model = await importManifold3MF(result, {mimetype: 'model/3mf'});
+    expect(model.volume()).toBeCloseTo(1, 5);
+  });
 });
 
 suite('Sorts components topologically', () => {

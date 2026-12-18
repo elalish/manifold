@@ -95,6 +95,17 @@ const defaultHeader: Header = {
   application: 'ManifoldCAD.org',
 }
 
+// 3mf-export writes names and header text into the XML as they are, so
+// characters such as `&` or `"` would make the file unreadable.
+const escapeXML = (text?: string) => text?.replace(
+    /[&<>"']/g,
+    c =>
+        ({'&': '&amp;',
+          '<': '&lt;',
+          '>': '&gt;',
+          '"': '&quot;',
+          '\'': '&apos;'}[c]!));
+
 export interface Export3MFOptions extends ExportOptions {
   mimetype?: string;
   header?: Header;
@@ -181,6 +192,11 @@ export async function toArrayBuffer(
     precision: 7,
     header: {...defaultHeader, ...(options?.header ?? {})}
   } as To3MF;
+  for (const key
+           of ['title', 'author', 'description', 'application', 'license'] as
+       const) {
+    to3mf.header[key] = escapeXML(to3mf.header[key]);
+  }
 
   // GLTF references by array index.
   // 3MF references by ID.
@@ -244,7 +260,7 @@ export async function toArrayBuffer(
     const meshID = node.getMesh() && getMeshID(node.getMesh()!);
     components.push({
       id: setObjectID(node),
-      name: node.getName(),
+      name: escapeXML(node.getName()),
       children: meshID ? [{objectID: meshID}] : [],
       transform: node.getMatrix().map(n => n.toFixed(to3mf.precision))
     });
