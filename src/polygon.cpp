@@ -777,17 +777,20 @@ class EarClip {
                       : start->pos.y <= bBox.min.y + epsilon_ ? -1
                                                               : 0;
     VertItr connector = polygon_.end();
+    double connectorX = 0;
 
     auto CheckEdge = [&](VertItr edge) {
       const double x = edge->InterpY2X(start->pos, onTop, epsilon_);
       if (std::isfinite(x) && start->InsideEdge(edge, epsilon_, true) &&
           (connector == polygon_.end() ||
-           CCW({x, start->pos.y}, connector->pos, connector->right->pos,
-               epsilon_) == 1 ||
+           // Use InsideEdge to break ties at the same x.
+           (x != connectorX && CCW({x, start->pos.y}, connector->pos,
+                                   connector->right->pos, epsilon_) == 1) ||
            (connector->pos.y < edge->pos.y
                 ? edge->InsideEdge(connector, epsilon_, false)
                 : !connector->InsideEdge(edge, epsilon_, false)))) {
         connector = edge;
+        connectorX = x;
       }
     };
 
