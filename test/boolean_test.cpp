@@ -21,6 +21,7 @@
 #include "gtest/gtest.h"
 #include "manifold/common.h"
 #include "manifold/manifold.h"
+#include "samples.h"
 #include "test.h"
 
 using namespace manifold;
@@ -719,6 +720,18 @@ TEST(Boolean, IntersectingVGrooves) {
   EXPECT_EQ(result.Genus(), (numGrooves - 1) * (numGrooves - 1));
   EXPECT_GT(result.Volume(), 1.2 * passX.Volume());
   EXPECT_LT(result.Volume(), 2.0 * passX.Volume());
+}
+
+TEST(Boolean, GyroidDifference) {
+  const Manifold a = GyroidModule(20, 48);
+  const Manifold b = a.Translate({3.0, 2.0, 1.5});
+  const Manifold result = a - b;
+
+  EXPECT_EQ(result.Status(), Manifold::Error::NoError);
+  EXPECT_EQ(result.NumDegenerateTris(), 0);
+  EXPECT_GT(result.NumTri(), 180000);
+  EXPECT_GT(result.Volume(), 0.5 * a.Volume());
+  EXPECT_LT(result.Volume(), a.Volume());
 }
 
 TEST(Boolean, Coplanar) {

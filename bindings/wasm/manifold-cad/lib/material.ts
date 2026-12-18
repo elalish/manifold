@@ -26,6 +26,7 @@ import {copyToDocument} from '@gltf-transform/functions';
 import type {Manifold} from 'manifold-3d';
 
 import {getPropertyResolver} from './export-model.ts';
+import {attributeDefs} from './gltf-io.ts';
 import type {GLTFMaterial} from './gltf-node.ts';
 import {BaseGLTFNode, CrossSectionGLTFNode, GLTFNode} from './gltf-node.ts';
 import {getDocumentByID} from './import-model.ts';
@@ -47,19 +48,56 @@ export function cleanup() {
   materialCache.clear();
 }
 
+function getSharedAttributes(manifold: Manifold): GLTFMaterial['attributes'] {
+  const numProp = manifold.numProp();
+  if (numProp === 0) return undefined;
+
+  const originalID = manifold.originalID();
+  const runIDs =
+      originalID >= 0 ? [originalID] : manifold.getMesh().runOriginalID ?? [];
+  let shared: GLTFMaterial['attributes'];
+  for (const id of runIDs) {
+    const attributes = id2material.get(id)?.attributes;
+    if (!attributes?.length) return undefined;
+    if (shared &&
+        (attributes.length !== shared.length ||
+         attributes.some((attribute, i) => attribute !== shared![i]))) {
+      return undefined;
+    }
+    shared = attributes;
+  }
+
+  // setProperties() can change the number of channels without changing run IDs.
+  const channels = shared?.reduce(
+      (count, attribute) =>
+          count + (attributeDefs[attribute]?.components ?? Infinity),
+      0);
+  return channels === numProp ? shared : undefined;
+}
+
 /**
  * Return a shallow copy of the input manifold with the given material
  * properties applied. They will be carried along through operations.
  * This uses asOriginal(), which keeps the recorded normals of the operands that
  * had them.
  *
+ * If `material.attributes` is omitted, a shared registered attribute layout,
+ * such as one from `importManifold()`, is kept when it matches all runs and
+ * the mesh's property count. An explicit list, including `[]`, takes
+ * precedence.
+ *
  * @param manifold The input object.
  * @param material A set of material properties to apply to this manifold.
  */
 export function setMaterial(
     manifold: Manifold, material: GLTFMaterial): Manifold {
+  const attributes = material.attributes === undefined ?
+      getSharedAttributes(manifold) :
+      undefined;
   const out = manifold.asOriginal();
-  id2material.set(out.originalID(), material);
+  id2material.set(
+      out.originalID(),
+      attributes ? {...material, attributes: [...attributes]} : material);
   return out;
 }
 

@@ -572,11 +572,19 @@ function getModelForScript(filename) {
   return model;
 }
 
+// Whether this tab has edits to the current script that it has not saved.
+// Another tab may have saved the same script since, so a tab only writes the
+// code it changed.
+let unsavedEdits = false;
+
 function saveCurrent() {
   if (editor && runtimeVersion) {
     const currentName = currentFileElement.textContent;
     if (!exampleFunctions.get(currentName)) {
-      setScript(currentName, editor.getValue());
+      if (unsavedEdits) {
+        setScript(currentName, editor.getValue());
+        unsavedEdits = false;
+      }
       setScriptRuntime(currentName, recordedRuntime(currentName));
     }
   }
@@ -626,6 +634,7 @@ function switchTo(scriptName) {
       // onDidChangeModelContent.  This will cause some UI updates, but will
       // also get monaco-editor-auto-typings to update types.
       model.setValue(code);
+      unsavedEdits = false;
     } finally {
       switchingModel = null;
     }
@@ -1227,6 +1236,7 @@ async function createEditor() {
     }
 
     // And if we're here, the user made an edit.
+    unsavedEdits = true;
     runButton.disabled = false;
   });
 
@@ -1720,6 +1730,7 @@ const output = {
 };
 // The script the latest run was started for.
 let runName = null;
+let runCode = null;
 
 function clearOutput() {
   if (output.glbURL) URL.revokeObjectURL(output.glbURL);
@@ -1811,7 +1822,8 @@ function onWorkerMessage(e) {
     // The saved files are out of date until the new ones come.
     glbButton.disabled = true;
     threemfButton.disabled = true;
-    runButton.disabled = true;
+    // The script may have changed while the worker was evaluating it.
+    runButton.disabled = editor.getValue() === runCode;
 
   } else if (message?.type === 'blob') {
     // The worker answers in order, so files that come during a run are from
@@ -1855,6 +1867,7 @@ async function run() {
   runName = filename;
   poster.textContent = 'Running...';
   const code = editor.getValue();
+  runCode = code;
   let worker;
   try {
     worker = await manifoldWorker;

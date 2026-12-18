@@ -113,7 +113,6 @@ function writeManifold(
   // Material
   const id2properties = new Map<number, Properties>();
   for (const id of manifoldMesh.runOriginalID!) {
-    // This manifold object was not imported.
     const material = getMaterialByID(id) || backupMaterial;
     id2properties.set(id, {
       material: getCachedMaterial(doc, material),
@@ -199,10 +198,14 @@ function writeCrossSection(
 /**
  * Clone a given node in `doc`, retaining materials.
  */
-function cloneNode(toNode: Node, fromNode: Node) {
+function cloneNode(doc: Document, toNode: Node, fromNode: Node) {
   toNode.setMesh(fromNode.getMesh());
+  // The only children at this point are debug nodes. glTF-Transform can't clone
+  // a Node, so make new ones that share their meshes.
   fromNode.listChildren().forEach((child) => {
-    const clone = child.clone();
+    const clone = doc.createNode(child.getName())
+                      .setMesh(child.getMesh())
+                      .setMatrix(child.getMatrix());
     toNode.addChild(clone);
   });
 }
@@ -213,7 +216,7 @@ function cloneNode(toNode: Node, fromNode: Node) {
 function cloneNodeNewMaterial(
     doc: Document, toNode: Node, fromNode: Node, newMaterial: Material,
     oldMaterial: Material) {
-  cloneNode(toNode, fromNode);
+  cloneNode(doc, toNode, fromNode);
   const oldMesh = fromNode.getMesh()!;
   const newMesh = doc.createMesh();
   toNode.setMesh(newMesh);
@@ -227,6 +230,9 @@ function cloneNodeNewMaterial(
   // Track cloned meshes for easier export, later.
   newMesh.setExtras({clonedFrom: oldMesh});
 }
+
+const sameAttributes = (a: GLTFMaterial, b: GLTFMaterial) =>
+    (a.attributes ?? []).join() === (b.attributes ?? []).join();
 
 /**
  * Write a Manifold or CrossSection object, reusing previous conversions if
@@ -269,22 +275,31 @@ function createNodeFromCache(
     const cachedNode = cachedNodes.get(material);
     if (cachedNode == null) {
       // ...but not for this material.
-      const [oldMaterial, oldNode] = cachedNodes.entries().next().value!;
       if (nodeDef instanceof CrossSectionGLTFNode) {
+        const oldNode: Node = cachedNodes.values().next().value!;
         // A CrossSection is written as a single primitive.
         const [primitive] = oldNode.getMesh()!.listPrimitives();
         cloneNodeNewMaterial(
             doc, node, oldNode, getCrossSectionMaterial(doc, material),
             primitive.getMaterial()!);
       } else {
-        cloneNodeNewMaterial(
-            doc, node, oldNode, getCachedMaterial(doc, material),
-            getCachedMaterial(doc, oldMaterial));
+        // Attributes are part of the mesh, so it can only be reused by
+        // materials with the same ones.
+        const match = [...cachedNodes].find(
+            ([oldMaterial]) => sameAttributes(oldMaterial, material));
+        if (match) {
+          const [oldMaterial, oldNode] = match;
+          cloneNodeNewMaterial(
+              doc, node, oldNode, getCachedMaterial(doc, material),
+              getCachedMaterial(doc, oldMaterial));
+        } else {
+          writeManifold(doc, node, nodeDef as GLTFNode, material);
+        }
       }
       cachedNodes.set(material, node);
     } else {
       // ...for this exact material.
-      cloneNode(node, cachedNode);
+      cloneNode(doc, node, cachedNode);
     }
   }
 
