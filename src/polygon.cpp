@@ -37,6 +37,7 @@
 #define MANIFOLD_POLYGON_HAS_PMR
 #endif
 
+#include "collider.h"
 #include "manifold/manifold.h"
 #include "manifold/optional_assert.h"
 #include "parallel.h"
@@ -285,9 +286,11 @@ class EarClip {
       FindStart(first);
     }
 
+    if (holes_.size() >= kMinColliderHoles) BuildEdgeCollider();
     for (const VertItr start : holes_) {
       CutKeyhole(start);
     }
+    edgeCollider_.reset();
 
     for (const VertItr start : simples_) {
       TriangulatePoly(start);
@@ -350,6 +353,12 @@ class EarClip {
   Rect bBox_;
   // Working epsilon: max of float error and input value.
   double epsilon_;
+  // The outer polygons' edges, for CutKeyhole to search. Leaf i bounds the edge
+  // from polygon_[i] to its next vert. Leaves of unjoined holes are empty. A
+  // leaf's box can include earlier positions of its edge.
+  std::optional<Collider> edgeCollider_;
+  // With fewer holes, building edgeCollider_ costs more than it saves.
+  static constexpr size_t kMinColliderHoles = 16;
 
   // A circularly-linked list representing the polygon(s) that still need to be
   // triangulated. This gets smaller as ears are clipped until it degenerates to
@@ -596,6 +605,31 @@ class EarClip {
     result_ = {};
     bBox_ = {};
     epsilon_ = epsilon;
+    edgeCollider_.reset();
+  }
+
+  static Box EdgeBox(VertItrC v) {
+    return Box(vec3(v->pos, 0), vec3(v->right->pos, 0));
+  }
+
+  void UpdateEdge(VertItrC v) {
+    if (!edgeCollider_) return;
+    edgeCollider_->ExpandLeaf(static_cast<int>(v - polygon_.cbegin()),
+                              EdgeBox(v));
+  }
+
+  void BuildEdgeCollider() {
+    // Leave room for the two verts that JoinPolygons appends for each hole.
+    const size_t numVert = polygon_.size() + 2 * holes_.size();
+    Vec<Box> boxes(numVert, Box());
+    for (const VertItr first : outers_) {
+      Loop(first, [&](VertItr v) { boxes[v - polygon_.begin()] = EdgeBox(v); });
+    }
+    // Use vert order in place of Morton codes to keep neighboring edges
+    // together.
+    Vec<uint32_t> order(numVert);
+    sequence(order.begin(), order.end());
+    edgeCollider_.emplace(boxes, order);
   }
 
   // Apply func to each un-clipped vert in a polygon and return an un-clipped
@@ -630,6 +664,7 @@ class EarClip {
   // triangle.
   void ClipEar(VertItrC ear) {
     Link(ear->left, ear->right);
+    UpdateEdge(ear->left);
     if (ear->collider_idx >= 0) {
       collider_.points[ear->collider_idx].idx = -1;
       // Disabled points still occupy tree nodes and leaves. Rebuild large
@@ -768,9 +803,7 @@ class EarClip {
   }
 
   // All holes must be key-holed (attached to an outer polygon) before ear
-  // clipping can commence. Instead of relying on sorting, which may be
-  // incorrect due to epsilon, we check for polygon edges both ahead and
-  // behind to ensure all valid options are found.
+  // clipping can commence.
   void CutKeyhole(const VertItr start) {
     const Rect bBox = hole2BBox_[start];
     const int onTop = start->pos.y >= bBox.max.y - epsilon_   ? 1
@@ -779,6 +812,10 @@ class EarClip {
     VertItr connector = polygon_.end();
     double connectorX = 0;
 
+    // Pad the band to allow for rounding.
+    const double inf = std::numeric_limits<double>::infinity();
+    Box band(vec3(start->pos - 2 * epsilon_, 0),
+             {inf, start->pos.y + 2 * epsilon_, 0});
     auto CheckEdge = [&](VertItr edge) {
       const double x = edge->InterpY2X(start->pos, onTop, epsilon_);
       if (std::isfinite(x) && start->InsideEdge(edge, epsilon_, true) &&
@@ -791,12 +828,16 @@ class EarClip {
                 : !connector->InsideEdge(edge, epsilon_, false)))) {
         connector = edge;
         connectorX = x;
+        // InterpY2X can return the x of a nearby endpoint, but CCW tests
+        // against the line through edge, so include both.
+        const vec2 dir = edge->right->pos - edge->pos;
+        const double lineX =
+            edge->pos.x + (start->pos.y - edge->pos.y) * dir.x / dir.y;
+        band.max.x = std::max(x, lineX) + 2 * epsilon_;
       }
     };
 
-    for (const VertItr first : outers_) {
-      Loop(first, CheckEdge);
-    }
+    ForOuterEdgesNear(band, CheckEdge);
 
     if (connector == polygon_.end()) {
       PRINT("hole did not find an outer contour!");
@@ -843,11 +884,32 @@ class EarClip {
       }
     };
 
-    for (const VertItr first : outers_) {
-      Loop(first, CheckVert);
-    }
+    // Pad the box to allow for rounding.
+    Box box = EdgeBox(edge);
+    box.Union(vec3(start->pos, 0));
+    box.min -= 2 * epsilon_;
+    box.max += 2 * epsilon_;
+    ForOuterEdgesNear(box, CheckVert);
 
     return connector;
+  }
+
+  // Calls f on at least every outer polygon vert whose edge overlaps box. f can
+  // shrink box during the search.
+  template <typename F>
+  void ForOuterEdgesNear(const Box& box, F f) {
+    if (!edgeCollider_) {
+      for (const VertItr first : outers_) Loop(first, f);
+      return;
+    }
+    auto visit = [&](int, int leaf) {
+      const VertItr v = polygon_.begin() + leaf;
+      // Like Loop, skip clipped verts and polygons of two verts.
+      if (!Clipped(v) && v->right != v->left) f(v);
+    };
+    auto recorder = MakeSimpleRecorder(visit);
+    edgeCollider_->Collisions(
+        recorder, [&box](int) -> const Box& { return box; }, 1, false);
   }
 
   // Creates a keyhole between the start vert of a hole and the connector vert
@@ -864,6 +926,9 @@ class EarClip {
     connector->left->right = newConnector;
     Link(start, connector);
     Link(newConnector, newStart);
+    // The edge to newConnector needs no update, since newConnector has the same
+    // position as connector.
+    for (VertItr v = newConnector; v != connector; v = v->right) UpdateEdge(v);
 
     ClipIfDegenerate(start);
     ClipIfDegenerate(newStart);

@@ -480,6 +480,33 @@ TEST(Triangulation, IslandsWithHoles) {
   ExpectValidTriangulation(polys, triangles);
 }
 
+// The search must keep the edge on the right when InterpY2X returns the
+// endpoint of the sloping edge.
+TEST(Triangulation, BridgeToNearestEdge) {
+  const double eps = 1e-3;
+  const vec2 corner(-1.5 * eps, 0.9 * eps);
+  Polygons polys = {{corner,
+                     {-1000, 5},
+                     {-1000, -100},
+                     {0.05, -100},
+                     {0.05, 100},
+                     {corner.x, 100}},
+                    {{0, 0}, {-1, -10}, {-500, -10}, {-500, 1}, {-10, -1}}};
+  const int farVert = 1;
+  const int start = 6;
+  // Enough holes for the triangulator to build its edge collider.
+  for (int i = 0; i < 32; ++i)
+    polys.push_back(
+        Rectangle({-900.0 + 10 * i, -60}, {-895.0 + 10 * i, -50}, true));
+
+  const std::vector<ivec3> triangles = Triangulate(polys, eps);
+  ExpectValidTriangulation(polys, triangles, eps);
+  for (const ivec3& tri : triangles) {
+    EXPECT_FALSE((tri.x == farVert || tri.y == farVert || tri.z == farVert) &&
+                 (tri.x == start || tri.y == start || tri.z == start));
+  }
+}
+
 // Places vertices of many holes within a few epsilon of the same height.
 TEST(Triangulation, HolesWithinEpsilonOfTies) {
   const double eps = 1e-3;
