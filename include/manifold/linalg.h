@@ -2404,20 +2404,16 @@ constexpr T linalg::determinant(const mat<T, 4, 4>& a) {
 template <class T>
 linalg::vec<T, 4> linalg::rotation_quat(const vec<T, 3>& orig,
                                         const vec<T, 3>& dest) {
-  T cosTheta = dot(orig, dest);
-  if (cosTheta >= 1 - std::numeric_limits<T>::epsilon()) {
-    return {0, 0, 0, 1};
+  const vec<T, 3> u = normalize(orig);
+  const vec<T, 3> v = normalize(dest);
+  const vec<T, 4> q{cross(u, v), T(1) + dot(u, v)};
+  if (length2(q) >
+      std::numeric_limits<T>::epsilon() * std::numeric_limits<T>::epsilon()) {
+    return normalize(q);
   }
-  if (cosTheta < -1 + std::numeric_limits<T>::epsilon()) {
-    vec<T, 3> axis = cross(vec<T, 3>(0, 0, 1), orig);
-    if (length2(axis) < std::numeric_limits<T>::epsilon())
-      axis = cross(vec<T, 3>(1, 0, 0), orig);
-    return rotation_quat(normalize(axis),
-                         3.14159265358979323846264338327950288);
-  }
-  vec<T, 3> axis = cross(orig, dest);
-  T s = std::sqrt((1 + cosTheta) * 2);
-  return {axis * (1 / s), s * 0.5};
+  vec<T, 3> ortho = cross(vec<T, 3>(0, 0, 1), u);
+  if (length2(ortho) < T(0.25)) ortho = cross(vec<T, 3>(1, 0, 0), u);
+  return {normalize(ortho), T(0)};
 }
 
 template <class T>

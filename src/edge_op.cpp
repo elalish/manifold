@@ -80,6 +80,7 @@ void Manifold::Impl::CleanupTopology() {
 void Manifold::Impl::RemoveDegenerates(int firstNewVert) {
   if (halfedge_.empty()) return;
   halfedge_.MakeUnique();
+  halfedgeTangent_.clear();
 
   CleanupTopology();
 
@@ -405,6 +406,7 @@ void Manifold::Impl::SwapEdge(int edge, double a) {
 void Manifold::Impl::Decimate(double tolerance) {
   if (!halfedge_.size()) return;
   halfedge_.MakeUnique();
+  halfedgeTangent_.clear();
 
   CleanupTopology();
   ZoneScopedN("CollapseEdges");
