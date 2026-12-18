@@ -171,7 +171,7 @@ export interface GLTFMaterial {
  */
 export abstract class BaseGLTFNode {
   /** @internal */
-  private _parent?: BaseGLTFNode;
+  readonly #parent?: BaseGLTFNode;
   name?: string;
 
   // Internally, gltf-transform stores transformations as separate translation,
@@ -192,11 +192,11 @@ export abstract class BaseGLTFNode {
   scale?: Vec3|((t: number) => Vec3);
 
   constructor(parent?: BaseGLTFNode) {
-    this._parent = parent;
+    this.#parent = parent;
   }
 
   get parent() {
-    return this._parent;
+    return this.#parent;
   }
 
   /**
@@ -214,6 +214,12 @@ export abstract class BaseGLTFNode {
  */
 export class GLTFNode extends BaseGLTFNode {
   manifold?: Manifold;
+
+  /**
+   * Fallback material for geometry runs that have no material assigned.
+   * Use `setMaterial()` to replace materials already assigned to the manifold,
+   * including materials registered by `importManifold()`.
+   */
   material?: GLTFMaterial;
 
   clone(newParent?: BaseGLTFNode) {
