@@ -16,8 +16,10 @@ import type {Manifold, ManifoldToplevel} from 'manifold-3d';
 import {afterEach, beforeAll, expect, test} from 'vitest';
 
 import {only, show} from './debug.ts';
+import type {GLTFMaterial} from './gltf-node.ts';
+import {GLTFNode} from './gltf-node.ts';
 import {setMaterial} from './material.ts';
-import {cleanup, manifoldToGLTFDoc} from './scene-builder.ts';
+import {cleanup, GLTFNodesToGLTFDoc, manifoldToGLTFDoc} from './scene-builder.ts';
 import {getManifoldModule} from './wasm.ts';
 
 let wasm: ManifoldToplevel;
@@ -64,3 +66,31 @@ test.each([['show', show], ['only', only]])(
                                                      'POSITION')!.getCount());
       expect(new Set(vertexCounts).size).toBe(2);
     });
+
+test.each([
+  ['show', show], ['only', only]
+])('exports a %s source shared by several nodes', async (_, debug) => {
+  const cube = keep(wasm.Manifold.cube());
+  const source = keep(debug(keep(wasm.Manifold.sphere(1))));
+  const manifold = keep(cube.add(keep(source.translate([0, 2, 0]))));
+
+  const makeNode = (material: GLTFMaterial) => {
+    const node = new GLTFNode();
+    node.manifold = manifold;
+    node.material = material;
+    return node;
+  };
+  const red: GLTFMaterial = {baseColorFactor: [1, 0, 0]};
+  const blue: GLTFMaterial = {baseColorFactor: [0, 0, 1]};
+  const doc =
+      await GLTFNodesToGLTFDoc([makeNode(red), makeNode(red), makeNode(blue)]);
+
+  const debugNodes =
+      doc.getRoot().listNodes().filter(node => node.getName() === 'debug');
+  expect(debugNodes.length).toBe(3);
+  expect(new Set(debugNodes.map(node => node.getParentNode())).size).toBe(3);
+  for (const node of debugNodes) {
+    expect(node.getMesh()).toBeTruthy();
+    expect(node.getTranslation()).toEqual([0, 2, 0]);
+  }
+});
