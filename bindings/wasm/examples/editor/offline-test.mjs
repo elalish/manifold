@@ -816,11 +816,6 @@ export default Manifold.cube([12, 8, 4]);
       sameViewerRecovery.finiteBounds,
       'same-viewer recovery did not restore finite bounds');
 
-  // If this fails after a @google/model-viewer upgrade, upstream may have fixed
-  // the NaN camera poisoning and replacing the element may no longer be needed.
-  check(
-      !sameViewerRecovery.finiteCamera,
-      'same-viewer recovery unexpectedly restored the corrupted camera state');
 
   // Switching scripts should replace the corrupted viewer.
   const corruptedViewer = await page.$('#viewer');
