@@ -572,11 +572,19 @@ function getModelForScript(filename) {
   return model;
 }
 
+// Whether this tab has edits to the current script that it has not saved.
+// Another tab may have saved the same script since, so a tab only writes the
+// code it changed.
+let unsavedEdits = false;
+
 function saveCurrent() {
   if (editor && runtimeVersion) {
     const currentName = currentFileElement.textContent;
     if (!exampleFunctions.get(currentName)) {
-      setScript(currentName, editor.getValue());
+      if (unsavedEdits) {
+        setScript(currentName, editor.getValue());
+        unsavedEdits = false;
+      }
       setScriptRuntime(currentName, recordedRuntime(currentName));
     }
   }
@@ -626,6 +634,7 @@ function switchTo(scriptName) {
       // onDidChangeModelContent.  This will cause some UI updates, but will
       // also get monaco-editor-auto-typings to update types.
       model.setValue(code);
+      unsavedEdits = false;
     } finally {
       switchingModel = null;
     }
@@ -1227,6 +1236,7 @@ async function createEditor() {
     }
 
     // And if we're here, the user made an edit.
+    unsavedEdits = true;
     runButton.disabled = false;
   });
 
