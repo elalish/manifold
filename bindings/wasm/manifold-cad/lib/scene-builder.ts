@@ -71,7 +71,17 @@ function log(...args: any[]) {
 
 function applyTransformation(
     doc: Document, sourceNode: BaseGLTFNode, targetNode: Node) {
-  // Animation Motion
+  // A single-node import supplies its own local TRS, including the import
+  // coordinate conversion. Use it even when exporting only a transform pivot.
+  if (sourceNode instanceof VisualizationGLTFNode && sourceNode.document &&
+      sourceNode.node) {
+    const imported = sourceNode.node;
+    targetNode.setTranslation(imported.getTranslation())
+        .setRotation(imported.getRotation())
+        .setScale(imported.getScale());
+  }
+
+  // Explicit node transforms and animation override these defaults.
   const pos = addMotion(doc, 'translation', sourceNode, targetNode);
   if (pos != null) {
     targetNode.setTranslation(pos);
@@ -85,6 +95,75 @@ function applyTransformation(
   const scale = addMotion(doc, 'scale', sourceNode, targetNode);
   if (scale != null) {
     targetNode.setScale(scale);
+  }
+}
+
+function hasAnimatedTransform(node: BaseGLTFNode) {
+  return typeof node.translation === 'function' ||
+      typeof node.rotation === 'function' || typeof node.scale === 'function';
+}
+
+/**
+ * Fold a detached static transform chain into its leaf when its local
+ * matrix can be decomposed without losing information.
+ */
+function bakeParentTransforms(node: Node) {
+  const matrix = node.getWorldMatrix();
+  const translation = node.getTranslation();
+  const rotation = node.getRotation();
+  const scale = node.getScale();
+
+  node.setMatrix(matrix);
+  const unitRotation = Math.abs(Math.hypot(...node.getRotation()) - 1) < 1e-10;
+  if (unitRotation &&
+      node.getMatrix().every(
+          (value, i) => Math.abs(value - matrix[i]) <=
+              1e-10 * Math.max(1, Math.abs(matrix[i])))) {
+    return true;
+  }
+
+  node.setTranslation(translation).setRotation(rotation).setScale(scale);
+  return false;
+}
+
+/**
+ * Attach an exported node without exporting any omitted ancestor's contents.
+ */
+function attachExportedNode(
+    doc: Document, source: BaseGLTFNode, node: Node, sceneRoot: Node,
+    nodes: Map<BaseGLTFNode, Node>) {
+  const omitted: BaseGLTFNode[] = [];
+  let parent = source.parent;
+  while (parent && !nodes.has(parent)) {
+    omitted.push(parent);
+    parent = parent.parent;
+  }
+  const target = parent ? nodes.get(parent)! : sceneRoot;
+  if (!omitted.length) {
+    target.addChild(node);
+    return;
+  }
+
+  // Build an isolated transform chain so getWorldMatrix() does not include
+  // the export wrapper's units or any already exported ancestors.
+  const pivots: Node[] = [];
+  for (const ancestor of omitted.reverse()) {
+    const pivot = doc.createNode();
+    applyTransformation(doc, ancestor, pivot);
+    pivots.at(-1)?.addChild(pivot);
+    pivots.push(pivot);
+  }
+  pivots.at(-1)!.addChild(node);
+
+  if (!hasAnimatedTransform(source) && !omitted.some(hasAnimatedTransform) &&
+      bakeParentTransforms(node)) {
+    target.addChild(node);
+    for (const pivot of pivots) pivot.dispose();
+  } else {
+    // A rotated non-uniform scale can produce shear, which glTF does not
+    // allow in a local matrix. Anonymous pivots also keep animation channels
+    // in their original coordinate frames without exposing ancestor meshes.
+    target.addChild(pivots[0]);
   }
 }
 
@@ -438,17 +517,10 @@ export async function GLTFNodesToGLTFDoc(nodes: Array<BaseGLTFNode>) {
     node2gltf.set(nodeDef, node!);
   }
 
-  // Step through each node and set its parent.
-  // Nodes without parents are added directly to the root.
+  // Keep the original transforms even when a selection omits an ancestor.
   const root = exportTransform(doc);
   for (const nodeDef of nodes) {
-    const gltfNode = node2gltf.get(nodeDef)!;
-    const {parent} = nodeDef;
-    if (parent) {
-      node2gltf.get(parent)!.addChild(gltfNode);
-    } else {
-      root.addChild(gltfNode);
-    }
+    attachExportedNode(doc, nodeDef, node2gltf.get(nodeDef)!, root, node2gltf);
   }
 
   log(`Total glTF nodes: ${nodes.length}`);
