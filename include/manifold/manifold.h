@@ -109,6 +109,10 @@ class Manifold {
   static Manifold LevelSet(std::function<double(vec3)> sdf, Box bounds,
                            double edgeLength, double level = 0,
                            double tolerance = -1, bool canParallel = true);
+  static Manifold LevelSet(std::function<double(vec3)> sdf,
+                           LevelSetRangeQuery range, Box bounds,
+                           double edgeLength, double level = 0,
+                           double tolerance = -1, bool canParallel = true);
   ///@}
 
   /** @name Polygons

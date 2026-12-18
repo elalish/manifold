@@ -84,7 +84,8 @@ struct Manifold::Impl {
   // phases counted by kPhasesPerLevelSet.
   void CreateLevelSet(std::function<double(vec3)> sdf, Box bounds,
                       double edgeLength, double level, double tolerance,
-                      bool canParallel, ExecutionContext::Impl* ctx = nullptr);
+                      bool canParallel, ExecutionContext::Impl* ctx = nullptr,
+                      const LevelSetRangeQuery& range = {});
 
   template <typename F>
   inline void ForVert(int halfedge, F func) const;
