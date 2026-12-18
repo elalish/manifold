@@ -714,6 +714,11 @@ export declare interface GLTFMaterial {
  */
 export declare class GLTFNode extends BaseGLTFNode {
     manifold?: Manifold;
+    /**
+     * Fallback material for geometry runs that have no material assigned.
+     * Use `setMaterial()` to replace materials already assigned to the manifold,
+     * including materials registered by `importManifold()`.
+     */
     material?: GLTFMaterial;
     clone(newParent?: BaseGLTFNode): GLTFNode;
     isEmpty(): boolean;
@@ -2031,6 +2036,11 @@ export declare function segmentsFor(radius: number, quality?: CircularQuality): 
  * properties applied. They will be carried along through operations.
  * This uses asOriginal(), which keeps the recorded normals of the operands that
  * had them.
+ *
+ * If `material.attributes` is omitted, a shared registered attribute layout,
+ * such as one from `importManifold()`, is kept when it matches all runs and
+ * the mesh's property count. An explicit list, including `[]`, takes
+ * precedence.
  *
  * @param manifold The input object.
  * @param material A set of material properties to apply to this manifold.
