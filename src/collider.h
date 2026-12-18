@@ -434,10 +434,8 @@ class Collider {
   // record updates bestSquared with the closest leaf seen so far.
   template <typename Record>
   void Nearest(vec3 point, double& bestSquared, Record record) const {
-    using namespace collider_internal;
-    if (nodeBBox_.empty()) return;
-    const auto boundSquared = [&](int node) {
-      const Box& box = nodeBBox_[node];
+    if (nodeParent_.empty()) return;
+    const auto boundSquared = [&](const Box& box) {
       const vec3 d =
           la::max(vec3(0.0), la::max(box.min - point, point - box.max));
       return la::length2(d);
@@ -447,20 +445,20 @@ class Collider {
       int node;
       double distanceSquared;
     };
-    const int root = internalChildren_.empty() ? Leaf2Node(0) : kRoot;
+    const int root = internalNodes_.empty() ? ~0 : 0;
     // At most one deferred sibling per level of the 62-bit radix tree.
-    Entry stack[64] = {{root, boundSquared(root)}};
+    Entry stack[64] = {{root, boundSquared(rootBox_)}};
     int size = 1;
     while (size > 0 && bestSquared > 0.0) {
       const Entry entry = stack[--size];
       if (entry.distanceSquared >= bestSquared) continue;
-      if (IsLeaf(entry.node)) {
-        record(Node2Leaf(entry.node));
+      if (entry.node < 0) {
+        record(~entry.node);
         continue;
       }
-      const auto [left, right] = internalChildren_[Node2Internal(entry.node)];
-      Entry nearer = {left, boundSquared(left)};
-      Entry farther = {right, boundSquared(right)};
+      const auto& node = internalNodes_[entry.node];
+      Entry nearer = {node.child[0], boundSquared(node.childBox[0])};
+      Entry farther = {node.child[1], boundSquared(node.childBox[1])};
       if (farther.distanceSquared < nearer.distanceSquared)
         std::swap(nearer, farther);
       if (farther.distanceSquared < bestSquared) stack[size++] = farther;

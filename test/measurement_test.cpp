@@ -830,14 +830,10 @@ TEST(Measurement, NearestPointCube) {
                                        {0.375, 0.5, 0.75},
                                        {0, 0.25, 0.75},
                                        {farX, 0.25, 0.75}});
-  const vec3 expected[] = {{1, 0.25, 0.75},
-                           {1, 1, 0.25},
-                           {1, 1, 1},
-                           {0.375, 0.5, 1},
-                           {0, 0.25, 0.75},
-                           {1, 0.25, 0.75}};
-  const double distances[] = {1, std::sqrt(2.0), std::sqrt(3.0),
-                              0.25, 0, farX - 1};
+  const vec3 expected[] = {{1, 0.25, 0.75}, {1, 1, 0.25},    {1, 1, 1},
+                           {0.375, 0.5, 1}, {0, 0.25, 0.75}, {1, 0.25, 0.75}};
+  const double distances[] = {1, std::sqrt(2.0), std::sqrt(3.0), 0.25,
+                              0, farX - 1};
   ASSERT_EQ(hits.size(), 6u);
   for (size_t i = 0; i < hits.size(); ++i) {
     EXPECT_DOUBLE_EQ(hits[i].distance, distances[i]);
