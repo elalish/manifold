@@ -425,6 +425,29 @@ export default Manifold.cube([12, 8, 4]);
       'the pasted script was not restored after reload');
   check(await settle(page, '') === 'done', 'the pasted script did not rerun');
 
+  // A second tab on the same script, that never edits it, does not overwrite
+  // what the first tab saved when it closes.
+  const staleTab = await newPage(browser.defaultBrowserContext());
+  await open(staleTab, site);
+  await waitForEditor(staleTab);
+  check(
+      await current(staleTab) === newName &&
+          await editorCode(staleTab) === pasteCode,
+      'a second tab did not open the same script');
+  await page.bringToFront();
+  const editedCode = pasteCode.replace('[12, 8, 4]', '[4, 8, 12]');
+  await page.evaluate(
+      code => window.monaco.editor.getEditors()[0].setValue(code), editedCode);
+  check(await run(page) === 'done', 'the edited script did not run');
+  const savedCode = () => page.evaluate(
+      name => localStorage.getItem('ManifoldCAD' + name), newName);
+  check(await savedCode() === editedCode, 'the edit was not saved');
+  await staleTab.goto('about:blank');
+  await staleTab.close();
+  check(
+      await savedCode() === editedCode,
+      'an unedited second tab overwrote the saved edit when it closed');
+
   // Start a run and edit the same script in one turn so the worker can't
   // finish before the edit.
   const beforeEdit = await viewerSrc(page);

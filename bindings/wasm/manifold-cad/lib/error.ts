@@ -65,6 +65,21 @@ export class RuntimeError extends Error {
   }
 }
 
+// The WASM build allows the heap to grow up to 4 GiB. A large heap alone
+// does not prove that an allocation failed, so report this as a likely cause.
+const WASM_HEAP_LIMIT = 4 * 1024 ** 3;
+
+export function getWorkerErrorMessage(error: Error, heapSize?: number): string {
+  const cause = error instanceof RuntimeError ? error.cause : error;
+  if (cause instanceof WebAssembly.RuntimeError &&
+      cause.message.startsWith('Aborted()') && heapSize !== undefined &&
+      heapSize >= WASM_HEAP_LIMIT * 0.9) {
+    return 'Likely out of memory: the Manifold WASM heap is near its 4 GB ' +
+        'limit. Try reducing the model complexity or refinement.';
+  }
+  return error.message;
+}
+
 export class UnsupportedFormatError extends Error {
   constructor(
       identifier: string,
