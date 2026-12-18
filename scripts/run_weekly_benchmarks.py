@@ -60,6 +60,7 @@ DEFAULT_GTEST_FILTER = ":".join(
         "Triangulation.GridOfSquareHoles",
         "Triangulation.ScatteredRoundHoles",
         "Triangulation.ConcentricRings",
+        "Triangulation.IslandsWithHoles",
         "TriangulatorReuse.SmallFacesAfterLargeFace",
         "ExecutionContextFromMeshGL.CancelConcurrent",
     ]

@@ -263,6 +263,19 @@ Polygons ScatteredRoundHoles(int n, uint64_t seed) {
   return polys;
 }
 
+// An n x n grid of separate squares, each with a centered square hole half its
+// width.
+Polygons IslandsWithHoles(int n) {
+  Polygons polys;
+  for (int i = 0; i < n; ++i) {
+    for (int j = 0; j < n; ++j) {
+      polys.push_back(Rectangle({i + 0.1, j + 0.1}, {i + 0.9, j + 0.9}, false));
+      polys.push_back(Rectangle({i + 0.3, j + 0.3}, {i + 0.7, j + 0.7}, true));
+    }
+  }
+  return polys;
+}
+
 #ifndef MANIFOLD_NO_IOSTREAM
 void RegisterPolygonTestsFile(const std::string& filename) {
   const std::vector<PolygonCorpusEntry> corpus = ReadPolygonCorpus(filename);
@@ -458,6 +471,14 @@ TEST(Triangulation, ConcentricRings) {
   ExpectValidTriangulation(polys, triangles);
 }
 
+// Benchmark: every hole has its own outer polygon.
+TEST(Triangulation, IslandsWithHoles) {
+  const Polygons polys = IslandsWithHoles(64);
+  std::vector<ivec3> triangles;
+  EXPECT_NO_THROW(triangles = Triangulate(polys));
+  ExpectValidTriangulation(polys, triangles);
+}
+
 // These layouts are small enough to check every pair of triangle edges.
 TEST(Triangulation, NoCrossingEdgesWithHoles) {
   std::vector<std::pair<std::string, Polygons>> layouts;
@@ -482,17 +503,7 @@ TEST(Triangulation, NoCrossingEdgesWithHoles) {
   }
   layouts.push_back({"nested", nested});
 
-  // Separate islands, each with one hole.
-  Polygons islands;
-  for (int i = 0; i < 6; ++i) {
-    for (int j = 0; j < 6; ++j) {
-      islands.push_back(
-          Rectangle({i + 0.1, j + 0.1}, {i + 0.9, j + 0.9}, false));
-      islands.push_back(
-          Rectangle({i + 0.3, j + 0.3}, {i + 0.7, j + 0.7}, true));
-    }
-  }
-  layouts.push_back({"islands", islands});
+  layouts.push_back({"islands", IslandsWithHoles(6)});
 
   // Square holes in a checkerboard, touching at their corners.
   Polygons checkerboard = {Rectangle({-1, -1}, {7, 7}, false)};
