@@ -78,18 +78,18 @@ fn bail_with_diagnostics(ctx: &BuildContext, stage: &str, build_dir: &Path) -> !
             );
         }
     }
+    // Single-quoted for the shell, so a path with spaces stays one word.
+    let script = crate::source::manifest_dir().join("wasm32-uu/diagnose.sh");
     eprintln!(
-        "\nFor a full bug report, run:\n  bash {} > bugreport.txt 2>&1\n\
+        "\nFor a full bug report, run:\n  bash '{}' > bugreport.txt 2>&1\n\
          then check bugreport.txt for anything private before attaching it to the issue.\n",
-        crate::source::manifest_dir()
-            .join("wasm32-uu/diagnose.sh")
-            .display()
+        script.display().to_string().replace('\'', "'\\''")
     );
     panic!("wasm32-unknown-unknown build failed at stage: {stage}");
 }
 
 /// Locate an LLVM install with wasm32 support, returning
-/// (clang++ path, libc++ headers dir, candidates probed in order).
+/// (clang++ path, libc++ headers dir, full search order).
 ///
 /// The candidates list is returned alongside the resolved paths so that
 /// `bail_with_diagnostics()` can show the search order even on a
@@ -99,7 +99,8 @@ fn bail_with_diagnostics(ctx: &BuildContext, stage: &str, build_dir: &Path) -> !
 /// Order:
 ///   1. `MANIFOLD3D_LLVM_BIN_DIR` env var (explicit override). If it is
 ///      set, it is the only candidate: a dir without clang++ and libc++
-///      headers fails rather than falling back to another LLVM.
+///      headers fails rather than falling back to another LLVM, and so
+///      does a relative path or one that is not valid Unicode.
 ///   2. Common per-platform locations for LLVM 20 and later:
 ///        - macOS: /opt/homebrew/opt/llvm[@N]/bin and
 ///          /usr/local/opt/llvm[@N]/bin

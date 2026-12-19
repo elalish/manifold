@@ -14,8 +14,8 @@ set -u
 export RUSTUP_AUTO_INSTALL=0
 
 # Resolve the cargo workspace (bindings/rust) from this script's location
-# so users can run it from anywhere (./.cargo/config.toml, target/...,
-# etc. below are resolved relative to it, not pwd).
+# so users can run it from anywhere (target/ below is resolved relative
+# to it, not pwd).
 script_dir="$(cd "$(dirname "$0")" && pwd)"
 repo_root="$(cd "$script_dir/../../.." && pwd)"
 cd "$repo_root"
@@ -99,7 +99,7 @@ section "LLVM search"
 probe_llvm_dir() {
     local bin_dir="$1"
     local clangpp="$bin_dir/clang++"
-    if [ ! -x "$clangpp" ]; then
+    if [ ! -e "$clangpp" ]; then
         printf '%-50s (no clang++)\n' "$bin_dir"
         return
     fi
@@ -126,8 +126,17 @@ probe_llvm_dir() {
 # unset. Otherwise the same order as candidate_llvm_bin_dirs() in
 # build/wasm.rs, which stops at the first dir with clang++ and headers.
 if [ -n "$(printf '%s' "${MANIFOLD3D_LLVM_BIN_DIR-}" | tr -d '[:space:]')" ]; then
-    printf 'MANIFOLD3D_LLVM_BIN_DIR is set, so the build tries only:\n'
-    probe_llvm_dir "$MANIFOLD3D_LLVM_BIN_DIR"
+    case "$MANIFOLD3D_LLVM_BIN_DIR" in
+    /*)
+        printf 'MANIFOLD3D_LLVM_BIN_DIR is set, so the build tries only:\n'
+        probe_llvm_dir "$MANIFOLD3D_LLVM_BIN_DIR"
+        ;;
+    *)
+        printf 'MANIFOLD3D_LLVM_BIN_DIR is %s, which is not an absolute path.\n' \
+            "$MANIFOLD3D_LLVM_BIN_DIR"
+        printf 'The build rejects it.\n'
+        ;;
+    esac
 else
     for v in 22 21 20; do
         probe_llvm_dir "/opt/homebrew/opt/llvm@${v}/bin"
