@@ -101,7 +101,9 @@ fn bail_with_diagnostics(ctx: &BuildContext, stage: &str, build_dir: &Path) -> !
 /// LLVM that's too old, or a libc++ that doesn't actually match).
 ///
 /// Order:
-///   1. `MANIFOLD3D_LLVM_BIN_DIR` env var (explicit override)
+///   1. `MANIFOLD3D_LLVM_BIN_DIR` env var (explicit override). If it is
+///      set, it is the only candidate: a dir without clang++ and libc++
+///      headers fails rather than falling back to another LLVM.
 ///   2. Common per-platform locations for LLVM 20 and later:
 ///        - macOS: /opt/homebrew/opt/llvm[@N]/bin
 ///        - Linux Debian-family: /usr/lib/llvm-N/bin
@@ -113,7 +115,11 @@ fn bail_with_diagnostics(ctx: &BuildContext, stage: &str, build_dir: &Path) -> !
 /// The libc++ headers are the ones beside the clang++ found, with no
 /// separate override.
 fn find_llvm() -> (PathBuf, PathBuf, Vec<PathBuf>) {
-    let candidates = candidate_llvm_bin_dirs();
+    let overridden = llvm_bin_dir_override();
+    let candidates = match &overridden {
+        Some(dir) => vec![dir.clone()],
+        None => candidate_llvm_bin_dirs(),
+    };
 
     for bin_dir in &candidates {
         let clangpp = bin_dir.join("clang++");
@@ -130,6 +136,15 @@ fn find_llvm() -> (PathBuf, PathBuf, Vec<PathBuf>) {
                 return (clangpp, headers, candidates);
             }
         }
+    }
+
+    if let Some(dir) = overridden {
+        panic!(
+            "MANIFOLD3D_LLVM_BIN_DIR is {}, which has no clang++ with libc++ headers \
+             in ../include/c++/v1 or ../lib/c++/v1. Point it at the bin dir of LLVM 20 \
+             or later, or unset it to search the standard install dirs.",
+            dir.display()
+        );
     }
 
     panic!(
@@ -170,11 +185,17 @@ fn warn_if_system_libcxx(headers: &Path) {
     }
 }
 
+/// `MANIFOLD3D_LLVM_BIN_DIR`, unless it is unset or blank.
+fn llvm_bin_dir_override() -> Option<PathBuf> {
+    env::var("MANIFOLD3D_LLVM_BIN_DIR")
+        .ok()
+        .filter(|d| !d.trim().is_empty())
+        .map(PathBuf::from)
+}
+
+/// The standard install dirs, searched when there is no override.
 fn candidate_llvm_bin_dirs() -> Vec<PathBuf> {
     let mut out = Vec::new();
-    if let Ok(d) = env::var("MANIFOLD3D_LLVM_BIN_DIR") {
-        out.push(PathBuf::from(d));
-    }
     // Newest first; first match wins. diagnose.sh walks the same list.
     for v in [22, 21, 20] {
         // macOS Homebrew (Apple Silicon and Intel)

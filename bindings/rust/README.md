@@ -154,7 +154,8 @@ Requirements:
 - If LLVM is in a non-standard location, set
   `MANIFOLD3D_LLVM_BIN_DIR=/path/to/llvm/bin` in your environment. The
   build does not search PATH, and takes `clang`, `llvm-ar` and
-  `llvm-ranlib` from the same directory as `clang++`.
+  `llvm-ranlib` from the same directory as `clang++`. If that directory
+  has no `clang++`, the build fails rather than looking elsewhere.
 
 ```sh
 cargo build --target wasm32-unknown-unknown -p manifold3d \

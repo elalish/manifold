@@ -18,7 +18,8 @@ reran it. Cases:
 - a build after a docs.rs build (DOCS_RS set, which skips cmake) reruns
 - a wasm32-unknown-unknown build with another clang++ clears the old
   cmake build dir, and one with the same clang++ keeps it. One with no
-  llvm-ar beside its clang++ fails before cmake and leaves the dir alone
+  llvm-ar beside its clang++ fails before cmake and leaves the dir alone,
+  and so does a MANIFOLD3D_LLVM_BIN_DIR with no clang++
 - a checkout without manifold's sentinel files (only a root
   `CMakeLists.txt`, like `bindings/`) fails before cmake runs
 - a packaged crate without bundled source fails clearly, even nested in a
@@ -214,6 +215,11 @@ def main():
               log == [] and "has no llvm-ar beside it" in out, out)
         log, out = run.build(ROOT, wasm, MANIFOLD3D_LLVM_BIN_DIR=llvm["llvm-b"])
         check("and leaves the build dir alone", log == [f"S={REPO} B=kept"], out)
+        # An override with no clang++ fails, rather than falling back to an
+        # LLVM in a standard install dir.
+        log, out = run.build(ROOT, wasm, MANIFOLD3D_LLVM_BIN_DIR=str(tmp / "no-such-llvm"))
+        check("a wasm override with no clang++ fails before cmake",
+              log == [] and "MANIFOLD3D_LLVM_BIN_DIR is" in out, out)
 
         # bindings/ has a CMakeLists.txt of its own, so the root file alone
         # must not pass.
