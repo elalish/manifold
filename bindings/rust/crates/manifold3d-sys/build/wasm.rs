@@ -307,7 +307,6 @@ pub fn build_wasm_unknown_unknown() {
     // cache.
     let manifold_src = crate::source::locate();
     crate::source::track(&manifold_src);
-    crate::source::emit_version(&manifold_src);
     let manifold_build = out_dir.join("manifold-build-wasm32-uu");
     crate::source::clear_stale_build(&out_dir, &manifold_src, &manifold_build);
 

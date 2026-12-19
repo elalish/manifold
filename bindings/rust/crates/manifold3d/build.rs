@@ -1,20 +1,11 @@
-//! Forwards the version of the manifold source the sys crate built
-//! (`DEP_MANIFOLD_SOURCE_VERSION`) as `MANIFOLD3D_SOURCE_VERSION`, for the
-//! integration test that checks the linked library against it. The sys crate
-//! does not emit it when it links a prebuilt library.
-//!
-//! First, it fails a packaged copy while the crates cannot be published.
+//! Only stops a packaged copy of this crate from verifying while the crates
+//! cannot be published from the manifold tree.
 
 use std::{env, fs, path::PathBuf};
 
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
     refuse_unpublishable_package();
-    println!("cargo:rerun-if-env-changed=DEP_MANIFOLD_SOURCE_VERSION");
-
-    if let Ok(version) = env::var("DEP_MANIFOLD_SOURCE_VERSION") {
-        println!("cargo:rustc-env=MANIFOLD3D_SOURCE_VERSION={version}");
-    }
 }
 
 /// Fail a packaged copy of this crate while its manifest says `publish =
@@ -22,9 +13,8 @@ fn main() {
 /// manifold source is bundled, so a packaged copy is only ever the verify
 /// build of `cargo package`. A packaged copy has `Cargo.toml.orig` and a
 /// manifest cargo wrote, so a stray `.orig` backup in a source tree does not
-/// count. Delete this, and the facades' build scripts, when the crates can
-/// publish again. See the README, "Publishing from this
-/// tree".
+/// count. Delete this build script, and the facades', when the crates can
+/// publish again. See the README, "Publishing from this tree".
 fn refuse_unpublishable_package() {
     let dir =
         PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").expect("cargo sets CARGO_MANIFEST_DIR"));

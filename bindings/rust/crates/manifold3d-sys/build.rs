@@ -401,7 +401,6 @@ fn main() {
     let out_dir = PathBuf::from(env::var("OUT_DIR").unwrap());
     let manifold_src = source::locate();
     source::track(&manifold_src);
-    source::emit_version(&manifold_src);
     let build_dir = out_dir.join("build");
     source::clear_stale_build(&out_dir, &manifold_src, &build_dir);
     build::build(&manifold_src, &build_dir, &target_env, &target_vendor)

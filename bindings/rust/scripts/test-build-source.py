@@ -18,7 +18,6 @@ reran it. Cases:
 - a build after a docs.rs build (DOCS_RS set, which skips cmake) reruns
 - a checkout without manifold's sentinel files (only a root
   `CMakeLists.txt`, like `bindings/`) fails before cmake runs
-- a tree whose version cannot be read warns and reports `unknown`
 - a packaged crate without bundled source fails clearly, even nested in a
   manifold checkout, whether it was packaged from git
   (`.cargo_vcs_info.json` present) or not, and with a `manifold-src` that
@@ -68,10 +67,9 @@ exit "${FAKE_CMAKE_EXIT:-1}"
 CRATES = ["manifold3d-sys", "manifold-csg-sys", "manifold3d", "manifold-csg"]
 NO_PUBLISH = "cannot be packaged or published from the manifold tree yet"
 SENTINELS = ["CMakeLists.txt", "src/CMakeLists.txt", "bindings/c/CMakeLists.txt"]
-VERSION = "set(MANIFOLD_VERSION_MAJOR 7)\nset(MANIFOLD_VERSION_MINOR 8)\nset(MANIFOLD_VERSION_PATCH 9)\n"
 
 
-def fake_tree(path, root_cmake=VERSION):
+def fake_tree(path):
     """Make `path` look like a manifold checkout to the build script."""
     for s in SENTINELS:
         (path / s).parent.mkdir(parents=True, exist_ok=True)
@@ -81,7 +79,6 @@ def fake_tree(path, root_cmake=VERSION):
     for d in ("cmake", "include"):
         (path / d).mkdir(exist_ok=True)
     (path / "bindings/CMakeLists.txt").write_text("")
-    (path / "CMakeLists.txt").write_text(root_cmake)
     return path
 
 
@@ -194,17 +191,11 @@ def main():
         # must not pass.
         partial = tmp / "partial"
         partial.mkdir()
-        (partial / "CMakeLists.txt").write_text(VERSION)
+        (partial / "CMakeLists.txt").write_text("")
         log, out = run.build(workspace_copy(partial), ws)
         check("a checkout without the sentinel files is rejected before cmake",
               log == [] and "not a manifold source tree" in out
               and "missing src/CMakeLists.txt, bindings/c/CMakeLists.txt" in out, out)
-
-        noversion = fake_tree(tmp / "noversion", "set(MANIFOLD_VERSION_MAJOR 7)\n")
-        log, out = run.build(workspace_copy(noversion), ws)
-        check("unreadable version warns and reports unknown",
-              log == [f"S={noversion} B=fresh"] and "cannot read the manifold version" in out
-              and "cargo:source_version=unknown" in out, out)
 
         # Package the crate and nest it in a manifold checkout.
         r = subprocess.run(["cargo", "package", "-p", "manifold3d-sys", "--allow-dirty", "--no-verify",
