@@ -633,7 +633,9 @@ function switchTo(scriptName) {
       // Either editor.setValue() or model.setValue() will trigger
       // onDidChangeModelContent.  This will cause some UI updates, but will
       // also get monaco-editor-auto-typings to update types.
-      model.setValue(code);
+      if (model.getValue() !== code) {
+        model.setValue(code);
+      }
       unsavedEdits = false;
     } finally {
       switchingModel = null;
