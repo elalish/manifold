@@ -4,12 +4,10 @@
 A C function added to bindings/c is otherwise invisible to the Rust build
 and tests, which only exercise what is already declared.
 
-Reads bindings/c/include/manifold/manifoldc.h from this checkout. Set
-`MANIFOLD3D_HEADER` to check against another copy. Exits non-zero with the
-missing names.
+Reads bindings/c/include/manifold/manifoldc.h from this checkout. Exits
+non-zero with the missing names.
 """
 
-import os
 import re
 import sys
 from pathlib import Path
@@ -25,7 +23,8 @@ HEADER = ROOT.parent.parent / "bindings/c/include/manifold/manifoldc.h"
 HEADER_FN = re.compile(
     r"^(?:[A-Za-z_][\w \t*]*?\b)?(manifold_[a-z0-9_]+)\s*\(", re.M
 )
-# A declaration at the start of a line, so a name in a comment does not count.
+# A declaration at the start of a line. Comments are stripped first, so a
+# commented-out declaration does not count.
 SYS_FN = re.compile(r"^\s*pub (?:unsafe |safe )?fn\s+(manifold_[a-z0-9_]+)", re.M)
 
 
@@ -35,7 +34,7 @@ def strip_comments(text):
 
 
 def main():
-    header = Path(os.environ.get("MANIFOLD3D_HEADER") or HEADER)
+    header = HEADER
     try:
         in_header = set(HEADER_FN.findall(strip_comments(header.read_text())))
     except OSError as e:
@@ -44,7 +43,7 @@ def main():
     if not in_header:
         print(f"FAIL: found no functions in {header}, so the parser is out of date")
         return 1
-    declared = set(SYS_FN.findall(SYS.read_text()))
+    declared = set(SYS_FN.findall(strip_comments(SYS.read_text())))
     missing = sorted(in_header - declared)
     if missing:
         print(f"FAIL: {len(missing)} function(s) in {header} are not declared in {SYS.relative_to(ROOT)}:")
