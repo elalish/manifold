@@ -43,10 +43,11 @@ fn cylinder_volume() {
 
 #[test]
 fn frustum_cylinder_volume() {
-    let r = 5.0;
+    let (r_low, r_high) = (5.0, 2.0);
     let h = 10.0;
-    let c = Manifold::cylinder(h, r, r, 64, false);
-    let expected = std::f64::consts::PI * r * r * h;
+    let c = Manifold::cylinder(h, r_low, r_high, 64, false);
+    let expected =
+        std::f64::consts::PI * h * (r_low * r_low + r_low * r_high + r_high * r_high) / 3.0;
     assert_relative_eq!(c.volume(), expected, epsilon = expected * 0.02);
 }
 
@@ -2391,27 +2392,28 @@ fn meshgl64_accessors_return_consistent_lengths() {
 #[test]
 fn meshgl_run_accessors_consistent() {
     let cube = Manifold::cube(5.0, 5.0, 5.0, false).as_original(-1);
-    let (verts, n_props, indices) = cube.to_mesh_f32();
-    let mesh = MeshGL::new(&verts, n_props, &indices).expect("valid MeshGL");
+    let mesh = cube.to_meshgl();
     let ri = mesh.run_index();
     let ro = mesh.run_original_id();
     let rt = mesh.run_transform();
-    // run_index and run_original_id should have the same length
-    assert_eq!(ri.len(), ro.len());
+    // An exported mesh has one run per original, and run_index ends with
+    // the index count.
+    assert_eq!(ro.len(), 1);
+    assert_eq!(ri, [0, mesh.num_tri() as u32 * 3]);
     // run_transform has 12 floats per run (4x3 matrix)
-    assert!(rt.is_empty() || rt.len() == ri.len() * 12);
+    assert!(rt.is_empty() || rt.len() == ro.len() * 12);
 }
 
 #[test]
 fn meshgl64_run_accessors_consistent() {
     let cube = Manifold::cube(5.0, 5.0, 5.0, false).as_original(-1);
-    let (verts, n_props, indices) = cube.to_mesh_f64();
-    let mesh = MeshGL64::new(&verts, n_props, &indices).expect("valid MeshGL64");
+    let mesh = cube.to_meshgl64();
     let ri = mesh.run_index();
     let ro = mesh.run_original_id();
     let rt = mesh.run_transform();
-    assert_eq!(ri.len(), ro.len());
-    assert!(rt.is_empty() || rt.len() == ri.len() * 12);
+    assert_eq!(ro.len(), 1);
+    assert_eq!(ri, [0, mesh.num_tri() as u64 * 3]);
+    assert!(rt.is_empty() || rt.len() == ro.len() * 12);
 }
 
 // ── Smooth constructors ────────────────────────────────────────────────
@@ -2515,7 +2517,8 @@ fn cross_section_from_simple_polygon_default_is_positive() {
 
 #[test]
 fn cross_section_hull_simple_polygon() {
-    // L-shape hull should be a convex polygon covering 100 sq units.
+    // The hull of the L-shape is the square minus the 5x5 right triangle
+    // cut off by the diagonal from (10, 5) to (5, 10): 100 - 12.5.
     let points = vec![
         [0.0, 0.0],
         [10.0, 0.0],
@@ -2525,8 +2528,7 @@ fn cross_section_hull_simple_polygon() {
         [0.0, 10.0],
     ];
     let hull = CrossSection::hull_simple_polygon(&points);
-    assert!(hull.area() >= 75.0); // at least the L-shape area
-    assert!(hull.area() <= 100.5); // at most the bounding box
+    assert_relative_eq!(hull.area(), 87.5, epsilon = 1e-9);
 }
 
 #[test]
@@ -3014,7 +3016,7 @@ fn wasm_smoke_invalid_index_returns_error_not_trap() {
 #[test]
 fn wasm_smoke_memory_growth_path() {
     // Allocate enough mesh data to push the wasm linear memory past its
-    // initial size. 30 spheres at 32 segments each = ~30k triangles total
+    // initial size. 30 spheres at 32 segments each = ~15k triangles total
     // before the union; intermediate boolean state pushes much higher.
     // If memory growth isn't wired correctly, this traps with OOM.
     let parts: Vec<_> = (0..30)
