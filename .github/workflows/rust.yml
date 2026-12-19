@@ -51,13 +51,6 @@ jobs:
       run: |
         python3 scripts/check-publish-guard.py
         python3 scripts/test-publish-guard.py
-    # The pre-0.5.0 env var names must fail the build, not be ignored.
-    - name: Renamed env vars fail
-      run: |
-        if MANIFOLD_CSG_LIB_DIR=/nonexistent cargo build --locked -p manifold3d-sys 2> err.txt; then
-          echo "::error::build succeeded with MANIFOLD_CSG_LIB_DIR set"; exit 1
-        fi
-        grep -q "MANIFOLD_CSG_LIB_DIR is now MANIFOLD3D_LIB_DIR" err.txt || { cat err.txt; exit 1; }
 
   rust_api:
     name: Rust (C API checks)

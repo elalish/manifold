@@ -29,6 +29,9 @@ but change output, so the compiler will not catch them for you.
   `CMAKE_CXX_COMPILER_LAUNCHER=sccache` in the environment. CMake caches
   them, and the build script does not rerun when they change, so run
   `cargo clean -p manifold3d-sys` after setting them.
+- The pre-0.5.0 names `MANIFOLD_CSG_LIB_DIR` and `MANIFOLD_CSG_LIB_KIND` no
+  longer fail the build. They are ignored. Use `MANIFOLD3D_LIB_DIR` and
+  `MANIFOLD3D_LIB_KIND`.
 
 ## 0.5.1
 

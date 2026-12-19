@@ -274,35 +274,7 @@ fn find_lib_recursive(dir: &Path, name: &str) -> Option<PathBuf> {
     None
 }
 
-/// Env vars renamed in 0.5.0, old name first.
-const RENAMED_ENV_VARS: [(&str, &str); 2] = [
-    ("MANIFOLD_CSG_LIB_DIR", "MANIFOLD3D_LIB_DIR"),
-    ("MANIFOLD_CSG_LIB_KIND", "MANIFOLD3D_LIB_KIND"),
-];
-
-/// Fail if a pre-0.5.0 env var name is set. There is no fallback: ignoring
-/// it would quietly build the bundled C++ instead of, say, linking the
-/// library the old `MANIFOLD_CSG_LIB_DIR` pointed at. The rerun rules make
-/// setting one after a cached build fail too.
-fn reject_renamed_env_vars() {
-    for (old, _) in RENAMED_ENV_VARS {
-        println!("cargo:rerun-if-env-changed={old}");
-    }
-    let set: Vec<String> = RENAMED_ENV_VARS
-        .iter()
-        .filter(|(old, _)| env::var_os(old).is_some())
-        .map(|(old, new)| format!("{old} is now {new}"))
-        .collect();
-    assert!(
-        set.is_empty(),
-        "manifold3d-sys: renamed env vars are set: {}. Rename them and rebuild.",
-        set.join(", ")
-    );
-}
-
 fn main() {
-    // First, so no build path (docs.rs included) can ignore an old name.
-    reject_renamed_env_vars();
     // Before every other path, docs.rs and the prebuilt library included, so
     // a package without its manifold source fails its verify build (unless
     // `--no-verify` or a cargo `links` override skips this script).
