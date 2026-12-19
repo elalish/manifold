@@ -768,9 +768,7 @@ class EarClip {
   }
 
   // All holes must be key-holed (attached to an outer polygon) before ear
-  // clipping can commence. Instead of relying on sorting, which may be
-  // incorrect due to epsilon, we check for polygon edges both ahead and
-  // behind to ensure all valid options are found.
+  // clipping can commence.
   void CutKeyhole(const VertItr start) {
     const Rect bBox = hole2BBox_[start];
     const int onTop = start->pos.y >= bBox.max.y - epsilon_   ? 1
@@ -779,6 +777,9 @@ class EarClip {
     VertItr connector = polygon_.end();
     double connectorX = 0;
 
+    // Pad the band to allow for rounding.
+    const double inf = std::numeric_limits<double>::infinity();
+    Rect band(start->pos - 2 * epsilon_, {inf, start->pos.y + 2 * epsilon_});
     auto CheckEdge = [&](VertItr edge) {
       const double x = edge->InterpY2X(start->pos, onTop, epsilon_);
       if (std::isfinite(x) && start->InsideEdge(edge, epsilon_, true) &&
@@ -791,12 +792,16 @@ class EarClip {
                 : !connector->InsideEdge(edge, epsilon_, false)))) {
         connector = edge;
         connectorX = x;
+        // InterpY2X can return the x of a nearby endpoint, but CCW tests
+        // against the line through edge, so include both.
+        const vec2 dir = edge->right->pos - edge->pos;
+        const double lineX =
+            edge->pos.x + (start->pos.y - edge->pos.y) * dir.x / dir.y;
+        band.max.x = std::max(x, lineX) + 2 * epsilon_;
       }
     };
 
-    for (const VertItr first : outers_) {
-      Loop(first, CheckEdge);
-    }
+    ForOuterEdgesNear(band, CheckEdge);
 
     if (connector == polygon_.end()) {
       PRINT("hole did not find an outer contour!");
@@ -843,11 +848,27 @@ class EarClip {
       }
     };
 
-    for (const VertItr first : outers_) {
-      Loop(first, CheckVert);
-    }
+    // Bound the search by start and both endpoints of edge, which contain the
+    // triangle that CheckVert searches. Pad the box to allow for rounding.
+    Rect box(start->pos, edge->pos);
+    box.Union(edge->right->pos);
+    box.min -= 2 * epsilon_;
+    box.max += 2 * epsilon_;
+    ForOuterEdgesNear(box, CheckVert);
 
     return connector;
+  }
+
+  // Calls f on each vert of the outer polygons whose edge to the next vert
+  // has a bounding box that overlaps box, in the order of the outer polygons
+  // and of each polygon's verts. f can shrink box during the search.
+  template <typename F>
+  void ForOuterEdgesNear(const Rect& box, F f) {
+    for (const VertItr first : outers_) {
+      Loop(first, [&](VertItr v) {
+        if (Rect(v->pos, v->right->pos).DoesOverlap(box)) f(v);
+      });
+    }
   }
 
   // Creates a keyhole between the start vert of a hole and the connector vert
