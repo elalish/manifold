@@ -161,7 +161,8 @@ def crlf(text):
 @pytest.mark.parametrize("reformat", [reorder_package, reorder_pins, crlf])
 def test_rust_manifest_format_does_not_matter(repo, reformat):
     manifest = repo / "bindings/rust/Cargo.toml"
-    original = manifest.read_bytes().decode()
+    # read_text() gives LF line endings whatever the checkout has.
+    original = manifest.read_text()
     changed = reformat(original)
     assert changed != original
     manifest.write_bytes(changed.encode())
@@ -173,7 +174,7 @@ def test_rust_manifest_format_does_not_matter(repo, reformat):
 def test_rust_lockfile_line_endings_do_not_matter(repo):
     # A Windows checkout can give Cargo.lock CRLF line endings.
     lock = repo / "bindings/rust/Cargo.lock"
-    lock.write_bytes(crlf(lock.read_bytes().decode()).encode())
+    lock.write_bytes(crlf(lock.read_text()).encode())
     result = run(repo, "4.1.0")
     assert result.returncode == 0, result.stderr
     assert read_versions(repo)["rust"] == "4.1.0"
