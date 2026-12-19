@@ -33,8 +33,8 @@ use std::{
 struct BuildContext {
     clangpp: PathBuf,
     libcxx_headers: PathBuf,
-    /// Bin dirs the LLVM probe actually checked, in the order they were tried.
-    /// Surfaces the discovery ladder without making the user re-derive it.
+    /// Every bin dir the LLVM search would try, in order. It stops at the
+    /// first with clang++ and libc++ headers, the clang++ above.
     llvm_candidates: Vec<PathBuf>,
 }
 
@@ -44,35 +44,29 @@ struct BuildContext {
 /// We don't capture cmake's stdout/stderr (they stream live), so this
 /// dump comes *after* whatever cmake/make printed. It adds context the
 /// user can't see otherwise: what build.rs resolved as the LLVM
-/// toolchain, the env vars that influence it, and tails of cmake's own
+/// toolchain, the env var that picks it, and tails of cmake's own
 /// configure-time logs.
 fn bail_with_diagnostics(ctx: &BuildContext, stage: &str, build_dir: &Path) -> ! {
     eprintln!("\n=== manifold3d-sys: wasm32-unknown-unknown build failed ({stage}) ===");
     eprintln!("clang++:        {}", ctx.clangpp.display());
     eprintln!("libc++ headers: {}", ctx.libcxx_headers.display());
     eprintln!("build dir:      {}", build_dir.display());
-    eprintln!("LLVM candidates probed (in order):");
+    eprintln!("LLVM search order (stops at the first match):");
     for c in &ctx.llvm_candidates {
         eprintln!("  {}", c.display());
     }
-    eprintln!("environment:");
-    for k in [
-        "MANIFOLD3D_LLVM_BIN_DIR",
-        "CC",
-        "CXX",
-        "CFLAGS",
-        "CXXFLAGS",
-        "LDFLAGS",
-        "RUSTFLAGS",
-    ] {
-        let v = env::var(k).unwrap_or_else(|_| "<unset>".into());
-        eprintln!("  {k}={v}");
-    }
+    let v = env::var("MANIFOLD3D_LLVM_BIN_DIR").unwrap_or_else(|_| "<unset>".into());
+    eprintln!("MANIFOLD3D_LLVM_BIN_DIR={v}");
     // cmake's own diagnostic logs — most useful for configure-time
-    // failures (try-compile, missing tools). For build-time compile
-    // errors the relevant output already streamed live above; these
-    // will simply be absent or stale.
-    for log in ["CMakeFiles/CMakeError.log", "CMakeFiles/CMakeOutput.log"] {
+    // failures (try-compile, missing tools). CMake 3.26 and later write
+    // CMakeConfigureLog.yaml, older ones the two .log files. For
+    // build-time compile errors the relevant output already streamed live
+    // above; these will simply be absent or stale.
+    for log in [
+        "CMakeFiles/CMakeConfigureLog.yaml",
+        "CMakeFiles/CMakeError.log",
+        "CMakeFiles/CMakeOutput.log",
+    ] {
         let p = build_dir.join(log);
         if let Ok(contents) = std::fs::read_to_string(&p) {
             let lines: Vec<&str> = contents.lines().collect();
@@ -85,9 +79,11 @@ fn bail_with_diagnostics(ctx: &BuildContext, stage: &str, build_dir: &Path) -> !
         }
     }
     eprintln!(
-        "\nFor a full bug report, run:\n  \
-         bash crates/manifold3d-sys/wasm32-uu/diagnose.sh > bugreport.txt 2>&1\n\
-         and attach bugreport.txt to the issue.\n"
+        "\nFor a full bug report, run:\n  bash {} > bugreport.txt 2>&1\n\
+         then check bugreport.txt for anything private before attaching it to the issue.\n",
+        crate::source::manifest_dir()
+            .join("wasm32-uu/diagnose.sh")
+            .display()
     );
     panic!("wasm32-unknown-unknown build failed at stage: {stage}");
 }
@@ -96,8 +92,8 @@ fn bail_with_diagnostics(ctx: &BuildContext, stage: &str, build_dir: &Path) -> !
 /// (clang++ path, libc++ headers dir, candidates probed in order).
 ///
 /// The candidates list is returned alongside the resolved paths so that
-/// `bail_with_diagnostics()` can show what the probe ladder considered
-/// even on a successful resolve (which still might be wrong — e.g. an
+/// `bail_with_diagnostics()` can show the search order even on a
+/// successful resolve (which still might be wrong — e.g. an
 /// LLVM that's too old, or a libc++ that doesn't actually match).
 ///
 /// Order:
@@ -105,7 +101,8 @@ fn bail_with_diagnostics(ctx: &BuildContext, stage: &str, build_dir: &Path) -> !
 ///      set, it is the only candidate: a dir without clang++ and libc++
 ///      headers fails rather than falling back to another LLVM.
 ///   2. Common per-platform locations for LLVM 20 and later:
-///        - macOS: /opt/homebrew/opt/llvm[@N]/bin
+///        - macOS: /opt/homebrew/opt/llvm[@N]/bin and
+///          /usr/local/opt/llvm[@N]/bin
 ///        - Linux Debian-family: /usr/lib/llvm-N/bin
 ///
 /// There is no PATH lookup. The clang++ on PATH is often an older LLVM, or
@@ -173,7 +170,12 @@ fn find_llvm() -> (PathBuf, PathBuf, Vec<PathBuf>) {
 /// failure and point `MANIFOLD3D_LLVM_BIN_DIR` at another LLVM.
 fn warn_if_system_libcxx(headers: &Path) {
     let canonical = std::fs::canonicalize(headers).unwrap_or_else(|_| headers.to_path_buf());
-    if canonical.starts_with("/usr/include/") || canonical.starts_with("/usr/local/include/") {
+    // Headers found under /usr/include directly, as with
+    // MANIFOLD3D_LLVM_BIN_DIR=/usr/bin, belong to the clang++ beside them.
+    // Only a symlink into a system path is worth a warning.
+    if canonical != headers
+        && (canonical.starts_with("/usr/include/") || canonical.starts_with("/usr/local/include/"))
+    {
         println!(
             "cargo:warning=manifold3d-sys: libc++ headers at {} resolve to a system path \
              ({}). System libc++ may be incompatible with our vendored __config_site; \
@@ -231,7 +233,7 @@ pub fn build_wasm_unknown_unknown() {
             "Building manifold3d-sys for wasm32-unknown-unknown requires \
              the `unstable-wasm-uu` cargo feature. Add it to your dependency:\n\
              \n    \
-             manifold3d = {{ version = \"...\", features = [\"unstable-wasm-uu\"] }}\n\
+             manifold3d = {{ version = \"...\", default-features = false, features = [\"unstable-wasm-uu\"] }}\n\
              \n\
              See the README's \"Browser / WebAssembly\" section for the \
              constraints (no exceptions, no OBJ I/O, requires LLVM 20+)."
