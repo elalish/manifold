@@ -144,3 +144,52 @@ jobs:
       run: |
         cargo test --locked --target wasm32-unknown-unknown -p manifold3d $FEATURES --tests
         cargo test --locked --target wasm32-unknown-unknown -p manifold3d-sys --no-default-features --features unstable-wasm-uu --lib
+    # Links an example against the packaged sys crate, so a file under
+    # wasm32-uu/ that the build reads and the package leaves out fails
+    # here. No network namespace: this build fetches nothing, and
+    # --offline keeps cargo off the network.
+    - name: Link a wasm example from the .crate offline
+      run: |
+        python3 scripts/stage-package.py "$RUNNER_TEMP/stage"
+        cd "$RUNNER_TEMP/stage/ws"
+        cargo fetch --locked
+        rm -rf crates/manifold3d-sys
+        tar -xzf ../manifold3d-sys-*.crate -C crates
+        mv crates/manifold3d-sys-* crates/manifold3d-sys
+        cargo build --offline --locked --target wasm32-unknown-unknown -p manifold3d --no-default-features --features unstable-wasm-uu --example wasm32_uu_smoke
+
+  # Packages manifold3d-sys with the manifold and oneTBB sources, as a
+  # release would, and builds the safe crate's tests against that .crate
+  # with the network cut, so the package is shown to be complete.
+  rust_package:
+    name: Rust (package)
+    timeout-minutes: 30
+    runs-on: ubuntu-24.04
+    steps:
+    - uses: actions/checkout@v7
+    - name: Install Rust
+      run: rustup toolchain install
+    - name: Staging script tests
+      run: python3 scripts/test-stage-package.py
+    # Needs the network, for oneTBB and the crates.io index.
+    - name: Stage and package manifold3d-sys
+      run: python3 scripts/stage-package.py "$RUNNER_TEMP/stage"
+    # Put the packaged sys crate where the source one was, so the
+    # workspace builds it, and fetch the locked Rust dependencies.
+    - name: Swap in the packaged crate
+      working-directory: ${{ runner.temp }}/stage/ws
+      run: |
+        cargo fetch --locked
+        rm -rf crates/manifold3d-sys
+        tar -xzf ../manifold3d-sys-*.crate -C crates
+        mv crates/manifold3d-sys-* crates/manifold3d-sys
+    # Ubuntu 24.04 blocks unprivileged user namespaces through AppArmor,
+    # so `unshare -rn` fails until this sysctl is lifted. unshare errors
+    # out rather than run with the network.
+    - name: Build and test from the .crate with no network
+      working-directory: ${{ runner.temp }}/stage/ws
+      run: |
+        sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+        unshare -rn bash -euo pipefail -c '
+          cargo test --offline --locked -p manifold3d --features nalgebra
+          cargo test --offline --locked -p manifold3d --no-default-features --features nalgebra'
