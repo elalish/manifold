@@ -17,9 +17,9 @@
 //
 // Mangled: _ZNSt3__112__next_primeEm
 //
-// libc++'s version throws std::overflow_error on N > sentinel. We
-// trap instead - consumers compile -fno-exceptions, where libc++'s own
-// throw helpers trap too.
+// libc++'s version throws std::overflow_error when no prime >= n fits
+// in a size_t. We trap instead - consumers compile -fno-exceptions,
+// where libc++'s own throw helpers trap too.
 // ----------------------------------------------------------------------------
 
 namespace std {
@@ -30,15 +30,16 @@ size_t __next_prime(size_t n) {
   if (n % 2 == 0) ++n;
   while (true) {
     bool prime = true;
-    for (size_t i = 3; i * i <= n; i += 2) {
+    // i <= n / i rather than i * i <= n, which wraps for n near SIZE_MAX.
+    for (size_t i = 3; i <= n / i; i += 2) {
       if (n % i == 0) {
         prime = false;
         break;
       }
     }
     if (prime) return n;
+    if (n > static_cast<size_t>(-1) - 2) __builtin_trap();  // no larger prime
     n += 2;
-    if (n == 0) __builtin_trap();  // overflow -> trap
   }
 }
 

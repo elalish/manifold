@@ -406,4 +406,22 @@ mod tests {
             assert!(c_aligned_alloc(64, 16).is_null());
         });
     }
+
+    /// runtime/next_prime.cpp, which libc++'s unordered containers call to
+    /// size their bucket arrays. Only this target links it.
+    #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
+    #[test]
+    fn next_prime_finds_primes_up_to_the_largest_size_t_prime() {
+        unsafe extern "C" {
+            #[link_name = "_ZNSt3__112__next_primeEm"]
+            safe fn next_prime(n: usize) -> usize;
+        }
+        for (n, prime) in [(0, 2), (2, 2), (3, 3), (8, 11), (9, 11), (24, 29)] {
+            assert_eq!(next_prime(n), prime, "next_prime({n})");
+        }
+        // The largest prime below 2^32. Its trial divisors pass 65536,
+        // where a 32-bit i * i wraps.
+        assert_eq!(next_prime(4_294_967_290), 4_294_967_291);
+        assert_eq!(next_prime(4_294_967_291), 4_294_967_291);
+    }
 }
