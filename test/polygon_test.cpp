@@ -151,12 +151,13 @@ SimplePolygon Vertices(const Polygons& polys) {
 
 // Checks triangle count, winding, and total area.
 void ExpectValidTriangulation(const Polygons& polys,
-                              const std::vector<ivec3>& triangles) {
+                              const std::vector<ivec3>& triangles,
+                              double epsilon = -1) {
   const SimplePolygon vertices = Vertices(polys);
   double scale = 0;
   for (const vec2& v : vertices)
     scale = std::max({scale, std::abs(v.x), std::abs(v.y)});
-  const double epsilon = scale * kMinRelativePrecision;
+  if (epsilon < 0) epsilon = scale * kMinRelativePrecision;
 
   int expectedNumTri = vertices.size();
   double polyArea = 0;
@@ -458,6 +459,39 @@ TEST(Triangulation, ConcentricRings) {
   std::vector<ivec3> triangles;
   EXPECT_NO_THROW(triangles = Triangulate(polys));
   ExpectValidTriangulation(polys, triangles);
+}
+
+// Places vertices of many holes within a few epsilon of the same height.
+TEST(Triangulation, HolesWithinEpsilonOfTies) {
+  const double eps = 1e-3;
+  for (uint64_t seed = 1; seed <= 32; ++seed) {
+    SCOPED_TRACE(seed);
+    std::mt19937_64 rng(seed);
+    auto offset = [&rng](double size) {
+      return size * (static_cast<double>(rng() >> 11) / 4503599627370496.0 - 1);
+    };
+
+    // Round holes in a row, with centers almost level.
+    Polygons row = {Rectangle({0, -1}, {24, 1}, false)};
+    for (int i = 0; i < 24; ++i) {
+      const double y = offset(2 * eps);
+      row.push_back(
+          RegularPolygon({i + 0.5, y}, 0.35 + offset(0.1), 8, 0, true));
+    }
+    ExpectValidTriangulation(row, Triangulate(row, eps), eps);
+
+    // A grid of small holes.
+    const double cell = 50 * eps;
+    Polygons grid = {Rectangle({0, 0}, vec2(5 * cell), false)};
+    for (int i = 0; i < 5; ++i) {
+      for (int j = 0; j < 5; ++j) {
+        grid.push_back(Rectangle({(i + 0.2) * cell, (j + 0.2) * cell},
+                                 {(i + 0.8) * cell, (j + 0.8) * cell}, true));
+        for (vec2& v : grid.back()) v += vec2(offset(2 * eps), offset(2 * eps));
+      }
+    }
+    ExpectValidTriangulation(grid, Triangulate(grid, eps), eps);
+  }
 }
 
 // A bridge that crosses an edge makes triangle edges cross. These layouts are
