@@ -2205,6 +2205,20 @@ TEST(Manifold, ExtrudeSquare) {
   EXPECT_NEAR(prism.SurfaceArea(), 42.0, 0.001);
 }
 
+TEST(Manifold, RotateQuadrantAngles) {
+  EXPECT_DOUBLE_EQ(sind(0.0), 0.0);
+  EXPECT_DOUBLE_EQ(sind(-0.0), 0.0);
+  EXPECT_DOUBLE_EQ(cosd(0.0), 1.0);
+  EXPECT_DOUBLE_EQ(sind(90.0), 1.0);
+  EXPECT_DOUBLE_EQ(cosd(90.0), 0.0);
+
+  const Manifold cube = Manifold::Cube();
+  EXPECT_NEAR(cube.Rotate(0, 0, 0).Volume(), 1.0, 1e-9);
+  EXPECT_NEAR(cube.Rotate(90, 0, 0).Volume(), 1.0, 1e-9);
+  EXPECT_NEAR(cube.Rotate(0, 90, 0).Volume(), 1.0, 1e-9);
+  EXPECT_NEAR(cube.Rotate(0, 0, 90).Volume(), 1.0, 1e-9);
+}
+
 TEST(Manifold, ExtrudeCone) {
   Polygons polys = SquareHole();
   Manifold donut = Manifold::Extrude(polys, 1.0, 0, 0, vec2(0.0));
