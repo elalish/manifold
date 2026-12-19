@@ -8,9 +8,9 @@ tagged. Run this instead:
     python3 scripts/set_version.py 3.6.0
     python3 scripts/set_version.py 3.7.0-alpha.0
 
-A version with an -alpha.N suffix marks an unreleased build. npm and flake.nix
-carry it as written, Python as 3.7.0a0 (PEP 440), and CMake as the three
-numbers plus MANIFOLD_VERSION_SUFFIX, which only reaches version.h's
+A version with an -alpha.N suffix marks an unreleased build. npm, flake.nix and
+the Rust crates carry it as written, Python as 3.7.0a0 (PEP 440), and CMake as
+the three numbers plus MANIFOLD_VERSION_SUFFIX, which only reaches version.h's
 MANIFOLD_VERSION_STRING. Everything that compares versions sees the numbers.
 
 Prints the files it changed.
@@ -156,7 +156,7 @@ def set_version(
         edits.append(
             (
                 Path("bindings/rust/Cargo.lock"),
-                re.compile(rf'(name = "{crate}"\nversion = "){SEMVER}(")'),
+                re.compile(rf'(name = "{crate}"\r?\nversion = "){SEMVER}(")'),
                 rf"\g<1>{full}\g<2>",
             )
         )

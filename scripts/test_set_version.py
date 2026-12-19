@@ -170,6 +170,16 @@ def test_rust_manifest_format_does_not_matter(repo, reformat):
     assert read_versions(repo)["rust"] == "4.1.0"
 
 
+def test_rust_lockfile_line_endings_do_not_matter(repo):
+    # A Windows checkout can give Cargo.lock CRLF line endings.
+    lock = repo / "bindings/rust/Cargo.lock"
+    lock.write_bytes(crlf(lock.read_bytes().decode()).encode())
+    result = run(repo, "4.1.0")
+    assert result.returncode == 0, result.stderr
+    assert read_versions(repo)["rust"] == "4.1.0"
+    assert b"\n" not in lock.read_bytes().replace(b"\r\n", b"")
+
+
 def test_rust_carrier_that_stops_matching_fails(repo):
     # One crate's lock entry in a form the edit does not expect: the bump
     # must fail rather than leave that entry behind.
