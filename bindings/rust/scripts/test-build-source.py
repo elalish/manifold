@@ -17,7 +17,8 @@ reran it. Cases:
 - a new C++ file in the tree reruns the build script, and nothing else does
 - a build after a docs.rs build (DOCS_RS set, which skips cmake) reruns
 - a wasm32-unknown-unknown build with another clang++ clears the old
-  cmake build dir, and one with the same clang++ keeps it
+  cmake build dir, and one with the same clang++ keeps it. One with no
+  llvm-ar beside its clang++ fails before cmake and leaves the dir alone
 - a checkout without manifold's sentinel files (only a root
   `CMakeLists.txt`, like `bindings/`) fails before cmake runs
 - a packaged crate without bundled source fails clearly, even nested in a
@@ -187,15 +188,17 @@ def main():
 
         # The wasm32-unknown-unknown build passes its clang++ to cmake. If it
         # changes, cmake deletes its cache and configures again without the
-        # other options, so the build dir has to go. Two fake LLVM installs,
-        # each just a clang++ and libc++'s <vector>.
+        # other options, so the build dir has to go. Fake LLVM installs, each
+        # just the four tools the build uses and libc++'s <vector>.
         llvm = {}
-        for name in ("llvm-a", "llvm-b"):
+        for name in ("llvm-a", "llvm-b", "no-llvm-ar"):
             (tmp / name / "bin").mkdir(parents=True)
-            (tmp / name / "bin/clang++").write_text("")
+            for tool in ("clang++", "clang", "llvm-ar", "llvm-ranlib"):
+                (tmp / name / "bin" / tool).write_text("")
             (tmp / name / "include/c++/v1").mkdir(parents=True)
             (tmp / name / "include/c++/v1/vector").write_text("")
             llvm[name] = str(tmp / name / "bin")
+        (tmp / "no-llvm-ar/bin/llvm-ar").unlink()
         wasm = [*ws, "--target", "wasm32-unknown-unknown", "--no-default-features",
                 "--features", "unstable-wasm-uu"]
         log, out = run.build(ROOT, wasm, MANIFOLD3D_LLVM_BIN_DIR=llvm["llvm-a"])
@@ -204,6 +207,13 @@ def main():
         check("the same wasm clang++ keeps it", log == [f"S={REPO} B=kept"], out)
         log, out = run.build(ROOT, wasm, MANIFOLD3D_LLVM_BIN_DIR=llvm["llvm-b"])
         check("another wasm clang++ clears it", log == [f"S={REPO} B=fresh"], out)
+        # CMake does not search PATH for a bare llvm-ar, so a missing one
+        # has to fail before cmake runs.
+        log, out = run.build(ROOT, wasm, MANIFOLD3D_LLVM_BIN_DIR=llvm["no-llvm-ar"])
+        check("a wasm clang++ with no llvm-ar beside it fails before cmake",
+              log == [] and "has no llvm-ar beside it" in out, out)
+        log, out = run.build(ROOT, wasm, MANIFOLD3D_LLVM_BIN_DIR=llvm["llvm-b"])
+        check("and leaves the build dir alone", log == [f"S={REPO} B=kept"], out)
 
         # bindings/ has a CMakeLists.txt of its own, so the root file alone
         # must not pass.

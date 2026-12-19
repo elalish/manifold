@@ -24,6 +24,10 @@ but change output, so the compiler will not catch them for you.
   The old names are ignored. The LLVM search no longer probes the LLVM 18
   and 19 install dirs, and no longer falls back to the `clang++` on PATH.
   Set `MANIFOLD3D_LLVM_BIN_DIR` if LLVM 20 or later is somewhere else.
+  It also no longer takes `clang`, `llvm-ar` or `llvm-ranlib` from PATH
+  when they are missing beside `clang++`, and fails with a message naming
+  the missing tool instead. CMake never found a bare `llvm-ar` or
+  `llvm-ranlib` on PATH anyway.
 - `manifold3d-sys` no longer routes the C++ build through `sccache` when it
   finds it on PATH, and `MANIFOLD3D_NO_SCCACHE` is gone. To use `sccache`
   (or another launcher), set `CMAKE_C_COMPILER_LAUNCHER=sccache` and

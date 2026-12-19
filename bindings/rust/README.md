@@ -148,9 +148,13 @@ Requirements:
   - Debian: `apt install clang-20 llvm-20 libc++-20-dev`, with libc++ 20.1.8 or
     later. Ubuntu 24.04's own libc++-20 is 20.1.2, which does not build, so take
     LLVM 20 from [apt.llvm.org](https://apt.llvm.org/) there.
+  - Other Linux with LLVM 20+ and libc++ in `/usr`: set
+    `MANIFOLD3D_LLVM_BIN_DIR=/usr/bin`.
 - Rust target: `rustup target add wasm32-unknown-unknown`
 - If LLVM is in a non-standard location, set
-  `MANIFOLD3D_LLVM_BIN_DIR=/path/to/llvm/bin` in your environment.
+  `MANIFOLD3D_LLVM_BIN_DIR=/path/to/llvm/bin` in your environment. The
+  build does not search PATH, and takes `clang`, `llvm-ar` and
+  `llvm-ranlib` from the same directory as `clang++`.
 
 ```sh
 cargo build --target wasm32-unknown-unknown -p manifold3d \

@@ -107,8 +107,8 @@ fn bail_with_diagnostics(ctx: &BuildContext, stage: &str, build_dir: &Path) -> !
 ///        - Linux Debian-family: /usr/lib/llvm-N/bin
 ///
 /// There is no PATH lookup. The clang++ on PATH is often an older LLVM, or
-/// Apple's, which has no libc++ headers, and a Debian-family PATH has no
-/// unversioned llvm-ar for CMake to find.
+/// Apple's, which has no libc++ headers in the layout this needs, and on
+/// Debian-family systems it often has no llvm-ar beside it.
 ///
 /// The libc++ headers are the ones beside the clang++ found, with no
 /// separate override.
@@ -139,8 +139,10 @@ fn find_llvm() -> (PathBuf, PathBuf, Vec<PathBuf>) {
          \x20  - macOS:  brew install llvm\n\
          \x20  - Debian: apt install clang-20 llvm-20 libc++-20-dev (libc++ 20.1.8 or later,\n\
          \x20    from apt.llvm.org on Ubuntu 24.04, whose own libc++-20 is 20.1.2)\n\
+         \x20  - Other Linux with LLVM 20 or later in /usr: set MANIFOLD3D_LLVM_BIN_DIR=/usr/bin\n\
          Or set MANIFOLD3D_LLVM_BIN_DIR to the directory containing clang++\n\
-         (and ensure ../include/c++/v1 contains libc++ headers)."
+         (with libc++ headers in ../include/c++/v1 or ../lib/c++/v1).\n\
+         The clang++ on PATH is not used."
     );
 }
 
@@ -274,6 +276,9 @@ pub fn build_wasm_unknown_unknown() {
     let manifold_src = crate::source::locate();
     crate::source::track(&manifold_src);
     let manifold_build = out_dir.join("manifold-build-wasm32-uu");
+    let clang = sibling_tool(&clangpp, "clang");
+    let llvm_ar = sibling_tool(&clangpp, "llvm-ar");
+    let llvm_ranlib = sibling_tool(&clangpp, "llvm-ranlib");
     let configured_from = format!("{}\n{}", manifold_src.display(), clangpp.display());
     crate::source::clear_stale_build(&out_dir, &configured_from, &manifold_build);
 
@@ -300,9 +305,6 @@ pub fn build_wasm_unknown_unknown() {
     ];
     let c_includes = [&libc_inc];
     let cxx_includes = [&inc, &libcxx_headers, &libc_inc];
-    let clang = sibling_tool(&clangpp, "clang");
-    let llvm_ar = sibling_tool(&clangpp, "llvm-ar");
-    let llvm_ranlib = sibling_tool(&clangpp, "llvm-ranlib");
 
     let status = Command::new("cmake")
         .args([
@@ -445,11 +447,18 @@ fn cmake_list(paths: &[&PathBuf]) -> String {
         .join(";")
 }
 
-/// A tool from the same LLVM bin dir as `clangpp`, falling back to PATH.
+/// A tool from the same LLVM bin dir as `clangpp`. CMake does not search
+/// PATH for a bare llvm-ar or llvm-ranlib, and a clang from another LLVM
+/// would not match this clang++.
 fn sibling_tool(clangpp: &Path, name: &str) -> PathBuf {
-    clangpp
-        .parent()
-        .map(|d| d.join(name))
-        .filter(|p| p.exists())
-        .unwrap_or_else(|| PathBuf::from(name))
+    let path = clangpp.with_file_name(name);
+    if !path.exists() {
+        panic!(
+            "{} has no {name} beside it. Install the rest of that LLVM \
+             (on Debian, the llvm-N package), or set MANIFOLD3D_LLVM_BIN_DIR \
+             to the bin dir of a full LLVM 20 or later install.",
+            clangpp.display()
+        );
+    }
+    path
 }
