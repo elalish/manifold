@@ -287,7 +287,7 @@ python3 scripts/stage-package.py /tmp/stage   # DEST must not exist
 python3 scripts/test-stage-package.py         # the script's own tests
 ```
 
-It copies the tracked files of `bindings/rust` into `DEST/ws`, as they are in the working tree, adds manifold's build files under `crates/manifold3d-sys/manifold-src/` and oneTBB, at the tag `cmake/manifoldDeps.cmake` pins, under `onetbb-src/`, and writes `DEST/manifold3d-sys-<version>.crate`. It needs the network, for oneTBB and the crates.io index. Put `DEST` outside any git checkout, or in a gitignored directory, and stage on Linux or macOS, where the `LICENSE` symlinks check out as links.
+It copies the tracked files of `bindings/rust` into `DEST/ws`, as they are in the working tree, adds manifold's build files under `crates/manifold3d-sys/manifold-src/` and oneTBB, at the tag `cmake/manifoldDeps.cmake` pins, under `onetbb-src/`, and writes `DEST/manifold3d-sys-<version>.crate`. It needs the network, for oneTBB and the crates.io index. Put `DEST` outside any git checkout, or in a gitignored directory, and stage on Linux or macOS, where the `LICENSE` symlinks check out as links. The Rust (package) CI job builds the safe crate's tests against that `.crate` with the network cut.
 
 Until there is a release workflow:
 
