@@ -4,9 +4,8 @@
 // in the libc++abi sense - they're the minimum bodies that satisfy
 // linker references from libc++ headers and from compiler-emitted code.
 //
-// Reference (real implementations we're stubbing):
-//   __cxa_atexit:
-//   https://github.com/llvm/llvm-project/blob/main/libcxxabi/src/cxa_aux_runtime.cpp
+// Reference (real implementations we're stubbing; __cxa_atexit is
+// usually the C library's):
 //   __cxa_pure_virtual:
 //   https://github.com/llvm/llvm-project/blob/main/libcxxabi/src/cxa_virtual.cpp
 // Itanium C++ ABI spec for these symbols:
@@ -29,7 +28,7 @@ int __cxa_atexit(void (* /*func*/)(void*), void* /*arg*/,
 [[noreturn]] void __cxa_pure_virtual() { __builtin_trap(); }
 
 // No __cxa_throw or __cxa_throw_bad_array_new_length. Consumers
-// compile -fno-exceptions, and nothing in manifold or its tests
+// compile -fno-exceptions, and nothing in manifold or its C bindings
 // references either, so a consumer that does throw gets a link error
 // rather than a trap at run time.
 

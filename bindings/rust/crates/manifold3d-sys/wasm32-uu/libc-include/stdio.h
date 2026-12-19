@@ -3,7 +3,7 @@
  * License: MIT (see ../LICENSES/LICENSE-musl).
  *
  * Keeps what this crate implements, and the declarations manifold, its
- * C bindings, its tests and libc++'s headers need to compile:
+ * C bindings and libc++'s headers need to compile:
  *   - FILE, stderr and fprintf, which runtime/stdio.c implements as
  *     discarding stubs. The C bindings call fprintf on stderr;
  *   - EOF, which libc++'s char_traits uses;

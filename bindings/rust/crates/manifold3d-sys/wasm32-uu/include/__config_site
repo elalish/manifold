@@ -48,7 +48,8 @@
 #define _LIBCPP_HAS_TIME_ZONE_DATABASE 0
 #define _LIBCPP_INSTRUMENTED_WITH_ASAN 0
 
-// PSTL backend — serial (no threading) for the few PSTL paths we hit.
+// PSTL backend — serial (no threading), should a header reach the PSTL
+// code. No manifold source includes it now.
 #define _LIBCPP_PSTL_BACKEND_SERIAL
 
 // Hardening: fast. 4 is _LIBCPP_HARDENING_MODE_FAST (1 << 2). The number
@@ -64,14 +65,5 @@
 // without it. QUICK_ENFORCE traps on a failed check, which is libc++'s
 // own default for the fast mode.
 #define _LIBCPP_ASSERTION_SEMANTIC_DEFAULT _LIBCPP_ASSERTION_SEMANTIC_QUICK_ENFORCE
-
-#ifdef __clang__
-#  pragma clang diagnostic push
-#  pragma clang diagnostic ignored "-Wmacro-redefined"
-#endif
-
-#ifdef __clang__
-#  pragma clang diagnostic pop
-#endif
 
 #endif // _LIBCPP___CONFIG_SITE

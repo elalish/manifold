@@ -3,7 +3,7 @@
  * License: MIT (see ../LICENSES/LICENSE-musl).
  *
  * Keeps malloc, free and abort, which runtime/libc.c defines,
- * and the declarations manifold, its C bindings, its tests and
+ * and the declarations manifold, its C bindings and
  * libc++'s headers need to compile:
  *   - abs, so a call to abs(int) is not ambiguous between libc++'s
  *     long and long long overloads;

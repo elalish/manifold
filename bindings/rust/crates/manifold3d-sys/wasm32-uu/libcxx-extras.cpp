@@ -18,11 +18,12 @@
 // matching layouts would be fragile in a different way.
 //
 // Runtime semantics: refcount manipulation is non-atomic (correct
-// for our single-threaded wasm), and the destructor + __release_weak
-// dispatch through the vtable to derived-class
-// `__on_zero_shared_weak()` implementations — which DO free the
-// controlled object. Lifetime correctness holds for single-threaded
-// use; do not assume it generalizes to a future threaded build.
+// for our single-threaded wasm). The last strong release calls the
+// derived class's `__on_zero_shared()`, which destroys the managed
+// object, and the last weak release (`__release_weak` below) its
+// `__on_zero_shared_weak()`, which frees the control block. Lifetime
+// correctness holds for single-threaded use; do not assume it
+// generalizes to a future threaded build.
 //
 // References (the upstream files we're emulating):
 //   https://github.com/llvm/llvm-project/blob/release/20.x/libcxx/src/memory.cpp
