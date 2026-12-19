@@ -70,9 +70,9 @@ pub fn build(manifold_src: &Path, build_dir: &Path, target_env: &str, target_ven
     // We use find_lib_recursive to handle both layouts reliably.
     let required_libs = ["manifoldc", "manifold"];
     for lib_name in &required_libs {
-        if let Some(lib_dir) = find_lib_recursive(build_dir, lib_name) {
-            println!("cargo:rustc-link-search=native={}", lib_dir.display());
-        }
+        let lib_dir = find_lib_recursive(build_dir, lib_name)
+            .unwrap_or_else(|| panic!("could not find {lib_name} under {}", build_dir.display()));
+        println!("cargo:rustc-link-search=native={}", lib_dir.display());
     }
 
     // Link order matters: manifoldc depends on manifold, which depends on TBB.
@@ -84,19 +84,18 @@ pub fn build(manifold_src: &Path, build_dir: &Path, target_env: &str, target_ven
     // Unix: libtbb.a, MSVC: tbb.lib or tbb12.lib or tbb12_static.lib
     if parallel {
         let tbb_names = ["tbb", "tbb12", "tbb12_static"];
-        let mut found_tbb = false;
-        for name in &tbb_names {
-            if let Some(tbb_dir) = find_lib_recursive(build_dir, name) {
-                println!("cargo:rustc-link-search=native={}", tbb_dir.display());
-                println!("cargo:rustc-link-lib=static={name}");
-                found_tbb = true;
-                break;
-            }
-        }
-        if !found_tbb {
-            // Fall back to letting the linker find it by the default name.
-            println!("cargo:rustc-link-lib=static=tbb");
-        }
+        let (name, tbb_dir) = tbb_names
+            .iter()
+            .find_map(|name| find_lib_recursive(build_dir, name).map(|dir| (name, dir)))
+            .unwrap_or_else(|| {
+                panic!(
+                    "could not find the builtin TBB ({}) under {}",
+                    tbb_names.join(", "),
+                    build_dir.display()
+                )
+            });
+        println!("cargo:rustc-link-search=native={}", tbb_dir.display());
+        println!("cargo:rustc-link-lib=static={name}");
     }
 
     // C++ standard library. Read target via env, not cfg! — cfg! evaluates at

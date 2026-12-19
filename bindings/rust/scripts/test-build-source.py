@@ -53,11 +53,15 @@ ROOT = Path(__file__).resolve().parent.parent
 REPO = ROOT.parent.parent
 
 FAKE_CMAKE = """#!/bin/sh
-S=; B=
+S=; B=; BUILD=
 while [ $# -gt 0 ]; do
-  case "$1" in -S) S=$2; shift;; -B) B=$2; shift;; esac
+  case "$1" in -S) S=$2; shift;; -B) B=$2; shift;; --build) BUILD=$2; shift;; esac
   shift
 done
+# A successful build leaves the archives the build script looks for.
+if [ -n "$BUILD" ] && [ "${FAKE_CMAKE_EXIT:-1}" = 0 ]; then
+  for lib in manifoldc manifold tbb; do : > "$BUILD/lib$lib.a"; done
+fi
 if [ -n "$B" ]; then
   if [ -e "$B/fake-cmake-marker" ]; then state=kept; else state=fresh; fi
   mkdir -p "$B" && : > "$B/fake-cmake-marker"
