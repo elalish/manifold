@@ -23,12 +23,10 @@ reran it. Cases:
   (`.cargo_vcs_info.json` present) or not, and with a `manifold-src` that
   is not a manifold tree. With a bundle it builds the bundle.
 - a `Cargo.toml.orig` next to a manifest cargo did not write is no package
-- with a static MANIFOLD3D_LIB_DIR, replacing one of its archives reruns the
-  build script, and an unchanged dir does not
 - `cargo package` of each of the four crates fails in its verify build,
-  also with MANIFOLD3D_LIB_DIR or DOCS_RS set, and `cargo publish
-  --no-verify` of each is refused, since no crate can be published from
-  this tree until the manifold source is bundled
+  also with DOCS_RS set, and `cargo publish --no-verify` of each is
+  refused, since no crate can be published from this tree until the
+  manifold source is bundled
 - a stray `Cargo.toml.orig` beside the source manifests of the safe crate
   and the facades does not trip their packaged-copy check
 
@@ -103,8 +101,7 @@ class Runner:
             CARGO_TARGET_DIR=str(tmp / "target"),
             FAKE_CMAKE_LOG=str(self.log),
         )
-        for var in ("MANIFOLD3D_LIB_DIR", "DOCS_RS"):
-            self.env.pop(var, None)
+        self.env.pop("DOCS_RS", None)
 
     def build(self, cwd, args=(), **env):
         """(cmake log lines, cargo output) of one `cargo build`."""
@@ -246,45 +243,18 @@ def main():
                   [line.split(" B=")[0] for line in log] == [f"S={checkout}"], out)
             shutil.rmtree(checkout)
 
-        # A static archive is bundled into the sys rlib, so replacing one in
-        # place must rerun the build script, or the old code stays linked.
-        static_libs = tmp / "static-libs"
-        static_libs.mkdir()
-        for lib in ("libmanifoldc.a", "libmanifold.a", "libtbb.a"):
-            (static_libs / lib).write_bytes(b"!<arch>\n")
-            os.utime(static_libs / lib, (946684800, 946684800))
-        static = dict(MANIFOLD3D_LIB_DIR=str(static_libs), MANIFOLD3D_LIB_KIND="static")
-        def ran(out):
-            # Cargo names the binary build-script-build or, in newer
-            # target-dir layouts, build_script_build.
-            return "build-script-build`" in out or "build_script_build`" in out
-        log, out = run.build(ROOT, [*ws, "-v"], **static)
-        check("a static prebuilt library builds", log == [] and ran(out), out)
-        log, out = run.build(ROOT, [*ws, "-v"], **static)
-        check("an unchanged static library does not rerun", not ran(out), out)
-        for lib in ("libmanifold.a", "libtbb.a"):
-            os.utime(static_libs / lib, None)
-            log, out = run.build(ROOT, [*ws, "-v"], **static)
-            check(f"a replaced {lib} reruns the build", ran(out), out)
-
         # No crate can be published from this tree, and an ordinary
-        # `cargo package` fails for each. A prebuilt library or DOCS_RS
-        # skips the source build, but neither gets past the check. The safe
-        # crate and the facades verify against manifold3d-sys and
-        # manifold3d, patched below to this tree: a fake prebuilt library
-        # keeps that build from compiling manifold.
-        libs = tmp / "libs"
-        libs.mkdir()
-        for lib in ("libmanifoldc.so", "libmanifold.so"):
-            (libs / lib).write_text("")
-        lib_dir = {"MANIFOLD3D_LIB_DIR": str(libs)}
+        # `cargo package` fails for each. DOCS_RS skips the source build,
+        # but does not get past the check. The safe crate and the facades
+        # verify against manifold3d-sys and manifold3d, patched below to
+        # this tree, with DOCS_RS so that build does not compile manifold.
+        docs_rs = {"DOCS_RS": "1"}
         # The sys crate's own bundle check stops its verify. The others fail
         # on the publish = false check in their build scripts.
         no_source = "this packaged crate carries no manifold source"
         attempts = [("manifold3d-sys", "", {}, no_source),
-                    ("manifold3d-sys", " with DOCS_RS", {"DOCS_RS": "1"}, no_source)]
-        attempts += [(c, " with MANIFOLD3D_LIB_DIR", lib_dir, f"{c}: {NO_PUBLISH}" if c != "manifold3d-sys" else no_source)
-                     for c in CRATES]
+                    ("manifold3d-sys", " with DOCS_RS", docs_rs, no_source)]
+        attempts += [(c, " with DOCS_RS", docs_rs, f"{c}: {NO_PUBLISH}") for c in CRATES[1:]]
         # A verify resolves the in-tree dependencies from crates.io. Patch
         # them to this tree, so a version not yet published resolves too.
         patch = [arg for c in ("manifold3d-sys", "manifold3d")
@@ -308,13 +278,13 @@ def main():
         # A stray Cargo.toml.orig (a merge or patch backup) beside the source
         # manifests of the safe crate and the facades must not make their
         # build scripts treat the source tree as a package. In a copy of the
-        # workspace, with a fake prebuilt library so nothing compiles.
+        # workspace, with DOCS_RS so nothing compiles.
         copy = workspace_copy(tmp / "ws-copy")
         for crate in CRATES[1:]:
             (copy / "crates" / crate / "Cargo.toml.orig").write_text("")
         r = subprocess.run(["cargo", "build", *(a for c in CRATES[1:] for a in ("-p", c)),
                             "--target-dir", str(tmp / "ws-copy-target")], cwd=copy,
-                           env=dict(run.env, **lib_dir), capture_output=True, text=True)
+                           env=dict(run.env, **docs_rs), capture_output=True, text=True)
         out = r.stdout + r.stderr
         check("a stray Cargo.toml.orig in a source tree is not a package",
               r.returncode == 0 and NO_PUBLISH not in out, out)

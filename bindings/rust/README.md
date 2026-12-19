@@ -19,7 +19,6 @@ details on the underlying algorithms and behavior.
 - [Quick start](#quick-start)
 - [Crates](#crates)
 - [Build requirements](#build-requirements)
-  - [Offline / pre-built manifold](#offline--pre-built-manifold)
   - [Browser / WebAssembly (`wasm32-unknown-unknown`)](#browser--webassembly-wasm32-unknown-unknown)
 - [Feature flags](#feature-flags)
 - [Documentation](#documentation)
@@ -114,33 +113,6 @@ cd bindings/rust
 cargo build           # builds the workspace
 cargo test --features nalgebra   # runs the test suite
 ```
-
-### Offline / pre-built manifold
-
-For sandboxed or airgapped builders (Nix, restricted CI), set
-`MANIFOLD3D_LIB_DIR` to a directory holding a pre-built manifold install
-(`libmanifoldc` + `libmanifold`, e.g. `${pkgs.manifold}/lib`). This skips
-the C++ compile entirely. Set
-`MANIFOLD3D_LIB_KIND=static` if the install is static (default is `dylib`).
-The pre-built manifold must match the manifold version this crate was released
-with and be built with the C bindings. For the default `dylib` kind, the directory must
-also be on the runtime library search path (rpath / `LD_LIBRARY_PATH`); under
-Nix, `buildInputs = [ manifold ]` arranges this for you.
-
-Packaging a crate that depends on this one, with Nix:
-
-```nix
-buildRustPackage {
-  # ...
-  buildInputs = [ pkgs.manifold ];               # rpath; NEEDED pulls tbb (and clipper2 for 3.x)
-  MANIFOLD3D_LIB_DIR = "${pkgs.manifold}/lib"; # skips cmake
-}
-```
-
-nixpkgs' `manifold` tracks the upstream tag, and a release of this crate wraps
-the same version, so the two line up without extra work. If you pin an older nixpkgs,
-check that its `manifold` still matches: `build.rs` validates that the
-libraries are present but cannot check their version.
 
 Releases so far, from zmerlynn/manifold-csg, were tested there on Linux,
 macOS, Windows, `wasm32-unknown-unknown` and `wasm32-unknown-emscripten`,

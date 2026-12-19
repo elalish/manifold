@@ -30,8 +30,11 @@ but change output, so the compiler will not catch them for you.
   them, and the build script does not rerun when they change, so run
   `cargo clean -p manifold3d-sys` after setting them.
 - The pre-0.5.0 names `MANIFOLD_CSG_LIB_DIR` and `MANIFOLD_CSG_LIB_KIND` no
-  longer fail the build. They are ignored. Use `MANIFOLD3D_LIB_DIR` and
-  `MANIFOLD3D_LIB_KIND`.
+  longer fail the build. They are ignored.
+- `MANIFOLD3D_LIB_DIR` and `MANIFOLD3D_LIB_KIND` are gone: `manifold3d-sys`
+  always builds manifold from source and can no longer link a prebuilt
+  library. The variables are ignored. Offline builds will come with the
+  publishing work, through the manifold source bundled in the crate.
 
 ## 0.5.1
 

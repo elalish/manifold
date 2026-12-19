@@ -11,7 +11,7 @@
 
 use std::{env, path::Path, process::Command};
 
-use super::{cmake_parallel_args, find_lib_recursive, is_apple};
+use super::{cmake_parallel_args, find_lib_recursive};
 
 pub fn build(manifold_src: &Path, build_dir: &Path, target_env: &str, target_vendor: &str) {
     // Configure with cmake.
@@ -103,10 +103,11 @@ pub fn build(manifold_src: &Path, build_dir: &Path, target_env: &str, target_ven
     // build-script-host compile time, which silently lies under cross-compile.
     //
     // - MSVC links the C++ runtime automatically — no explicit link needed.
-    // - Apple SDKs (macOS, iOS, tvOS, watchOS, visionOS) only ship libc++;
-    //   there is no libstdc++ to link, so `stdc++` fails at link time.
+    // - Apple SDKs (macOS, iOS, tvOS, watchOS, visionOS, all target vendor
+    //   `apple`) only ship libc++. There is no libstdc++ to link, so `stdc++`
+    //   fails at link time.
     if target_env != "msvc" {
-        if is_apple(target_vendor) {
+        if target_vendor == "apple" {
             println!("cargo:rustc-link-lib=c++");
         } else {
             println!("cargo:rustc-link-lib=stdc++");

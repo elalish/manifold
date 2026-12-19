@@ -12,14 +12,14 @@
 //! checkout. `../../..` is `bindings/`, which has a `CMakeLists.txt` of its
 //! own, so the root file alone is not enough.
 //!
-//! A packaged copy with no bundled source always fails, before
-//! `MANIFOLD3D_LIB_DIR` is read and before the docs.rs early return
-//! ([`require_bundle`]). Nothing bundles the source yet, so every package
-//! of this crate is such a copy, and building one is the verify step of
-//! `cargo package` or `cargo publish`. Failing it stops a crate without the
-//! manifold source from being published by accident, which a prebuilt
-//! library would otherwise let through. Only skipping this script
-//! (`--no-verify`, or a cargo `links` override for `manifold`) gets past it.
+//! A packaged copy with no bundled source always fails, before the docs.rs
+//! early return ([`require_bundle`]). Nothing bundles the source yet, so
+//! every package of this crate is such a copy, and building one is the
+//! verify step of `cargo package` or `cargo publish`. Failing it stops a
+//! crate without the manifold source from being published by accident,
+//! which the docs.rs path would otherwise let through. Only skipping this
+//! script (`--no-verify`, or a cargo `links` override for `manifold`) gets
+//! past it.
 
 use std::{
     env, fs,
@@ -79,8 +79,7 @@ fn check_tree(root: &Path, origin: &str) -> PathBuf {
     assert!(
         missing.is_empty(),
         "manifold3d-sys: {origin} is {}, which is not a manifold source tree \
-         (missing {}). Build from a manifold checkout, or set MANIFOLD3D_LIB_DIR \
-         to a built manifold.",
+         (missing {}). Build from a manifold checkout.",
         canonical.display(),
         missing.join(", ")
     );
@@ -106,8 +105,7 @@ fn packaged() -> bool {
 
 /// Fail a packaged copy that carries no manifold source, whatever else is
 /// set. Every build path calls this first. The bundle must have the sentinel
-/// files, since the docs.rs and prebuilt-library paths never reach
-/// [`check_tree`].
+/// files, since the docs.rs path never reaches [`check_tree`].
 pub fn require_bundle() {
     let bundled = manifest_dir().join(BUNDLED_DIR);
     assert!(

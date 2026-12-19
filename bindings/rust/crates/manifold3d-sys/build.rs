@@ -32,226 +32,6 @@ fn cmake_parallel_args() -> [String; 2] {
     ["--parallel".to_string(), jobs]
 }
 
-/// Whether the target is an Apple platform, which ships libc++ (not
-/// libstdc++) and uses the `.dylib` shared-library extension. Keyed on the
-/// target *vendor* (`CARGO_CFG_TARGET_VENDOR`), which is `apple` for every
-/// Apple triple - macOS, iOS, tvOS, watchOS, visionOS - and nothing else.
-/// Using the vendor covers current and future Apple targets without an
-/// OS allow-list to keep in sync.
-pub(crate) fn is_apple(target_vendor: &str) -> bool {
-    target_vendor == "apple"
-}
-
-/// Link against an externally-provided manifold install instead of
-/// compiling it from source. Driven by `MANIFOLD3D_LIB_DIR` (a
-/// directory containing `libmanifoldc` + `libmanifold`, e.g. a nixpkgs
-/// `manifold` output's `lib/`). Returns `true` if the override was active
-/// and link directives were emitted, `false` if the var was unset (caller
-/// falls through to the source build).
-///
-/// This is the fully-offline path: no network, no C++ compile. Because we
-/// have no build-time header dependency (the FFI is hand-written `extern`
-/// declarations, not bindgen), only the libraries are needed.
-///
-/// Link kind defaults to `dylib` (matching how distros, nixpkgs, and the
-/// upstream flake build manifold - `BUILD_SHARED_LIBS=ON`). A shared
-/// `libmanifold` records its own `tbb`/`stdc++` dependencies as `NEEDED`, so
-/// we don't re-link them. Set `MANIFOLD3D_LIB_KIND=static` for a static
-/// external build; then we additionally link `tbb` under the `parallel`
-/// feature, since a static archive carries no transitive deps. (Manifold 4.x
-/// no longer uses Clipper2, so there is nothing else to link.)
-///
-/// Caller must restrict this to host targets. The wasm32-unknown-unknown
-/// path has its own build and returns before this is consulted.
-fn try_external_lib(target_env: &str, target_os: &str, target_vendor: &str) -> bool {
-    // `env::var` returns Ok("") for a set-but-empty var, so a blank or
-    // unset-via-expansion `MANIFOLD3D_LIB_DIR=$UNSET cargo build` would
-    // otherwise hijack the build and emit an empty link-search. Treat
-    // trimmed-blank as unset and fall through to the source build.
-    let lib_dir = match env::var("MANIFOLD3D_LIB_DIR") {
-        Ok(v) if !v.trim().is_empty() => v.trim().to_string(),
-        _ => {
-            // Surface a likely mistake: KIND only takes effect alongside DIR.
-            if env::var("MANIFOLD3D_LIB_KIND").is_ok_and(|v| !v.trim().is_empty()) {
-                println!(
-                    "cargo:warning=manifold3d-sys: MANIFOLD3D_LIB_KIND is set but \
-                     MANIFOLD3D_LIB_DIR is not - ignoring it and building from source."
-                );
-            }
-            return false;
-        }
-    };
-    let kind = env::var("MANIFOLD3D_LIB_KIND")
-        .ok()
-        .map(|v| v.trim().to_string())
-        .filter(|v| !v.is_empty())
-        .unwrap_or_else(|| "dylib".to_string());
-    assert!(
-        kind == "dylib" || kind == "static",
-        "MANIFOLD3D_LIB_KIND must be 'dylib' or 'static', got {kind:?}"
-    );
-
-    // Fail loudly here rather than deferring a typo'd path or a dir missing
-    // the libs to an opaque downstream linker error. We check the flat dir
-    // for the exact filenames the linker will resolve for `-l{name}`.
-    let lib_path = Path::new(&lib_dir);
-    assert!(
-        lib_path.is_dir(),
-        "MANIFOLD3D_LIB_DIR={lib_dir:?} is not a directory"
-    );
-    // `tbb` is handled separately below: its presence is best-effort, not
-    // required.
-    for name in ["manifoldc", "manifold"] {
-        assert!(
-            external_lib_present(lib_path, name, &kind, target_env, target_os, target_vendor),
-            "MANIFOLD3D_LIB_DIR={lib_dir:?} has no {kind} '{name}' library (looked for \
-             {names:?} directly in that dir); check the path and MANIFOLD3D_LIB_KIND",
-            names = external_lib_filenames(name, &kind, target_env, target_os, target_vendor),
-        );
-        track_external_lib(lib_path, name, &kind, target_env, target_os, target_vendor);
-    }
-
-    println!("cargo:rustc-link-search=native={lib_dir}");
-    println!("cargo:rustc-link-lib={kind}=manifoldc");
-    println!("cargo:rustc-link-lib={kind}=manifold");
-    if kind == "static" {
-        // Static archives carry no transitive deps - link them ourselves.
-        // Mirrors the static link set from `super::build`.
-        if env::var("CARGO_FEATURE_PARALLEL").is_ok() {
-            // TBB's static archive is named differently across platforms
-            // (libtbb.a, tbb12.lib, tbb12_static.lib). Probe the same flat
-            // dir the linker actually searches (we emit a single
-            // link-search=native above), so the name we pick is one that
-            // links - keeping the probe consistent with the emit.
-            match ["tbb", "tbb12", "tbb12_static"].into_iter().find(|n| {
-                external_lib_present(lib_path, n, "static", target_env, target_os, target_vendor)
-            }) {
-                Some(tbb_name) => {
-                    track_external_lib(
-                        lib_path,
-                        tbb_name,
-                        "static",
-                        target_env,
-                        target_os,
-                        target_vendor,
-                    );
-                    println!("cargo:rustc-link-lib=static={tbb_name}");
-                }
-                None => {
-                    // Don't hard-fail: a static manifold may fold TBB in or be
-                    // built without it. Warn (so a later `-ltbb` failure is
-                    // explained) and emit the default name as a best effort.
-                    println!(
-                        "cargo:warning=manifold3d-sys: parallel feature is on with \
-                         MANIFOLD3D_LIB_KIND=static, but no tbb/tbb12/tbb12_static archive \
-                         was found in {lib_dir}; linking will use -ltbb and may fail. If your \
-                         static manifold bundles TBB or was built without it, ignore this."
-                    );
-                    println!("cargo:rustc-link-lib=static=tbb");
-                }
-            }
-        }
-    }
-
-    // C++ standard library, same logic as the from-source build. MSVC links
-    // it automatically; Apple platforms use libc++; everything else libstdc++.
-    if target_env != "msvc" {
-        if is_apple(target_vendor) {
-            println!("cargo:rustc-link-lib=c++");
-        } else {
-            println!("cargo:rustc-link-lib=stdc++");
-        }
-    }
-
-    println!(
-        "cargo:warning=manifold3d-sys: linking external manifold from \
-         MANIFOLD3D_LIB_DIR={lib_dir} (kind={kind}); skipping the source build. \
-         You are responsible for matching the C API these bindings declare \
-         (the manifold version this crate was released with) and the build flags \
-         (C bindings)."
-    );
-    if kind == "dylib" {
-        println!(
-            "cargo:warning=manifold3d-sys: kind=dylib links at build time only; the lib \
-             dir must also be on the runtime search path (rpath or LD_LIBRARY_PATH) or the \
-             final binary fails to load libmanifold at startup. Nix buildInputs sets rpath \
-             automatically."
-        );
-    }
-    true
-}
-
-/// Candidate filenames the platform linker resolves for `-l{name}` of the
-/// given `kind`. A file matching one of these in the lib dir is one that
-/// actually links, so it doubles as the existence-check target set.
-fn external_lib_filenames(
-    name: &str,
-    kind: &str,
-    target_env: &str,
-    target_os: &str,
-    target_vendor: &str,
-) -> Vec<String> {
-    if kind == "static" {
-        if target_env == "msvc" {
-            vec![format!("{name}.lib")]
-        } else {
-            vec![format!("lib{name}.a")]
-        }
-    } else if target_env == "msvc" {
-        // The DLL's import library is what the linker consumes.
-        vec![format!("{name}.lib"), format!("{name}.dll.lib")]
-    } else if target_os == "windows" {
-        // windows-gnu (mingw): `-l{name}` resolves to a DLL import lib, not a
-        // `.so`. Cover the mingw import-lib name and the plainer fallbacks.
-        vec![
-            format!("lib{name}.dll.a"),
-            format!("lib{name}.a"),
-            format!("{name}.lib"),
-        ]
-    } else if is_apple(target_vendor) {
-        vec![format!("lib{name}.dylib")]
-    } else {
-        vec![format!("lib{name}.so")]
-    }
-}
-
-/// Whether a `{kind}` library `name` is present directly in `dir` (flat,
-/// matching the single `link-search=native` we emit). `exists()` follows
-/// symlinks, so a versioned `.so` reached via its dev symlink counts.
-fn external_lib_present(
-    dir: &Path,
-    name: &str,
-    kind: &str,
-    target_env: &str,
-    target_os: &str,
-    target_vendor: &str,
-) -> bool {
-    external_lib_filenames(name, kind, target_env, target_os, target_vendor)
-        .iter()
-        .any(|f| dir.join(f).exists())
-}
-
-/// Reruns the build script when a library it links from
-/// `MANIFOLD3D_LIB_DIR` changes. A static archive is bundled into this
-/// crate's rlib, so without this, replacing it in place would leave the old
-/// code linked until a `cargo clean`. Only files that exist are tracked:
-/// cargo treats a missing path as always changed.
-fn track_external_lib(
-    dir: &Path,
-    name: &str,
-    kind: &str,
-    target_env: &str,
-    target_os: &str,
-    target_vendor: &str,
-) {
-    for f in external_lib_filenames(name, kind, target_env, target_os, target_vendor) {
-        let path = dir.join(f);
-        if path.exists() {
-            println!("cargo:rerun-if-changed={}", path.display());
-        }
-    }
-}
-
 /// Recursively search for a static library under `dir`.
 ///
 /// Searches for `lib{name}.a` (Unix) and `{name}.lib` (MSVC).
@@ -275,9 +55,9 @@ fn find_lib_recursive(dir: &Path, name: &str) -> Option<PathBuf> {
 }
 
 fn main() {
-    // Before every other path, docs.rs and the prebuilt library included, so
-    // a package without its manifold source fails its verify build (unless
-    // `--no-verify` or a cargo `links` override skips this script).
+    // Before every other path, docs.rs included, so a package without its
+    // manifold source fails its verify build (unless `--no-verify` or a
+    // cargo `links` override skips this script).
     source::require_bundle();
 
     // docs.rs builds without the C++ toolchain we need, and the FFI
@@ -305,22 +85,11 @@ fn main() {
         return;
     }
 
-    // Prevent unnecessary build script re-execution. Emitted before any
-    // early return below so the rerun rules apply on every host code path
-    // (including the MANIFOLD3D_LIB_DIR override) - emitting any
+    // Prevent unnecessary build script re-execution. Emitting any
     // rerun-if-* directive opts out of cargo's default "rerun on package
-    // change", so these must be unconditional.
+    // change".
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-changed=build");
-
-    // Offline / bring-your-own build override (host only). Links a pre-built
-    // manifold install via `MANIFOLD3D_LIB_DIR`, skipping cmake entirely, so
-    // there is no C++ compile. See issue #49 in zmerlynn/manifold-csg.
-    println!("cargo:rerun-if-env-changed=MANIFOLD3D_LIB_DIR");
-    println!("cargo:rerun-if-env-changed=MANIFOLD3D_LIB_KIND");
-    if try_external_lib(&target_env, &target_os, &target_vendor) {
-        return;
-    }
 
     let out_dir = PathBuf::from(env::var("OUT_DIR").unwrap());
     let manifold_src = source::locate();
