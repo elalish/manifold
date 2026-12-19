@@ -223,3 +223,54 @@ suite('anyToGLTFNodeList()', () => {
     await expect(fn()).rejects.toThrow();
   });
 });
+suite('GLTFNode transform validation', () => {
+  type Transform = 'translation'|'rotation'|'scale';
+
+  const createScript = (property: Transform, value: string) => `
+    import {Manifold, GLTFNode} from 'manifold-3d/manifoldCAD';
+
+    const node = new GLTFNode();
+    node.manifold = Manifold.cube([10, 10, 10], true);
+    node.${property} = ${value};
+
+    export default node;
+  `;
+
+  test.each(['translation', 'rotation', 'scale'] as const)(
+      'rejects scalar fixed %s values', async property => {
+        const script = createScript(property, '2');
+
+        await expect(worker.evaluate(script))
+            .rejects.toThrow(`Invalid GLTFNode.${
+                property}: expected a 3-element array of finite numbers.`);
+      });
+
+  test.each(['translation', 'rotation', 'scale'] as const)(
+      'rejects scalar animated %s values', async property => {
+        const script = createScript(property, '(t) => 1 + t');
+
+        await expect(worker.evaluate(script))
+            .rejects.toThrow(`Invalid GLTFNode.${
+                property}: expected a 3-element array of finite numbers.`);
+      });
+
+  test.each(['[NaN, 1, 1]', '[Infinity, 1, 1]', '[1, 2]', '[1, 2, 3, 4]'])(
+      'rejects invalid scale vector %s', async value => {
+        const script = createScript('scale', value);
+
+        await expect(worker.evaluate(script))
+            .rejects.toThrow(/Invalid GLTFNode.scale/);
+      });
+
+  test('accepts a valid fixed scale', async () => {
+    const script = createScript('scale', '[2, 2, 2]');
+
+    await expect(worker.evaluate(script)).resolves.toBeDefined();
+  });
+
+  test('accepts a valid animated scale', async () => {
+    const script = createScript('scale', '(t) => [1 + t, 1 + t, 1 + t]');
+
+    await expect(worker.evaluate(script)).resolves.toBeDefined();
+  });
+});
