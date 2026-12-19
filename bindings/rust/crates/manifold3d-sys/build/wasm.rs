@@ -244,7 +244,7 @@ pub fn build_wasm_unknown_unknown() {
              \n    \
              manifold3d = {{ version = \"...\", features = [\"unstable-wasm-uu\"] }}\n\
              \n\
-             See the README's \"Browser without Emscripten\" section for the \
+             See the README's \"Browser / WebAssembly\" section for the \
              constraints (no exceptions, no OBJ I/O, requires LLVM 20+)."
         );
     }
@@ -299,8 +299,7 @@ pub fn build_wasm_unknown_unknown() {
 
     // Warn loudly if the user has the `parallel` feature on for this
     // target (it's a no-op — wasm32-unknown-unknown has no threads — but
-    // a silent downgrade is worse than a noisy one). Mirrors the
-    // emscripten path's behavior.
+    // a silent downgrade is worse than a noisy one).
     if env::var("CARGO_FEATURE_PARALLEL").is_ok() {
         println!(
             "cargo:warning=manifold3d-sys: 'parallel' feature is not supported on \

@@ -603,10 +603,6 @@ fn extrude_empty_cross_section() {
 
 #[test]
 #[cfg_attr(
-    target_os = "emscripten",
-    ignore = "default build has no pthreads (-pthread requires SharedArrayBuffer + COOP/COEP from host)"
-)]
-#[cfg_attr(
     all(target_arch = "wasm32", target_os = "unknown"),
     ignore = "wasm32-unknown-unknown has no threads"
 )]
@@ -618,10 +614,6 @@ fn manifold_is_send() {
 }
 
 #[test]
-#[cfg_attr(
-    target_os = "emscripten",
-    ignore = "default build has no pthreads (-pthread requires SharedArrayBuffer + COOP/COEP from host)"
-)]
 #[cfg_attr(
     all(target_arch = "wasm32", target_os = "unknown"),
     ignore = "wasm32-unknown-unknown has no threads"
@@ -1777,10 +1769,6 @@ fn drop_many_rects_no_leak() {
 
 #[test]
 #[cfg_attr(
-    target_os = "emscripten",
-    ignore = "default build has no pthreads (-pthread requires SharedArrayBuffer + COOP/COEP from host)"
-)]
-#[cfg_attr(
     all(target_arch = "wasm32", target_os = "unknown"),
     ignore = "wasm32-unknown-unknown has no threads"
 )]
@@ -1791,10 +1779,6 @@ fn manifold_send_across_thread() {
 }
 
 #[test]
-#[cfg_attr(
-    target_os = "emscripten",
-    ignore = "default build has no pthreads (-pthread requires SharedArrayBuffer + COOP/COEP from host)"
-)]
 #[cfg_attr(
     all(target_arch = "wasm32", target_os = "unknown"),
     ignore = "wasm32-unknown-unknown has no threads"
@@ -1807,10 +1791,6 @@ fn cross_section_send_across_thread() {
 
 #[test]
 #[cfg_attr(
-    target_os = "emscripten",
-    ignore = "default build has no pthreads (-pthread requires SharedArrayBuffer + COOP/COEP from host)"
-)]
-#[cfg_attr(
     all(target_arch = "wasm32", target_os = "unknown"),
     ignore = "wasm32-unknown-unknown has no threads"
 )]
@@ -1822,10 +1802,6 @@ fn bounding_box_send_across_thread() {
 
 #[test]
 #[cfg_attr(
-    target_os = "emscripten",
-    ignore = "default build has no pthreads (-pthread requires SharedArrayBuffer + COOP/COEP from host)"
-)]
-#[cfg_attr(
     all(target_arch = "wasm32", target_os = "unknown"),
     ignore = "wasm32-unknown-unknown has no threads"
 )]
@@ -1836,10 +1812,6 @@ fn rect_send_across_thread() {
 }
 
 #[test]
-#[cfg_attr(
-    target_os = "emscripten",
-    ignore = "default build has no pthreads (-pthread requires SharedArrayBuffer + COOP/COEP from host)"
-)]
 #[cfg_attr(
     all(target_arch = "wasm32", target_os = "unknown"),
     ignore = "wasm32-unknown-unknown has no threads"
@@ -1855,10 +1827,6 @@ fn meshgl64_send_across_thread() {
 // ── Binding-specific: Sync (concurrent shared reads) ───────────────────
 
 #[test]
-#[cfg_attr(
-    target_os = "emscripten",
-    ignore = "default build has no pthreads (-pthread requires SharedArrayBuffer + COOP/COEP from host)"
-)]
 #[cfg_attr(
     all(target_arch = "wasm32", target_os = "unknown"),
     ignore = "wasm32-unknown-unknown has no threads"
@@ -1879,10 +1847,6 @@ fn manifold_sync_concurrent_reads() {
 
 #[test]
 #[cfg_attr(
-    target_os = "emscripten",
-    ignore = "default build has no pthreads (-pthread requires SharedArrayBuffer + COOP/COEP from host)"
-)]
-#[cfg_attr(
     all(target_arch = "wasm32", target_os = "unknown"),
     ignore = "wasm32-unknown-unknown has no threads"
 )]
@@ -1901,10 +1865,6 @@ fn cross_section_sync_concurrent_reads() {
 }
 
 #[test]
-#[cfg_attr(
-    target_os = "emscripten",
-    ignore = "default build has no pthreads (-pthread requires SharedArrayBuffer + COOP/COEP from host)"
-)]
 #[cfg_attr(
     all(target_arch = "wasm32", target_os = "unknown"),
     ignore = "wasm32-unknown-unknown has no threads"
@@ -2999,10 +2959,6 @@ fn manifold_boolean_subtract_and_intersect() {
 
 #[test]
 #[cfg_attr(
-    target_os = "emscripten",
-    ignore = "default build has no pthreads (-pthread requires SharedArrayBuffer + COOP/COEP from host)"
-)]
-#[cfg_attr(
     all(target_arch = "wasm32", target_os = "unknown"),
     ignore = "wasm32-unknown-unknown has no threads"
 )]
@@ -3032,20 +2988,15 @@ fn invalid_mesh_returns_manifold_status_error() {
 //
 // Both tests run on every target — they're not wasm-gated. The point on
 // host targets is "still pass after refactors". The point on wasm32 is
-// "validate the C++ exception runtime and the wasm memory.grow path
-// actually work as configured by build.rs's link flags". If either of
-// these traps the wasm module instead of completing, our exception or
-// memory configuration is wrong.
+// that invalid input returns an error status rather than trapping, and
+// that the wasm linear memory grows when manifold needs more of it.
 
 #[test]
-fn wasm_smoke_throw_path_returns_error_not_trap() {
+fn wasm_smoke_invalid_index_returns_error_not_trap() {
     // Pass an out-of-bounds triangle index. The C++ kernel must detect
     // this and either return a degenerate manifold or surface an error
-    // status. On wasm with -fwasm-exceptions correctly set at both
-    // compile and link, internal C++ throws are caught by the C wrapper
-    // and translated to status codes. If -fwasm-exceptions is missing
-    // or mismatched between compile and link, this would trap-and-abort
-    // the wasm module instead.
+    // status. Release builds of manifold report this as a status code,
+    // not a C++ throw, so it must not trap the wasm module either.
     let verts = [0.0f64, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0];
     let tris = [0u64, 1, 999]; // index 999 is out of bounds (only 3 verts)
     let result = Manifold::from_mesh_f64(&verts, 3, &tris);
@@ -3060,8 +3011,7 @@ fn wasm_smoke_throw_path_returns_error_not_trap() {
 #[test]
 fn wasm_smoke_memory_growth_path() {
     // Allocate enough mesh data to push the wasm linear memory past its
-    // initial size (we set INITIAL_MEMORY=64 MiB and ALLOW_MEMORY_GROWTH=1
-    // in build.rs). 30 spheres at 32 segments each = ~30k triangles total
+    // initial size. 30 spheres at 32 segments each = ~30k triangles total
     // before the union; intermediate boolean state pushes much higher.
     // If memory growth isn't wired correctly, this traps with OOM.
     let parts: Vec<_> = (0..30)
@@ -3095,10 +3045,6 @@ fn execution_context_cancel_is_sticky() {
 }
 
 #[test]
-#[cfg_attr(
-    target_os = "emscripten",
-    ignore = "default build has no pthreads (-pthread requires SharedArrayBuffer + COOP/COEP from host)"
-)]
 #[cfg_attr(
     all(target_arch = "wasm32", target_os = "unknown"),
     ignore = "wasm32-unknown-unknown has no threads"

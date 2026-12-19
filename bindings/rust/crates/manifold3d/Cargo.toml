@@ -19,7 +19,7 @@ default = ["parallel"]
 parallel = ["manifold3d-sys/parallel"]
 nalgebra = ["dep:nalgebra"]
 # Forwarding of the sys-crate's wasm32-unknown-unknown opt-in. See the
-# "Browser without Emscripten" section of the README.
+# "Browser / WebAssembly" section of the README.
 unstable-wasm-uu = ["manifold3d-sys/unstable-wasm-uu"]
 
 [dependencies]

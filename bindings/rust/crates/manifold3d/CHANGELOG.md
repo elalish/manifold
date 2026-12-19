@@ -14,6 +14,10 @@ but change output, so the compiler will not catch them for you.
   drops the `100 * upstream_patch + n` numbering below. Manifold 4.0.1 is
   skipped, since `manifold3d-sys` 4.0.1 is already published. Depend on
   `manifold3d` with the manifold version you want.
+- The crates no longer build for `wasm32-unknown-emscripten`, and
+  `manifold3d-sys` no longer passes link flags as `DEP_MANIFOLD_LINK_ARGS`.
+  For the browser, use `wasm32-unknown-unknown` with the
+  `unstable-wasm-uu` feature.
 
 ## 0.5.1
 

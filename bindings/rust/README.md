@@ -20,8 +20,7 @@ details on the underlying algorithms and behavior.
 - [Crates](#crates)
 - [Build requirements](#build-requirements)
   - [Offline / pre-built manifold](#offline--pre-built-manifold)
-  - [Browser / WebAssembly (`wasm32-unknown-emscripten`)](#browser--webassembly-wasm32-unknown-emscripten)
-  - [Browser without Emscripten (`wasm32-unknown-unknown`)](#browser-without-emscripten-wasm32-unknown-unknown)
+  - [Browser / WebAssembly (`wasm32-unknown-unknown`)](#browser--webassembly-wasm32-unknown-unknown)
 - [Feature flags](#feature-flags)
 - [Documentation](#documentation)
 - [License](#license)
@@ -146,51 +145,14 @@ check that its `manifold` still matches: `build.rs` validates that the
 libraries are present but cannot check their version.
 
 Releases so far, from zmerlynn/manifold-csg, were tested there on Linux,
-macOS, Windows, `wasm32-unknown-emscripten`, and `wasm32-unknown-unknown`
-(see below). In this tree, CI covers Linux and `wasm32-unknown-unknown`.
+macOS, Windows, `wasm32-unknown-unknown` and `wasm32-unknown-emscripten`,
+which these crates no longer support. In this tree, CI covers Linux and
+`wasm32-unknown-unknown` (see below).
 
-### Browser / WebAssembly (`wasm32-unknown-emscripten`)
+### Browser / WebAssembly (`wasm32-unknown-unknown`)
 
-`manifold3d` builds and runs in the browser via Emscripten. The C++ kernel
-is compiled with `emcmake`/`emmake`; Rust links against it via emcc.
-
-```sh
-brew install emscripten   # or install the raw emsdk and source emsdk_env.sh
-rustup target add wasm32-unknown-emscripten
-cargo build --target wasm32-unknown-emscripten -p manifold3d --no-default-features
-```
-
-The integration test suite runs under Node (the workspace `.cargo/config.toml`
-sets the runner, so no env var needed):
-
-```sh
-cargo test --target wasm32-unknown-emscripten -p manifold3d --no-default-features --tests
-```
-
-Notes:
-
-- The `parallel` feature is silently disabled on emscripten. TBB requires
-  pthread support which in turn needs the host page to provide `SharedArrayBuffer`
-  via COOP/COEP HTTP headers. Use `--no-default-features` to opt out cleanly.
-- Tests using `std::thread::spawn` are marked `#[ignore]` on this target for
-  the same reason.
-- For `wasm32-unknown-unknown` support (the wasm-bindgen-compatible
-  target), see the next section.
-- End-user crates that produce their own `bin`/`cdylib` from a wasm build
-  need to forward the same emscripten link flags. Add a one-line `build.rs`
-  that re-emits `DEP_MANIFOLD_LINK_ARGS`, or set them via `.cargo/config.toml`.
-  Cargo sets `DEP_MANIFOLD_LINK_ARGS` only for direct dependents of the crate
-  with `links = "manifold"`, which is `manifold3d-sys`. So add a direct
-  `manifold3d-sys` dependency, whichever API crate you use. The
-  `manifold-csg-sys` facade has no `links` key and does not pass it on.
-- Existing examples build for wasm too, for example
-  `cargo build --example basics --target wasm32-unknown-emscripten -p manifold3d --no-default-features`
-  produces a `.wasm` + `.js` shim you can run with `node target/wasm32-unknown-emscripten/debug/examples/basics.js`.
-
-### Browser without Emscripten (`wasm32-unknown-unknown`)
-
-`manifold3d` also builds for the bare-wasm target, the same one
-`wasm-bindgen` consumers (Bevy, Leptos, Yew, etc.) target. The C++
+`manifold3d` builds for the bare-wasm target, the one `wasm-bindgen`
+consumers (Bevy, Leptos, Yew, etc.) target. The C++
 runtime gap (`wasm32-unknown-unknown` ships no libc, no libc++, no
 libc++abi) is filled by `manifold3d-sys` itself: the C headers and a small
 C++ runtime under `crates/manifold3d-sys/wasm32-uu/`, and the C allocator

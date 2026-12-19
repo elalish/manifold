@@ -1,18 +1,4 @@
-//! Forward link arguments emitted by `manifold3d-sys` to downstream link steps.
-//!
-//! The sys crate exposes target-specific link flags (e.g. `-fwasm-exceptions`,
-//! `-sSTACK_SIZE` for emscripten) via `cargo:link_args=...`, which Cargo
-//! translates into the `DEP_MANIFOLD_LINK_ARGS` env var visible to the build
-//! scripts of crates that depend on it. Cargo does NOT auto-propagate
-//! `rustc-link-arg` from a sys crate to downstream link invocations, so we
-//! re-emit them here so they reach binaries / tests / cdylibs that depend on
-//! `manifold3d`.
-//!
-//! End-user crates that produce their own bin/cdylib still need a similar
-//! one-liner in their own build.rs (or a `.cargo/config.toml` entry) — see
-//! the README's "Browser / WebAssembly" section.
-//!
-//! It also forwards the version of the manifold source the sys crate built
+//! Forwards the version of the manifold source the sys crate built
 //! (`DEP_MANIFOLD_SOURCE_VERSION`) as `MANIFOLD3D_SOURCE_VERSION`, for the
 //! integration test that checks the linked library against it. The sys crate
 //! does not emit it when it links a prebuilt library.
@@ -24,17 +10,10 @@ use std::{env, fs, path::PathBuf};
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
     refuse_unpublishable_package();
-    println!("cargo:rerun-if-env-changed=DEP_MANIFOLD_LINK_ARGS");
     println!("cargo:rerun-if-env-changed=DEP_MANIFOLD_SOURCE_VERSION");
 
     if let Ok(version) = env::var("DEP_MANIFOLD_SOURCE_VERSION") {
         println!("cargo:rustc-env=MANIFOLD3D_SOURCE_VERSION={version}");
-    }
-
-    if let Ok(args) = env::var("DEP_MANIFOLD_LINK_ARGS") {
-        for arg in args.split_whitespace() {
-            println!("cargo:rustc-link-arg={arg}");
-        }
     }
 }
 

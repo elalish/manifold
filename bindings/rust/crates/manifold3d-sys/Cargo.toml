@@ -19,8 +19,8 @@ build = "build.rs"
 default = ["parallel"]
 parallel = []
 # Acknowledges that wasm32-unknown-unknown support is provisional. Required
-# to build for that target. See the "Browser without Emscripten" section of
-# the README for the rationale (stubbed libc++, no exception runtime, OBJ I/O
+# to build for that target. See the "Browser / WebAssembly" section of the
+# README for the rationale (stubbed libc++, no exception runtime, OBJ I/O
 # disabled).
 unstable-wasm-uu = []
 

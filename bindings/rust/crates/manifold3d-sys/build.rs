@@ -108,8 +108,8 @@ pub(crate) fn is_apple(target_vendor: &str) -> bool {
 /// feature, since a static archive carries no transitive deps. (Manifold 4.x
 /// no longer uses Clipper2, so there is nothing else to link.)
 ///
-/// Caller must restrict this to host targets - the wasm/emscripten lanes
-/// have their own build paths and are bypassed before this is consulted.
+/// Caller must restrict this to host targets. The wasm32-unknown-unknown
+/// path has its own build and returns before this is consulted.
 fn try_external_lib(target_env: &str, target_os: &str, target_vendor: &str) -> bool {
     // `env::var` returns Ok("") for a set-but-empty var, so a blank or
     // unset-via-expansion `MANIFOLD3D_LIB_DIR=$UNSET cargo build` would
@@ -366,12 +366,10 @@ fn main() {
     }
 
     // Read target info from cargo (build-script-host cfg! is wrong for cross-compiling).
-    let target = env::var("TARGET").unwrap_or_default();
     let target_os = env::var("CARGO_CFG_TARGET_OS").unwrap_or_default();
     let target_arch = env::var("CARGO_CFG_TARGET_ARCH").unwrap_or_default();
     let target_env = env::var("CARGO_CFG_TARGET_ENV").unwrap_or_default();
     let target_vendor = env::var("CARGO_CFG_TARGET_VENDOR").unwrap_or_default();
-    let is_emscripten = target_os == "emscripten";
     // wasm32-unknown-unknown — bare wasm without WASI or Emscripten. Browser
     // target for wasm-bindgen consumers. Has its own dedicated build path
     // (build/wasm.rs) that supplies the C/C++ runtime the target lacks.
@@ -396,22 +394,8 @@ fn main() {
     // there is no C++ compile. See issue #49 in zmerlynn/manifold-csg.
     println!("cargo:rerun-if-env-changed=MANIFOLD3D_LIB_DIR");
     println!("cargo:rerun-if-env-changed=MANIFOLD3D_LIB_KIND");
-    if !is_emscripten && try_external_lib(&target_env, &target_os, &target_vendor) {
+    if try_external_lib(&target_env, &target_os, &target_vendor) {
         return;
-    }
-
-    if is_emscripten {
-        // emcmake/emmake wrap cmake to inject the Emscripten toolchain. They
-        // come from the Emscripten SDK (`brew install emscripten` or the raw
-        // emsdk install path; either way the binaries need to be on PATH).
-        if Command::new("emcmake").output().is_err() {
-            panic!(
-                "Building for {target} requires the Emscripten SDK on PATH \
-                 (emcmake, emmake, emcc). Install via `brew install emscripten`, \
-                 or run `source emsdk_env.sh` from a raw emsdk checkout. \
-                 See https://github.com/zmerlynn/manifold-csg/blob/main/docs/plans/wasm-emscripten.md."
-            );
-        }
     }
 
     let out_dir = PathBuf::from(env::var("OUT_DIR").unwrap());
@@ -420,12 +404,5 @@ fn main() {
     source::emit_version(&manifold_src);
     let build_dir = out_dir.join("build");
     source::clear_stale_build(&out_dir, &manifold_src, &build_dir);
-    build::build(
-        is_emscripten,
-        &manifold_src,
-        &build_dir,
-        &target,
-        &target_env,
-        &target_vendor,
-    )
+    build::build(&manifold_src, &build_dir, &target_env, &target_vendor)
 }
