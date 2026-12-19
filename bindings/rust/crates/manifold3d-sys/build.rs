@@ -7,8 +7,6 @@ mod wasm;
 
 use std::env;
 use std::path::{Path, PathBuf};
-use std::process::Command;
-use std::sync::OnceLock;
 
 /// `--parallel <N>` for `cmake --build`: `CMAKE_BUILD_PARALLEL_LEVEL` if set,
 /// to throttle only the C++ build, otherwise cargo's `NUM_JOBS`.
@@ -32,51 +30,6 @@ fn cmake_parallel_args() -> [String; 2] {
                 .to_string()
         });
     ["--parallel".to_string(), jobs]
-}
-
-/// Detect `sccache` on PATH and return cmake args that route the C/C++
-/// compiler through it as a launcher. Returns empty if sccache isn't
-/// installed, or if `MANIFOLD3D_NO_SCCACHE` is set in the environment.
-///
-/// sccache caches compiler outputs keyed by input hash, so the cmake
-/// build re-uses .o files across `cargo clean` / target-dir wipes (which
-/// otherwise discard everything under OUT_DIR). The first build is no
-/// faster, but every rebuild that hits the cache skips the C++ compile
-/// entirely. See issue #45 in zmerlynn/manifold-csg.
-///
-/// We rerun-if-env-changed on the opt-out var and on `RUSTC_WRAPPER`
-/// (which often holds sccache for the Rust side) so users get consistent
-/// invalidation when they flip sccache on or off.
-fn cmake_launcher_args() -> Vec<String> {
-    // Memoize across the multiple call sites so the rerun-if-env-changed
-    // directives and the user-facing `cargo:warning` fire exactly once
-    // per build-script run, even if a path invokes cmake more than once.
-    static ARGS: OnceLock<Vec<String>> = OnceLock::new();
-    ARGS.get_or_init(|| {
-        println!("cargo:rerun-if-env-changed=MANIFOLD3D_NO_SCCACHE");
-        println!("cargo:rerun-if-env-changed=RUSTC_WRAPPER");
-        if env::var("MANIFOLD3D_NO_SCCACHE").is_ok() {
-            return Vec::new();
-        }
-        // `output()` only succeeds if sccache is actually invocable. Avoids
-        // false positives from stale shims.
-        let available = Command::new("sccache")
-            .arg("--version")
-            .output()
-            .is_ok_and(|o| o.status.success());
-        if !available {
-            return Vec::new();
-        }
-        println!(
-            "cargo:warning=manifold3d-sys: routing C/C++ compiles through sccache. \
-             Set MANIFOLD3D_NO_SCCACHE=1 to disable."
-        );
-        vec![
-            "-DCMAKE_C_COMPILER_LAUNCHER=sccache".to_string(),
-            "-DCMAKE_CXX_COMPILER_LAUNCHER=sccache".to_string(),
-        ]
-    })
-    .clone()
 }
 
 /// Whether the target is an Apple platform, which ships libc++ (not
@@ -322,10 +275,9 @@ fn find_lib_recursive(dir: &Path, name: &str) -> Option<PathBuf> {
 }
 
 /// Env vars renamed in 0.5.0, old name first.
-const RENAMED_ENV_VARS: [(&str, &str); 3] = [
+const RENAMED_ENV_VARS: [(&str, &str); 2] = [
     ("MANIFOLD_CSG_LIB_DIR", "MANIFOLD3D_LIB_DIR"),
     ("MANIFOLD_CSG_LIB_KIND", "MANIFOLD3D_LIB_KIND"),
-    ("MANIFOLD_CSG_NO_SCCACHE", "MANIFOLD3D_NO_SCCACHE"),
 ];
 
 /// Fail if a pre-0.5.0 env var name is set. There is no fallback: ignoring

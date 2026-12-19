@@ -360,7 +360,6 @@ pub fn build_wasm_unknown_unknown() {
             "-DMANIFOLD_NO_IOSTREAM=ON",
             "-DMANIFOLD_NO_THREADS=ON",
         ])
-        .args(crate::cmake_launcher_args())
         .status()
         .expect("failed to run cmake configure for manifold (wasm32-uu)");
     if !status.success() {

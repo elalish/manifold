@@ -102,7 +102,6 @@ class Runner:
             PATH=f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
             CARGO_TARGET_DIR=str(tmp / "target"),
             FAKE_CMAKE_LOG=str(self.log),
-            MANIFOLD3D_NO_SCCACHE="1",
         )
         for var in ("MANIFOLD3D_LIB_DIR", "DOCS_RS"):
             self.env.pop(var, None)

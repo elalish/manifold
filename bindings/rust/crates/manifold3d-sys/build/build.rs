@@ -11,7 +11,7 @@
 
 use std::{env, path::Path, process::Command};
 
-use super::{cmake_launcher_args, cmake_parallel_args, find_lib_recursive, is_apple};
+use super::{cmake_parallel_args, find_lib_recursive, is_apple};
 
 pub fn build(manifold_src: &Path, build_dir: &Path, target_env: &str, target_vendor: &str) {
     // Configure with cmake.
@@ -37,11 +37,6 @@ pub fn build(manifold_src: &Path, build_dir: &Path, target_env: &str, target_ven
     } else {
         cmake_args.push("-DMANIFOLD_PAR=OFF".to_string());
     }
-
-    // Route C/C++ compiles through sccache when available so rebuilds after
-    // `cargo clean` reuse object files rather than recompiling manifold from
-    // scratch. No-op when sccache isn't installed.
-    cmake_args.extend(cmake_launcher_args());
 
     let cmake_output = Command::new("cmake")
         .args(&cmake_args)
