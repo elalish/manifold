@@ -102,11 +102,13 @@ fn bail_with_diagnostics(ctx: &BuildContext, stage: &str, build_dir: &Path) -> !
 ///
 /// Order:
 ///   1. `MANIFOLD3D_LLVM_BIN_DIR` env var (explicit override)
-///   2. Common per-platform locations:
+///   2. Common per-platform locations for LLVM 20 and later:
 ///        - macOS: /opt/homebrew/opt/llvm[@N]/bin
 ///        - Linux Debian-family: /usr/lib/llvm-N/bin
-///   3. PATH lookup (Apple's stock clang lacks libc++ headers, so this is
-///      a last resort)
+///
+/// There is no PATH lookup. The clang++ on PATH is often an older LLVM, or
+/// Apple's, which has no libc++ headers, and a Debian-family PATH has no
+/// unversioned llvm-ar for CMake to find.
 ///
 /// The libc++ headers are the ones beside the clang++ found, with no
 /// separate override.
@@ -134,7 +136,7 @@ fn find_llvm() -> (PathBuf, PathBuf, Vec<PathBuf>) {
         "Could not find an LLVM install with libc++ headers and wasm32 support.\n\
          Tried: {candidates:?}\n\
          Install via:\n\
-         \x20  - macOS:  brew install llvm  (then add to PATH per brew's instructions)\n\
+         \x20  - macOS:  brew install llvm\n\
          \x20  - Debian: apt install clang-20 llvm-20 libc++-20-dev (libc++ 20.1.8 or later,\n\
          \x20    from apt.llvm.org on Ubuntu 24.04, whose own libc++-20 is 20.1.2)\n\
          Or set MANIFOLD3D_LLVM_BIN_DIR to the directory containing clang++\n\
@@ -182,31 +184,7 @@ fn candidate_llvm_bin_dirs() -> Vec<PathBuf> {
     // Unversioned brew paths
     out.push(PathBuf::from("/opt/homebrew/opt/llvm/bin"));
     out.push(PathBuf::from("/usr/local/opt/llvm/bin"));
-    // Last-resort PATH lookup. (Nested-if rather than let-chain so we
-    // stay compatible with our 1.85 MSRV; let-chains landed in 1.88.)
-    #[allow(clippy::collapsible_if)]
-    if let Some(p) = which("clang++") {
-        if let Some(parent) = p.parent() {
-            out.push(parent.to_path_buf());
-        }
-    }
     out
-}
-
-fn which(name: &str) -> Option<PathBuf> {
-    let output = Command::new(if cfg!(target_os = "windows") {
-        "where"
-    } else {
-        "which"
-    })
-    .arg(name)
-    .output()
-    .ok()?;
-    if !output.status.success() {
-        return None;
-    }
-    let path = String::from_utf8(output.stdout).ok()?;
-    Some(PathBuf::from(path.lines().next()?.trim()))
 }
 
 pub fn build_wasm_unknown_unknown() {

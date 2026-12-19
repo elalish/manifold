@@ -141,7 +141,7 @@ for v in 22 21 20; do
 done
 probe_llvm_dir "/opt/homebrew/opt/llvm/bin"
 probe_llvm_dir "/usr/local/opt/llvm/bin"
-printf '\n--- which -a clang++ ---\n'
+printf '\n--- clang++ on PATH (the build does not use it) ---\n'
 if command -v clang++ >/dev/null 2>&1; then
     # `which -a` is non-portable; fall back to a manual PATH walk.
     type -a clang++ 2>/dev/null || command -v clang++

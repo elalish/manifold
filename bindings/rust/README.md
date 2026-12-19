@@ -144,7 +144,7 @@ manifold3d = { version = "...", default-features = false, features = ["unstable-
 Requirements:
 
 - A wasm-capable LLVM 20+ install:
-  - macOS: `brew install llvm` (then add `/opt/homebrew/opt/llvm/bin` to PATH)
+  - macOS: `brew install llvm`
   - Debian: `apt install clang-20 llvm-20 libc++-20-dev`, with libc++ 20.1.8 or
     later. Ubuntu 24.04's own libc++-20 is 20.1.2, which does not build, so take
     LLVM 20 from [apt.llvm.org](https://apt.llvm.org/) there.
