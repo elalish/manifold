@@ -83,6 +83,9 @@ jobs:
       # Where build.rs finds clang++ and llvm-ar, and libc++'s headers
       # (../include/c++/v1).
       MANIFOLD3D_LLVM_BIN_DIR: /usr/lib/llvm-20/bin
+      # build/wasm.rs passes this as OFF. Setting it here checks that a
+      # developer who exports it for their editor can still build.
+      CMAKE_EXPORT_COMPILE_COMMANDS: "ON"
       FEATURES: --no-default-features --features unstable-wasm-uu,nalgebra
     steps:
     - uses: actions/checkout@v7
