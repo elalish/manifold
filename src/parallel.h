@@ -67,12 +67,9 @@ void copy(InputIter first, InputIter last, OutputIter d_first);
 #if (MANIFOLD_PAR == 1)
 namespace details {
 using manifold::kSeqThreshold;
-// implementation from
+// Follows the parallel merge algorithm described in
 // https://duvanenko.tech.blog/2018/01/14/parallel-merge/
-// https://github.com/DragonSpit/ParallelAlgorithms
-// note that the ranges are now [p, r) to fit our convention.
-// also the implementation in the reference is not stable,
-// and we now changed it to stable.
+// Here the ranges are half-open, [p, r), and the merge is stable.
 template <typename SrcIter, typename DestIter, typename Comp>
 void mergeRec(SrcIter src, DestIter dest, size_t p1, size_t r1, size_t p2,
               size_t r2, size_t p3, Comp comp) {
