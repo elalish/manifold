@@ -185,12 +185,19 @@ fn warn_if_system_libcxx(headers: &Path) {
     }
 }
 
-/// `MANIFOLD3D_LLVM_BIN_DIR`, unless it is unset or blank.
+/// `MANIFOLD3D_LLVM_BIN_DIR`, unless it is unset or blank. It must be
+/// absolute: cargo runs build scripts in the crate's directory, not the
+/// user's, and CMake rejects a relative compiler path.
 fn llvm_bin_dir_override() -> Option<PathBuf> {
-    env::var("MANIFOLD3D_LLVM_BIN_DIR")
-        .ok()
-        .filter(|d| !d.trim().is_empty())
-        .map(PathBuf::from)
+    match env::var("MANIFOLD3D_LLVM_BIN_DIR") {
+        Ok(d) if d.trim().is_empty() => None,
+        Ok(d) if Path::new(&d).is_absolute() => Some(PathBuf::from(d)),
+        Ok(d) => panic!("MANIFOLD3D_LLVM_BIN_DIR is {d}, which is not an absolute path"),
+        Err(env::VarError::NotPresent) => None,
+        Err(env::VarError::NotUnicode(d)) => {
+            panic!("MANIFOLD3D_LLVM_BIN_DIR is {d:?}, which is not valid Unicode")
+        }
+    }
 }
 
 /// The standard install dirs, searched when there is no override.

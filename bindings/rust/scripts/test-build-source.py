@@ -220,6 +220,14 @@ def main():
         log, out = run.build(ROOT, wasm, MANIFOLD3D_LLVM_BIN_DIR=str(tmp / "no-such-llvm"))
         check("a wasm override with no clang++ fails before cmake",
               log == [] and "MANIFOLD3D_LLVM_BIN_DIR is" in out, out)
+        # Nor does one that is not valid Unicode. "\udcff" is the byte 0xff.
+        log, out = run.build(ROOT, wasm, MANIFOLD3D_LLVM_BIN_DIR=llvm["llvm-a"] + "\udcff")
+        check("a wasm override that is not Unicode fails before cmake",
+              log == [] and "not valid Unicode" in out, out)
+        # A relative one would be taken from the crate's directory.
+        log, out = run.build(ROOT, wasm, MANIFOLD3D_LLVM_BIN_DIR="llvm-a/bin")
+        check("a relative wasm override fails before cmake",
+              log == [] and "not an absolute path" in out, out)
 
         # bindings/ has a CMakeLists.txt of its own, so the root file alone
         # must not pass.
