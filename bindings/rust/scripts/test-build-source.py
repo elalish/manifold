@@ -4,11 +4,13 @@
 Runs the real build script with a fake `cmake` first on PATH. The fake logs
 the `-S` it was given, and whether the `-B` dir survived from an earlier
 run, then fails, so nothing compiles and a run takes seconds after the
-first build-script compile. With FAKE_CMAKE_EXIT=0 it succeeds instead, so
-cargo caches the build-script run and a later build shows whether cargo
-reran it. Cases:
+first build-script compile. With FAKE_CMAKE_EXIT=0 it succeeds instead and
+leaves empty archives, so cargo caches the build-script run and a later
+build shows whether cargo reran it. Cases:
 
 - a build in this workspace uses this checkout
+- a failed cmake configure or build shows cmake's stdout, and a build that
+  leaves no library fails naming it
 - a copy of the workspace in another checkout, sharing the target dir and
   so the build script's OUT_DIR, builds its own tree and clears the old
   cmake build dir, and so does switching back
@@ -18,8 +20,9 @@ reran it. Cases:
 - a build after a docs.rs build (DOCS_RS set, which skips cmake) reruns
 - a wasm32-unknown-unknown build with another clang++ clears the old
   cmake build dir, and one with the same clang++ keeps it. One with no
-  llvm-ar beside its clang++ fails before cmake and leaves the dir alone,
-  and so does a MANIFOLD3D_LLVM_BIN_DIR with no clang++
+  llvm-ar beside its clang++ fails before cmake configures and leaves the
+  dir alone, and so does a MANIFOLD3D_LLVM_BIN_DIR with no clang++, one
+  that is not valid Unicode, and a relative one
 - a checkout without manifold's sentinel files (only a root
   `CMakeLists.txt`, like `bindings/`) fails before cmake runs
 - a packaged crate without bundled source fails clearly, even nested in a
@@ -58,15 +61,23 @@ while [ $# -gt 0 ]; do
   case "$1" in -S) S=$2; shift;; -B) B=$2; shift;; --build) BUILD=$2; shift;; esac
   shift
 done
-# A successful build leaves the archives the build script looks for.
-if [ -n "$BUILD" ] && [ "${FAKE_CMAKE_EXIT:-1}" = 0 ]; then
-  for lib in manifoldc manifold tbb; do : > "$BUILD/lib$lib.a"; done
-fi
 if [ -n "$B" ]; then
   if [ -e "$B/fake-cmake-marker" ]; then state=kept; else state=fresh; fi
   mkdir -p "$B" && : > "$B/fake-cmake-marker"
   echo "S=$S B=$state" >> "$FAKE_CMAKE_LOG"
 fi
+# FAKE_CMAKE_EXIT=build: configure works and the build fails.
+if [ "${FAKE_CMAKE_EXIT:-1}" = build ]; then
+  [ -z "$BUILD" ] && exit 0
+  echo "fake cmake build stdout"
+  exit 1
+fi
+# A successful build leaves (empty) archives the build script looks for.
+if [ -n "$BUILD" ] && [ "${FAKE_CMAKE_EXIT:-1}" = 0 ]; then
+  for lib in manifoldc manifold tbb; do printf '!<arch>\\n' > "$BUILD/lib$lib.a"; done
+fi
+# FAKE_CMAKE_EXIT=nolibs: it works but leaves no archives.
+[ "${FAKE_CMAKE_EXIT:-1}" = nolibs ] && exit 0
 echo "fake cmake stdout"
 exit "${FAKE_CMAKE_EXIT:-1}"
 """
@@ -117,6 +128,8 @@ class Runner:
         run_env = dict(self.env, **env)
         r = subprocess.run(["cargo", "build", *args], cwd=cwd, env=run_env,
                            capture_output=True, text=True)
+        if env.get("FAKE_CMAKE_EXIT") == "0" and r.returncode != 0:
+            raise SystemExit(f"cargo build failed with a working cmake:\n{r.stdout}{r.stderr}")
         return self.log.read_text().splitlines(), r.stdout + r.stderr
 
 
@@ -136,8 +149,14 @@ def main():
 
         log, out = run.build(ROOT, ws)
         check("a build in this workspace uses this checkout", log == [f"S={REPO} B=fresh"], out)
-        # Ninja, Make and MSBuild print compile errors on stdout.
-        check("a failed cmake run shows its stdout", "fake cmake stdout" in out, out)
+        # Build tools such as Ninja write compiler errors to stdout.
+        check("a failed cmake configure shows its stdout", "fake cmake stdout" in out, out)
+        log, out = run.build(ROOT, ws, FAKE_CMAKE_EXIT="build")
+        check("a failed cmake build shows its stdout",
+              "fake cmake build stdout" in out and "cmake build failed" in out, out)
+        log, out = run.build(ROOT, ws, FAKE_CMAKE_EXIT="nolibs")
+        check("a build that leaves no library fails naming it",
+              "could not find manifoldc under" in out, out)
 
         # The copy hashes to the same OUT_DIR, so its build finds this
         # checkout's cmake build dir there.
@@ -212,22 +231,22 @@ def main():
         # CMake does not search PATH for a bare llvm-ar, so a missing one
         # has to fail before cmake runs.
         log, out = run.build(ROOT, wasm, MANIFOLD3D_LLVM_BIN_DIR=llvm["no-llvm-ar"])
-        check("a wasm clang++ with no llvm-ar beside it fails before cmake",
+        check("a wasm clang++ with no llvm-ar beside it fails before cmake configures",
               log == [] and "has no llvm-ar beside it" in out, out)
         log, out = run.build(ROOT, wasm, MANIFOLD3D_LLVM_BIN_DIR=llvm["llvm-b"])
         check("and leaves the build dir alone", log == [f"S={REPO} B=kept"], out)
         # An override with no clang++ fails, rather than falling back to an
         # LLVM in a standard install dir.
         log, out = run.build(ROOT, wasm, MANIFOLD3D_LLVM_BIN_DIR=str(tmp / "no-such-llvm"))
-        check("a wasm override with no clang++ fails before cmake",
+        check("a wasm override with no clang++ fails before cmake configures",
               log == [] and "MANIFOLD3D_LLVM_BIN_DIR is" in out, out)
         # Nor does one that is not valid Unicode. "\udcff" is the byte 0xff.
         log, out = run.build(ROOT, wasm, MANIFOLD3D_LLVM_BIN_DIR=llvm["llvm-a"] + "\udcff")
-        check("a wasm override that is not Unicode fails before cmake",
+        check("a wasm override that is not Unicode fails before cmake configures",
               log == [] and "not valid Unicode" in out, out)
         # A relative one would be taken from the crate's directory.
         log, out = run.build(ROOT, wasm, MANIFOLD3D_LLVM_BIN_DIR="llvm-a/bin")
-        check("a relative wasm override fails before cmake",
+        check("a relative wasm override fails before cmake configures",
               log == [] and "not an absolute path" in out, out)
 
         # bindings/ has a CMakeLists.txt of its own, so the root file alone
