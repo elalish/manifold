@@ -368,6 +368,10 @@ pub fn build_wasm_unknown_unknown() {
             "-DMANIFOLD_DEBUG=OFF",
             "-DMANIFOLD_NO_IOSTREAM=ON",
             "-DMANIFOLD_NO_THREADS=ON",
+            // With compile commands on, manifold's CMakeLists.txt replaces
+            // the C++ include dirs above with the compiler's implicit ones.
+            // CMake also takes this from the environment.
+            "-DCMAKE_EXPORT_COMPILE_COMMANDS=OFF",
         ])
         .status()
         .expect("failed to run cmake configure for manifold (wasm32-uu)");
