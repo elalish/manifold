@@ -33,6 +33,12 @@ pub fn build(manifold_src: &Path, build_dir: &Path, target_env: &str, target_ven
     if parallel {
         cmake_args.push("-DMANIFOLD_PAR=ON".to_string());
         cmake_args.push("-DMANIFOLD_USE_BUILTIN_TBB=ON".to_string());
+        // A packaged crate builds the oneTBB it bundles, so FetchContent
+        // does not clone it.
+        if super::source::packaged() {
+            let tbb = super::source::manifest_dir().join("onetbb-src");
+            cmake_args.push(format!("-DFETCHCONTENT_SOURCE_DIR_TBB={}", tbb.display()));
+        }
     } else {
         cmake_args.push("-DMANIFOLD_PAR=OFF".to_string());
     }

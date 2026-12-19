@@ -1,13 +1,13 @@
 [package]
 name = "manifold3d-sys"
-# Until the manifold source is bundled. See the README, "Publishing from
-# this tree".
+# Until the crates.io release workflow lands. See the README, "Publishing
+# from this tree".
 publish = false
 description = "Raw FFI bindings to the manifold3d C API for constructive solid geometry"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
-license = "Apache-2.0 AND MIT AND Apache-2.0 WITH LLVM-exception"
+license = "Apache-2.0 AND MIT AND Zlib AND BSD-3-Clause AND Apache-2.0 WITH LLVM-exception"
 repository.workspace = true
 readme = "../../README.md"
 keywords = ["csg", "geometry", "mesh", "manifold", "ffi"]

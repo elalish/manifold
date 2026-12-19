@@ -13,13 +13,13 @@
 //! own, so the root file alone is not enough.
 //!
 //! A packaged copy with no bundled source always fails, before the docs.rs
-//! early return ([`require_bundle`]). Nothing bundles the source yet, so
-//! every package of this crate is such a copy, and building one is the
-//! verify step of `cargo package` or `cargo publish`. Failing it stops a
-//! crate without the manifold source from being published by accident,
-//! which the docs.rs path would otherwise let through. Only skipping this
-//! script (`--no-verify`, or a cargo `links` override for `manifold`) gets
-//! past it.
+//! early return ([`require_bundle`]). Only `scripts/stage-package.py` makes
+//! a package that bundles the source (and oneTBB, in `onetbb-src/`), so a
+//! plain `cargo package` of this crate makes such a copy, and building one
+//! is its verify step. Failing it stops a crate without the manifold source
+//! from being published by accident, which the docs.rs path would otherwise
+//! let through. Only skipping this script (`--no-verify`, or a cargo
+//! `links` override for `manifold`) gets past it.
 
 use std::{
     env, fs,
@@ -96,7 +96,7 @@ pub fn manifest_dir() -> PathBuf {
 /// Whether this is a packaged copy of the crate: `cargo package` writes
 /// `Cargo.toml.orig` and a manifest with its own header. Requiring both
 /// keeps a stray `.orig` backup in a source tree from counting.
-fn packaged() -> bool {
+pub fn packaged() -> bool {
     let dir = manifest_dir();
     dir.join("Cargo.toml.orig").exists()
         && fs::read_to_string(dir.join("Cargo.toml"))
@@ -112,10 +112,8 @@ pub fn require_bundle() {
         !packaged() || SENTINELS.iter().all(|s| bundled.join(s).is_file()),
         "manifold3d-sys: this packaged crate carries no manifold source \
          ({BUNDLED_DIR}/ is missing), so it cannot be built or published. Only \
-         the staging tool, which does not exist yet, makes packages that carry \
-         it. If this is the verify step of `cargo package` or `cargo publish`, \
-         this tree cannot publish yet. To build from source, depend on a \
-         manifold checkout by git or path instead."
+         scripts/stage-package.py makes packages that carry it. To build from \
+         source, depend on a manifold checkout by git or path instead."
     );
 }
 

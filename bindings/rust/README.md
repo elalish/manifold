@@ -107,7 +107,9 @@ All four crates carry manifold's version, like the npm and Python packages: `man
 - The sys crate compiles manifold from the source tree it lives in: this
   checkout, when you build here or depend on it by git or path. Subsequent
   builds use the cached build. With the default `parallel` feature,
-  manifold's cmake downloads oneTBB with git on the first build.
+  manifold's cmake downloads oneTBB with git on the first build. A package
+  made by `scripts/stage-package.py` carries manifold and oneTBB, and
+  builds with no network.
 
 ```sh
 cd bindings/rust
@@ -278,12 +280,21 @@ The wasm32-unknown-unknown checks (the MSRV build, the zero-imports check, the t
 
 ### Publishing from this tree
 
-Nothing publishes from this tree yet. The published `manifold3d-sys` is meant to carry the manifold and oneTBB sources, so it builds offline, and the tool that stages them does not exist yet. Until then:
+Nothing publishes from this tree yet. The published `manifold3d-sys` is meant to carry the manifold and oneTBB sources, so it builds offline. `scripts/stage-package.py DEST` makes that package:
+
+```sh
+python3 scripts/stage-package.py /tmp/stage   # DEST must not exist
+python3 scripts/test-stage-package.py         # the script's own tests
+```
+
+It copies the tracked files of `bindings/rust` into `DEST/ws`, as they are in the working tree, adds manifold's build files under `crates/manifold3d-sys/manifold-src/` and, under `onetbb-src/`, the oneTBB that manifold's CMake fetches when it configures that copy, and writes `DEST/manifold3d-sys-<version>.crate`. It needs cmake, a C++ compiler for the configure, and the network, for oneTBB and the crates.io index. Put `DEST` outside any git checkout, or in a gitignored directory, and stage on Linux or macOS, where the `LICENSE` symlinks check out as links. The Rust (package) CI job builds the safe crate's tests against that `.crate` with the network cut.
+
+Until there is a release workflow:
 
 - All four crates say `publish = false`, so `cargo publish` refuses them, whatever flags or config are set. `scripts/check-publish-guard.py` requires it.
-- `cargo package` fails for each of them. The build scripts of `manifold3d` and the facades fail a packaged copy that says `publish = false`, and the sys crate fails a packaged copy without its bundled `manifold-src/`. `--no-verify`, or a cargo `links` override for the sys crate, still writes a `.crate`, which cargo will not publish.
+- In this checkout, `cargo package` fails for each of them. The build scripts of `manifold3d` and the facades fail a packaged copy that says `publish = false`, and the sys crate fails a packaged copy without its bundled `manifold-src/`. `--no-verify`, or a cargo `links` override for the sys crate, still writes a `.crate`, which cargo will not publish.
 
-When the staging tool lands, `publish` and the guard's rule flip, and the `publish = false` checks in the build scripts go. The crates' version is set with the rest of manifold's, by `scripts/set_version.py` at the repo root, so on master it is a pre-release such as `4.1.0-alpha.0`. `check-publish-guard.py` checks that all four inherit it, that it matches `bindings/wasm/package.json`, and that they pin each other with `=` through `[workspace.dependencies]`.
+When the release workflow lands, `publish` and the guard's rule flip, and the `publish = false` checks in the build scripts go. The crates' version is set with the rest of manifold's, by `scripts/set_version.py` at the repo root, so on master it is a pre-release such as `4.1.0-alpha.0`. `check-publish-guard.py` checks that all four inherit it, that it matches `bindings/wasm/package.json`, and that they pin each other with `=` through `[workspace.dependencies]`.
 
 ## License
 
@@ -296,7 +307,13 @@ and before) stay available under Apache-2.0 OR MIT.
 `manifold3d-sys` also ships third-party files for its
 `wasm32-unknown-unknown` build, under their own licenses: C headers
 trimmed from musl (MIT) and files adapted from libc++ (Apache-2.0 WITH
-LLVM-exception). Its license field says so, `Apache-2.0 AND MIT AND
-Apache-2.0 WITH LLVM-exception`, from 4.0.1. The texts and a map of
-which file has which license are in
-`crates/manifold3d-sys/wasm32-uu/LICENSES/`.
+LLVM-exception). The texts and a map of which file has which license are
+in `crates/manifold3d-sys/wasm32-uu/LICENSES/`.
+
+A package made by `scripts/stage-package.py` also carries the manifold
+source, with its `LICENSE`, in `manifold-src/`, and oneTBB (Apache-2.0),
+with its `LICENSE.txt` and `third-party-programs.txt`, in `onetbb-src/`.
+Some of those files are, or include code, under MIT, Zlib or
+BSD-3-Clause. So the sys crate's license field is
+`Apache-2.0 AND MIT AND Zlib AND BSD-3-Clause AND Apache-2.0 WITH
+LLVM-exception`.
