@@ -353,15 +353,18 @@ try {
   await editorPage.keyboard.up('Control');
   await editorPage.keyboard.type(
       'const featureValue = (123);\nconsole.log(featureValue);');
-  await editorPage.keyboard.down('Control');
-  await editorPage.keyboard.press('Home');
-  await editorPage.keyboard.up('Control');
-  await editorPage.keyboard.press('End');
-  await editorPage.keyboard.press('ArrowLeft');
+  check(
+      await editorCode(editorPage) ===
+          'const featureValue = (123);\nconsole.log(featureValue);',
+      'the Monaco feature test script was not entered');
+  await editorPage.evaluate(
+      () => window.monaco.editor.getEditors()[0].setPosition(
+          {lineNumber: 1, column: 23}));
   await editorPage.waitForFunction(
       () => document.querySelectorAll('#editor .bracket-match').length === 2);
-  await editorPage.keyboard.press('Home');
-  for (let i = 0; i < 8; i++) await editorPage.keyboard.press('ArrowRight');
+  await editorPage.evaluate(
+      () => window.monaco.editor.getEditors()[0].setPosition(
+          {lineNumber: 1, column: 8}));
   await editorPage.waitForFunction(
       () => document
                 .querySelectorAll(
