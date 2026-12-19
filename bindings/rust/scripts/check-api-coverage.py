@@ -33,6 +33,26 @@ def strip_comments(text):
     return re.sub(r"//[^\n]*", "", text)
 
 
+def strip_rust_comments(text):
+    """strip_comments for Rust, where block comments nest."""
+    out, depth, i = [], 0, 0
+    while i < len(text):
+        two = text[i : i + 2]
+        if two == "/*":
+            depth, i = depth + 1, i + 2
+        elif two == "*/" and depth:
+            depth, i = depth - 1, i + 2
+        elif depth:
+            i += 1
+        elif two == "//":
+            i = text.find("\n", i)
+            i = len(text) if i < 0 else i
+        else:
+            out.append(text[i])
+            i += 1
+    return "".join(out)
+
+
 def main():
     header = HEADER
     try:
@@ -43,7 +63,7 @@ def main():
     if not in_header:
         print(f"FAIL: found no functions in {header}, so the parser is out of date")
         return 1
-    declared = set(SYS_FN.findall(strip_comments(SYS.read_text())))
+    declared = set(SYS_FN.findall(strip_rust_comments(SYS.read_text())))
     missing = sorted(in_header - declared)
     if missing:
         print(f"FAIL: {len(missing)} function(s) in {header} are not declared in {SYS.relative_to(ROOT)}:")
