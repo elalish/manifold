@@ -17,8 +17,8 @@ scripts/set_version.py at the repo root sets.
   table, target-specific ones included.
 - Only `manifold3d-sys` has `links`.
 - Each must say `publish = false` for now: they cannot be published from
-  the manifold tree until the manifold source is bundled. When the staging
-  tool lands, this rule flips back to forbidding it.
+  the manifold tree until it has a crates.io release workflow. When that
+  lands, this rule flips back to forbidding it.
 
     python3 scripts/check-publish-guard.py
 """
@@ -40,7 +40,7 @@ EDGES = {
 }
 DEP_TABLES = ("dependencies", "dev-dependencies", "build-dependencies")
 
-# What every crate's `publish` must be until the source is bundled. The
+# What every crate's `publish` must be until the release workflow lands. The
 # boolean, not `[]`: cargo writes `[]` into a packaged manifest as a line the
 # build scripts' packaged-copy check would not match.
 PUBLISH = False
@@ -101,7 +101,7 @@ def main():
         if package.get("version") != {"workspace": True}:
             problems.append(f"{name}: must say `version.workspace = true`")
         if package.get("publish", True) is not PUBLISH:
-            problems.append(f"{name}: must say `publish = false` until the manifold source is bundled "
+            problems.append(f"{name}: must say `publish = false` until the release workflow lands "
                             "(see the README, 'Publishing from this tree')")
         if bool(package.get("links")) != (name == "manifold3d-sys"):
             problems.append(f"{name}: only manifold3d-sys may have `links`")

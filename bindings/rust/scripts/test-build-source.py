@@ -32,8 +32,8 @@ build shows whether cargo reran it. Cases:
 - a `Cargo.toml.orig` next to a manifest cargo did not write is no package
 - `cargo package` of each of the four crates fails in its verify build,
   also with DOCS_RS set, and `cargo publish --no-verify` of each is
-  refused, since no crate can be published from this tree until the
-  manifold source is bundled
+  refused, since no crate can be published from this tree until it has a
+  crates.io release workflow
 - a stray `Cargo.toml.orig` beside the source manifests of the safe crate
   and the facades does not trip their packaged-copy check
 

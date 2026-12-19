@@ -43,8 +43,8 @@ jobs:
         RUSTDOCFLAGS: -D warnings
     # Runs the real build scripts with a fake cmake: which manifold tree
     # the sys crate picks, rerun tracking, and that cargo package fails and
-    # cargo publish is refused for each of the four crates until the source
-    # is bundled.
+    # cargo publish is refused for each of the four crates until the
+    # release workflow lands.
     - name: Source selection and the publish block
       run: python3 scripts/test-build-source.py
     - name: Publish guard

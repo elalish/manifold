@@ -278,12 +278,21 @@ The wasm32-unknown-unknown checks (the MSRV build, the zero-imports check, the t
 
 ### Publishing from this tree
 
-Nothing publishes from this tree yet. The published `manifold3d-sys` is meant to carry the manifold and oneTBB sources, so it builds offline, and the tool that stages them does not exist yet. Until then:
+Nothing publishes from this tree yet. The published `manifold3d-sys` is meant to carry the manifold and oneTBB sources, so it builds offline. `scripts/stage-package.py DEST` makes that package:
+
+```sh
+python3 scripts/stage-package.py /tmp/stage   # DEST must not exist
+python3 scripts/test-stage-package.py         # the script's own tests
+```
+
+It copies the tracked files of `bindings/rust` into `DEST/ws`, as they are in the working tree, adds manifold's build files under `crates/manifold3d-sys/manifold-src/` and oneTBB, at the tag `cmake/manifoldDeps.cmake` pins, under `onetbb-src/`, and writes `DEST/manifold3d-sys-<version>.crate`. It needs the network, for oneTBB and the crates.io index. Put `DEST` outside any git checkout, or in a gitignored directory, and stage on Linux or macOS, where the `LICENSE` symlinks check out as links.
+
+Until there is a release workflow:
 
 - All four crates say `publish = false`, so `cargo publish` refuses them, whatever flags or config are set. `scripts/check-publish-guard.py` requires it.
-- `cargo package` fails for each of them. The build scripts of `manifold3d` and the facades fail a packaged copy that says `publish = false`, and the sys crate fails a packaged copy without its bundled `manifold-src/`. `--no-verify`, or a cargo `links` override for the sys crate, still writes a `.crate`, which cargo will not publish.
+- In this checkout, `cargo package` fails for each of them. The build scripts of `manifold3d` and the facades fail a packaged copy that says `publish = false`, and the sys crate fails a packaged copy without its bundled `manifold-src/`. `--no-verify`, or a cargo `links` override for the sys crate, still writes a `.crate`, which cargo will not publish.
 
-When the staging tool lands, `publish` and the guard's rule flip, and the `publish = false` checks in the build scripts go. The crates' version is set with the rest of manifold's, by `scripts/set_version.py` at the repo root, so on master it is a pre-release such as `4.1.0-alpha.0`. `check-publish-guard.py` checks that all four inherit it, that it matches `bindings/wasm/package.json`, and that they pin each other with `=` through `[workspace.dependencies]`.
+When the release workflow lands, `publish` and the guard's rule flip, and the `publish = false` checks in the build scripts go. The crates' version is set with the rest of manifold's, by `scripts/set_version.py` at the repo root, so on master it is a pre-release such as `4.1.0-alpha.0`. `check-publish-guard.py` checks that all four inherit it, that it matches `bindings/wasm/package.json`, and that they pin each other with `=` through `[workspace.dependencies]`.
 
 ## License
 
