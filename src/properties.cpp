@@ -528,4 +528,44 @@ double Manifold::Impl::MinGap(const Manifold::Impl& other,
   return sqrt(minDistanceSquared);
 };
 
+std::vector<RayHit> Manifold::Impl::NearestPoint(
+    VecView<const vec3> points) const {
+  ZoneScoped;
+  RayHit miss;
+  miss.distance = std::numeric_limits<double>::infinity();
+  std::vector<RayHit> out(points.size(), miss);
+  if (points.empty() || IsEmpty()) return out;
+  const Vec<int> winding = PointWinding(points);
+  const auto query = [&](size_t i) {
+    const vec3 point = points[i];
+    if (!la::all(la::isfinite(point))) return;
+    RayHit& hit = out[i];
+    double bestSquared = miss.distance;
+    collider_.Nearest(point, bestSquared, [&](int tri) {
+      std::array<vec3, 3> verts;
+      for (int j = 0; j < 3; ++j) {
+        verts[j] = vertPos_[halfedge_.Start(3 * tri + j)];
+      }
+      vec3 closest;
+      const double distanceSquared =
+          PointTriangleDistanceSquared(point, verts, closest);
+      if (distanceSquared < bestSquared) {
+        bestSquared = distanceSquared;
+        const TriRef& ref = meshRelation_.triRef[tri];
+        hit = {static_cast<uint32_t>(ref.originalID),
+               static_cast<uint32_t>(std::max(ref.faceID, 0)),
+               0.0,
+               closest,
+               faceNormal_[tri],
+               0};
+      }
+    });
+    hit.distance = std::sqrt(bestSquared);
+    if (hit.distance > 0.0 && std::isfinite(hit.distance))
+      hit.crossing = winding[i] != 0 ? -1 : 1;
+  };
+  for_each_n(autoPolicy(points.size()), countAt(0_uz), points.size(), query);
+  return out;
+}
+
 }  // namespace manifold

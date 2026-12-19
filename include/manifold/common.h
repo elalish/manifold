@@ -204,7 +204,7 @@ using SimplePolygon = std::vector<vec2>;
 using Polygons = std::vector<SimplePolygon>;
 
 /**
- * @brief Result of a ray cast query against a Manifold.
+ * @brief Result of a ray cast or nearest-surface query against a Manifold.
  */
 struct RayHit {
   /// The originalID of the input mesh the hit triangle came from, as in
@@ -216,7 +216,8 @@ struct RayHit {
   uint32_t faceID = 0;
   /// The parametric distance along the ray segment in the closed interval
   /// [0, 1], where 0 is the origin and 1 is the endpoint. Hits exactly at
-  /// the origin or endpoint are included.
+  /// the origin or endpoint are included. For NearestPoint(), this is the
+  /// Euclidean distance to the surface, or infinity if there is no result.
   double distance = 0;
   /// The 3D position of the hit point.
   vec3 position = vec3(0.0);
@@ -228,6 +229,9 @@ struct RayHit {
   /// can disagree with the mesh's internal crossing in degenerate cases.
   /// A ray grazing a vertex or edge can return a +1/-1 pair at the same
   /// distance. Such ties are returned in a deterministic order.
+  /// For NearestPoint(), the sign describes a segment from the query point
+  /// toward the surface: +1 outside, -1 inside, and 0 for a zero distance
+  /// or a missing result.
   int crossing = 0;
 };
 
