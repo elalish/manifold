@@ -25,7 +25,6 @@ pub fn build(manifold_src: &Path, build_dir: &Path, target_env: &str, target_ven
         "-DCMAKE_BUILD_TYPE=Release".to_string(),
         "-DMANIFOLD_TEST=OFF".to_string(),
         "-DMANIFOLD_PYBIND=OFF".to_string(),
-        "-DMANIFOLD_JSBIND=OFF".to_string(),
         "-DMANIFOLD_CBIND=ON".to_string(),
         "-DBUILD_SHARED_LIBS=OFF".to_string(),
         "-DCMAKE_POSITION_INDEPENDENT_CODE=ON".to_string(),

@@ -29,7 +29,6 @@ nalgebra = { version = "0.35", optional = true }
 
 [dev-dependencies]
 approx = "0.7"
-nalgebra = "0.35"
 
 [package.metadata.docs.rs]
 features = ["nalgebra", "parallel"]

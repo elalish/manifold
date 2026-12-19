@@ -365,7 +365,6 @@ pub fn build_wasm_unknown_unknown() {
             "-DMANIFOLD_CBIND=ON",
             "-DMANIFOLD_TEST=OFF",
             "-DMANIFOLD_PYBIND=OFF",
-            "-DMANIFOLD_JSBIND=OFF",
             "-DMANIFOLD_PAR=OFF",
             "-DMANIFOLD_DEBUG=OFF",
             "-DMANIFOLD_NO_IOSTREAM=ON",
