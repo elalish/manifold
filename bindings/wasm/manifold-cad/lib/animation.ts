@@ -293,7 +293,8 @@ export function addAnimationToDoc(doc: Document) {
   const buffer = doc.getRoot().listBuffers()[0];
   animation = doc.createAnimation('');
   hasAnimation = false;
-  const nFrames = Math.round(animationDuration * animationFPS) + 1;
+  const nFrames =
+      Math.max(2, Math.round(animationDuration * animationFPS) + 1);
   const times = new Float32Array(nFrames);
   const weights = new Float32Array(nFrames);
   for (let i = 0; i < nFrames; ++i) {
