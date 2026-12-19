@@ -107,7 +107,9 @@ All four crates carry manifold's version, like the npm and Python packages: `man
 - The sys crate compiles manifold from the source tree it lives in: this
   checkout, when you build here or depend on it by git or path. Subsequent
   builds use the cached build. With the default `parallel` feature,
-  manifold's cmake downloads oneTBB with git on the first build.
+  manifold's cmake downloads oneTBB with git on the first build. A package
+  made by `scripts/stage-package.py` carries manifold and oneTBB, and
+  builds with no network.
 
 ```sh
 cd bindings/rust

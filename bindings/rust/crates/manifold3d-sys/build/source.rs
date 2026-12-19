@@ -96,7 +96,7 @@ pub fn manifest_dir() -> PathBuf {
 /// Whether this is a packaged copy of the crate: `cargo package` writes
 /// `Cargo.toml.orig` and a manifest with its own header. Requiring both
 /// keeps a stray `.orig` backup in a source tree from counting.
-fn packaged() -> bool {
+pub fn packaged() -> bool {
     let dir = manifest_dir();
     dir.join("Cargo.toml.orig").exists()
         && fs::read_to_string(dir.join("Cargo.toml"))
