@@ -1,1 +1,1 @@
-import{d as e}from"./htmlContent.js";const o=e("environmentService");export{o as I};
+import{c as e}from"./searchColors.js";const o=e("environmentService");export{o as I};
