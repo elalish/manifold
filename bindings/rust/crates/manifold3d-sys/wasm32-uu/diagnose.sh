@@ -6,8 +6,8 @@
 #   bash crates/manifold3d-sys/wasm32-uu/diagnose.sh > bugreport.txt 2>&1
 #
 # Read-only and idempotent. Sections mirror the LLVM probe ladder in
-# build.rs (find_llvm / candidate_llvm_bin_dirs) so the report says what
-# build.rs would see.
+# build/wasm.rs (find_llvm / candidate_llvm_bin_dirs) so the report says
+# what the build script would see.
 
 set -u
 
@@ -100,7 +100,7 @@ printf -- '--- node ---\n'
 safe node --version
 
 section "LLVM probe ladder"
-# Mirrors candidate_llvm_bin_dirs() in build.rs. For each candidate:
+# Mirrors candidate_llvm_bin_dirs() in build/wasm.rs. For each candidate:
 # does clang++ exist there, what does --version say, and are the
 # libc++ headers we'd consume present?
 probe_llvm_dir() {
@@ -128,13 +128,13 @@ probe_llvm_dir() {
     fi
 }
 
-# Same order as candidate_llvm_bin_dirs() in build.rs.
-if [ -n "${WASM_CXX_SHIM_LLVM_BIN_DIR-}" ]; then
-    printf 'WASM_CXX_SHIM_LLVM_BIN_DIR is set:\n'
-    probe_llvm_dir "$WASM_CXX_SHIM_LLVM_BIN_DIR"
+# Same order as candidate_llvm_bin_dirs() in build/wasm.rs.
+if [ -n "${MANIFOLD3D_LLVM_BIN_DIR-}" ]; then
+    printf 'MANIFOLD3D_LLVM_BIN_DIR is set:\n'
+    probe_llvm_dir "$MANIFOLD3D_LLVM_BIN_DIR"
     printf '\n'
 fi
-for v in 22 21 20 19 18; do
+for v in 22 21 20; do
     probe_llvm_dir "/opt/homebrew/opt/llvm@${v}/bin"
     probe_llvm_dir "/usr/local/opt/llvm@${v}/bin"
     probe_llvm_dir "/usr/lib/llvm-${v}/bin"
@@ -163,7 +163,7 @@ for path in /usr/include/c++/v1 /usr/include/c++/v1/__configuration/hardening.h;
 done
 
 section "Environment variables"
-for var in WASM_CXX_SHIM_LLVM_BIN_DIR WASM_CXX_SHIM_LIBCXX_HEADERS \
+for var in MANIFOLD3D_LLVM_BIN_DIR \
            CC CXX CFLAGS CXXFLAGS LDFLAGS \
            RUSTFLAGS CARGO_BUILD_TARGET \
            CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_LINKER \

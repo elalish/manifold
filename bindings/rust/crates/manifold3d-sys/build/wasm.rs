@@ -57,8 +57,7 @@ fn bail_with_diagnostics(ctx: &BuildContext, stage: &str, build_dir: &Path) -> !
     }
     eprintln!("environment:");
     for k in [
-        "WASM_CXX_SHIM_LLVM_BIN_DIR",
-        "WASM_CXX_SHIM_LIBCXX_HEADERS",
+        "MANIFOLD3D_LLVM_BIN_DIR",
         "CC",
         "CXX",
         "CFLAGS",
@@ -102,27 +101,17 @@ fn bail_with_diagnostics(ctx: &BuildContext, stage: &str, build_dir: &Path) -> !
 /// LLVM that's too old, or a libc++ that doesn't actually match).
 ///
 /// Order:
-///   1. `WASM_CXX_SHIM_LLVM_BIN_DIR` env var (explicit override)
+///   1. `MANIFOLD3D_LLVM_BIN_DIR` env var (explicit override)
 ///   2. Common per-platform locations:
 ///        - macOS: /opt/homebrew/opt/llvm[@N]/bin
 ///        - Linux Debian-family: /usr/lib/llvm-N/bin
 ///   3. PATH lookup (Apple's stock clang lacks libc++ headers, so this is
 ///      a last resort)
 ///
-/// `WASM_CXX_SHIM_LIBCXX_HEADERS` overrides the libc++ header path, for
-/// cases where the user wants a non-default libc++. When it is set, the
-/// ladder above is skipped and `clang++` (or `clang`) comes from PATH.
+/// The libc++ headers are the ones beside the clang++ found, with no
+/// separate override.
 fn find_llvm() -> (PathBuf, PathBuf, Vec<PathBuf>) {
     let candidates = candidate_llvm_bin_dirs();
-
-    if let Ok(headers) = env::var("WASM_CXX_SHIM_LIBCXX_HEADERS") {
-        let headers = PathBuf::from(headers);
-        let clangpp = which("clang++")
-            .or_else(|| which("clang"))
-            .expect("clang++/clang not found on PATH");
-        warn_if_system_libcxx(&headers);
-        return (clangpp, headers, candidates);
-    }
 
     for bin_dir in &candidates {
         let clangpp = bin_dir.join("clang++");
@@ -148,7 +137,7 @@ fn find_llvm() -> (PathBuf, PathBuf, Vec<PathBuf>) {
          \x20  - macOS:  brew install llvm  (then add to PATH per brew's instructions)\n\
          \x20  - Debian: apt install clang-20 llvm-20 libc++-20-dev (libc++ 20.1.8 or later,\n\
          \x20    from apt.llvm.org on Ubuntu 24.04, whose own libc++-20 is 20.1.2)\n\
-         Or set WASM_CXX_SHIM_LLVM_BIN_DIR to the directory containing clang++\n\
+         Or set MANIFOLD3D_LLVM_BIN_DIR to the directory containing clang++\n\
          (and ensure ../include/c++/v1 contains libc++ headers)."
     );
 }
@@ -162,7 +151,7 @@ fn find_llvm() -> (PathBuf, PathBuf, Vec<PathBuf>) {
 ///
 /// We warn rather than reject because the symlink layout sometimes works
 /// fine; only flag it so the user can correlate the warning with a build
-/// failure and override via `WASM_CXX_SHIM_LIBCXX_HEADERS`.
+/// failure and point `MANIFOLD3D_LLVM_BIN_DIR` at another LLVM.
 fn warn_if_system_libcxx(headers: &Path) {
     let canonical = std::fs::canonicalize(headers).unwrap_or_else(|_| headers.to_path_buf());
     if canonical.starts_with("/usr/include/") || canonical.starts_with("/usr/local/include/") {
@@ -170,7 +159,7 @@ fn warn_if_system_libcxx(headers: &Path) {
             "cargo:warning=manifold3d-sys: libc++ headers at {} resolve to a system path \
              ({}). System libc++ may be incompatible with our vendored __config_site; \
              if the build fails with _LIBCPP_* config errors, set \
-             WASM_CXX_SHIM_LIBCXX_HEADERS to a non-symlinked LLVM-versioned path.",
+             MANIFOLD3D_LLVM_BIN_DIR to the bin dir of LLVM 20 with libc++ 20.1.8 or later.",
             headers.display(),
             canonical.display()
         );
@@ -179,11 +168,11 @@ fn warn_if_system_libcxx(headers: &Path) {
 
 fn candidate_llvm_bin_dirs() -> Vec<PathBuf> {
     let mut out = Vec::new();
-    if let Ok(d) = env::var("WASM_CXX_SHIM_LLVM_BIN_DIR") {
+    if let Ok(d) = env::var("MANIFOLD3D_LLVM_BIN_DIR") {
         out.push(PathBuf::from(d));
     }
     // Newest first; first match wins. diagnose.sh walks the same list.
-    for v in [22, 21, 20, 19, 18] {
+    for v in [22, 21, 20] {
         // macOS Homebrew (Apple Silicon and Intel)
         out.push(PathBuf::from(format!("/opt/homebrew/opt/llvm@{v}/bin")));
         out.push(PathBuf::from(format!("/usr/local/opt/llvm@{v}/bin")));
@@ -256,11 +245,10 @@ pub fn build_wasm_unknown_unknown() {
         "cargo:warning=manifold3d-sys: wasm32-unknown-unknown support is \
          provisional. It has no exception runtime, and OBJ I/O is disabled. See README for details."
     );
-    // Env vars that influence toolchain selection. Without these,
-    // Cargo treats them as untracked and may skip rerunning build.rs
-    // when the user changes their LLVM install pointer.
-    println!("cargo:rerun-if-env-changed=WASM_CXX_SHIM_LLVM_BIN_DIR");
-    println!("cargo:rerun-if-env-changed=WASM_CXX_SHIM_LIBCXX_HEADERS");
+    // The env var that picks the toolchain. Without this, Cargo treats it
+    // as untracked and may skip rerunning build.rs when the user changes
+    // their LLVM install pointer.
+    println!("cargo:rerun-if-env-changed=MANIFOLD3D_LLVM_BIN_DIR");
 
     let wasm_dir = crate::source::manifest_dir().join("wasm32-uu");
     let out_dir = PathBuf::from(env::var("OUT_DIR").unwrap());

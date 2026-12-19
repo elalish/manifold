@@ -18,6 +18,11 @@ but change output, so the compiler will not catch them for you.
   `manifold3d-sys` no longer passes link flags as `DEP_MANIFOLD_LINK_ARGS`.
   For the browser, use `wasm32-unknown-unknown` with the
   `unstable-wasm-uu` feature.
+- For `wasm32-unknown-unknown`, `WASM_CXX_SHIM_LLVM_BIN_DIR` is renamed
+  to `MANIFOLD3D_LLVM_BIN_DIR`, and `WASM_CXX_SHIM_LIBCXX_HEADERS` is gone:
+  the build takes the libc++ headers from beside the clang++ it finds.
+  The old names are ignored. The LLVM search no longer probes the LLVM 18
+  and 19 install dirs.
 
 ## 0.5.1
 
