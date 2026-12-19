@@ -226,6 +226,4 @@ test.each([[0, 30], [1, 0], [0.01, 30]])(
       expect(sampler.getInput()!.getArray()!.every(Number.isFinite)).toBe(true);
       expect(sampler.getOutput()!.getArray()!.every(Number.isFinite))
           .toBe(true);
-      setAnimationDuration(1);
-      setAnimationFPS(30);
     });
