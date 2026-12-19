@@ -63,9 +63,10 @@ you need direct C-level control, it's there.
   cleanup needed.
 - **Operator overloads.** `&a + &b` (union), `&a - &b` (difference), `&a ^ &b`
   (intersection) work on both `Manifold` and `CrossSection`.
-- **Callback-based APIs wrapped safely.** `warp`, `set_properties`, `from_sdf`,
-  and OBJ I/O all accept closures with `catch_unwind` to prevent panics from
-  unwinding through C stack frames.
+- **Callback-based APIs wrapped safely.** `warp`, `set_properties` and
+  `from_sdf` accept closures, and they and OBJ export run their callbacks
+  under `catch_unwind` to prevent panics from unwinding through C stack
+  frames.
 - **C API parity.** Parameter order and names follow the C API so users
   transitioning from C/C++ find things where they expect.
 
@@ -76,7 +77,7 @@ use manifold3d::{Manifold, CrossSection, JoinType};
 
 // 3D: drill a cylindrical hole through a cube
 let cube = Manifold::cube(20.0, 20.0, 20.0, true);
-let hole = Manifold::cylinder(30.0, 5.0, 5.0, 32, false);
+let hole = Manifold::cylinder(30.0, 5.0, 5.0, 32, true);
 let result = &cube - &hole;
 assert!(result.volume() < cube.volume());
 
@@ -233,7 +234,7 @@ Notes:
 - manifold is built from the same tree as the host, with `MANIFOLD_PAR=OFF`,
   `MANIFOLD_NO_IOSTREAM=ON` and `MANIFOLD_NO_THREADS=ON`, against libc++
   configured without threads (`wasm32-uu/include/__config_site`).
-- If the build fails, run `bash crates/manifold3d-sys/wasm32-uu/diagnose.sh > bugreport.txt 2>&1` and attach the output to your issue - it captures the LLVM probe ladder, env vars, and cached build state.
+- If the build fails, run `bash crates/manifold3d-sys/wasm32-uu/diagnose.sh > bugreport.txt 2>&1`, check the output for anything private, and attach it to your issue - it captures the LLVM search, env vars, and cached build state.
 
 ## Feature flags
 

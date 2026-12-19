@@ -29,7 +29,7 @@
 //!
 //! # Upgrading
 //!
-//! See [`CHANGELOG.md`](https://github.com/zmerlynn/manifold-csg/blob/main/crates/manifold3d/CHANGELOG.md)
+//! See [`CHANGELOG.md`](https://github.com/elalish/manifold/blob/master/bindings/rust/crates/manifold3d/CHANGELOG.md)
 //! (also shipped inside the crate) for per-version release notes. It flags
 //! *behavioral* changes that compile cleanly but change output - notably the
 //! `EvenOdd` -> `Positive` default fill-rule flip in 0.3.0 - alongside the

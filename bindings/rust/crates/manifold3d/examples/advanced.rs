@@ -65,14 +65,10 @@ fn main() {
     // Add UV coordinates as vertex properties.
 
     let cube = Manifold::cube(10.0, 10.0, 10.0, false);
-    let with_uvs = cube.set_properties(5, |new_props, pos, _old| {
-        // First 3 properties are position (x, y, z)
-        new_props[0] = pos[0];
-        new_props[1] = pos[1];
-        new_props[2] = pos[2];
-        // Properties 3-4 are UV, derived from position
-        new_props[3] = pos[0] / 10.0;
-        new_props[4] = pos[1] / 10.0;
+    // Properties come after the position, so two properties hold a UV.
+    let with_uvs = cube.set_properties(2, |new_props, pos, _old| {
+        new_props[0] = pos[0] / 10.0;
+        new_props[1] = pos[1] / 10.0;
     });
     println!(
         "\nCube with UVs: num_prop={} (was {})",

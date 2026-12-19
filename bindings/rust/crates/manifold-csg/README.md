@@ -13,7 +13,7 @@ whichever name you prefer.
 use manifold_csg::Manifold;
 
 let cube = Manifold::cube(20.0, 20.0, 20.0, true);
-let hole = Manifold::cylinder(30.0, 5.0, 5.0, 32, false);
+let hole = Manifold::cylinder(30.0, 5.0, 5.0, 32, true);
 let result = &cube - &hole;
 ```
 

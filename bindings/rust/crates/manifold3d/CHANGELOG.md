@@ -2,13 +2,17 @@
 
 Condensed release notes for `manifold3d` (`manifold-csg` before 0.5.0), shipped inside the crate so it is
 visible from the vendored dependency (not just on GitHub). Full per-version
-migration guides live at the repo root and are linked below.
+migration guides live in zmerlynn/manifold-csg, where the crates came from,
+and are linked below.
 
 Watch especially for **behavioral** changes marked below: these compile cleanly
 but change output, so the compiler will not catch them for you.
 
 ## Unreleased
 
+- `manifold3d-sys` builds the manifold source tree it sits in
+  (`bindings/rust/` of a manifold checkout) instead of cloning a tagged
+  release, so for now depend on the crates by git or path.
 - All four crates now carry manifold's version, and pin each other exactly.
   `manifold3d` goes from 0.5.x to manifold's version, and `manifold3d-sys`
   drops the `100 * upstream_patch + n` numbering below. Manifold 4.0.1 is
@@ -44,6 +48,9 @@ but change output, so the compiler will not catch them for you.
 - On `wasm32-unknown-unknown`, the build now starts a fresh CMake build when
   the clang++ it uses changes. Before, it could link stale manifold objects
   without an error.
+- On `wasm32-unknown-unknown`, the build no longer reads the toolchain's
+  `compiler_builtins` to leave out its own `frexp`, `scalbn`, `nextafter`
+  and `remquo`. It always defines its weak copies.
 
 ## 0.5.1
 
