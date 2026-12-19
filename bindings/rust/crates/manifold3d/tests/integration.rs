@@ -49,6 +49,10 @@ fn frustum_cylinder_volume() {
     let expected =
         std::f64::consts::PI * h * (r_low * r_low + r_low * r_high + r_high * r_high) / 3.0;
     assert_relative_eq!(c.volume(), expected, epsilon = expected * 0.02);
+    // The volume is the same with the radii swapped, so check the taper.
+    let low = c.slice_to_cross_section(0.25 * h).area();
+    let high = c.slice_to_cross_section(0.75 * h).area();
+    assert!(low > high, "{low} <= {high}");
 }
 
 // ── Boolean operation tests ─────────────────────────────────────────────
@@ -2396,12 +2400,11 @@ fn meshgl_run_accessors_consistent() {
     let ri = mesh.run_index();
     let ro = mesh.run_original_id();
     let rt = mesh.run_transform();
-    // An exported mesh has one run per original, and run_index ends with
-    // the index count.
-    assert_eq!(ro.len(), 1);
+    // This cube exports one run, and run_index ends with the index count.
+    assert_eq!(ro, [cube.original_id() as u32]);
     assert_eq!(ri, [0, mesh.num_tri() as u32 * 3]);
-    // run_transform has 12 floats per run (4x3 matrix)
-    assert!(rt.is_empty() || rt.len() == ro.len() * 12);
+    // An original exports no transform.
+    assert!(rt.is_empty());
 }
 
 #[test]
@@ -2411,9 +2414,9 @@ fn meshgl64_run_accessors_consistent() {
     let ri = mesh.run_index();
     let ro = mesh.run_original_id();
     let rt = mesh.run_transform();
-    assert_eq!(ro.len(), 1);
+    assert_eq!(ro, [cube.original_id() as u32]);
     assert_eq!(ri, [0, mesh.num_tri() as u64 * 3]);
-    assert!(rt.is_empty() || rt.len() == ro.len() * 12);
+    assert!(rt.is_empty());
 }
 
 // ── Smooth constructors ────────────────────────────────────────────────
