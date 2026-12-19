@@ -9,13 +9,12 @@ fn main() {
 }
 
 /// Fail a packaged copy of this crate while its manifest says `publish =
-/// false`. The crates cannot be published from the manifold tree until the
-/// manifold source is bundled, so a packaged copy is only ever the verify
-/// build of `cargo package`. A packaged copy has `Cargo.toml.orig` and a
-/// manifest cargo wrote, so a stray `.orig` backup in a source tree does not
-/// count. Delete this build script, and the other two, when the crates can
-/// publish again. See the README, "Publishing from this
-/// tree".
+/// false`. The crates cannot be published from the manifold tree until it
+/// has a crates.io release workflow, so a packaged copy is only ever the
+/// verify build of `cargo package`. A packaged copy has `Cargo.toml.orig`
+/// and a manifest cargo wrote, so a stray `.orig` backup in a source tree
+/// does not count. Delete this build script, and the other two, when the
+/// crates can publish again. See the README, "Publishing from this tree".
 fn refuse_unpublishable_package() {
     let dir =
         PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").expect("cargo sets CARGO_MANIFEST_DIR"));
@@ -26,8 +25,7 @@ fn refuse_unpublishable_package() {
     assert!(
         !(packaged && unpublishable),
         "{}: cannot be packaged or published from the manifold tree yet \
-         (publish = false). The staging tool that bundles the manifold source \
-         comes first.",
+         (publish = false). The crates.io release workflow comes first.",
         env::var("CARGO_PKG_NAME").unwrap_or_default()
     );
 }
