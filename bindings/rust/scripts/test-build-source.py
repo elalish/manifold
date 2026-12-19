@@ -63,6 +63,7 @@ if [ -n "$B" ]; then
   mkdir -p "$B" && : > "$B/fake-cmake-marker"
   echo "S=$S B=$state" >> "$FAKE_CMAKE_LOG"
 fi
+echo "fake cmake stdout"
 exit "${FAKE_CMAKE_EXIT:-1}"
 """
 
@@ -137,6 +138,8 @@ def main():
 
         log, out = run.build(ROOT, ws)
         check("a build in this workspace uses this checkout", log == [f"S={REPO} B=fresh"], out)
+        # Ninja, Make and MSBuild print compile errors on stdout.
+        check("a failed cmake run shows its stdout", "fake cmake stdout" in out, out)
 
         # The copy hashes to the same OUT_DIR, so its build finds this
         # checkout's cmake build dir there.

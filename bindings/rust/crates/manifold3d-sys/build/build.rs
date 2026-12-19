@@ -43,7 +43,7 @@ pub fn build(manifold_src: &Path, build_dir: &Path, target_env: &str, target_ven
         .output()
         .expect("failed to run cmake configure");
     if !cmake_output.status.success() {
-        eprintln!("{}", String::from_utf8_lossy(&cmake_output.stderr));
+        print_output(&cmake_output);
         panic!("cmake configure failed");
     }
 
@@ -59,7 +59,7 @@ pub fn build(manifold_src: &Path, build_dir: &Path, target_env: &str, target_ven
         .output()
         .expect("failed to run cmake build");
     if !build_output.status.success() {
-        eprintln!("{}", String::from_utf8_lossy(&build_output.stderr));
+        print_output(&build_output);
         panic!("cmake build failed");
     }
 
@@ -113,4 +113,11 @@ pub fn build(manifold_src: &Path, build_dir: &Path, target_env: &str, target_ven
             println!("cargo:rustc-link-lib=stdc++");
         }
     }
+}
+
+/// Both streams of a failed cmake run. Ninja, Make and MSBuild print the
+/// failing compiler command and its errors on stdout.
+fn print_output(output: &std::process::Output) {
+    eprintln!("{}", String::from_utf8_lossy(&output.stdout));
+    eprintln!("{}", String::from_utf8_lossy(&output.stderr));
 }
