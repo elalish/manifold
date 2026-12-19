@@ -46,6 +46,10 @@ but change output, so the compiler will not catch them for you.
   always builds manifold from source and can no longer link a prebuilt
   library. The variables are ignored. Offline builds will come with the
   publishing work, through the manifold source bundled in the crate.
+- `manifold3d-sys`'s license field is now `Apache-2.0 AND MIT AND Zlib
+  AND BSD-3-Clause AND Apache-2.0 WITH LLVM-exception`, since some of the
+  manifold and oneTBB files a package of it will carry are under Zlib or
+  BSD-3-Clause. A license checker such as cargo-deny needs those allowed.
 - On `wasm32-unknown-unknown`, the build now starts a fresh CMake build when
   the clang++ it uses changes. Before, it could link stale manifold objects
   without an error.
