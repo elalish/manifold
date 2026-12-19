@@ -39,6 +39,10 @@ using MeshGL = MeshGLP<float>;
 using MeshGL64 = MeshGLP<double, uint64_t>;
 struct Box;  // defined below; needed by ExecutionContext::LevelSet
 
+/// Classifies an entire box relative to the level passed to LevelSet.
+enum class LevelSetRange { Unknown, Below, Above };
+using LevelSetRangeQuery = std::function<LevelSetRange(const Box&)>;
+
 // MANIFOLD_NO_THREADS (a CMake option) makes the locks no-ops, for a standard
 // library without std::mutex. Manifold objects are then not safe to share
 // between threads. libc++ 19 and earlier spell it _LIBCPP_HAS_NO_THREADS.
@@ -328,6 +332,10 @@ class ExecutionContext {
   Manifold LevelSet(std::function<double(vec3)> sdf, Box bounds,
                     double edgeLength, double level = 0, double tolerance = -1,
                     bool canParallel = true);
+  /// Eager ctx-aware LevelSet with conservative range queries.
+  Manifold LevelSet(std::function<double(vec3)> sdf, LevelSetRangeQuery range,
+                    Box bounds, double edgeLength, double level = 0,
+                    double tolerance = -1, bool canParallel = true);
 
   /// @internal Opaque implementation. Defined in src/execution_impl.h;
   /// accessible only to internal code that includes that header.
