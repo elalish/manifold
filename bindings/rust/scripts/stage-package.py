@@ -9,16 +9,17 @@ the package. The tool writes:
 
 - DEST/ws: bindings/rust
 - DEST/ws/crates/manifold3d-sys/manifold-src: MANIFOLD_PATHS
-- DEST/ws/crates/manifold3d-sys/onetbb-src: TBB_PATHS of oneTBB at the
-  GIT_TAG that cmake/manifoldDeps.cmake pins, resolved to a commit
+- DEST/ws/crates/manifold3d-sys/onetbb-src: TBB_PATHS of the oneTBB that
+  manifold's cmake fetches when it configures the staged manifold-src
+  the way build/build.rs does
 - DEST/manifold3d-sys-<version>.crate, from `cargo package --no-verify`,
   checked for size and for the license files
 
-Tracked files, as they are in the working tree. Needs git, cargo, and the
-network for oneTBB and the crates.io index.
+Tracked files, as they are in the working tree. Needs git, cargo, cmake, a
+C++ compiler for cmake's configure, and the network for oneTBB and the
+crates.io index.
 """
 
-import re
 import shutil
 import subprocess
 import sys
@@ -39,9 +40,10 @@ TBB_PATHS = ["CMakeLists.txt", "LICENSE.txt", "third-party-programs.txt",
              "cmake", "include", "integration", "src"]
 # crates.io's limit on the compressed .crate.
 MAX_CRATE_BYTES = 10 * 1024 * 1024
-# Keywords the TBB block may use: the two that pick the source, and one
-# that only changes how it is fetched.
-KNOWN_TBB_KEYS = {"GIT_REPOSITORY", "GIT_TAG", "GIT_PROGRESS"}
+# The options of build/build.rs's host configure that decide whether and
+# how manifold fetches oneTBB.
+CMAKE_ARGS = ["-DMANIFOLD_PAR=ON", "-DMANIFOLD_USE_BUILTIN_TBB=ON", "-DMANIFOLD_TEST=OFF",
+              "-DMANIFOLD_PYBIND=OFF", "-DMANIFOLD_CBIND=ON", "-DBUILD_SHARED_LIBS=OFF"]
 # License and notice files the package must carry. Nothing else fails
 # without them. A missing build file fails the offline build in CI.
 REQUIRED = ["LICENSE", "manifold-src/LICENSE", "onetbb-src/LICENSE.txt",
@@ -67,32 +69,16 @@ def copy_listed(cwd, paths, dest):
         shutil.copy2(src, to)
 
 
-def tbb_pin():
-    """(repository, tag) from the one FetchContent_Declare of TBB. The
-    block may hold only KNOWN_TBB_KEYS, each once, one keyword and one
-    plain value per line. Anything else, a PATCH_COMMAND say, would make
-    the bundle differ from what an in-tree build fetches, so it fails
-    here."""
-    deps = (REPO / "cmake/manifoldDeps.cmake").read_text()
-    # Every block that might declare TBB: all but those whose first word
-    # plainly names another dependency. CMake compares names without case.
-    # A line comment is cut to its "#", so a ")" in it cannot end a block.
-    deps = re.sub(r"#[^\n]*", "#", deps)
-    blocks = [b for b in re.findall(r"FetchContent_Declare\s*\(([^)]*)\)", deps, re.I)
-              if not (m := re.match(r"\s*([\w.-]+)\s", b)) or m[1].lower() == "tbb"]
-    if len(blocks) != 1:
-        raise SystemExit(f"stage-package: expected one FetchContent_Declare of TBB, found {len(blocks)}")
-    lines = [line.split() for line in blocks[0].splitlines() if line.strip()]
-    keys = [line[0] for line in lines[1:]]
-    # Plain words and spaces only: no comments, quotes, variables or list
-    # separators, so CMake reads what we read.
-    if (not re.fullmatch(r"[\w \t\n./:@+-]+", blocks[0]) or lines[:1] != [["TBB"]]
-            or any(len(line) != 2 for line in lines[1:]) or len(set(keys)) != len(keys)
-            or not {"GIT_REPOSITORY", "GIT_TAG"} <= set(keys) <= KNOWN_TBB_KEYS):
-        raise SystemExit("stage-package: the TBB block must be TBB, then one GIT_REPOSITORY and one "
-                         "GIT_TAG line, an optional GIT_PROGRESS line, and nothing else")
-    fields = dict(lines[1:])
-    return fields["GIT_REPOSITORY"], fields["GIT_TAG"]
+def fetch_tbb(source, build):
+    """Configure `source` into `build` and return the oneTBB checkout cmake
+    fetched, so the bundle is whatever an in-tree build would fetch."""
+    r = subprocess.run(["cmake", "-S", str(source), "-B", str(build), *CMAKE_ARGS],
+                       capture_output=True, text=True)
+    tbb = build / "_deps/tbb-src"
+    if r.returncode != 0 or not (tbb / ".git").exists():
+        sys.stderr.write(r.stdout + r.stderr)
+        raise SystemExit(f"stage-package: cmake did not fetch oneTBB into {tbb}")
+    return tbb
 
 
 def main():
@@ -110,16 +96,13 @@ def main():
     sys_dir = ws / "crates/manifold3d-sys"
     copy_listed(REPO, MANIFOLD_PATHS, sys_dir / "manifold-src")
 
-    url, tag = tbb_pin()
-    clone = dest / "onetbb"
-    git("init", "-q", str(clone))
-    git("fetch", "-q", "--depth", "1", url, tag, cwd=clone)
-    git("checkout", "-q", "FETCH_HEAD", cwd=clone)
-    commit = git("rev-parse", "HEAD", cwd=clone, capture_output=True,
+    build = dest / "cmake"
+    tbb = fetch_tbb(sys_dir / "manifold-src", build)
+    commit = git("rev-parse", "HEAD", cwd=tbb, capture_output=True,
                  text=True).stdout.strip()
-    copy_listed(clone, TBB_PATHS, sys_dir / "onetbb-src")
-    shutil.rmtree(clone)
-    print(f"stage-package: oneTBB {tag} is {commit}", flush=True)
+    copy_listed(tbb, TBB_PATHS, sys_dir / "onetbb-src")
+    shutil.rmtree(build)
+    print(f"stage-package: oneTBB is {commit}", flush=True)
 
     subprocess.run(["cargo", "package", "--locked", "--no-verify", "-p", "manifold3d-sys",
                     "--target-dir", str(dest / "target")], cwd=ws, check=True)

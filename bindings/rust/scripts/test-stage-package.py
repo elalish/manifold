@@ -1,17 +1,18 @@
 #!/usr/bin/env python3
 """Test stage-package.py on a fake manifold checkout and a fake oneTBB.
 
-The fake checkout is a git repo holding the tracked files of this bindings/rust, small
-files under every path the script copies, and decoys outside them. Its
-cmake/manifoldDeps.cmake pins a second local repo, the fake oneTBB, at tag
-fake-1, whose branch has a later commit. Each case runs the checkout's own
+The fake checkout is a git repo holding the tracked files of this
+bindings/rust, small files under every path the script copies, and decoys
+outside them. Its CMakeLists.txt is a tiny cmake project whose
+cmake/manifoldDeps.cmake fetches a second local repo, the fake oneTBB, at
+tag fake-1, whose branch has a later commit. Each case runs the checkout's own
 copy of the script on a fresh fixture. The unchanged input must package
 first. A failure case must exit 1 with the script's own message.
 
     python3 scripts/test-stage-package.py
 
-Needs git, cargo, and the crates.io index (cargo package resolves the
-lockfile). Nothing else touches the network.
+Needs git, cargo, cmake, and the crates.io index (cargo package resolves
+the lockfile). Nothing else touches the network.
 """
 
 import shutil
@@ -30,10 +31,12 @@ TBB = ["CMakeLists.txt", "LICENSE.txt", "third-party-programs.txt", "cmake/x.cma
 DECOYS = ["test/x.cpp", "docs/x.md", "bindings/python/x.py", "bindings/cxx/x.h"]
 TBB_DECOYS = ["test/x.cpp", "doc/x.md"]
 SYS = "bindings/rust/crates/manifold3d-sys"
-# The script fetches from DEST/onetbb, so this is BASE/onetbb. Relative, so
+# The script configures DEST/ws/crates/manifold3d-sys/manifold-src, so
+# from its cmake/ dir this is BASE/onetbb. Relative to the list file, so
 # every case packages the same bytes.
-TBB_URL = "../../onetbb"
-BLOCK = f"FetchContent_Declare(\n  TBB\n  GIT_REPOSITORY {TBB_URL}\n  GIT_TAG fake-1\n  GIT_PROGRESS TRUE\n)\n"
+TBB_URL = "${CMAKE_CURRENT_LIST_DIR}/../../../../../../onetbb"
+CMAKELISTS = "cmake_minimum_required(VERSION 3.18)\nproject(fake NONE)\ninclude(cmake/manifoldDeps.cmake)\n"
+BLOCK = f"FetchContent_Declare(\n  TBB\n  GIT_REPOSITORY {TBB_URL}\n  GIT_TAG fake-1\n)\nFetchContent_MakeAvailable(TBB)\n"
 
 
 def git(cwd, *args):
@@ -55,10 +58,10 @@ def put(path, text):
 def fixture(base):
     tbb = base / "onetbb"
     for rel in TBB + TBB_DECOYS:
-        put(tbb / rel, f"tbb {rel}\n")
+        put(tbb / rel, f"# tbb {rel}\n")
     git(base, "init", "-q", "onetbb")
     commit(tbb, "fake-1")
-    put(tbb / "src/x.cpp", "tbb later\n")
+    put(tbb / "src/x.cpp", "# tbb later\n")
     commit(tbb, "fake-2")
 
     repo = base / "repo"
@@ -70,7 +73,8 @@ def fixture(base):
         shutil.copy2(ROOT / rel, to, follow_symlinks=False)
     for rel in MANIFOLD + DECOYS:
         put(repo / rel, f"manifold {rel}\n")
-    put(repo / "cmake/manifoldDeps.cmake", "set(X ON)\n" + BLOCK + "set(Y ON)\n")
+    put(repo / "CMakeLists.txt", CMAKELISTS)
+    put(repo / "cmake/manifoldDeps.cmake", "include(FetchContent)\n" + BLOCK)
     git(base, "init", "-q", "repo")
     commit(repo)
 
@@ -96,7 +100,7 @@ def case_good(base, dest):
     got = {n for n in files if n.startswith(("manifold-src/", "onetbb-src/"))}
     assert got == want, f"bundled files differ: extra {got - want}, missing {want - got}"
     # fake-1's bytes, not the branch head's.
-    assert files["onetbb-src/src/x.cpp"] == b"tbb src/x.cpp\n", files["onetbb-src/src/x.cpp"]
+    assert files["onetbb-src/src/x.cpp"] == b"# tbb src/x.cpp\n", files["onetbb-src/src/x.cpp"]
     assert files["LICENSE"] == (base / "repo/LICENSE").read_bytes()
 
 
@@ -112,7 +116,7 @@ def case_working_tree(base, dest):
     files = contents(dest)
     assert "untracked.rs" not in files and "manifold-src/src/untracked.cpp" not in files
     assert files["manifold-src/src/x.cpp"] == b"edited\n"
-    assert files["onetbb-src/src/x.cpp"] == b"tbb later\n"
+    assert files["onetbb-src/src/x.cpp"] == b"# tbb later\n"
 
 
 def fails(message, mutate=None):
@@ -142,7 +146,7 @@ def block(new):
         deps = base / "repo/cmake/manifoldDeps.cmake"
         text = deps.read_text()
         assert BLOCK in text
-        deps.write_text(text.replace(BLOCK, new.replace("URL", TBB_URL)))
+        deps.write_text(text.replace(BLOCK, new))
     return mutate
 
 
@@ -170,8 +174,7 @@ def size_limit(limit, check):
 
 
 def main():
-    ok = "  GIT_REPOSITORY URL\n  GIT_TAG fake-1\n"
-    pin = "the TBB block must"
+    fetch = "did not fetch oneTBB"
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)
         fixture(tmp / "good")
@@ -180,25 +183,8 @@ def main():
         cases = [
             ("working tree: untracked out, edits and pin moves in", case_working_tree),
             ("DEST exists", case_dest_exists),
-            ("no TBB block", fails("found 0", block(""))),
-            ("two TBB blocks", fails("found 2", block(f"FetchContent_Declare(TBB\n{ok})\n" * 2))),
-            ("earlier block named by a variable", fails("found 2", block(f"FetchContent_Declare(${{name}}\n{ok})\n"
-                                                                          f"FetchContent_Declare(TBB\n{ok})\n"))),
-            ("earlier quoted tbb block", fails("found 2", block(f'FetchContent_Declare("tBb"\n{ok})\n'
-                                                                 f"FetchContent_Declare(TBB\n{ok})\n"))),
-            ("earlier block with a comment before TBB", fails("found 2", block(
-                f"FetchContent_Declare(# x)\n  TBB\n{ok})\nFetchContent_Declare(TBB\n{ok})\n"))),
-            ("earlier lowercase tbb block", fails("found 2", block(f"fetchcontent_declare(tbb\n{ok})\n"
-                                                                    f"FetchContent_Declare(TBB\n{ok})\n"))),
-            ("missing GIT_TAG", fails(pin, block("FetchContent_Declare(TBB\n  GIT_REPOSITORY URL\n)\n"))),
-            ("missing GIT_REPOSITORY", fails(pin, block("FetchContent_Declare(TBB\n  GIT_TAG fake-1\n)\n"))),
-            ("duplicate GIT_TAG", fails(pin, block(f"FetchContent_Declare(TBB\n{ok}  GIT_TAG fake-2\n)\n"))),
-            ("PATCH_COMMAND", fails(pin, block(f"FetchContent_Declare(TBB\n{ok}  PATCH_COMMAND x\n)\n"))),
-            ("a list in a value", fails(pin, block(f"FetchContent_Declare(TBB\n{ok}  GIT_PROGRESS TRUE;PATCH_COMMAND;x\n)\n"))),
-            ("two keywords on one line", fails(pin, block("FetchContent_Declare(TBB\n  GIT_REPOSITORY URL\n  GIT_TAG fake-1 PATCH_COMMAND x\n)\n"))),
-            ("a keyword on the TBB line", fails(pin, block(f"FetchContent_Declare(TBB PATCH_COMMAND x\n{ok})\n"))),
-            ("a no-break space", fails(pin, block(f"FetchContent_Declare(TBB\n  GIT_REPOSITORY URL\n  GIT_TAG\u00a0fake-1\n)\n"))),
-            ("comment hiding a PATCH_COMMAND", fails(pin, block(f"FetchContent_Declare(TBB\n{ok}  GIT_PROGRESS #)\n  PATCH_COMMAND x\n)\n"))),
+            ("no oneTBB fetch", fails(fetch, block(""))),
+            ("cmake fails", fails(fetch, block("message(FATAL_ERROR x)\n"))),
             ("no sys LICENSE", fails("lacks LICENSE", drop(f"{SYS}/LICENSE"))),
             # The LICENSE links point at the manifold LICENSE, so they go too.
             ("no manifold LICENSE", fails("lacks LICENSE, manifold-src/LICENSE", drop("LICENSE"))),
