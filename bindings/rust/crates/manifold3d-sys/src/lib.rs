@@ -15,8 +15,6 @@
 //! - **Extrusion**: 2D cross-sections to 3D solids
 //! - **Queries**: volume, surface area, bounding box, vertex/face counts
 
-#![allow(non_camel_case_types)]
-
 /// The wasm32-unknown-unknown C runtime.
 mod wasm_uu_rt;
 

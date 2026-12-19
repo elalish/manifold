@@ -5,7 +5,7 @@
 
 /// Result of a single ray-manifold intersection.
 ///
-/// See the [upstream ray casting docs](https://elalish.github.io/manifold/docs/html/structmanifold_1_1_ray_hit.html)
+/// See the [upstream ray casting docs](https://manifoldcad.org/docs/html/group___structs.html#structmanifold_1_1_ray_hit)
 /// for details on the fields.
 ///
 /// Non-exhaustive: upstream adds fields (`crossing` and `original_id` arrived
