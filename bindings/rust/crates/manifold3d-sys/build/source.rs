@@ -1,34 +1,25 @@
 //! Find the manifold C++ source tree to build.
 //!
 //! The sys crate builds the manifold it binds from source, with no network
-//! fetch of manifold itself. The tree comes from, in order:
+//! fetch of manifold itself. A packaged crate (see [`packaged`]) builds the
+//! copy it bundles in `manifold-src/`, so a copy nested in some manifold
+//! checkout still builds its own source. Anything else is
+//! the crate in its checkout, at `bindings/rust/crates/manifold3d-sys/`, so
+//! the repo root is `../../../..`. That covers builds in the workspace and
+//! git or path dependencies on the repo.
 //!
-//! 1. `MANIFOLD3D_SOURCE_DIR`, if set and not blank. The workspace's
-//!    `.cargo/config.toml` sets it to the repo root, so in-tree builds use the
-//!    checkout. It must be absolute: cargo runs build scripts in the crate's
-//!    directory, so a relative value would not mean what the caller meant.
-//! 2. The bundled copy, when this is a packaged crate (`Cargo.toml.orig` is
-//!    present: `cargo package` writes it into every package, from git or not,
-//!    and it is never in a source tree). A packaged crate never probes its
-//!    surroundings, so a copy nested in some manifold checkout still builds
-//!    its own source.
-//! 3. A probe: from `bindings/rust/crates/manifold3d-sys/` the repo root is
-//!    `../../../..`. That covers a git or path dependency on the repo, where
-//!    the workspace's cargo config is not read.
+//! The tree is canonicalized and must have the sentinel files of a manifold
+//! checkout. `../../..` is `bindings/`, which has a `CMakeLists.txt` of its
+//! own, so the root file alone is not enough.
 //!
-//! Every candidate is canonicalized and must have the sentinel files of a
-//! manifold checkout. `../../..` is `bindings/`, which has a `CMakeLists.txt`
-//! of its own, so the root file alone is not enough.
-//!
-//! A packaged copy with no bundled source always fails, before any of the
-//! above, before `MANIFOLD3D_LIB_DIR` is read and before the docs.rs early
-//! return ([`require_bundle`]).
-//! Nothing bundles the source yet, so every package of this crate is such a
-//! copy, and building one is the verify step of `cargo package` or `cargo
-//! publish`. Failing it stops a crate without the manifold source from being
-//! published by accident, which step 1 or a prebuilt library would
-//! otherwise let through. Only skipping this script (`--no-verify`, or a
-//! cargo `links` override for `manifold`) gets past it.
+//! A packaged copy with no bundled source always fails, before
+//! `MANIFOLD3D_LIB_DIR` is read and before the docs.rs early return
+//! ([`require_bundle`]). Nothing bundles the source yet, so every package
+//! of this crate is such a copy, and building one is the verify step of
+//! `cargo package` or `cargo publish`. Failing it stops a crate without the
+//! manifold source from being published by accident, which a prebuilt
+//! library would otherwise let through. Only skipping this script
+//! (`--no-verify`, or a cargo `links` override for `manifold`) gets past it.
 
 use std::{
     env, fs,
@@ -56,10 +47,6 @@ const TRACKED: [&str; 6] = [
     "bindings/c",
 ];
 
-/// Where to look instead, appended to every "no usable source" error.
-const HINT: &str = "Set MANIFOLD3D_SOURCE_DIR to the absolute path of a manifold checkout, \
-                    or MANIFOLD3D_LIB_DIR to a built manifold.";
-
 /// `fs::canonicalize` on Windows returns a verbatim path (`\\?\C:\...`),
 /// which CMake and MSBuild do not handle. Turn the drive-letter and UNC
 /// forms back into plain paths. Anything else is returned unchanged.
@@ -80,7 +67,7 @@ fn de_verbatim(path: PathBuf) -> PathBuf {
 fn check_tree(root: &Path, origin: &str) -> PathBuf {
     let canonical = fs::canonicalize(root).unwrap_or_else(|e| {
         panic!(
-            "manifold3d-sys: {origin} points at {}, which cannot be resolved: {e}. {HINT}",
+            "manifold3d-sys: {origin} is {}, which cannot be resolved: {e}",
             root.display()
         )
     });
@@ -91,8 +78,9 @@ fn check_tree(root: &Path, origin: &str) -> PathBuf {
         .collect();
     assert!(
         missing.is_empty(),
-        "manifold3d-sys: {origin} points at {}, which is not a manifold source \
-         tree (missing {}). {HINT}",
+        "manifold3d-sys: {origin} is {}, which is not a manifold source tree \
+         (missing {}). Build from a manifold checkout, or set MANIFOLD3D_LIB_DIR \
+         to a built manifold.",
         canonical.display(),
         missing.join(", ")
     );
@@ -135,37 +123,12 @@ pub fn require_bundle() {
 
 /// The canonical root of the manifold source tree to build.
 pub fn locate() -> PathBuf {
-    println!("cargo:rerun-if-env-changed=MANIFOLD3D_SOURCE_DIR");
-    // Blank counts as unset, the same as MANIFOLD3D_LIB_DIR, so
-    // `MANIFOLD3D_SOURCE_DIR=$UNSET` does not point the build at the cwd.
-    if let Ok(dir) = env::var("MANIFOLD3D_SOURCE_DIR") {
-        let dir = Path::new(dir.trim());
-        if !dir.as_os_str().is_empty() {
-            assert!(
-                dir.is_absolute(),
-                "manifold3d-sys: MANIFOLD3D_SOURCE_DIR is {}, a relative path. Set it to \
-                 an absolute path: cargo runs build scripts in the crate's directory, not \
-                 the directory you ran cargo in.",
-                dir.display()
-            );
-            // Only the canonical tree is tracked below, so retargeting a
-            // symlink named here would not rerun the build. Tracking the link
-            // makes cargo walk the tree behind it instead, which costs a
-            // fuller scan but notices the switch.
-            if fs::symlink_metadata(dir).is_ok_and(|m| m.file_type().is_symlink()) {
-                println!("cargo:rerun-if-changed={}", dir.display());
-            }
-            return check_tree(dir, "MANIFOLD3D_SOURCE_DIR");
-        }
-    }
-
     if packaged() {
         return check_tree(&manifest_dir().join(BUNDLED_DIR), "the bundled source");
     }
-
     check_tree(
         &manifest_dir().join("../../../.."),
-        "the repo-root probe (this crate lives in bindings/rust/crates/manifold3d-sys/ \
+        "the repo root (this crate lives in bindings/rust/crates/manifold3d-sys/ \
          of a manifold checkout)",
     )
 }
@@ -179,9 +142,12 @@ pub fn track(root: &Path) {
 }
 
 /// Remove `build_dir` if it was configured from a different source tree.
-/// CMake refuses to configure a build dir for another source, so without
-/// this, switching trees would need a `cargo clean`. The stamp moves only
-/// after the removal worked, so a failed one is retried on the next build.
+/// Cargo hashes a path package's location relative to its workspace root,
+/// so two checkouts sharing a `CARGO_TARGET_DIR`, or a checkout moved with
+/// its `target/`, use the same `OUT_DIR`. CMake refuses to configure a
+/// build dir for another source, so without this, that would need a
+/// `cargo clean`. The stamp moves only after the removal worked, so a
+/// failed one is retried on the next build.
 pub fn clear_stale_build(out_dir: &Path, root: &Path, build_dir: &Path) {
     let stamp = out_dir.join(".source-stamp");
     let current = root.to_string_lossy();

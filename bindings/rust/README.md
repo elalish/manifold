@@ -108,8 +108,6 @@ All four crates carry manifold's version, like the npm and Python packages: `man
   checkout, when you build here or depend on it by git or path. Subsequent
   builds use the cached build. With the default `parallel` feature,
   manifold's cmake downloads oneTBB with git on the first build.
-- Set `MANIFOLD3D_SOURCE_DIR` to the absolute path of another manifold
-  checkout to build that one instead.
 
 ```sh
 cd bindings/rust

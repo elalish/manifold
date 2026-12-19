@@ -9,24 +9,20 @@ cargo caches the build-script run and a later build shows whether cargo
 reran it. Cases:
 
 - a build in this workspace uses this checkout
-- an explicit MANIFOLD3D_SOURCE_DIR wins, and switching source trees clears
-  the old cmake build dir, while the same tree spelled differently keeps it
-- a new C++ file in the tree reruns the build script, and nothing else does
-- retargeting a symlink named by MANIFOLD3D_SOURCE_DIR reruns the build
-  script and switches trees
+- a copy of the workspace in another checkout, sharing the target dir and
+  so the build script's OUT_DIR, builds its own tree and clears the old
+  cmake build dir, and so does switching back
 - a build dir that cannot be removed fails the build, and the next build
   tries again
-- a blank MANIFOLD3D_SOURCE_DIR falls back to the repo-root probe
+- a new C++ file in the tree reruns the build script, and nothing else does
 - a build after a docs.rs build (DOCS_RS set, which skips cmake) reruns
-- a relative MANIFOLD3D_SOURCE_DIR, or a dir that is not a manifold tree
-  (the checkout's own `bindings/` included), fails before cmake runs
+- a checkout without manifold's sentinel files (only a root
+  `CMakeLists.txt`, like `bindings/`) fails before cmake runs
 - a tree whose version cannot be read warns and reports `unknown`
-- a packaged crate without bundled source fails clearly, even nested where
-  the probe would find a manifold tree, whether it was packaged from git
-  (`.cargo_vcs_info.json` present) or not, and even with
-  MANIFOLD3D_SOURCE_DIR set, or with a `manifold-src` that is not a
-  manifold tree. With a bundle it builds the bundle, unless
-  MANIFOLD3D_SOURCE_DIR names another tree.
+- a packaged crate without bundled source fails clearly, even nested in a
+  manifold checkout, whether it was packaged from git
+  (`.cargo_vcs_info.json` present) or not, and with a `manifold-src` that
+  is not a manifold tree. With a bundle it builds the bundle.
 - a `Cargo.toml.orig` next to a manifest cargo did not write is no package
 - with a static MANIFOLD3D_LIB_DIR, replacing one of its archives reruns the
   build script, and an unchanged dir does not
@@ -76,6 +72,7 @@ VERSION = "set(MANIFOLD_VERSION_MAJOR 7)\nset(MANIFOLD_VERSION_MINOR 8)\nset(MAN
 
 
 def fake_tree(path, root_cmake=VERSION):
+    """Make `path` look like a manifold checkout to the build script."""
     for s in SENTINELS:
         (path / s).parent.mkdir(parents=True, exist_ok=True)
         (path / s).write_text("")
@@ -86,6 +83,13 @@ def fake_tree(path, root_cmake=VERSION):
     (path / "bindings/CMakeLists.txt").write_text("")
     (path / "CMakeLists.txt").write_text(root_cmake)
     return path
+
+
+def workspace_copy(checkout):
+    """Copy this cargo workspace into `checkout` at bindings/rust."""
+    ws = checkout / "bindings/rust"
+    shutil.copytree(ROOT, ws, ignore=shutil.ignore_patterns("target", ".git"))
+    return ws
 
 
 class Runner:
@@ -103,7 +107,7 @@ class Runner:
             FAKE_CMAKE_LOG=str(self.log),
             MANIFOLD3D_NO_SCCACHE="1",
         )
-        for var in ("MANIFOLD3D_SOURCE_DIR", "MANIFOLD3D_LIB_DIR", "DOCS_RS"):
+        for var in ("MANIFOLD3D_LIB_DIR", "DOCS_RS"):
             self.env.pop(var, None)
 
     def build(self, cwd, args=(), **env):
@@ -137,94 +141,72 @@ def main():
         log, out = run.build(ROOT, ws)
         check("a build in this workspace uses this checkout", log == [f"S={REPO} B=fresh"], out)
 
+        # The copy hashes to the same OUT_DIR, so its build finds this
+        # checkout's cmake build dir there.
         other = fake_tree(tmp / "other")
-        log, out = run.build(ROOT, ws, MANIFOLD3D_SOURCE_DIR=str(other))
-        check("explicit dir wins and clears the old build dir", log == [f"S={other} B=fresh"], out)
-
-        log, out = run.build(ROOT, ws, MANIFOLD3D_SOURCE_DIR=f"{other}/./src/..")
-        check("same tree spelled differently keeps the build dir", log == [f"S={other} B=kept"], out)
-
-        # Retarget a symlink between two trees with old files, so only the
-        # link itself has a new mtime.
-        tree_a, tree_b = fake_tree(tmp / "tree-a"), fake_tree(tmp / "tree-b")
-        for t in (tree_a, tree_b):
-            for f in t.rglob("*"):
-                os.utime(f, (946684800, 946684800))
-        # cmake succeeds here, so cargo only reruns the build script when
-        # something it tracks changed. A direct path first, so only the
-        # tracked tree can notice the new file.
-        direct = dict(MANIFOLD3D_SOURCE_DIR=str(tree_a), FAKE_CMAKE_EXIT="0")
-        log, out = run.build(ROOT, ws, **direct)
-        check("a tree builds", [line.split(" B=")[0] for line in log] == [f"S={tree_a}"], out)
-        log, out = run.build(ROOT, ws, **direct)
-        check("an unchanged tree does not rerun", log == [], out)
-        (tree_a / "src/new.cpp").write_text("")
-        log, out = run.build(ROOT, ws, **direct)
-        check("a new C++ file reruns the build", log == [f"S={tree_a} B=kept"], out)
-
-        link = tmp / "link"
-        link.symlink_to(tree_a)
-        ok = dict(MANIFOLD3D_SOURCE_DIR=str(link), FAKE_CMAKE_EXIT="0")
-        log, out = run.build(ROOT, ws, **ok)
-        check("symlinked dir builds its target", log == [f"S={tree_a} B=kept"], out)
-        log, out = run.build(ROOT, ws, **ok)
-        check("an unchanged symlink does not rerun", log == [], out)
-        link.unlink()
-        link.symlink_to(tree_b)
-        log, out = run.build(ROOT, ws, **ok)
-        check("retargeting the symlink reruns and switches trees", log == [f"S={tree_b} B=fresh"], out)
+        other_ws = workspace_copy(other)
+        log, out = run.build(other_ws, ws)
+        check("a copy in another checkout builds it and clears the build dir",
+              log == [f"S={other} B=fresh"], out)
+        log, out = run.build(ROOT, ws)
+        check("switching back clears it again", log == [f"S={REPO} B=fresh"], out)
 
         # A build dir that cannot be removed. Root can remove anything, so
-        # the case needs an ordinary user.
+        # the case needs an ordinary user. The last build failed, so the
+        # next one reruns the build script. The marker cannot be removed
+        # either, so B=fresh below shows the retry removed the old dir.
         if os.geteuid() != 0:
             build_dirs = [p.parent for p in (tmp / "target").rglob("fake-cmake-marker")]
-            locked = [d / "locked" for d in build_dirs]
-            for d in locked:
-                d.mkdir()
-                (d / "file").write_text("")
+            for d in build_dirs:
                 d.chmod(0o555)
             try:
-                log, out = run.build(ROOT, ws, MANIFOLD3D_SOURCE_DIR=str(tree_a))
+                log, out = run.build(other_ws, ws)
                 check("an unremovable build dir fails the build",
                       log == [] and "cannot remove" in out, out)
             finally:
-                for d in locked:
+                for d in build_dirs:
                     d.chmod(0o755)
-            log, out = run.build(ROOT, ws, MANIFOLD3D_SOURCE_DIR=str(tree_a))
-            check("the next build removes it", log == [f"S={tree_a} B=fresh"], out)
+            log, out = run.build(other_ws, ws)
+            check("the next build removes it", log == [f"S={other} B=fresh"], out)
         else:
             print("test-build-source: skipped (running as root): unremovable build dir")
 
-        log, out = run.build(ROOT, ws, MANIFOLD3D_SOURCE_DIR=" ")
-        check("blank dir falls back to the probe", log == [f"S={REPO} B=fresh"], out)
+        # cmake succeeds here, so cargo only reruns the build script when
+        # something it tracks changed.
+        ok = dict(FAKE_CMAKE_EXIT="0")
+        log, out = run.build(other_ws, ws, **ok)
+        check("a tree builds", [line.split(" B=")[0] for line in log] == [f"S={other}"], out)
+        log, out = run.build(other_ws, ws, **ok)
+        check("an unchanged tree does not rerun", log == [], out)
+        (other / "src/new.cpp").write_text("")
+        log, out = run.build(other_ws, ws, **ok)
+        check("a new C++ file reruns the build", log == [f"S={other} B=kept"], out)
 
         # docs.rs skips the native build. That run succeeds, so cargo caches
         # it, and a later build without DOCS_RS must not reuse it.
         log, out = run.build(ROOT, ws, DOCS_RS="1")
         check("a docs.rs build skips cmake", log == [], out)
         log, out = run.build(ROOT, ws)
-        check("a build after a docs.rs build reruns", log == [f"S={REPO} B=kept"], out)
+        check("a build after a docs.rs build reruns",
+              [line.split(" B=")[0] for line in log] == [f"S={REPO}"], out)
 
-        log, out = run.build(ROOT, ws, MANIFOLD3D_SOURCE_DIR="../..")
-        check("relative dir is rejected before cmake",
-              log == [] and "a relative path" in out, out)
-
-        log, out = run.build(ROOT, ws, MANIFOLD3D_SOURCE_DIR=str(tmp / "bin"))
-        check("non-manifold dir is rejected before cmake",
-              log == [] and "not a manifold source tree" in out, out)
-
-        # bindings/ has a CMakeLists.txt of its own.
-        log, out = run.build(ROOT, ws, MANIFOLD3D_SOURCE_DIR=str(REPO / "bindings"))
-        check("the checkout's bindings/ dir is rejected before cmake",
-              log == [] and "not a manifold source tree" in out, out)
+        # bindings/ has a CMakeLists.txt of its own, so the root file alone
+        # must not pass.
+        partial = tmp / "partial"
+        partial.mkdir()
+        (partial / "CMakeLists.txt").write_text(VERSION)
+        log, out = run.build(workspace_copy(partial), ws)
+        check("a checkout without the sentinel files is rejected before cmake",
+              log == [] and "not a manifold source tree" in out
+              and "missing src/CMakeLists.txt, bindings/c/CMakeLists.txt" in out, out)
 
         noversion = fake_tree(tmp / "noversion", "set(MANIFOLD_VERSION_MAJOR 7)\n")
-        log, out = run.build(ROOT, ws, MANIFOLD3D_SOURCE_DIR=str(noversion))
+        log, out = run.build(workspace_copy(noversion), ws)
         check("unreadable version warns and reports unknown",
               log == [f"S={noversion} B=fresh"] and "cannot read the manifold version" in out
               and "cargo:source_version=unknown" in out, out)
 
-        # Package the crate and nest it where the probe would find a tree.
+        # Package the crate and nest it in a manifold checkout.
         r = subprocess.run(["cargo", "package", "-p", "manifold3d-sys", "--allow-dirty", "--no-verify",
                             "--target-dir", str(tmp / "pkg")], cwd=ROOT, env=run.env,
                            capture_output=True, text=True)
@@ -250,9 +232,6 @@ def main():
             log, out = run.build(sys_dir)
             check(f"{name}, nested in a checkout, fails without bundled source",
                   log == [] and no_source in out, out)
-            log, out = run.build(sys_dir, MANIFOLD3D_SOURCE_DIR=str(other))
-            check(f"{name}, fails without bundled source even with an explicit dir",
-                  log == [] and no_source in out, out)
             # Something named manifold-src that is not a manifold tree is no
             # bundle, even on the docs.rs path, which never reaches cmake.
             (sys_dir / "manifold-src").write_text("")
@@ -260,19 +239,15 @@ def main():
             check(f"{name}, a manifold-src that is not a tree counts as no bundle",
                   log == [] and no_source in out, out)
             (sys_dir / "manifold-src").unlink()
-            # With a bundle (a fake tree here) it builds the bundle, and an
-            # explicit dir still wins. Both copies share one OUT_DIR (cargo
-            # hashes the path relative to the workspace root), so only S is
-            # compared.
+            # With a bundle (a fake tree here) it builds the bundle. Both
+            # packaged copies share one OUT_DIR, so only S is compared.
             fake_tree(sys_dir / "manifold-src")
             log, out = run.build(sys_dir)
             check(f"{name}, with a bundle, builds it",
                   [line.split(" B=")[0] for line in log] == [f"S={sys_dir / 'manifold-src'}"], out)
-            log, out = run.build(sys_dir, MANIFOLD3D_SOURCE_DIR=str(other))
-            check(f"{name}, with a bundle, builds an explicit dir",
-                  [line.split(" B=")[0] for line in log] == [f"S={other}"], out)
             # A Cargo.toml.orig beside a manifest cargo did not write (a
-            # merge or patch backup) is a source tree, which probes.
+            # merge or patch backup) is a source tree, which builds its
+            # checkout.
             shutil.rmtree(sys_dir / "manifold-src")
             manifest = sys_dir / "Cargo.toml"
             manifest.write_text(manifest.read_text().replace("# THIS FILE IS AUTOMATICALLY GENERATED BY CARGO", "#", 1))
@@ -303,13 +278,11 @@ def main():
             check(f"a replaced {lib} reruns the build", ran(out), out)
 
         # No crate can be published from this tree, and an ordinary
-        # `cargo package` fails for each. The verify
-        # build of `cargo package` runs under this workspace's config, which
-        # points MANIFOLD3D_SOURCE_DIR at the checkout, and a prebuilt library
-        # or DOCS_RS skips the source build, but none of that gets past the
-        # check. The safe crate and the facades verify against
-        # manifold3d-sys and manifold3d, patched below to this tree: a fake
-        # prebuilt library keeps that build from compiling manifold.
+        # `cargo package` fails for each. A prebuilt library or DOCS_RS
+        # skips the source build, but neither gets past the check. The safe
+        # crate and the facades verify against manifold3d-sys and
+        # manifold3d, patched below to this tree: a fake prebuilt library
+        # keeps that build from compiling manifold.
         libs = tmp / "libs"
         libs.mkdir()
         for lib in ("libmanifoldc.so", "libmanifold.so"):
@@ -346,8 +319,7 @@ def main():
         # manifests of the safe crate and the facades must not make their
         # build scripts treat the source tree as a package. In a copy of the
         # workspace, with a fake prebuilt library so nothing compiles.
-        copy = tmp / "ws-copy"
-        shutil.copytree(ROOT, copy, ignore=shutil.ignore_patterns("target", ".git"))
+        copy = workspace_copy(tmp / "ws-copy")
         for crate in CRATES[1:]:
             (copy / "crates" / crate / "Cargo.toml.orig").write_text("")
         r = subprocess.run(["cargo", "build", *(a for c in CRATES[1:] for a in ("-p", c)),
