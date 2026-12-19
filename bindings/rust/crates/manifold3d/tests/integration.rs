@@ -3630,5 +3630,10 @@ fn manifold_version_matches_the_crate() {
         env!("CARGO_PKG_VERSION_PATCH"),
     ]
     .map(|n| n.parse::<i32>().unwrap());
-    assert_eq!(manifold3d::manifold_version(), crate_version);
+    assert_eq!(
+        manifold3d::manifold_version(),
+        crate_version,
+        "the linked manifold's version (left) differs from this crate's (right). \
+         scripts/set_version.py at the repo root sets both"
+    );
 }
