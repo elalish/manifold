@@ -7,8 +7,7 @@
 //! more), as weak symbols, because std's own float methods call them.
 //! What it lacks, and manifold links, is:
 //!
-//! - the allocator: `malloc` and `free`, plus an aligned allocation for
-//!   aligned `operator new`. These go through [`std::alloc`], so manifold shares
+//! - the allocator: `malloc` and `free`. These go through [`std::alloc`], so manifold shares
 //!   the Rust program's heap (and its `#[global_allocator]`, if any)
 //!   instead of running a second one beside it.
 //! - `abort`, which traps.
@@ -125,13 +124,6 @@ fn c_malloc(size: usize) -> *mut c_void {
     allocate(size, MIN_ALIGN)
 }
 
-fn c_aligned_alloc(align: usize, size: usize) -> *mut c_void {
-    if !align.is_power_of_two() {
-        return ptr::null_mut();
-    }
-    allocate(size, align)
-}
-
 /// # Safety
 ///
 /// `p` must be null or a live pointer from this allocator.
@@ -160,11 +152,6 @@ mod exports {
     #[unsafe(no_mangle)]
     pub extern "C" fn __manifold3d_sys_malloc(size: usize) -> *mut c_void {
         super::c_malloc(size)
-    }
-
-    #[unsafe(no_mangle)]
-    pub extern "C" fn __manifold3d_sys_aligned_alloc(align: usize, size: usize) -> *mut c_void {
-        super::c_aligned_alloc(align, size)
     }
 
     /// # Safety
@@ -365,35 +352,11 @@ mod tests {
     }
 
     #[test]
-    fn aligned_alloc_honors_alignment() {
-        checked(|| {
-            for align in [1, 2, 8, 16, 32, 64, 4096, 1 << 16] {
-                let p = c_aligned_alloc(align, 100);
-                assert!(!p.is_null(), "aligned_alloc({align})");
-                assert!(aligned(p, align.max(MIN_ALIGN)), "align {align}: {p:p}");
-                fill(p, 100, 9);
-                // SAFETY: `p` came from `c_aligned_alloc`.
-                unsafe { c_free(p) };
-            }
-        });
-    }
-
-    #[test]
-    fn aligned_alloc_rejects_bad_alignment() {
-        checked(|| {
-            for align in [0, 3, 24, 100] {
-                assert!(c_aligned_alloc(align, 64).is_null(), "align {align}");
-            }
-        });
-    }
-
-    #[test]
     fn huge_requests_return_null() {
         checked(|| {
             assert!(c_malloc(usize::MAX).is_null());
             assert!(c_malloc(usize::MAX - MIN_ALIGN + 1).is_null());
             assert!(c_malloc(isize::MAX as usize).is_null());
-            assert!(c_aligned_alloc(4096, usize::MAX - 100).is_null());
         });
     }
 
@@ -402,8 +365,6 @@ mod tests {
         checked(|| {
             FAIL_NEXT.set(true);
             assert!(c_malloc(16).is_null());
-            FAIL_NEXT.set(true);
-            assert!(c_aligned_alloc(64, 16).is_null());
         });
     }
 
