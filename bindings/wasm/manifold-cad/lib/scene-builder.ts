@@ -71,17 +71,7 @@ function log(...args: any[]) {
 
 function applyTransformation(
     doc: Document, sourceNode: BaseGLTFNode, targetNode: Node) {
-  // A single-node import supplies its own local TRS, including the import
-  // coordinate conversion. Use it even when exporting only a transform pivot.
-  if (sourceNode instanceof VisualizationGLTFNode && sourceNode.document &&
-      sourceNode.node) {
-    const imported = sourceNode.node;
-    targetNode.setTranslation(imported.getTranslation())
-        .setRotation(imported.getRotation())
-        .setScale(imported.getScale());
-  }
-
-  // Explicit node transforms and animation override these defaults.
+  // Animation Motion
   const pos = addMotion(doc, 'translation', sourceNode, targetNode);
   if (pos != null) {
     targetNode.setTranslation(pos);
@@ -386,7 +376,7 @@ function createNodeFromCache(
 }
 
 /**
- * Copy part of a glTF document (on nodeDef) into doc.
+ * Copy a glTF document (on nodeDef) into doc, under a new node.
  *
  * At the time of writing, `copyToDocument()` is flagged as experimental in
  * glTF-Transform. It has a few limitations.   These are not show-stoppers, but
@@ -405,7 +395,6 @@ function createNodeFromCache(
 function copyNodeToDocument(
     doc: Document, nodeDef: VisualizationGLTFNode): Node {
   const sourceDoc = nodeDef.document!;
-  let targetNode: Node|null = null;
 
   // Get a property resolver, to deduplicate what we can.
   const resolve = getPropertyResolver(doc, sourceDoc);
@@ -419,17 +408,11 @@ function copyNodeToDocument(
     if (sourceExtension.isRequired()) targetExtension.setRequired(true);
   }
 
-  if (nodeDef.node) {
-    const sourceNode = nodeDef.node!;
+  const targetNode = doc.createNode();
+  for (const sourceNode of sourceDoc.getRoot().listNodes()) {
     copyToDocument(doc, sourceDoc, [sourceNode], resolve);
-    targetNode = resolve(sourceNode) as Node;
-  } else {
-    targetNode = doc.createNode();
-    for (const sourceNode of sourceDoc.getRoot().listNodes()) {
-      copyToDocument(doc, sourceDoc, [sourceNode], resolve);
-      if (sourceNode.getParentNode()) continue;
-      targetNode.addChild(resolve(sourceNode) as Node);
-    }
+    if (sourceNode.getParentNode()) continue;
+    targetNode.addChild(resolve(sourceNode) as Node);
   }
   if (nodeDef.name) targetNode.setName(nodeDef.name);
   applyTransformation(doc, nodeDef, targetNode);
