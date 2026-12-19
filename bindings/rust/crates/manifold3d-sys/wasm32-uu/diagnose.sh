@@ -1,15 +1,17 @@
 #!/usr/bin/env bash
 # Collect host + toolchain info for a wasm32-unknown-unknown build of
-# manifold3d-sys. Run from bindings/rust (the cargo workspace) and attach
-# the output to a bug report:
+# manifold3d-sys, to attach to a bug report after checking it for anything
+# private (it prints paths, environment variables and git state):
 #
 #   bash crates/manifold3d-sys/wasm32-uu/diagnose.sh > bugreport.txt 2>&1
 #
-# Read-only and idempotent. Sections mirror the LLVM probe ladder in
-# build/wasm.rs (find_llvm / candidate_llvm_bin_dirs) so the report says
-# what the build script would see.
+# Changes nothing, and asks rustup not to install the pinned toolchain.
+# Sections mirror the LLVM search in build/wasm.rs (find_llvm /
+# candidate_llvm_bin_dirs) so the report says what the build script would
+# see.
 
 set -u
+export RUSTUP_AUTO_INSTALL=0
 
 # Resolve the cargo workspace (bindings/rust) from this script's location
 # so users can run it from anywhere (./.cargo/config.toml, target/...,
@@ -28,15 +30,6 @@ safe() {
         "$@" 2>&1 || printf '(exit %d)\n' "$?"
     else
         printf '(%s not installed)\n' "$1"
-    fi
-}
-
-# Print the contents of a file if it exists, else a marker line.
-dump_file() {
-    if [ -f "$1" ]; then
-        cat "$1"
-    else
-        printf '(missing: %s)\n' "$1"
     fi
 }
 
@@ -99,7 +92,7 @@ safe git --version
 printf -- '--- node ---\n'
 safe node --version
 
-section "LLVM probe ladder"
+section "LLVM search"
 # Mirrors candidate_llvm_bin_dirs() in build/wasm.rs. For each candidate:
 # does clang++ exist there, what does --version say, and are the
 # libc++ headers we'd consume present?
@@ -113,7 +106,8 @@ probe_llvm_dir() {
     local ver
     ver=$("$clangpp" --version 2>&1 | head -1)
     printf '%-50s %s\n' "$bin_dir" "$ver"
-    local llvm_root="${bin_dir%/bin}"
+    local llvm_root
+    llvm_root="$(dirname -- "$bin_dir")"
     local found=""
     for rel in include/c++/v1 lib/c++/v1; do
         if [ -f "$llvm_root/$rel/vector" ]; then
@@ -128,19 +122,21 @@ probe_llvm_dir() {
     fi
 }
 
-# Same order as candidate_llvm_bin_dirs() in build/wasm.rs.
-if [ -n "${MANIFOLD3D_LLVM_BIN_DIR-}" ]; then
-    printf 'MANIFOLD3D_LLVM_BIN_DIR is set:\n'
+# A set override is the only dir the build tries. A blank one counts as
+# unset. Otherwise the same order as candidate_llvm_bin_dirs() in
+# build/wasm.rs, which stops at the first dir with clang++ and headers.
+if [ -n "$(printf '%s' "${MANIFOLD3D_LLVM_BIN_DIR-}" | tr -d '[:space:]')" ]; then
+    printf 'MANIFOLD3D_LLVM_BIN_DIR is set, so the build tries only:\n'
     probe_llvm_dir "$MANIFOLD3D_LLVM_BIN_DIR"
-    printf '\n'
+else
+    for v in 22 21 20; do
+        probe_llvm_dir "/opt/homebrew/opt/llvm@${v}/bin"
+        probe_llvm_dir "/usr/local/opt/llvm@${v}/bin"
+        probe_llvm_dir "/usr/lib/llvm-${v}/bin"
+    done
+    probe_llvm_dir "/opt/homebrew/opt/llvm/bin"
+    probe_llvm_dir "/usr/local/opt/llvm/bin"
 fi
-for v in 22 21 20; do
-    probe_llvm_dir "/opt/homebrew/opt/llvm@${v}/bin"
-    probe_llvm_dir "/usr/local/opt/llvm@${v}/bin"
-    probe_llvm_dir "/usr/lib/llvm-${v}/bin"
-done
-probe_llvm_dir "/opt/homebrew/opt/llvm/bin"
-probe_llvm_dir "/usr/local/opt/llvm/bin"
 printf '\n--- clang++ on PATH (the build does not use it) ---\n'
 if command -v clang++ >/dev/null 2>&1; then
     # `which -a` is non-portable; fall back to a manual PATH walk.
@@ -151,7 +147,7 @@ else
 fi
 
 section "System libc++ shadow check"
-# JaminKoke's failure mode: system libc++ at /usr/include/c++/v1
+# A failure seen in the field: system libc++ at /usr/include/c++/v1
 # leaked into the build instead of the LLVM-versioned one. If this
 # directory exists, it's a candidate culprit.
 for path in /usr/include/c++/v1 /usr/include/c++/v1/__configuration/hardening.h; do
@@ -176,10 +172,6 @@ for var in MANIFOLD3D_LLVM_BIN_DIR \
         printf '%s=<unset>\n' "$var"
     fi
 done
-printf -- '\n--- ./.cargo/config.toml ---\n'
-dump_file ./.cargo/config.toml
-printf -- '\n--- ~/.cargo/config.toml ---\n'
-dump_file "$HOME/.cargo/config.toml"
 
 section "Cached build state"
 # Walk target/ for the most recent manifold3d-sys build dir and
@@ -262,7 +254,8 @@ fi
 
 section "Footer"
 cat <<'EOF'
-What to attach: the entire output of this script (stdout+stderr).
+What to attach: the output of this script (stdout+stderr), after
+checking it for anything you would rather not post.
 
 If you have a partial build failure log from `cargo build`, attach
 that too — the cmake/make output streams live and isn't captured
