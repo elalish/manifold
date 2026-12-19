@@ -3,8 +3,8 @@ all-features = true
 
 [advisories]
 ignore = [
-    # paste is unmaintained (archived by dtolnay) but pulled transitively
-    # via nalgebra -> simba -> paste.  Not a security vulnerability.
+    # paste is unmaintained (archived by dtolnay) but pulled in by the
+    # approx 0.7 dev-dependency. Not a security vulnerability.
     "RUSTSEC-2024-0436",
 ]
 

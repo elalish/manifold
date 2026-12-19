@@ -13,7 +13,7 @@ fn main() {
 /// manifold source is bundled, so a packaged copy is only ever the verify
 /// build of `cargo package`. A packaged copy has `Cargo.toml.orig` and a
 /// manifest cargo wrote, so a stray `.orig` backup in a source tree does not
-/// count. Delete this, and the facades' build scripts, when the crates can
+/// count. Delete this build script, and the other two, when the crates can
 /// publish again. See the README, "Publishing from this
 /// tree".
 fn refuse_unpublishable_package() {
