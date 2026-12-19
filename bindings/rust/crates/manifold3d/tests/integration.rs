@@ -3619,3 +3619,16 @@ fn reflection_with_underflowing_determinant_keeps_orientation() {
     }
     assert_relative_eq!(volume, 24.0, epsilon = 1e-9);
 }
+
+// The crates carry manifold's version, so the library linked here must
+// report the same numbers as this crate's own version.
+#[test]
+fn manifold_version_matches_the_crate() {
+    let crate_version = [
+        env!("CARGO_PKG_VERSION_MAJOR"),
+        env!("CARGO_PKG_VERSION_MINOR"),
+        env!("CARGO_PKG_VERSION_PATCH"),
+    ]
+    .map(|n| n.parse::<i32>().unwrap());
+    assert_eq!(manifold3d::manifold_version(), crate_version);
+}
