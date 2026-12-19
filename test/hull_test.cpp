@@ -12,6 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+#include <cmath>
 #include <utility>
 
 #include "gtest/gtest.h"
@@ -692,4 +693,43 @@ TEST(Hull, NearCoplanarHorizonRemainsConvex) {
     EXPECT_TRUE(isMeshConvex(hull, 2e-6 * scale));
     EXPECT_TRUE(isEveryPointInside(hull, scaled, 2e-6 * scale));
   }
+}
+
+// On a thin point cloud the faces are nearly parallel, so a point can be
+// within epsilon of every face plane while lying far outside the hull past its
+// rim (#2295). The hull's top and bottom must each cover the points' 2D hull.
+TEST(Hull, ThinSlabKeepsRimPoints) {
+  const std::vector<vec3> points = {
+      {0.47625807552444582, 0.8001885209985623, 6.9394902777388541e-07},
+      {0.49335624470994, 0.0033083745666331039, 1.4401022198112595e-07},
+      {0.24173889359865422, 0.98570093917471546, 3.0742960779526658e-07},
+      {0.27795531501386411, 0.034098407238216638, 9.2323849812525278e-07},
+      {0.76234949086867498, 0.83693254833462782, 1.134416726596298e-07},
+      {0.62482106124960535, 0.36162742216549876, 9.1735513565755844e-07},
+      {0.05617713444997046, 0.65317975950285523, 8.3670948857300622e-07},
+      {0.064557116939207682, 0.99380600638006145, 2.0809404168371584e-07},
+      {0.68818952326861782, 0.49395823730675498, 4.5957356546905561e-07},
+      {0.15278913256861981, 0.29548972184487843, 3.4994777906632344e-07},
+      {0.043652523209375217, 0.9183446570875069, 3.4718227693198915e-07},
+      {0.11237592074439987, 0.25252645622529651, 9.1805848536377165e-07},
+      {0.74742132514828941, 0.86397361012024743, 8.348495045190973e-07},
+      {0.56494897747870321, 0.67018607995250778, 8.7400357312961865e-07},
+      {0.050787568389517021, 0.43281548154956462, 5.4259443463519883e-07},
+  };
+  const Manifold hull = Manifold::Hull(points);
+  ASSERT_EQ(hull.Status(), Manifold::Error::NoError);
+  EXPECT_GT(hull.Volume(), 0);
+  // Area of the points' 2D convex hull in XY.
+  EXPECT_NEAR(hull.SurfaceArea() / 2, 0.52424771243914237, 1e-6);
+
+  std::vector<vec3> slab;
+  for (int i = 0; i < 3000; ++i) {
+    slab.push_back({std::fmod(i * 0.6180339887498949, 1.0),
+                    std::fmod(i * 0.7548776662466927, 1.0),
+                    std::fmod(i * 0.5698402909980532, 1.0) * 1e-6});
+  }
+  const Manifold slabHull = Manifold::Hull(slab);
+  ASSERT_EQ(slabHull.Status(), Manifold::Error::NoError);
+  EXPECT_GT(slabHull.Volume(), 0);
+  EXPECT_NEAR(slabHull.SurfaceArea() / 2, 0.99466970883096795, 1e-6);
 }

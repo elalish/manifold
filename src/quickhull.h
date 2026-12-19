@@ -272,7 +272,10 @@ class QuickHull {
 
   // Associates a point with a face if the point resides on the positive side of
   // the plane. Returns true if the points was on the positive side.
-  inline bool addPointToFace(typename MeshBuilder::Face& f, size_t pointIndex);
+  inline bool addPointToFace(typename MeshBuilder::Face& f, size_t pointIndex,
+                             bool* nearPlane = nullptr);
+
+  void keepOutsidePoint(size_t pointIndex);
 
   // This will create HalfedgeMesh from which we create the ConvexHull object
   // that buildMesh function returns
