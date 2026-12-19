@@ -49,8 +49,8 @@ impl JoinType {
 /// interpreted when creating a [`CrossSection`]. The rule only decides how the
 /// input is read: the result is regularized like any other cross-section.
 ///
-/// Upstream master (the upcoming manifold 4.0) dropped the `Negative` rule. Reverse the contours and
-/// use [`Positive`](Self::Positive) for the same result.
+/// manifold 4.0 dropped the `Negative` rule. Reverse the contours and use
+/// [`Positive`](Self::Positive) for the same result.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum FillRule {
@@ -395,7 +395,8 @@ impl CrossSection {
         Self { ptr }
     }
 
-    /// Mirror across an axis defined by direction (ax_x, ax_y).
+    /// Mirror across the line through the origin whose normal is
+    /// (ax_x, ax_y). A zero or non-finite normal gives an empty cross-section.
     #[must_use]
     pub fn mirror(&self, ax_x: f64, ax_y: f64) -> Self {
         // SAFETY: self.ptr is valid (invariant), and the call returns a new handle.

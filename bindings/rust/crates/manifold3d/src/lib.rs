@@ -13,7 +13,7 @@
 //! - [`Manifold`] — 3D solid with boolean operations (union, difference, intersection)
 //! - [`CrossSection`] — 2D region with offset, boolean, and hull operations
 //! - [`MeshGL64`] / [`MeshGL`] — mesh data transfer (f64 and f32 precision)
-//! - [`triangulate_polygons`] — constrained Delaunay triangulation of 2D polygons
+//! - [`triangulate_polygons`] — triangulation of 2D polygons
 //!
 //! # Key features
 //!

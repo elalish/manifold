@@ -42,7 +42,7 @@ you need direct C-level control, it's there.
   [`MeshGL`](crates/manifold3d/src/mesh.rs)) - f64 and f32 mesh types for
   getting data in and out
 - **Triangulation** ([`triangulate_polygons`](crates/manifold3d/src/triangulation.rs))
-  - constrained Delaunay triangulation of 2D polygons
+  - triangulation of 2D polygons
 - **2D-to-3D** - extrude (with optional twist and scale) and revolve cross-sections
   into solids; slice solids back to cross-sections
 

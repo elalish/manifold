@@ -8,10 +8,10 @@
 //! [`ExecutionContext`] lets you observe an in-flight evaluation from another
 //! thread and ask it to stop early.
 //!
-//! Cancellation is **sticky** (once cancelled, stays cancelled) and granular
-//! per-boolean (the upstream kernel checks the cancel flag at boolean
-//! boundaries; it doesn't interrupt a single boolean mid-flight). Progress
-//! is reported as a fraction in `[0.0, 1.0]`.
+//! Cancellation is **sticky** (once cancelled, stays cancelled) and
+//! cooperative: the kernel checks the cancel flag between booleans and
+//! between the phases of each boolean. Progress is reported as a fraction
+//! in `[0.0, 1.0]`.
 //!
 //! The C API documents the underlying `ExecutionContext` as safe to read
 //! and write from any thread, so [`ExecutionContext`] is `Send` + `Sync`

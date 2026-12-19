@@ -742,7 +742,8 @@ unsafe extern "C" {
 
     /// Split a manifold into two halves along a plane.
     ///
-    /// The plane is `nx*x + ny*y + nz*z = offset`.
+    /// The plane is `dot(normalize(n), (x, y, z)) = offset`, where `n` is
+    /// `(normal_x, normal_y, normal_z)`: its length does not matter.
     /// Returns a pair: `first` is on the positive side, `second` on negative.
     pub fn manifold_split_by_plane(
         m: *const ManifoldManifold,
@@ -862,7 +863,7 @@ unsafe extern "C" {
     /// `refine` pieces.
     pub fn manifold_refine(m: *const ManifoldManifold, refine: c_int) -> *mut ManifoldManifold;
 
-    /// Refine the mesh so that no edge is longer than `length`.
+    /// Refine the mesh so that edges are roughly `length` long.
     pub fn manifold_refine_to_length(
         m: *const ManifoldManifold,
         length: f64,
@@ -926,8 +927,8 @@ unsafe extern "C" {
     /// Decompose a manifold into its connected components.
     pub fn manifold_decompose(m: *const ManifoldManifold) -> *mut ManifoldManifoldVec;
 
-    /// Mark this manifold as the original, assigning it a unique ID for
-    /// tracking through boolean operations.
+    /// Mark this manifold as an original with ID `id`, for tracking through
+    /// boolean operations. A negative `id` assigns a new unique ID.
     pub fn manifold_as_original(m: *const ManifoldManifold, id: c_int) -> *mut ManifoldManifold;
 
     // ── Manifold info / queries ─────────────────────────────────────────

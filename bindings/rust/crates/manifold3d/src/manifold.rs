@@ -430,8 +430,9 @@ impl Manifold {
 
     /// Split into two halves along a plane.
     ///
-    /// The plane is `normal · point = offset`.
-    /// Returns `(positive_half, negative_half)`. A zero or non-finite normal,
+    /// The plane is `dot(normalize(normal), point) = offset`: the length of
+    /// `normal` does not matter, and `offset` is the plane's distance from
+    /// the origin along it. Returns `(positive_half, negative_half)`. A zero or non-finite normal,
     /// or a non-finite offset, gives two invalid manifolds.
     #[must_use]
     pub fn split_by_plane(&self, normal: [f64; 3], offset: f64) -> (Self, Self) {
@@ -445,14 +446,12 @@ impl Manifold {
         )
     }
 
-    /// Trim to one side of a plane, keeping the positive half.
+    /// Trim to one side of a plane, keeping the positive half. The plane is
+    /// as in [`split_by_plane`](Self::split_by_plane).
     ///
     /// A zero or non-finite normal, or a non-finite offset, gives an invalid
     /// manifold. An empty manifold with a valid plane trims to an empty one
     /// with no error.
-    ///
-    /// **Note:** Upstream issue [#1516](https://github.com/elalish/manifold/issues/1516):
-    /// trimmed halves may not reassemble via boolean union due to coincident faces.
     #[must_use]
     pub fn trim_by_plane(&self, normal: [f64; 3], offset: f64) -> Self {
         // SAFETY: the input handles are valid (invariant), and the call returns a new handle.
@@ -581,7 +580,7 @@ impl Manifold {
 
     // ── Queries ─────────────────────────────────────────────────────
 
-    /// Whether the manifold is empty (zero volume).
+    /// Whether the manifold is empty (has no triangles).
     #[must_use]
     pub fn is_empty(&self) -> bool {
         // SAFETY: self.ptr is valid (invariant).
@@ -759,14 +758,17 @@ impl Manifold {
         Self::from_handle(unsafe { manifold_refine(self.ptr, n) })
     }
 
-    /// Refine until no edge is longer than `length`.
+    /// Refine so that edges are roughly `length` long. The sign of `length`
+    /// is ignored.
     #[must_use]
     pub fn refine_to_length(&self, length: f64) -> Self {
         // SAFETY: self.ptr is valid (invariant), and the call returns a new handle.
         Self::from_handle(unsafe { manifold_refine_to_length(self.ptr, length) })
     }
 
-    /// Refine until the deviation from the true surface is less than `tolerance`.
+    /// Refine until the deviation from the smooth surface that the halfedge
+    /// tangents define is less than `tolerance`. Without tangents, as from
+    /// [`smooth_by_normals`](Self::smooth_by_normals), the result is a copy.
     #[must_use]
     pub fn refine_to_tolerance(&self, tolerance: f64) -> Self {
         // SAFETY: self.ptr is valid (invariant), and the call returns a new handle.
@@ -812,7 +814,8 @@ impl Manifold {
 
     // ── Additional constructors ─────────────────────────────────────
 
-    /// Regular tetrahedron centered at the origin with unit edge length.
+    /// Regular tetrahedron centered at the origin, with one vertex at
+    /// (1, 1, 1) and edge length `2 * sqrt(2)`.
     #[must_use]
     pub fn tetrahedron() -> Self {
         // SAFETY: takes no arguments and returns a new handle.

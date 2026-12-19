@@ -90,14 +90,14 @@ impl BoundingBox {
         [v.x, v.y, v.z]
     }
 
-    /// The maximum distance from the center to any corner (half-diagonal).
+    /// The largest absolute coordinate of the minimum and maximum corners.
     #[must_use]
     pub fn scale(&self) -> f64 {
         // SAFETY: self.ptr is valid (invariant).
         unsafe { manifold_box_scale(self.ptr) }
     }
 
-    /// Whether the box is empty (all dimensions are zero or negative).
+    /// Whether the box is empty (any dimension is zero or negative).
     #[must_use]
     pub fn is_empty(&self) -> bool {
         let d = self.dimensions();
@@ -125,7 +125,9 @@ impl BoundingBox {
         unsafe { manifold_box_contains_box(self.ptr, other.ptr) != 0 }
     }
 
-    /// Whether the box overlaps with a point (same as contains for points).
+    /// Whether the point's projection onto the XY plane lies within the box's
+    /// XY extent, inclusive. Z is ignored. Use
+    /// [`contains_point`](Self::contains_point) to test all three coordinates.
     #[must_use]
     pub fn overlaps_point(&self, point: [f64; 3]) -> bool {
         // SAFETY: self.ptr is valid (invariant).

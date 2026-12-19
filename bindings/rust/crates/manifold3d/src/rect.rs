@@ -94,7 +94,7 @@ impl Rect {
         [v.x, v.y]
     }
 
-    /// The maximum distance from the center to any corner (half-diagonal).
+    /// The largest absolute coordinate of the minimum and maximum corners.
     #[must_use]
     pub fn scale(&self) -> f64 {
         // SAFETY: self.ptr is valid (invariant).

@@ -1,20 +1,21 @@
-//! Constrained Delaunay triangulation of 2D polygons.
+//! Triangulation of 2D polygons.
 
 use crate::owned;
 use manifold3d_sys::*;
 
 use crate::cross_section::PolygonsFfi;
 
-/// Triangulate a set of 2D polygon rings using manifold3d's constrained
-/// Delaunay triangulator.
+/// Triangulate a set of 2D polygon rings with manifold's ear-clipping
+/// triangulator (or a fast path for convex input).
 ///
 /// Each ring in `polygons` is a list of `[x, y]` points forming a closed
-/// loop. The first ring is the outer boundary; subsequent rings are holes.
+/// loop. Outer boundaries wind counterclockwise and holes clockwise, and
+/// there may be several of each.
 ///
 /// # Arguments
 ///
-/// * `polygons` - polygon rings; the first ring is the outer boundary,
-///   subsequent rings are holes
+/// * `polygons` - polygon rings, outer boundaries counterclockwise and
+///   holes clockwise
 /// * `epsilon` - tolerance for degenerate triangle detection. Triangles with
 ///   area smaller than this are considered degenerate. A typical value is `1e-6`.
 ///
