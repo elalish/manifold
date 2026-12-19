@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """Prove check-publish-guard.py catches what it is meant to, by mutation.
 
-Copies the guard, every manifest and bindings/wasm/package.json into a temp
-tree, applies one change at a time, and requires the guard's verdict and,
-for a failure, a message naming the problem. The unchanged copy must pass
-first, so a mutation cannot "fail" because the tree was already broken.
+Copies the guard and every manifest into a temp tree, beside a minimal
+bindings/wasm/package.json at the workspace version, applies one change at
+a time, and requires the guard to fail with a message naming the problem.
+The unchanged copy must pass first, so a mutation cannot "fail" because the
+tree was already broken.
 
     python3 scripts/test-publish-guard.py
 """
@@ -73,23 +74,23 @@ def dep_line(name, dep, line):
 def main():
     path_sys = 'path = "../manifold3d-sys"'
     cases = [
-        # (name, mutation, expect_fail, expected message)
-        ("publish line removed", crate("manifold3d-sys", r"^publish = false\n", ""), True, "must say `publish = false`"),
-        ("publish = true", crate("manifold-csg", r"^publish = false$", "publish = true"), True, "must say `publish = false`"),
-        ("publish = []", crate("manifold3d", r"^publish = false$", "publish = []"), True, "must say `publish = false`"),
-        ("a crate's own version", crate("manifold-csg-sys", r"^version\.workspace = true$", f'version = "{V}"'), True, "version.workspace"),
-        ("workspace off manifold's version", workspace(r'^version = "[^"]+"', f'version = "{OTHER}"'), True, "not manifold's"),
-        ("pin not exact", workspace(r'(manifold3d-sys = \{.*version = ")=', r"\1"), True, "expected '="),
-        ("pin to another version", workspace(r'(manifold3d = \{.*version = "=)[^"]+', rf"\g<1>{OTHER}"), True, "expected '="),
-        ("pin written out in the crate", dep_line("manifold-csg-sys", "manifold3d-sys", f'manifold3d-sys = {{ {path_sys}, version = "={V}" }}'), True, "from the workspace"),
-        ("bare string pin", dep_line("manifold-csg-sys", "manifold3d-sys", f'manifold3d-sys = "{V}"'), True, "expected '="),
-        ("facade with no dependency", dep_line("manifold-csg-sys", "manifold3d-sys", ""), True, "0 times"),
-        ("safe crate on the sys facade, via alias", dep_line("manifold3d", "manifold3d-sys", f'manifold3d-sys = {{ package = "manifold-csg-sys", path = "../manifold-csg-sys", version = "={V}" }}'), True, "must not depend on manifold-csg-sys"),
-        ("pinned twice, via alias", dep_line("manifold-csg-sys", "manifold3d-sys", f'manifold3d-sys.workspace = true\nalias = {{ package = "manifold3d-sys", {path_sys}, version = "={V}" }}'), True, "2 times"),
-        ("sys depends on safe", append("manifold3d-sys", f'\n[dev-dependencies]\nmanifold3d = {{ path = "../manifold3d", version = "={V}" }}\n'), True, "must not depend on manifold3d"),
-        ("extra edge in a target table", append("manifold-csg", f"\n[target.'cfg(unix)'.dependencies]\nmanifold3d-sys.workspace = true\n"), True, "must not depend on manifold3d-sys"),
-        ("links on a facade", crate("manifold-csg-sys", r"^(version\.workspace = true)$", r'\1\nlinks = "manifold"'), True, "may have `links`"),
-        ("links removed from sys", crate("manifold3d-sys", r'^links = "manifold"\n', ""), True, "may have `links`"),
+        # (name, mutation, expected message)
+        ("publish line removed", crate("manifold3d-sys", r"^publish = false\n", ""), "must say `publish = false`"),
+        ("publish = true", crate("manifold-csg", r"^publish = false$", "publish = true"), "must say `publish = false`"),
+        ("publish = []", crate("manifold3d", r"^publish = false$", "publish = []"), "must say `publish = false`"),
+        ("a crate's own version", crate("manifold-csg-sys", r"^version\.workspace = true$", f'version = "{V}"'), "version.workspace"),
+        ("workspace off manifold's version", workspace(r'^version = "[^"]+"', f'version = "{OTHER}"'), "not manifold's"),
+        ("pin not exact", workspace(r'(manifold3d-sys = \{.*version = ")=', r"\1"), "expected '="),
+        ("pin to another version", workspace(r'(manifold3d = \{.*version = "=)[^"]+', rf"\g<1>{OTHER}"), "expected '="),
+        ("pin written out in the crate", dep_line("manifold-csg-sys", "manifold3d-sys", f'manifold3d-sys = {{ {path_sys}, version = "={V}" }}'), "from the workspace"),
+        ("bare string pin", dep_line("manifold-csg-sys", "manifold3d-sys", f'manifold3d-sys = "{V}"'), "expected '="),
+        ("facade with no dependency", dep_line("manifold-csg-sys", "manifold3d-sys", ""), "0 times"),
+        ("safe crate on the sys facade, via alias", dep_line("manifold3d", "manifold3d-sys", f'manifold3d-sys = {{ package = "manifold-csg-sys", path = "../manifold-csg-sys", version = "={V}" }}'), "must not depend on manifold-csg-sys"),
+        ("pinned twice, via alias", dep_line("manifold-csg-sys", "manifold3d-sys", f'manifold3d-sys.workspace = true\nalias = {{ package = "manifold3d-sys", {path_sys}, version = "={V}" }}'), "2 times"),
+        ("sys depends on safe", append("manifold3d-sys", f'\n[dev-dependencies]\nmanifold3d = {{ path = "../manifold3d", version = "={V}" }}\n'), "must not depend on manifold3d"),
+        ("extra edge in a target table", append("manifold-csg", f"\n[target.'cfg(unix)'.dependencies]\nmanifold3d-sys.workspace = true\n"), "must not depend on manifold3d-sys"),
+        ("links on a facade", crate("manifold-csg-sys", r"^(version\.workspace = true)$", r'\1\nlinks = "manifold"'), "may have `links`"),
+        ("links removed from sys", crate("manifold3d-sys", r'^links = "manifold"\n', ""), "may have `links`"),
     ]
 
     with tempfile.TemporaryDirectory() as tmp:
@@ -101,19 +102,16 @@ def main():
             raise SystemExit("test-publish-guard: the unmodified tree must pass")
 
         failed = 0
-        for i, (name, mutate, expect_fail, message) in enumerate(cases):
+        for i, (name, mutate, message) in enumerate(cases):
             tree = Path(tmp) / f"case{i}"
             shutil.copytree(base, tree)
             mutate(tree)
             code, out = run(tree)
-            if expect_fail:
-                # A crash exits non-zero too, and its traceback can quote the
-                # expected text, so only a reported problem counts.
-                good = code == 1 and "Traceback" not in out and any(
-                    line.startswith("::error::") and message in line for line in out.splitlines()
-                )
-            else:
-                good = code == 0
+            # A crash exits non-zero too, and its traceback can quote the
+            # expected text, so only a reported problem counts.
+            good = code == 1 and "Traceback" not in out and any(
+                line.startswith("::error::") and message in line for line in out.splitlines()
+            )
             print(f"test-publish-guard: {'ok' if good else 'FAILED'}: {name}")
             if not good:
                 print(out)

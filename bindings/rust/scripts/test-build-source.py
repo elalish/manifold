@@ -98,7 +98,6 @@ def workspace_copy(checkout):
 
 class Runner:
     def __init__(self, tmp):
-        self.tmp = tmp
         bin_dir = tmp / "bin"
         bin_dir.mkdir()
         (bin_dir / "cmake").write_text(FAKE_CMAKE)
@@ -115,12 +114,7 @@ class Runner:
     def build(self, cwd, args=(), **env):
         """(cmake log lines, cargo output) of one `cargo build`."""
         self.log.write_text("")
-        run_env = dict(self.env)
-        for k, v in env.items():
-            if v is None:
-                run_env.pop(k, None)
-            else:
-                run_env[k] = v
+        run_env = dict(self.env, **env)
         r = subprocess.run(["cargo", "build", *args], cwd=cwd, env=run_env,
                            capture_output=True, text=True)
         return self.log.read_text().splitlines(), r.stdout + r.stderr
