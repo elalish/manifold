@@ -18,6 +18,7 @@ import {expect, test} from 'vitest';
 
 import {fromArrayBuffer, readMesh, toArrayBuffer, writeMesh} from './gltf-io.ts';
 import type {Attribute} from './gltf-io.ts';
+import {EXTManifold} from './manifold-gltf.ts';
 
 const vec3 = (doc: Document, values: number[]) =>
     doc.createAccessor()
@@ -60,6 +61,21 @@ test('readMesh joins primitives around skipped ones', () => {
   ]);
 });
 
+test('readMesh rejects an attribute with more entries than POSITION', () => {
+  const doc = new Document();
+  doc.createBuffer();
+  const mesh = doc.createMesh();
+  mesh.addPrimitive(
+      doc.createPrimitive()
+          .setAttribute('POSITION', vec3(doc, [0, 0, 0, 1, 0, 0, 0, 1, 0]))
+          .setAttribute('NORMAL', vec3(doc, Array(12).fill(1))));
+  // Room for the extra entry, which must not be written here.
+  mesh.addPrimitive(doc.createPrimitive().setAttribute(
+      'POSITION', vec3(doc, [5, 0, 0, 6, 0, 0, 5, 1, 0])));
+
+  expect(() => readMesh(mesh)).toThrow('more entries than POSITION');
+});
+
 test('readMesh keeps EXT_mesh_manifold runs and merges in order', async () => {
   const doc = new Document();
   const material = doc.createMaterial();
@@ -97,4 +113,51 @@ test('readMesh keeps EXT_mesh_manifold runs and merges in order', async () => {
   const merges =
       Array.from(out.mergeFromVert!, (from, i) => [from, out.mergeToVert![i]]);
   expect(merges.sort()).toEqual([[3, 1], [4, 2]]);
+});
+
+// A mesh with EXT_mesh_manifold and no merges.
+function extMesh(doc: Document) {
+  doc.createBuffer();
+  return doc.createMesh().setExtension(
+      'EXT_mesh_manifold',
+      doc.createExtension(EXTManifold).createManifoldPrimitive());
+}
+
+test('readMesh reads EXT_mesh_manifold indices of any accessor type', () => {
+  const doc = new Document();
+  const mesh = extMesh(doc);
+  const position = vec3(doc, Array.from({length: 18}, (_, i) => i));
+  for (const triangle of [[0, 1, 2], [3, 4, 5]]) {
+    // Indices should be SCALAR. As VEC3, the accessor's count is 1, not 3.
+    mesh.addPrimitive(
+        doc.createPrimitive()
+            .setAttribute('POSITION', position)
+            .setIndices(doc.createAccessor()
+                            .setType(Accessor.Type.VEC3)
+                            .setArray(new Uint16Array(triangle))));
+  }
+
+  const {mesh: out} = readMesh(mesh)!;
+
+  expect(Array.from(out.triVerts)).toEqual([0, 1, 2, 3, 4, 5]);
+  expect(Array.from(out.runIndex!)).toEqual([0, 3, 6]);
+});
+
+test('readMesh sizes EXT_mesh_manifold vertices without skipped ones', () => {
+  const doc = new Document();
+  const mesh = extMesh(doc);
+  // Not indexed: skipped.
+  mesh.addPrimitive(
+      doc.createPrimitive().setAttribute('POSITION', vec3(doc, [9, 9, 9])));
+  const positions = [0, 0, 0, 1, 0, 0, 0, 1, 0];
+  mesh.addPrimitive(doc.createPrimitive()
+                        .setAttribute('POSITION', vec3(doc, positions))
+                        .setIndices(doc.createAccessor()
+                                        .setType(Accessor.Type.SCALAR)
+                                        .setArray(new Uint16Array([0, 1, 2]))));
+
+  const {mesh: out} = readMesh(mesh)!;
+
+  expect(Array.from(out.vertProperties)).toEqual(positions);
+  expect(Array.from(out.triVerts)).toEqual([0, 1, 2]);
 });

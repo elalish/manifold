@@ -202,20 +202,22 @@ export function readMesh(
   const runFlagsArray = Array<number>();
   const runProperties = Array<Properties>();
   if (manifoldPrimitive != null) {
-    const numVert = primitives[0].getAttribute('POSITION')!.getCount();
     const foundAttribute = attributes.map((a) => attributeDefs[a].type == null);
-    vertProperties = new Float32Array(numProp * numVert);
     const indexed = primitives.filter((primitive) => {
       if (primitive.getIndices()) return true;
       console.log('Skipping non-indexed primitive ', primitive.getName());
       return false;
     });
-    triVerts = new Uint32Array(
-        indexed.reduce((sum, p) => sum + p.getIndices()!.getCount(), 0));
+    // The primitives share their vertices. Skipped ones may have others.
+    const numVert =
+        (indexed[0] ?? primitives[0]).getAttribute('POSITION')!.getCount();
+    vertProperties = new Float32Array(numProp * numVert);
+    triVerts = new Uint32Array(indexed.reduce(
+        (sum, p) => sum + p.getIndices()!.getArray()!.length, 0));
     let numTriVert = 0;
 
     for (const primitive of indexed) {
-      const indices = primitive.getIndices()!;
+      const indices = primitive.getIndices()!.getArray()!;
       const attributesIn = primitive.listSemantics() as Attribute[];
 
       attributes.forEach((attributeOut, idx) => {
@@ -233,8 +235,8 @@ export function readMesh(
         }
       });
 
-      triVerts.set(indices.getArray()!, numTriVert);
-      numTriVert += indices.getCount();
+      triVerts.set(indices, numTriVert);
+      numTriVert += indices.length;
       runIndexArray.push(numTriVert);
       runFlagsArray.push(attributesIn.includes('NORMAL') ? 0x02 : 0x00);
       runProperties.push({
@@ -274,11 +276,14 @@ export function readMesh(
     let numTriVert = 0;
 
     for (const {primitive, indices} of triangles) {
-      writePrimitive(vertProperties, numVert, primitive, numProp, attributes);
+      const endVert = numVert + primitive.getAttribute('POSITION')!.getCount();
+      writePrimitive(
+          vertProperties.subarray(numProp * numVert, numProp * endVert),
+          primitive, numProp, attributes);
       // Offset in number space, not in the source Uint8/Uint16Array: the
       // combined mesh may need wider indices than any individual primitive.
       for (const i of indices) triVerts[numTriVert++] = i + numVert;
-      numVert += primitive.getAttribute('POSITION')!.getCount();
+      numVert = endVert;
       runIndexArray.push(numTriVert);
 
       const attributesIn = primitive.listSemantics() as Attribute[];
@@ -589,6 +594,9 @@ function writeProperties(
   // COLOR_0, which is RGB in attributeDefs. Stay inside those channels.
   const numComponents = Math.min(size, components);
   const numVert = accessor.getCount();
+  if (numVert > vertProperties.length / numProp) {
+    throw new Error('Attribute has more entries than POSITION.');
+  }
   const normalized = accessor.getNormalized();
   const componentType = accessor.getComponentType();
   for (let i = 0; i < numVert; ++i) {
@@ -601,12 +609,11 @@ function writeProperties(
   }
 }
 
-// Write a primitive's vertices into vertProperties, from vertex firstVert on.
+// Write a primitive's vertices into vertProperties, which holds only them.
 function writePrimitive(
-    vertProperties: Float32Array, firstVert: number,
-    primitive: GLTFTransform.Primitive, numProp: number,
-    attributes: Attribute[]) {
-  let offset = numProp * firstVert;
+    vertProperties: Float32Array, primitive: GLTFTransform.Primitive,
+    numProp: number, attributes: Attribute[]) {
+  let offset = 0;
   for (const attribute of attributes) {
     const size = attributeDefs[attribute].components;
     if (attributeDefs[attribute].type == null) {
