@@ -139,22 +139,23 @@ pub fn track(root: &Path) {
     }
 }
 
-/// Remove `build_dir` if it was configured from a different source tree.
-/// Cargo hashes a path package's location relative to its workspace root,
-/// so two checkouts sharing a `CARGO_TARGET_DIR`, or a checkout moved with
-/// its `target/`, use the same `OUT_DIR`. CMake refuses to configure a
-/// build dir for another source, so without this, that would need a
-/// `cargo clean`. The stamp moves only after the removal worked, so a
-/// failed one is retried on the next build.
-pub fn clear_stale_build(out_dir: &Path, root: &Path, build_dir: &Path) {
+/// Remove `build_dir` if it was configured from something else. `current`
+/// names what it is configured from now: the source root, and for the wasm
+/// build also its clang++. Cargo hashes a path package's location relative
+/// to its workspace root, so two checkouts sharing a `CARGO_TARGET_DIR`, or
+/// a checkout moved with its `target/`, use the same `OUT_DIR`, and CMake
+/// refuses to configure a build dir for another source. When the C++
+/// compiler passed with `-D` changes, CMake deletes its cache and
+/// configures again without the other options, and the old archives stay.
+/// The stamp moves only after the removal worked, so a failed one is
+/// retried on the next build.
+pub fn clear_stale_build(out_dir: &Path, current: &str, build_dir: &Path) {
     let stamp = out_dir.join(".source-stamp");
-    let current = root.to_string_lossy();
     let old = fs::read_to_string(&stamp).unwrap_or_default();
     if old != current {
         match fs::remove_dir_all(build_dir) {
             Err(e) if e.kind() != std::io::ErrorKind::NotFound => panic!(
-                "manifold3d-sys: cannot remove {}, which was configured from another \
-                 manifold source tree ({old}): {e}",
+                "manifold3d-sys: cannot remove {}, which was configured from {old}: {e}",
                 build_dir.display()
             ),
             _ => {}

@@ -35,6 +35,9 @@ but change output, so the compiler will not catch them for you.
   always builds manifold from source and can no longer link a prebuilt
   library. The variables are ignored. Offline builds will come with the
   publishing work, through the manifold source bundled in the crate.
+- On `wasm32-unknown-unknown`, the build now starts a fresh CMake build when
+  the clang++ it uses changes. Before, it could link stale manifold objects
+  without an error.
 
 ## 0.5.1
 

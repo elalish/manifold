@@ -296,7 +296,8 @@ pub fn build_wasm_unknown_unknown() {
     let manifold_src = crate::source::locate();
     crate::source::track(&manifold_src);
     let manifold_build = out_dir.join("manifold-build-wasm32-uu");
-    crate::source::clear_stale_build(&out_dir, &manifold_src, &manifold_build);
+    let configured_from = format!("{}\n{}", manifold_src.display(), clangpp.display());
+    crate::source::clear_stale_build(&out_dir, &configured_from, &manifold_build);
 
     // ---- Stage 2: configure + build manifold ----------------------------
     //

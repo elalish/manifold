@@ -16,6 +16,8 @@ reran it. Cases:
   tries again
 - a new C++ file in the tree reruns the build script, and nothing else does
 - a build after a docs.rs build (DOCS_RS set, which skips cmake) reruns
+- a wasm32-unknown-unknown build with another clang++ clears the old
+  cmake build dir, and one with the same clang++ keeps it
 - a checkout without manifold's sentinel files (only a root
   `CMakeLists.txt`, like `bindings/`) fails before cmake runs
 - a packaged crate without bundled source fails clearly, even nested in a
@@ -182,6 +184,26 @@ def main():
         log, out = run.build(ROOT, ws)
         check("a build after a docs.rs build reruns",
               [line.split(" B=")[0] for line in log] == [f"S={REPO}"], out)
+
+        # The wasm32-unknown-unknown build passes its clang++ to cmake. If it
+        # changes, cmake deletes its cache and configures again without the
+        # other options, so the build dir has to go. Two fake LLVM installs,
+        # each just a clang++ and libc++'s <vector>.
+        llvm = {}
+        for name in ("llvm-a", "llvm-b"):
+            (tmp / name / "bin").mkdir(parents=True)
+            (tmp / name / "bin/clang++").write_text("")
+            (tmp / name / "include/c++/v1").mkdir(parents=True)
+            (tmp / name / "include/c++/v1/vector").write_text("")
+            llvm[name] = str(tmp / name / "bin")
+        wasm = [*ws, "--target", "wasm32-unknown-unknown", "--no-default-features",
+                "--features", "unstable-wasm-uu"]
+        log, out = run.build(ROOT, wasm, MANIFOLD3D_LLVM_BIN_DIR=llvm["llvm-a"])
+        check("a wasm build configures a fresh build dir", log == [f"S={REPO} B=fresh"], out)
+        log, out = run.build(ROOT, wasm, MANIFOLD3D_LLVM_BIN_DIR=llvm["llvm-a"])
+        check("the same wasm clang++ keeps it", log == [f"S={REPO} B=kept"], out)
+        log, out = run.build(ROOT, wasm, MANIFOLD3D_LLVM_BIN_DIR=llvm["llvm-b"])
+        check("another wasm clang++ clears it", log == [f"S={REPO} B=fresh"], out)
 
         # bindings/ has a CMakeLists.txt of its own, so the root file alone
         # must not pass.

@@ -216,9 +216,12 @@ else
     fi
     out_dir=$(ls -td "${build_dirs[@]}" 2>/dev/null | head -1)
     printf 'most recent: %s\n' "$out_dir"
-    # build/source.rs writes the manifold source tree the build used.
+    # build/source.rs writes the manifold source tree the build used, and
+    # for wasm32-uu the clang++ on the next line.
     if [ -f "$out_dir/.source-stamp" ]; then
-        printf '.source-stamp: %s\n' "$(cat "$out_dir/.source-stamp")"
+        printf '.source-stamp:\n'
+        sed 's/^/  /' "$out_dir/.source-stamp"
+        printf '\n'
     else
         printf '.source-stamp: (missing)\n'
     fi
