@@ -20,7 +20,7 @@ fn main() {
     // Construct geometry from a mathematical function.
 
     let sdf_sphere = Manifold::from_sdf(
-        |x, y, z| (x * x + y * y + z * z).sqrt() - 5.0, // sphere of radius 5
+        |x, y, z| 5.0 - (x * x + y * y + z * z).sqrt(), // sphere of radius 5
         ([-6.0, -6.0, -6.0], [6.0, 6.0, 6.0]),          // bounding box
         0.5,                                            // edge length
         0.0,                                            // isosurface level

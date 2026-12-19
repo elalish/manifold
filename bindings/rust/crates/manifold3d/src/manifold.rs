@@ -1431,8 +1431,9 @@ impl Manifold {
 
     /// Construct a manifold from a signed distance function (SDF).
     ///
-    /// The SDF closure receives `(x, y, z)` and returns the signed distance.
-    /// The manifold surface is at `level` (typically 0.0).
+    /// The SDF closure receives `(x, y, z)` and returns the signed distance:
+    /// positive inside the solid, negative outside. The manifold surface is
+    /// at `level` (typically 0.0).
     ///
     /// * `bounds` - bounding box `([min_x, min_y, min_z], [max_x, max_y, max_z])`
     /// * `edge_length` - approximate edge length of the output mesh

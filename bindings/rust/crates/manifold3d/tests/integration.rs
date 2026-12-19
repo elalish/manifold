@@ -1254,14 +1254,16 @@ fn set_properties_adds_custom_data() {
 fn from_sdf_creates_manifold() {
     // SDF for a sphere of radius 5 centered at origin.
     let result = Manifold::from_sdf(
-        |x, y, z| (x * x + y * y + z * z).sqrt() - 5.0,
+        |x, y, z| 5.0 - (x * x + y * y + z * z).sqrt(),
         ([-6.0, -6.0, -6.0], [6.0, 6.0, 6.0]),
         1.0,
         0.0,
         0.05,
     );
     assert!(!result.is_empty());
-    assert!(result.volume() > 0.0);
+    // Positive is inside, so this is the ball, not the box around it.
+    let ball = 4.0 / 3.0 * std::f64::consts::PI * 125.0;
+    assert_relative_eq!(result.volume(), ball, max_relative = 0.05);
     // SDF meshing produces a solid — verify it has vertices and faces.
     assert!(result.num_vert() > 10);
     assert!(result.num_tri() > 10);
@@ -2422,7 +2424,7 @@ fn from_sdf_with_context_creates_manifold() {
     // SDF for a sphere of radius 5, evaluated on the context directly.
     let result = Manifold::from_sdf_with_context(
         &ctx,
-        |x, y, z| (x * x + y * y + z * z).sqrt() - 5.0,
+        |x, y, z| 5.0 - (x * x + y * y + z * z).sqrt(),
         ([-6.0, -6.0, -6.0], [6.0, 6.0, 6.0]),
         1.0,
         0.0,
@@ -2442,7 +2444,7 @@ fn from_sdf_seq_with_context_creates_manifold() {
         &ctx,
         |x, y, z| {
             calls += 1; // FnMut: exercises the sequential trampoline.
-            (x * x + y * y + z * z).sqrt() - 5.0
+            5.0 - (x * x + y * y + z * z).sqrt()
         },
         ([-6.0, -6.0, -6.0], [6.0, 6.0, 6.0]),
         1.0,
@@ -2462,7 +2464,7 @@ fn from_sdf_with_context_precancelled_does_not_crash() {
     ctx.cancel();
     let _result = Manifold::from_sdf_with_context(
         &ctx,
-        |x, y, z| (x * x + y * y + z * z).sqrt() - 5.0,
+        |x, y, z| 5.0 - (x * x + y * y + z * z).sqrt(),
         ([-6.0, -6.0, -6.0], [6.0, 6.0, 6.0]),
         1.0,
         0.0,
@@ -2736,14 +2738,15 @@ fn sphere_segments_round_up_to_a_multiple_of_four() {
 #[test]
 fn from_sdf_seq_sphere() {
     let sphere = Manifold::from_sdf_seq(
-        |x, y, z| (x * x + y * y + z * z).sqrt() - 5.0,
+        |x, y, z| 5.0 - (x * x + y * y + z * z).sqrt(),
         ([-6.0, -6.0, -6.0], [6.0, 6.0, 6.0]),
         0.5,
         0.0,
         0.001,
     );
     assert!(!sphere.is_empty());
-    assert!(sphere.volume() > 200.0);
+    let ball = 4.0 / 3.0 * std::f64::consts::PI * 125.0;
+    assert_relative_eq!(sphere.volume(), ball, max_relative = 0.02);
 }
 
 #[test]
