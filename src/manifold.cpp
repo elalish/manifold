@@ -86,6 +86,7 @@ bool PropertiesTooLarge(int64_t numProp, size_t numPropVert) {
 // Converts a requested division count to int. Counts this large are rejected
 // by Subdivide, so clamping only keeps the conversion defined.
 int ToDivisions(double divisions) {
+  if (!(divisions > 0.0)) return 0;
   return divisions < std::numeric_limits<int>::max()
              ? static_cast<int>(divisions)
              : std::numeric_limits<int>::max();
@@ -959,7 +960,7 @@ Manifold Manifold::RefineToTolerance(double tolerance) const {
   if (!pImpl->halfedgeTangent_.empty()) {
     pImpl->Refine(
         [tolerance](vec3 edge, vec4 tangentStart, vec4 tangentEnd) {
-          const vec3 edgeNorm = la::normalize(edge);
+          const vec3 edgeNorm = SafeNormalize(edge);
           // Weight heuristic
           const vec3 tStart = vec3(tangentStart);
           const vec3 tEnd = vec3(tangentEnd);
