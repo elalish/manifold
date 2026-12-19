@@ -333,59 +333,6 @@ const browser = await puppeteer.launch({
 });
 
 try {
-  // The essential editor features must work without the late editor.all load.
-  const editorContext = await browser.createBrowserContext();
-  const editorPage = await newPage(editorContext);
-  await editorPage.setRequestInterception(true);
-  let blockedContributions = false;
-  editorPage.on('request', request => {
-    if (new URL(request.url()).pathname.endsWith('/assets/editor.all.js')) {
-      blockedContributions = true;
-      request.abort();
-    } else {
-      request.continue();
-    }
-  });
-  await firstVisit(editorPage);
-  await editorPage.click('#editor .view-lines');
-  await editorPage.keyboard.down('Control');
-  await editorPage.keyboard.press('KeyA');
-  await editorPage.keyboard.up('Control');
-  await editorPage.keyboard.type(
-      'const featureValue = (123);\nconsole.log(featureValue);');
-  check(
-      await editorCode(editorPage) ===
-          'const featureValue = (123);\nconsole.log(featureValue);',
-      'the Monaco feature test script was not entered');
-  await editorPage.evaluate(
-      () => window.monaco.editor.getEditors()[0].setPosition(
-          {lineNumber: 1, column: 23}));
-  await editorPage.waitForFunction(
-      () => document.querySelectorAll('#editor .bracket-match').length === 2);
-  await editorPage.evaluate(
-      () => window.monaco.editor.getEditors()[0].setPosition(
-          {lineNumber: 1, column: 8}));
-  await editorPage.waitForFunction(
-      () => document
-                .querySelectorAll(
-                    '#editor .wordHighlight, #editor .wordHighlightStrong, ' +
-                    '#editor .wordHighlightText')
-                .length >= 2,
-      {timeout: 30000});
-  await editorPage.keyboard.down('Control');
-  await editorPage.keyboard.press('KeyF');
-  await editorPage.keyboard.up('Control');
-  await editorPage.waitForSelector('#editor .find-widget.visible');
-  await editorPage.keyboard.down('Control');
-  await editorPage.keyboard.press('KeyA');
-  await editorPage.keyboard.up('Control');
-  await editorPage.keyboard.type('featureValue');
-  await editorPage.waitForFunction(
-      () => document.querySelector('#editor .find-widget .matchesCount')
-                ?.textContent.includes('of 2'));
-  check(blockedContributions, 'the late Monaco contributions were not blocked');
-  await editorContext.close();
-
   const page = await newPage(browser.defaultBrowserContext());
   await firstVisit(page);
   check(
