@@ -18,6 +18,12 @@ allow = [
     "Zlib",
 ]
 
+# The manifold and oneTBB sources that stage-package.py bundles into
+# manifold3d-sys hold BSD-3-Clause files.
+[[licenses.exceptions]]
+name = "manifold3d-sys"
+allow = ["BSD-3-Clause"]
+
 [bans]
 multiple-versions = "warn"
 wildcards = "allow"

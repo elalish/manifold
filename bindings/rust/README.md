@@ -307,7 +307,13 @@ and before) stay available under Apache-2.0 OR MIT.
 `manifold3d-sys` also ships third-party files for its
 `wasm32-unknown-unknown` build, under their own licenses: C headers
 trimmed from musl (MIT) and files adapted from libc++ (Apache-2.0 WITH
-LLVM-exception). Its license field says so, `Apache-2.0 AND MIT AND
-Apache-2.0 WITH LLVM-exception`, from 4.0.1. The texts and a map of
-which file has which license are in
-`crates/manifold3d-sys/wasm32-uu/LICENSES/`.
+LLVM-exception). The texts and a map of which file has which license are
+in `crates/manifold3d-sys/wasm32-uu/LICENSES/`.
+
+A package made by `scripts/stage-package.py` also carries the manifold
+source, with its `LICENSE`, in `manifold-src/`, and oneTBB (Apache-2.0),
+with its `LICENSE.txt` and `third-party-programs.txt`, in `onetbb-src/`.
+Some of those files are, or include code, under MIT, Zlib or
+BSD-3-Clause. So the sys crate's license field is
+`Apache-2.0 AND MIT AND Zlib AND BSD-3-Clause AND Apache-2.0 WITH
+LLVM-exception`.
