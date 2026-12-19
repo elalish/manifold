@@ -285,9 +285,11 @@ class EarClip {
       FindStart(first);
     }
 
+    if (!holes_.empty()) BuildChunkBoxes();
     for (const VertItr start : holes_) {
       CutKeyhole(start);
     }
+    keyholing_ = false;
 
     for (const VertItr start : simples_) {
       TriangulatePoly(start);
@@ -350,6 +352,16 @@ class EarClip {
   Rect bBox_;
   // Working epsilon: max of float error and input value.
   double epsilon_;
+  // True while CutKeyhole joins holes to outer polygons.
+  bool keyholing_ = false;
+  // Whether each vert of polygon_ is in an outer polygon, including verts of
+  // holes already joined to one.
+  std::vector<char> outerVert_;
+  // Bounding boxes of chunks of kChunk consecutive verts of polygon_. Each box
+  // encloses the edges from the chunk's outer verts to their next verts. A box
+  // can also enclose positions those edges no longer occupy.
+  static constexpr int kChunk = 16;
+  std::vector<Rect> chunkBox_;
 
   // A circularly-linked list representing the polygon(s) that still need to be
   // triangulated. This gets smaller as ears are clipped until it degenerates to
@@ -596,6 +608,33 @@ class EarClip {
     result_ = {};
     bBox_ = {};
     epsilon_ = epsilon;
+    keyholing_ = false;
+    outerVert_.clear();
+    chunkBox_.clear();
+  }
+
+  size_t Index(VertItrC v) const { return v - polygon_.cbegin(); }
+
+  void AddToChunkBox(VertItr v) {
+    Rect& box = chunkBox_[Index(v) / kChunk];
+    box.Union(v->pos);
+    box.Union(v->right->pos);
+  }
+
+  void AddOuterPolygon(VertItr first) {
+    Loop(first, [this](VertItr v) {
+      outerVert_[Index(v)] = 1;
+      AddToChunkBox(v);
+    });
+  }
+
+  void BuildChunkBoxes() {
+    // Leave room for the two verts that JoinPolygons appends for each hole.
+    const size_t numVert = polygon_.size() + 2 * holes_.size();
+    outerVert_.assign(numVert, 0);
+    chunkBox_.assign((numVert + kChunk - 1) / kChunk, Rect());
+    for (const VertItr first : outers_) AddOuterPolygon(first);
+    keyholing_ = true;
   }
 
   // Apply func to each un-clipped vert in a polygon and return an un-clipped
@@ -630,6 +669,7 @@ class EarClip {
   // triangle.
   void ClipEar(VertItrC ear) {
     Link(ear->left, ear->right);
+    if (keyholing_) AddToChunkBox(ear->left);
     if (ear->collider_idx >= 0) {
       collider_.points[ear->collider_idx].idx = -1;
       // Disabled points still occupy tree nodes and leaves. Rebuild large
@@ -782,7 +822,9 @@ class EarClip {
     Rect band(start->pos - 2 * epsilon_, {inf, start->pos.y + 2 * epsilon_});
     auto CheckEdge = [&](VertItr edge) {
       const double x = edge->InterpY2X(start->pos, onTop, epsilon_);
-      if (std::isfinite(x) && start->InsideEdge(edge, epsilon_, true) &&
+      if (std::isfinite(x) &&
+          std::min(edge->pos.x, edge->right->pos.x) <= band.max.x &&
+          start->InsideEdge(edge, epsilon_, true) &&
           (connector == polygon_.end() ||
            // Use InsideEdge to break ties at the same x.
            (x != connectorX && CCW({x, start->pos.y}, connector->pos,
@@ -859,15 +901,19 @@ class EarClip {
     return connector;
   }
 
-  // Calls f on each vert of the outer polygons whose edge to the next vert
-  // has a bounding box that overlaps box, in the order of the outer polygons
-  // and of each polygon's verts. f can shrink box during the search.
+  // Calls f on each vert of the outer polygons in chunks whose boxes overlap
+  // box, in order of index in polygon_. f can shrink box during the search.
   template <typename F>
   void ForOuterEdgesNear(const Rect& box, F f) {
-    for (const VertItr first : outers_) {
-      Loop(first, [&](VertItr v) {
-        if (Rect(v->pos, v->right->pos).DoesOverlap(box)) f(v);
-      });
+    const size_t numVert = polygon_.size();
+    for (size_t chunk = 0; chunk * kChunk < numVert; ++chunk) {
+      if (!chunkBox_[chunk].DoesOverlap(box)) continue;
+      const size_t end = std::min(numVert, (chunk + 1) * kChunk);
+      for (size_t i = chunk * kChunk; i < end; ++i) {
+        const VertItr v = polygon_.begin() + i;
+        // Like Loop, skip clipped verts and polygons of two verts.
+        if (outerVert_[i] && !Clipped(v) && v->right != v->left) f(v);
+      }
     }
   }
 
@@ -876,6 +922,7 @@ class EarClip {
   // This process may create degenerate ears, so these are clipped if necessary
   // to keep from confusing subsequent key-holing operations.
   void JoinPolygons(VertItr start, VertItr connector) {
+    AddOuterPolygon(start);
     polygon_.push_back(*start);
     const VertItr newStart = std::prev(polygon_.end());
     polygon_.push_back(*connector);
@@ -885,6 +932,13 @@ class EarClip {
     connector->left->right = newConnector;
     Link(start, connector);
     Link(newConnector, newStart);
+    // newConnector has the same position as connector, so the box of the edge
+    // from connector's previous vert stays the same.
+    outerVert_[Index(newStart)] = 1;
+    outerVert_[Index(newConnector)] = 1;
+    AddToChunkBox(start);
+    AddToChunkBox(newStart);
+    AddToChunkBox(newConnector);
 
     ClipIfDegenerate(start);
     ClipIfDegenerate(newStart);
