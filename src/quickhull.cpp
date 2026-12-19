@@ -394,6 +394,9 @@ void QuickHull::createConvexHalfedgeMesh() {
       hasNearCoplanarFaces |= d * d <= epsilonSquared * P.sqrNLength;
       const auto isVisible = [&]() {
         if (aboveTolerance) return true;
+        // keepOutsidePoint() can give a face a point that is above it by less
+        // than epsilon.
+        if (faceData.faceIndex == topFaceIndex && d > 0) return true;
         // A point within this face's tolerance can create a thin new face
         // that puts the kept face's vertices far outside. Include the kept
         // face in the horizon traversal before that error is amplified.
@@ -570,8 +573,11 @@ void QuickHull::createConvexHalfedgeMesh() {
           continue;
         }
         bool assigned = false;
+        // Points well below all of the new faces are inside the hull.
+        bool nearSurface = false;
         for (size_t j = 0; j < horizonEdgeCount; j++) {
-          if (addPointToFace(mesh.faces[newFaceIndices[j]], point)) {
+          if (addPointToFace(mesh.faces[newFaceIndices[j]], point,
+                             &nearSurface)) {
             assigned = true;
             break;
           }
@@ -589,9 +595,11 @@ void QuickHull::createConvexHalfedgeMesh() {
               faceList.push_back(faceIndex);
               face.inFaceStack = 1;
             }
+            assigned = true;
             break;
           }
         }
+        if (!assigned && nearSurface) keepOutsidePoint(point);
       }
       // The points are no longer needed: we can move them to the vector pool
       // for reuse.
@@ -863,11 +871,73 @@ void QuickHull::setupInitialTetrahedron() {
     if (i == baseTriangle[0] || i == baseTriangle[1] || i == baseTriangle[2] ||
         i == maxI)
       continue;
+    bool assigned = false;
+    bool nearSurface = false;
     for (auto& face : mesh.faces) {
-      if (addPointToFace(face, i)) {
+      if (addPointToFace(face, i, &nearSurface)) {
+        assigned = true;
         break;
       }
     }
+    if (!assigned && nearSurface) keepOutsidePoint(i);
+  }
+}
+
+// A point within epsilon of the plane of every face is normally dropped. But
+// where two nearly parallel faces meet, as on the rim of a thin point cloud,
+// their planes stay within epsilon far past the edge, so the point can still
+// be far outside the hull. Keep it unless it is within epsilon of a face.
+void QuickHull::keepOutsidePoint(size_t pointIndex) {
+  const vec3& p = originalVertexData[pointIndex];
+  size_t best = 0;
+  double bestDist = 0;
+  for (size_t faceIndex = 0; faceIndex < mesh.faces.size(); ++faceIndex) {
+    auto& face = mesh.faces[faceIndex];
+    if (face.isDisabled()) continue;
+    const double length = std::sqrt(face.P.sqrNLength);
+    const double dist = getSignedDistanceToPlane(p, face.P) / length;
+    if (std::abs(dist) > m_epsilon) {
+      if (dist < 0) continue;
+      // Clearly above this face; the caller has not tried it.
+      best = faceIndex;
+      bestDist = dist;
+      break;
+    }
+    // Within epsilon of the plane: is it also within epsilon of the face?
+    const vec3 normal = face.P.N / length;
+    const auto v = mesh.getVertexIndicesOfFace(face);
+    bool nearFace = true;
+    for (int i = 0; i < 3; ++i) {
+      const vec3& a = originalVertexData[v[i]];
+      const vec3& b = originalVertexData[v[(i + 1) % 3]];
+      const vec3 out = la::cross(b - a, normal);
+      const double outLength = la::length(out);
+      if (outLength > 0 && la::dot(p - a, out) > m_epsilon * outLength) {
+        nearFace = false;
+        break;
+      }
+    }
+    if (nearFace) return;
+    if (dist > bestDist) {
+      best = faceIndex;
+      bestDist = dist;
+    }
+  }
+  if (bestDist <= 0) return;
+
+  auto& face = mesh.faces[best];
+  const double D = getSignedDistanceToPlane(p, face.P);
+  if (!face.pointsOnPositiveSide) {
+    face.pointsOnPositiveSide = getIndexVectorFromPool();
+  }
+  face.pointsOnPositiveSide->push_back(pointIndex);
+  if (D > face.mostDistantPointDist) {
+    face.mostDistantPointDist = D;
+    face.mostDistantPoint = pointIndex;
+  }
+  if (!face.inFaceStack) {
+    faceList.push_back(best);
+    face.inFaceStack = 1;
   }
 }
 
@@ -889,11 +959,13 @@ void QuickHull::reclaimToIndexVectorPool(std::unique_ptr<Vec<size_t>>& ptr) {
   indexVectorPool.reclaim(ptr);
 }
 
-bool QuickHull::addPointToFace(typename MeshBuilder::Face& f,
-                               size_t pointIndex) {
+bool QuickHull::addPointToFace(typename MeshBuilder::Face& f, size_t pointIndex,
+                               bool* nearPlane) {
   const double D =
       getSignedDistanceToPlane(originalVertexData[pointIndex], f.P);
-  if (D > 0 && D * D > epsilonSquared * f.P.sqrNLength) {
+  const bool withinEpsilon = D * D <= epsilonSquared * f.P.sqrNLength;
+  if (nearPlane) *nearPlane |= withinEpsilon;
+  if (D > 0 && !withinEpsilon) {
     if (!f.pointsOnPositiveSide) {
       f.pointsOnPositiveSide = getIndexVectorFromPool();
     }
