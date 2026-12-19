@@ -630,9 +630,9 @@ function switchTo(scriptName) {
         poster.textContent = 'Run to see this model';
       }
 
-      // Either editor.setValue() or model.setValue() will trigger
-      // onDidChangeModelContent.  This will cause some UI updates, but will
-      // also get monaco-editor-auto-typings to update types.
+      // Only call model.setValue() when the code actually changes.
+      // This avoids unnecessary UI resets while still triggering
+      // onDidChangeModelContent so monaco-editor-auto-typings updates types.
       if (model.getValue() !== code) {
         model.setValue(code);
       }
