@@ -128,8 +128,10 @@ Polygons OutEdgesToPolygons(const std::vector<vec2>& verts,
 // only CrossSection construction has a reason to pick anything but Add.
 // Fill-rule application, not tolerance decimation.
 Polygons ApplyFillRule(const Polygons& polys, double eps, WindRule rule);
+// `aEps` and `bEps` are the eps of the sweeps that produced `a` and `b`, or 0
+// if unknown. See Boolean2D in boolean2.cpp.
 Polygons Boolean2D(const Polygons& a, const Polygons& b, OpType op,
-                   double eps = 0.0);
+                   double eps = 0.0, double aEps = 0.0, double bEps = 0.0);
 
 // Polygon offset backing CrossSection::Offset.
 Polygons Offset(const Polygons& in, double delta, JoinType jt,

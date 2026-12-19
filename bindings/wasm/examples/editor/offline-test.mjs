@@ -28,6 +28,11 @@ const start = Date.now();
 while (Date.now() - start < 60000) {}
 export default Manifold.cube(1);
 `,
+  brief: `import {Manifold} from 'manifold-3d/manifoldCAD';
+const start = Date.now();
+while (Date.now() - start < 3000) {}
+export default Manifold.cube(1);
+`,
   'open=foo': `import {Manifold} from 'manifold-3d/manifoldCAD';
 export default Manifold.cube(3);
 `,
@@ -239,11 +244,24 @@ async function open(page, url) {
   await page.goto(url, {waitUntil: 'domcontentloaded', timeout: 30000});
 }
 
+// Click Save 3MF, and wait for the 3MF it asks for, if any. Says what it
+// saved.
+const saveThreeMF = page => page.evaluate(async () => {
+  const button = document.querySelector('#threemf');
+  const before = window.downloads.length;
+  button.click();
+  const end = Date.now() + 30000;
+  while (button.textContent !== 'Save 3MF' && Date.now() < end) {
+    await new Promise(done => setTimeout(done, 50));
+  }
+  return window.downloads.slice(before);
+});
+
 // The first bytes of the current GLB and 3MF exports.
 async function exportMagic(page) {
   await page.waitForFunction(
       () => !document.querySelector('#threemf').disabled, {timeout: 30000});
-  await page.$eval('#threemf', button => button.click());
+  await saveThreeMF(page);
   return page.evaluate(async () => {
     const magic = async url => String.fromCharCode(
         ...new Uint8Array(await (await fetch(url)).arrayBuffer()).slice(0, 4));
@@ -254,8 +272,8 @@ async function exportMagic(page) {
   });
 }
 
-const shownText = page => page.$eval(
-    '#editor .view-lines', lines => lines.textContent.replace(/\s/g, ' '));
+const editorCode = page =>
+    page.evaluate(() => window.monaco.editor.getEditors()[0].getValue());
 
 // Shown if the test fails.
 const pageLog = [];
@@ -278,6 +296,7 @@ async function newPage(context) {
     Object.defineProperty(navigator, 'clipboard', {
       value: {writeText: async text => window.copied.push(text)},
     });
+    self.MonacoEnvironment = {globalAPI: true};
     window.downloads = [];
     const click = HTMLAnchorElement.prototype.click;
     HTMLAnchorElement.prototype.click = function() {
@@ -426,6 +445,81 @@ try {
           () => localStorage.getItem('manifoldcad-last-runtime')) === null,
       'a first visit remembered the default runtime');
 
+  // A single paste into the initial example creates a saved copy.
+  check(await current(page) === 'Intro', 'paste test did not start on Intro');
+  const introCode = await editorCode(page);
+  const pasteCode = `import {Manifold} from 'manifold-cad/manifoldCAD';
+export default Manifold.cube([12, 8, 4]);
+`;
+  await page.evaluate(code => {
+    const editors = window.monaco.editor.getEditors();
+    if (editors.length !== 1) throw new Error('expected one editor');
+    editors[0].setValue(code);
+  }, pasteCode);
+  const newName = await current(page);
+  check(newName !== 'Intro', 'a new script was not created from the paste');
+  check(
+      await page.evaluate(
+          name => localStorage.getItem('ManifoldCAD' + name), newName) ===
+          pasteCode,
+      `the new script ${newName} was not saved`);
+  check(await run(page) === 'done', 'the pasted script did not run');
+  await page.reload({waitUntil: 'domcontentloaded', timeout: 15000});
+  await waitForEditor(page);
+  check(
+      await current(page) === newName && await editorCode(page) === pasteCode,
+      'the pasted script was not restored after reload');
+  check(await settle(page, '') === 'done', 'the pasted script did not rerun');
+
+  // A second tab on the same script, that never edits it, does not overwrite
+  // what the first tab saved when it closes.
+  const staleTab = await newPage(browser.defaultBrowserContext());
+  await open(staleTab, site);
+  await waitForEditor(staleTab);
+  check(
+      await current(staleTab) === newName &&
+          await editorCode(staleTab) === pasteCode,
+      'a second tab did not open the same script');
+  await page.bringToFront();
+  const editedCode = pasteCode.replace('[12, 8, 4]', '[4, 8, 12]');
+  await page.evaluate(
+      code => window.monaco.editor.getEditors()[0].setValue(code), editedCode);
+  check(await run(page) === 'done', 'the edited script did not run');
+  const savedCode = () => page.evaluate(
+      name => localStorage.getItem('ManifoldCAD' + name), newName);
+  check(await savedCode() === editedCode, 'the edit was not saved');
+  await staleTab.goto('about:blank');
+  await staleTab.close();
+  check(
+      await savedCode() === editedCode,
+      'an unedited second tab overwrote the saved edit when it closed');
+
+  // Start a run and edit the same script in one turn so the worker can't
+  // finish before the edit.
+  const beforeEdit = await viewerSrc(page);
+  await page.evaluate((code, edit) => {
+    const editor = window.monaco.editor.getEditors()[0];
+    editor.setValue(code);
+    document.querySelector('#compile').click();
+    editor.setValue(edit);
+  }, scripts.good, pasteCode);
+  check(await settle(page, beforeEdit) === 'done', 'the first run failed');
+  check(
+      !await page.$eval('#compile', button => button.disabled),
+      'Run was disabled after editing the script during a run');
+  check(await run(page) === 'done', 'the edited script did not run');
+  check(
+      await page.$eval('#compile', button => button.disabled),
+      'Run stayed enabled after running the unchanged script');
+
+  await choose(page, 'Intro');
+  check(await editorCode(page) === introCode, 'the paste changed Intro');
+  check(
+      await page.evaluate(() => localStorage.getItem('ManifoldCADIntro')) ===
+          null,
+      'Intro was saved over in storage');
+  check(await run(page) === 'done', 'Intro did not run after switching back');
+
   // Each runtime opens its own Intro example, which runs and exports.
   const labels = new Map();
   for (const version of versions) {
@@ -563,6 +657,232 @@ try {
       {timeout: 10000});
   await choose(page, 'legacy');
   check(await run(page) === 'done', 'nothing ran after cancel');
+
+  // Only the script that made a model saves it, under its own name.
+  const saveBoth = async () => {
+    const glb = await page.evaluate(() => {
+      const before = window.downloads.length;
+      document.querySelector('#glb').click();
+      return window.downloads.slice(before);
+    });
+    return [...glb, ...await saveThreeMF(page)];
+  };
+  await choose(page, 'Intro');
+  const unrun = await saveBoth();
+  check(
+      unrun.length === 0,
+      `Intro saved before it ran: ${JSON.stringify(unrun)}`);
+  check(await run(page) === 'done', 'Intro did not run');
+  await page.waitForFunction(
+      () => !document.querySelector('#threemf').disabled, {timeout: 30000});
+  // A run makes no 3MF. Save 3MF asks for one, once, shows that it is being
+  // made, and saves it when it comes.
+  const made3MF = async () =>
+      (await consoleText(page)).split('Exporting 3MF').length - 1;
+  check(await made3MF() === 0, 'Intro made a 3MF before Save 3MF asked');
+  const asking = await page.evaluate(() => {
+    const button = document.querySelector('#threemf');
+    const before = window.downloads.length;
+    button.click();
+    button.click();
+    return {
+      label: button.textContent,
+      disabled: button.disabled,
+      saved: window.downloads.length - before,
+    };
+  });
+  check(
+      asking.label === 'Exporting 3MF...' && asking.disabled &&
+          asking.saved === 0,
+      `Save 3MF while it is made: ${JSON.stringify(asking)}`);
+  await page.waitForFunction(
+      () => document.querySelector('#threemf').textContent === 'Save 3MF' &&
+          !document.querySelector('#threemf').disabled,
+      {timeout: 30000});
+  const asked = await page.evaluate(async () => {
+    const {name, href} = window.downloads.at(-1);
+    const bytes = new Uint8Array(await (await fetch(href)).arrayBuffer());
+    return {name, href, magic: String.fromCharCode(...bytes.slice(0, 2))};
+  });
+  check(
+      asked.name === 'Intro.3mf' && asked.magic === 'PK' &&
+          await made3MF() === 1,
+      `Save 3MF saved ${JSON.stringify(asked)}, made ${await made3MF()}`);
+  // Saving again takes the same file.
+  const ran = await saveBoth();
+  check(
+      ran[1]?.href === asked.href && await made3MF() === 1,
+      `Save 3MF again made another: ${JSON.stringify(ran)}`);
+  check(
+      ran.map(({name}) => name).join() === 'Intro.glb,Intro.3mf' &&
+          ran[0].href === await viewerSrc(page),
+      `Intro saved ${JSON.stringify(ran)}`);
+  // A run that ends after a switch leaves the new script unsaved and ready
+  // to run.
+  await choose(page, 'brief');
+  await page.waitForFunction(
+      () => !document.querySelector('#compile').disabled, {timeout: 30000});
+  await page.click('#compile');
+  await page.waitForFunction(
+      () => document.querySelector('#compile').classList.contains('cancel'),
+      {timeout: 10000});
+  await choose(page, 'Intro');
+  await page.waitForFunction(
+      () => !document.querySelector('#compile').classList.contains('cancel'),
+      {timeout: 30000});
+  await new Promise(done => setTimeout(done, 1000));
+  const switched = await saveBoth();
+  check(
+      switched.length === 0,
+      `brief saved as ${JSON.stringify(switched.map(({name}) => name))}`);
+  check(
+      !await page.$eval('#compile', button => button.disabled),
+      'Intro cannot run after brief ended');
+  // Files that come after the next run starts are not its model. Intro's
+  // run ends, and before its files come, brief opens and runs.
+  await page.evaluate(() => {
+    const button = document.querySelector('#compile');
+    new MutationObserver((_, observer) => {
+      if (button.classList.contains('cancel')) return;
+      observer.disconnect();
+      [...document.querySelectorAll('#fileDropdown button.item')]
+          .find(item => item.textContent.trim() === 'brief')
+          .click();
+      button.click();
+      window.revoked = [];
+      const revoke = URL.revokeObjectURL;
+      URL.revokeObjectURL = url => {
+        window.revoked.push(url);
+        revoke.call(URL, url);
+      };
+    }).observe(button, {attributes: true, attributeFilter: ['class']});
+    button.click();
+  });
+  // Intro's GLB comes after brief starts: dropped, or taken for brief's.
+  await page.waitForFunction(
+      () => window.revoked?.length >= 1 ||
+          !document.querySelector('#glb').disabled,
+      {timeout: 30000});
+  const late = await saveBoth();
+  check(
+      late.length === 0,
+      `Intro saved as ${JSON.stringify(late.map(({name}) => name))}`);
+  await page.click('#compile');
+  await page.waitForFunction(
+      () => document.querySelector('#console-log')
+                .textContent.includes('Run canceled'),
+      {timeout: 10000});
+
+  // A model run again needs a new 3MF. One asked for and then left for
+  // another script is not saved.
+  await choose(page, 'legacy');
+  check(await run(page) === 'done', 'legacy did not run');
+  await page.waitForFunction(
+      () => !document.querySelector('#threemf').disabled, {timeout: 30000});
+  const legacy3MF = await saveThreeMF(page);
+  check(
+      legacy3MF.map(({name}) => name).join() === 'legacy.3mf',
+      `legacy saved ${JSON.stringify(legacy3MF)}`);
+  const edit = code => page.evaluate(code => {
+    window.monaco.editor.getEditors()[0].setValue(code);
+  }, code);
+  // A cancel takes the worker that holds the model, so nothing is left to
+  // save.
+  await edit(scripts.brief);
+  await page.click('#compile');
+  await page.waitForFunction(
+      () => document.querySelector('#compile').classList.contains('cancel'),
+      {timeout: 10000});
+  await page.click('#compile');
+  check(
+      await page.$eval(
+          '#save',
+          save => save.querySelector('#glb').disabled &&
+              save.querySelector('#threemf').disabled),
+      'legacy can be saved after its worker was stopped');
+  await edit(scripts.legacy);
+  check(await run(page) === 'done', 'legacy did not run again');
+  await page.waitForFunction(
+      () => !document.querySelector('#threemf').disabled, {timeout: 30000});
+  // The next 3MF asked for fails, as the worker would say.
+  const fail3MF = () => page.evaluate(() => {
+    const post = Worker.prototype.postMessage;
+    Worker.prototype.postMessage = function(message, ...rest) {
+      if (message?.type !== 'export' || message.extension !== '3mf') {
+        return post.call(this, message, ...rest);
+      }
+      Worker.prototype.postMessage = post;
+      setTimeout(() => this.onmessage({
+        target: this,
+        data: {type: 'error', name: 'Error', message: 'no 3MF today'},
+      }));
+    };
+  });
+  // A 3MF that fails after a run starts is the 3MF's failure, not the run's.
+  await fail3MF();
+  const beforeRun = await viewerSrc(page);
+  await page.evaluate(code => {
+    document.querySelector('#threemf').click();
+    window.monaco.editor.getEditors()[0].setValue(code);
+    document.querySelector('#compile').click();
+  }, scripts.legacy + '\n');
+  check(
+      await settle(page, beforeRun) === 'done' &&
+          (await consoleText(page))
+              .includes('Save 3MF failed: Error: no 3MF today'),
+      'a 3MF that failed during a run stopped the run');
+  await page.waitForFunction(
+      () => !document.querySelector('#threemf').disabled, {timeout: 30000});
+  const left = await page.evaluate(async () => {
+    const glb = document.querySelector('#viewer').src;
+    const before = window.downloads.length;
+    window.revoked = [];
+    const button = document.querySelector('#threemf');
+    button.click();
+    const label = button.textContent;
+    [...document.querySelectorAll('#fileDropdown button.item')]
+        .find(item => item.textContent.trim() === 'Intro')
+        .click();
+    // Leaving revokes the GLB, and the 3MF when it comes.
+    const end = Date.now() + 30000;
+    while (!window.revoked.some(url => url !== glb) && Date.now() < end) {
+      await new Promise(done => setTimeout(done, 50));
+    }
+    return {
+      label,
+      revoked: window.revoked.length,
+      saved: window.downloads.slice(before),
+      after: button.textContent,
+    };
+  });
+  check(
+      left.label === 'Exporting 3MF...' && left.revoked === 2 &&
+          left.saved.length === 0 && left.after === 'Save 3MF',
+      `a 3MF asked for and left: ${JSON.stringify(left)}`);
+
+  // A 3MF that fails is said so, and leaves the model to save or try again.
+  check(await run(page) === 'done', 'Intro did not run after legacy');
+  await page.waitForFunction(
+      () => !document.querySelector('#threemf').disabled, {timeout: 30000});
+  const model = await viewerSrc(page);
+  await fail3MF();
+  const failed = await saveThreeMF(page);
+  check(
+      failed.length === 0 &&
+          (await consoleText(page))
+              .includes('Save 3MF failed: Error: no 3MF today') &&
+          await viewerSrc(page) === model &&
+          await page.$eval('#poster', poster => poster.textContent) !==
+              'Error' &&
+          await page.$eval(
+              '#save',
+              save => !save.querySelector('#glb').disabled &&
+                  !save.querySelector('#threemf').disabled),
+      `after a failed 3MF: ${JSON.stringify(failed)}`);
+  const retried = await saveThreeMF(page);
+  check(
+      retried.map(({name}) => name).join() === 'Intro.3mf',
+      `Save 3MF after a failure saved ${JSON.stringify(retried)}`);
 
   // A v= link runs on its runtime in place, and is saved with it.
   await open(

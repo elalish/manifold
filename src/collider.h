@@ -19,7 +19,7 @@
 #include "utils.h"
 #include "vec.h"
 
-#ifdef _MSC_VER
+#ifdef MANIFOLD_MSVC
 #include <intrin.h>
 #endif
 
@@ -37,7 +37,7 @@ constexpr int kSequentialThreshold = 512;
 // Fundamental constants
 constexpr int kRoot = 1;
 
-#ifdef _MSC_VER
+#ifdef MANIFOLD_MSVC
 
 #ifndef _WINDEF_
 using DWORD = unsigned long;
@@ -66,11 +66,8 @@ uint32_t inline clz(uint32_t value) {
 }
 #endif
 
-constexpr inline bool IsLeaf(int node) { return node % 2 == 0; }
-constexpr inline bool IsInternal(int node) { return node % 2 == 1; }
 constexpr inline int Node2Internal(int node) { return (node - 1) / 2; }
 constexpr inline int Internal2Node(int internal) { return internal * 2 + 1; }
-constexpr inline int Node2Leaf(int node) { return node / 2; }
 constexpr inline int Leaf2Node(int leaf) { return leaf * 2; }
 
 // A segment query keeps the same coarse bounds as a box query, then rejects
@@ -125,19 +122,26 @@ inline bool Overlaps(const Box& box, const SegmentQuery& query) {
   return query.DoesOverlap(box);
 }
 
+struct InternalNode {
+  Box childBox[2];
+  // Internal children use their index. Leaves use the bitwise complement.
+  int child[2];
+};
+
 struct CreateRadixTree {
   VecView<int> nodeParent_;
-  VecView<std::pair<int, int>> internalChildren_;
+  VecView<InternalNode> internalNodes_;
   const VecView<const uint32_t> leafMorton_;
 
   int PrefixLength(uint32_t a, uint32_t b) const {
 // count-leading-zeros is used to find the number of identical highest-order
 // bits
-#ifdef _MSC_VER
+#ifdef MANIFOLD_MSVC
     // return __lzcnt(a ^ b);
     return clz(a ^ b);
 #else
-    return __builtin_clz(a ^ b);
+    const uint32_t different = a ^ b;
+    return different ? __builtin_clz(different) : 32;
 #endif
   }
 
@@ -198,12 +202,13 @@ struct CreateRadixTree {
     if (first > last) std::swap(first, last);
     // Determine where the next-highest difference occurs
     int split = FindSplit(first, last);
-    int child1 = split == first ? Leaf2Node(split) : Internal2Node(split);
+    const bool isLeaf1 = (split == first);
+    int child1 = isLeaf1 ? Leaf2Node(split) : Internal2Node(split);
+    internalNodes_[internal].child[0] = isLeaf1 ? ~split : split;
     ++split;
-    int child2 = split == last ? Leaf2Node(split) : Internal2Node(split);
-    // Record parent_child relationships.
-    internalChildren_[internal].first = child1;
-    internalChildren_[internal].second = child2;
+    const bool isLeaf2 = (split == last);
+    int child2 = isLeaf2 ? Leaf2Node(split) : Internal2Node(split);
+    internalNodes_[internal].child[1] = isLeaf2 ? ~split : split;
     int node = Internal2Node(internal);
     nodeParent_[child1] = node;
     nodeParent_[child2] = node;
@@ -213,59 +218,68 @@ struct CreateRadixTree {
 template <typename F, const bool selfCollision, typename Recorder>
 struct FindCollision {
   F& f;
-  VecView<const Box> nodeBBox_;
-  VecView<const std::pair<int, int>> internalChildren_;
+  VecView<const InternalNode> internalNodes_;
+  Box rootBox_;
   Recorder& recorder;
 
   using Local = typename Recorder::Local;
 
-  inline int RecordCollision(std::invoke_result_t<F, const int> query, int node,
-                             const int queryIdx, Local& local) {
-    auto box = nodeBBox_[node];
-    const bool overlaps = Overlaps(box, query);
-    if (overlaps && IsLeaf(node)) {
-      int leafIdx = Node2Leaf(node);
-      if (!selfCollision || leafIdx != queryIdx) {
-        recorder.record(queryIdx, leafIdx, local);
-      }
-    }
-    return overlaps && IsInternal(node);  // Should traverse into node
-  }
-
   void operator()(const int queryIdx) {
     auto query = f(queryIdx);
 
-    // early exit for empty boxes
     if constexpr (std::is_same_v<std::remove_cv_t<decltype(query)>, Box>) {
       if (query.min.x == std::numeric_limits<double>::infinity()) return;
     }
 
-    // stack cannot overflow because radix tree has max depth 30 (Morton code) +
-    // 32 (index).
+    // At most 62 levels from 30 Morton bits and 32 index bits.
     int stack[64];
     int top = -1;
-    // Depth-first search
-    int node = kRoot;
+    int internal = 0;
     Local& local = recorder.local();
-    if (internalChildren_.empty()) {
-      RecordCollision(query, Leaf2Node(0), queryIdx, local);
+    if (internalNodes_.empty()) {
+      if (Overlaps(rootBox_, query) && (!selfCollision || queryIdx != 0)) {
+        recorder.record(queryIdx, 0, local);
+      }
       return;
     }
     while (1) {
-      int internal = Node2Internal(node);
-      int child1 = internalChildren_[internal].first;
-      int child2 = internalChildren_[internal].second;
+      const InternalNode& n = internalNodes_[internal];
+      const int c0 = n.child[0];
+      const int c1 = n.child[1];
+      const bool hit0 = Overlaps(n.childBox[0], query);
+      const bool hit1 = Overlaps(n.childBox[1], query);
 
-      int traverse1 = RecordCollision(query, child1, queryIdx, local);
-      int traverse2 = RecordCollision(query, child2, queryIdx, local);
+      bool trav0 = false;
+      if (hit0) {
+        if (c0 < 0) {
+          const int leafIdx = ~c0;
+          if (!selfCollision || leafIdx != queryIdx) {
+            recorder.record(queryIdx, leafIdx, local);
+          }
+        } else {
+          trav0 = true;
+        }
+      }
 
-      if (!traverse1 && !traverse2) {
-        if (top < 0) break;   // done
-        node = stack[top--];  // get a saved node
+      bool trav1 = false;
+      if (hit1) {
+        if (c1 < 0) {
+          const int leafIdx = ~c1;
+          if (!selfCollision || leafIdx != queryIdx) {
+            recorder.record(queryIdx, leafIdx, local);
+          }
+        } else {
+          trav1 = true;
+        }
+      }
+
+      if (!trav0 && !trav1) {
+        if (top < 0) break;
+        internal = stack[top--];
       } else {
-        node = traverse1 ? child1 : child2;  // go here next
-        if (traverse1 && traverse2) {
-          stack[++top] = child2;  // save the other for later
+        internal = trav0 ? c0 : c1;
+        if (trav0 && trav1) {
+          stack[++top] = c1;
         }
       }
     }
@@ -273,20 +287,27 @@ struct FindCollision {
 };
 
 struct BuildInternalBoxes {
-  VecView<Box> nodeBBox_;
+  VecView<InternalNode> internalNodes_;
   VecView<int> counter_;
-  const VecView<int> nodeParent_;
-  const VecView<std::pair<int, int>> internalChildren_;
+  const VecView<const int> nodeParent_;
+  const VecView<const Box> leafBB_;
+  Box* rootBox_;
 
   void operator()(int leaf) {
     int node = Leaf2Node(leaf);
+    int encoded = ~leaf;
+    Box box = leafBB_[leaf];
     do {
-      node = nodeParent_[node];
-      int internal = Node2Internal(node);
+      const int parentNode = nodeParent_[node];
+      const int internal = Node2Internal(parentNode);
+      InternalNode& n = internalNodes_[internal];
+      n.childBox[n.child[1] == encoded] = box;
       if (AtomicAdd(counter_[internal], 1) == 0) return;
-      nodeBBox_[node] = nodeBBox_[internalChildren_[internal].first].Union(
-          nodeBBox_[internalChildren_[internal].second]);
+      box = n.childBox[0].Union(n.childBox[1]);
+      node = parentNode;
+      encoded = internal;
     } while (node != kRoot);
+    *rootBox_ = box;
   }
 };
 
@@ -327,54 +348,54 @@ class Collider {
                  "vectors must be the same length");
     if (leafBB.size() == 0) return;
     int num_nodes = 2 * leafBB.size() - 1;
-    // assign and allocate members
-    nodeBBox_.resize_nofill(num_nodes);
     nodeParent_.resize(num_nodes, -1);
-    internalChildren_.resize(leafBB.size() - 1, std::make_pair(-1, -1));
-    // organize tree
+    internalNodes_.resize_nofill(leafBB.size() - 1);
     for_each_n(autoPolicy(NumInternal(), 1e4), countAt(0), NumInternal(),
                collider_internal::CreateRadixTree(
-                   {nodeParent_, internalChildren_, leafMorton}));
+                   {nodeParent_, internalNodes_, leafMorton}));
     UpdateBoxes(leafBB);
   }
 
-  Box GetBoundingBox() const {
-    if (nodeBBox_.empty()) return Box();
-    if (internalChildren_.empty()) return nodeBBox_[0];
-    return nodeBBox_[collider_internal::Internal2Node(0)];
-  }
+  Box GetBoundingBox() const { return rootBox_; }
 
   Box GetLeafBox(int leaf) const {
-    return nodeBBox_[collider_internal::Leaf2Node(leaf)];
+    if (internalNodes_.empty()) return rootBox_;
+    const int leafNode = collider_internal::Leaf2Node(leaf);
+    const int p = collider_internal::Node2Internal(nodeParent_[leafNode]);
+    const auto& n = internalNodes_[p];
+    return n.childBox[n.child[1] == ~leaf];
   }
 
   void UpdateBoxes(const VecView<const Box>& leafBB) {
     ZoneScoped;
     DEBUG_ASSERT(leafBB.size() == NumLeaves(), userErr,
                  "must have the same number of updated boxes as original");
-    // The tree topology stays shared with any copies; only the boxes change.
-    nodeBBox_.MakeUnique();
-    // copy in leaf node Boxes
-    auto leaves = StridedRange(nodeBBox_.begin(), nodeBBox_.end(), 2);
-    copy(leafBB.cbegin(), leafBB.cend(), leaves.begin());
-    // A single leaf is already the root and has no parent box to update.
-    if (internalChildren_.empty()) return;
-    // create global counters
+    if (nodeParent_.empty()) return;
+    if (internalNodes_.empty()) {
+      rootBox_ = leafBB[0];
+      return;
+    }
+    internalNodes_.MakeUnique();
     Vec<int> counter(NumInternal(), 0);
-    // kernel over leaves to save internal Boxes
     for_each_n(autoPolicy(NumInternal(), 1e3), countAt(0), NumLeaves(),
                collider_internal::BuildInternalBoxes(
-                   {nodeBBox_, counter, nodeParent_, internalChildren_}));
+                   {internalNodes_, counter, nodeParent_, leafBB, &rootBox_}));
   }
 
   void Transform(const mat3x4& transform) {
     ZoneScoped;
     DEBUG_ASSERT(IsAxisAligned(transform), userErr,
                  "transform must be axis-aligned");
-    nodeBBox_.MakeUnique();
-    for_each(autoPolicy(nodeBBox_.size()), countAt(0_uz),
-             countAt(nodeBBox_.size()), [&transform, this](size_t i) {
-               nodeBBox_[i] = nodeBBox_[i].Transform(transform);
+    if (nodeParent_.empty()) return;
+    rootBox_ = rootBox_.Transform(transform);
+    if (internalNodes_.empty()) return;
+    internalNodes_.MakeUnique();
+    for_each(autoPolicy(internalNodes_.size()), countAt(0_uz),
+             countAt(internalNodes_.size()), [&transform, this](size_t i) {
+               internalNodes_[i].childBox[0] =
+                   internalNodes_[i].childBox[0].Transform(transform);
+               internalNodes_[i].childBox[1] =
+                   internalNodes_[i].childBox[1].Transform(transform);
              });
   }
 
@@ -383,12 +404,12 @@ class Collider {
                   ExecutionContext::Impl* ctx = nullptr) const {
     ZoneScoped;
     using collider_internal::FindCollision;
-    if (nodeBBox_.empty()) return;
+    if (nodeParent_.empty()) return;
     for_each_n(parallel ? autoPolicy(n, collider_internal::kSequentialThreshold)
                         : ExecutionPolicy::Seq,
                countAt(0), n, ctx,
                FindCollision<decltype(f), selfCollision, Recorder>{
-                   f, nodeBBox_, internalChildren_, recorder});
+                   f, internalNodes_, rootBox_, recorder});
   }
 
   // This function iterates over queriesIn and calls recorder.record(queryIdx,
@@ -430,16 +451,13 @@ class Collider {
   }
 
  private:
-  // Shared on copy, since Impl copies usually keep or rebuild the collider.
-  // UpdateBoxes and Transform detach nodeBBox_ before writing.
-  SharedVec<Box> nodeBBox_;
+  SharedVec<collider_internal::InternalNode> internalNodes_;
   SharedVec<int> nodeParent_;
-  // even nodes are leaves, odd nodes are internal, root is 1
-  SharedVec<std::pair<int, int>> internalChildren_;
+  Box rootBox_;
 
-  size_t NumInternal() const { return internalChildren_.size(); };
+  size_t NumInternal() const { return internalNodes_.size(); };
   size_t NumLeaves() const {
-    return nodeBBox_.empty() ? 0 : (NumInternal() + 1);
+    return nodeParent_.empty() ? 0 : (NumInternal() + 1);
   };
 };
 

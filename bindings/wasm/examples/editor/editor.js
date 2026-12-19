@@ -583,11 +583,19 @@ function getModelForScript(filename) {
   return model;
 }
 
+// Whether this tab has edits to the current script that it has not saved.
+// Another tab may have saved the same script since, so a tab only writes the
+// code it changed.
+let unsavedEdits = false;
+
 function saveCurrent() {
   if (editor && runtimeVersion) {
     const currentName = currentFileElement.textContent;
     if (!exampleFunctions.get(currentName)) {
-      setScript(currentName, editor.getValue());
+      if (unsavedEdits) {
+        setScript(currentName, editor.getValue());
+        unsavedEdits = false;
+      }
       setScriptRuntime(currentName, recordedRuntime(currentName));
     }
   }
@@ -596,7 +604,7 @@ function saveCurrent() {
 window.onpagehide = saveCurrent;
 window.beforeunload = saveCurrent;
 
-let switching = false;
+let switchingModel = null;
 let isExample = true;
 function syncCurrentEditVisibility(scriptName) {
   if (!currentEditElement) return;
@@ -609,7 +617,6 @@ let resetCamera = true;
 
 function switchTo(scriptName) {
   if (editor) {
-    switching = true;
     currentFileElement.textContent = scriptName;
     try {
       setScript('currentName', scriptName);
@@ -623,13 +630,27 @@ function switchTo(scriptName) {
                              getScript(scriptName) ?? '';
     window.location.hash = linkHash(scriptName);
     const model = getModelForScript(scriptName);
-    editor.setModel(model);
-    resetCamera = true;
+    switchingModel = model;
+    try {
+      editor.setModel(model);
+      resetCamera = true;
+      // Another script's model is not this one's to show or save.
+      if (output.name !== scriptName) {
+        clearOutput();
+        mv.showPoster?.();
+        poster.textContent = 'Run to see this model';
+      }
 
-    // Either editor.setValue() or model.setValue() will trigger
-    // onDidChangeModelContent.  This will cause some UI updates, but will also
-    // get monaco-editor-auto-typings to update types.
-    model.setValue(code);
+      // Either editor.setValue() or model.setValue() will trigger
+      // onDidChangeModelContent.  This will cause some UI updates, but will
+      // also get monaco-editor-auto-typings to update types.
+      model.setValue(code);
+      unsavedEdits = false;
+    } finally {
+      switchingModel = null;
+    }
+    editor.setScrollTop(0);
+    runButton.disabled = false;
   }
 }
 
@@ -703,6 +724,7 @@ function addEdit(button) {
       removeScript(label.textContent);
       setScriptRuntime(label.textContent, null);
       if (heldScript?.name === label.textContent) heldScript = null;
+      if (runName === label.textContent) runName = null;
       if (unversionedScript === label.textContent) unversionedScript = null;
       if (currentFileElement.textContent == label.textContent) {
         switchTo(exampleFunctions.keys().next().value);
@@ -746,6 +768,8 @@ function startRenameCurrentScript() {
       setScriptRuntime(newName, recordedRuntime(oldName));
       setScriptRuntime(oldName, null);
       if (heldScript?.name === oldName) heldScript.name = newName;
+      if (output.name === oldName) output.name = newName;
+      if (runName === oldName) runName = newName;
       if (unversionedScript === oldName) unversionedScript = newName;
       history.replaceState(null, '', linkHash(newName));
       for (const item of fileDropdown.children) {
@@ -864,6 +888,7 @@ function useRuntime(
   manifoldWorker = worker;
   if (runButton.classList.contains('cancel')) finishRun();
   // The old worker made these, and they went with it.
+  threeMFRequest = null;
   clearOutput();
   // At startup the viewer may not be defined yet, with nothing to hide.
   mv.showPoster?.();
@@ -1199,25 +1224,12 @@ async function createEditor() {
       openName = exampleFunctions.keys().next().value;
     }
   }
-  switchTo(openName);
-  // Otherwise the address keeps what was asked for, so a reload tries again.
-  if (runtimeFailed && !heldScript) {
-    history.replaceState(
-        null, '',
-        locationHash ? '#' + locationHash :
-                       `#v=${version}&${encodeURIComponent(requestedName)}`);
-  }
-
   editor.onDidChangeModelContent(e => {
     const activeName = currentFileElement.textContent;
 
-    // The user switched models.
-    if (switching) {
-      switching = false;
-      editor.setScrollTop(0);
-      runButton.disabled = false;
-      return;
-    }
+    // The user switched models. Suppress all model-content events produced
+    // while Monaco installs the selected model, not just the first one.
+    if (switchingModel === editor.getModel()) return;
 
     // monaco-editor-auto-typings loaded types.  Do nothing.
     if (autoTypings?.isResolving && e.changes.isFlush) {
@@ -1228,15 +1240,29 @@ async function createEditor() {
     // Copy it into a new script.
     if (isExample && exampleFunctions.get(activeName) != editor.getValue()) {
       const cursor = editor.getPosition();
-      newItem(editor.getValue()).button.click();
+      const copy = newItem(editor.getValue());
+      // The copy starts as the example, so it keeps the example's model.
+      if (output.name === activeName) output.name = copy.name;
+      if (runName === activeName) runName = copy.name;
+      copy.button.click();
       editor.setPosition(cursor);
       runButton.disabled = false;
       return;
     }
 
     // And if we're here, the user made an edit.
+    unsavedEdits = true;
     runButton.disabled = false;
   });
+
+  switchTo(openName);
+  // Otherwise the address keeps what was asked for, so a reload tries again.
+  if (runtimeFailed && !heldScript) {
+    history.replaceState(
+        null, '',
+        locationHash ? '#' + locationHash :
+                       `#v=${version}&${encodeURIComponent(requestedName)}`);
+  }
 
   window.onresize = () => {
     editor.layout({});
@@ -1709,19 +1735,45 @@ function finishRun() {
   const log = consoleElement.textContent;
   // Remove "Running..."
   consoleElement.textContent = log.substring(log.indexOf('\n') + 1);
+  updateThreeMFButton();
 }
 
+// The latest model, the script that made it, and the worker that holds it.
+// The 3MF is made only when Save 3MF asks for it.
 const output = {
+  name: null,
+  worker: null,
   glbURL: null,
   threeMFURL: null
 };
+// Counts the models output has held, so that a 3MF made for one is not taken
+// for a later one.
+let outputGeneration = 0;
+// The 3MF asked of a worker that has not answered yet: {worker, generation}.
+let threeMFRequest = null;
+// The script the latest run was started for.
+let runName = null;
+let runCode = null;
 
 function clearOutput() {
   if (output.glbURL) URL.revokeObjectURL(output.glbURL);
   if (output.threeMFURL) URL.revokeObjectURL(output.threeMFURL);
+  output.name = null;
+  output.worker = null;
   output.glbURL = null;
   output.threeMFURL = null;
-  threemfButton.disabled = true;
+  ++outputGeneration;
+  glbButton.disabled = true;
+  updateThreeMFButton();
+}
+
+// Save 3MF is ready when Save GLB is. A 3MF is not made during a run, nor
+// asked for again before the last request is answered.
+function updateThreeMFButton() {
+  const exporting = threeMFRequest?.generation === outputGeneration;
+  threemfButton.textContent = exporting ? 'Exporting 3MF...' : 'Save 3MF';
+  threemfButton.disabled = glbButton.disabled || threeMFRequest != null ||
+      (!output.threeMFURL && runButton.classList.contains('cancel'));
 }
 
 // Start a runtime's worker. Resolves to it once it is ready, or rejects if it
@@ -1754,6 +1806,9 @@ function startWorker(runtime) {
 // Replace the current runtime's worker with a fresh one.
 function restartWorker() {
   manifoldWorker.then(worker => worker.terminate(), () => {});
+  // The old worker's files and model go with it, and it answers nothing more.
+  threeMFRequest = null;
+  clearOutput();
   manifoldWorker = startWorker(runtimes.get(runtimeVersion));
   manifoldWorker.catch(error => {
     console.log(`The ${versionLabel(runtimeVersion)} runtime did not restart: ${
@@ -1764,7 +1819,22 @@ function restartWorker() {
 function onWorkerMessage(e) {
   const message = e.data;
 
-  if (message?.type === 'error') {
+  // The worker makes a 3MF in one step, so its answer comes before that of
+  // anything asked after it. If the 3MF fails, the model is still good.
+  // This holds only while the 3MF exporter never really awaits (it uses
+  // zipSync): the worker's onmessage handlers are not serialized. An exporter
+  // that awaits would let a Run start mid-export, and its error would be taken
+  // for the 3MF's. That would need a request id echoed by the worker, but the
+  // published runtimes send none, so this fallback would still be needed.
+  if (message?.type === 'error' && threeMFRequest?.worker === e.target) {
+    const {generation} = threeMFRequest;
+    threeMFRequest = null;
+    if (generation === outputGeneration) {
+      console.log(`Save 3MF failed: ${message.name}: ${message.message}`);
+    }
+    updateThreeMFButton();
+
+  } else if (message?.type === 'error') {
     // Clean up.
     setScript('safe', 'false');
     finishRun();
@@ -1796,16 +1866,48 @@ function onWorkerMessage(e) {
 
   } else if (message?.type === 'done') {
     setScript('safe', 'true');
-    e.target.postMessage({type: 'export', extension: 'glb'});
-    e.target.postMessage({type: 'export', extension: '3mf'});
-
     finishRun();
-    runButton.disabled = true;
+    // The script was switched away from while it ran.
+    if (runName !== currentFileElement.textContent) return;
+    e.target.postMessage({type: 'export', extension: 'glb'});
+    // The saved files are out of date until the new ones come.
+    glbButton.disabled = true;
+    updateThreeMFButton();
+    // The script may have changed while the worker was evaluating it.
+    runButton.disabled = editor.getValue() === runCode;
+
+  } else if (message?.type === 'blob' && message.extension === '3mf') {
+    // Keep a 3MF only if it was asked for, of this worker, for this model.
+    const request = threeMFRequest;
+    if (request?.worker === e.target) threeMFRequest = null;
+    if (request?.worker === e.target &&
+        request.generation === outputGeneration) {
+      output.threeMFURL = message.blobURL;
+      saveThreeMF();
+    } else {
+      URL.revokeObjectURL(message.blobURL);
+    }
+    updateThreeMFButton();
 
   } else if (message?.type === 'blob') {
+    // The worker answers in order, so files that come during a run are from
+    // an earlier one.
+    if (runButton.classList.contains('cancel') ||
+        runName !== currentFileElement.textContent) {
+      URL.revokeObjectURL(message.blobURL);
+      return;
+    }
+    output.name = runName;
     if (message.extension === 'glb') {
       if (output.glbURL) URL.revokeObjectURL(output.glbURL);
+      // A 3MF of the model before is not this one's.
+      if (output.threeMFURL) URL.revokeObjectURL(output.threeMFURL);
+      output.threeMFURL = null;
+      output.worker = e.target;
+      ++outputGeneration;
       output.glbURL = message.blobURL;
+      glbButton.disabled = false;
+      updateThreeMFButton();
       // Record view to maintain on reload
       camera.orbit = mv.getCameraOrbit();
       camera.target = mv.getCameraTarget();
@@ -1813,10 +1915,6 @@ function onWorkerMessage(e) {
       mv.fieldOfView = 'auto';
 
       mv.src = output.glbURL;
-    } else if (message?.extension === '3mf') {
-      if (output.threeMFURL) URL.revokeObjectURL(output.threeMFURL);
-      output.threeMFURL = message.blobURL;
-      threemfButton.disabled = false;
     }
   }
 }
@@ -1825,6 +1923,7 @@ async function run() {
   saveCurrent();
   setScript('safe', 'false');
   enableCancel();
+  updateThreeMFButton();
   clearConsole();
   console.log('Running...');
   const files = {};
@@ -1832,12 +1931,16 @@ async function run() {
     files[`./${filename}`] = contents;
   }
   const filename = currentFileElement.textContent;
+  runName = filename;
+  poster.textContent = 'Running...';
   const code = editor.getValue();
+  runCode = code;
   let worker;
   try {
     worker = await manifoldWorker;
   } catch (error) {
     finishRun();
+    poster.textContent = 'Run to see this model';
     console.log(`The ${versionLabel(runtimeVersion)} runtime is not running: ${
         error.message}`);
     return;
@@ -1866,20 +1969,25 @@ runButton.onclick = function() {
   }
 };
 
-function clickSave(saveButton, extension, outputName) {
+// Save a file of the model. With `make`, a file not made yet is asked for, and
+// saved when it comes.
+function clickSave(saveButton, extension, outputName, make = null) {
   const container = saveButton.parentElement;
   return () => {
-    if (!output[outputName]) return;
+    if (!output[outputName] && !make) return;
     const oldSave = saveContainer.firstElementChild;
     if (oldSave !== container) {
       saveDropdown.insertBefore(oldSave, saveDropdown.firstElementChild);
       saveContainer.insertBefore(container, saveDropdown);
       container.appendChild(saveArrow.parentElement);
     }
+    if (!output[outputName]) {
+      make();
+      return;
+    }
     const link = document.createElement('a');
 
-    link.download =
-        `${currentFileElement.textContent.trim() || 'manifold'}.${extension}`;
+    link.download = `${output.name.trim() || 'manifold'}.${extension}`;
 
     link.href = output[outputName];
     link.click();
@@ -1889,5 +1997,15 @@ function clickSave(saveButton, extension, outputName) {
 const glbButton = document.querySelector('#glb');
 glbButton.onclick = clickSave(glbButton, 'glb', 'glbURL');
 
+// Ask the worker that holds the model for its 3MF.
+function requestThreeMF() {
+  if (!output.worker || threeMFRequest || threemfButton.disabled) return;
+  output.worker.postMessage({type: 'export', extension: '3mf'});
+  threeMFRequest = {worker: output.worker, generation: outputGeneration};
+  updateThreeMFButton();
+}
+
 const threemfButton = document.querySelector('#threemf');
-threemfButton.onclick = clickSave(threemfButton, '3mf', 'threeMFURL');
+const saveThreeMF =
+    clickSave(threemfButton, '3mf', 'threeMFURL', requestThreeMF);
+threemfButton.onclick = saveThreeMF;
