@@ -15,11 +15,11 @@
  * depends on link order, so a weak definition elsewhere may or may not
  * replace ours.
  *
- * build.rs defines MANIFOLD3D_BUILTINS_HAS_<name> for each of the libm
- * names that Rust's compiler_builtins already defines on the target, and
- * the wrapper for that name is left out. compiler_builtins' definitions
- * are weak too, so defining ours as well would make the winner depend on
- * link order. The names are BUILTINS_GATED in build/wasm.rs.
+ * Rust's compiler_builtins defines none of the four libm names here on
+ * the supported toolchains. If a later release defines one, which weak
+ * definition the link keeps should not matter: compiler_builtins builds
+ * the same libm code as the libm crate, and src/wasm_uu_rt.rs says why
+ * the results manifold uses do not depend on the libm.
  */
 
 #include <stddef.h>
@@ -40,26 +40,18 @@ __attribute__((weak)) void free(void* p) { __manifold3d_sys_free(p); }
 
 __attribute__((weak)) _Noreturn void abort(void) { __manifold3d_sys_abort(); }
 
-#ifndef MANIFOLD3D_BUILTINS_HAS_frexp
 __attribute__((weak)) double frexp(double x, int* exp) {
   return __manifold3d_sys_frexp(x, exp);
 }
-#endif
 
-#ifndef MANIFOLD3D_BUILTINS_HAS_nextafter
 __attribute__((weak)) double nextafter(double x, double y) {
   return __manifold3d_sys_nextafter(x, y);
 }
-#endif
 
-#ifndef MANIFOLD3D_BUILTINS_HAS_remquo
 __attribute__((weak)) double remquo(double x, double y, int* quo) {
   return __manifold3d_sys_remquo(x, y, quo);
 }
-#endif
 
-#ifndef MANIFOLD3D_BUILTINS_HAS_scalbn
 __attribute__((weak)) double scalbn(double x, int n) {
   return __manifold3d_sys_scalbn(x, n);
 }
-#endif

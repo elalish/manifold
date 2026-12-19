@@ -13,15 +13,14 @@
 //!   instead of running a second one beside it.
 //! - `abort`, which traps.
 //! - `frexp`, `scalbn`, `nextafter` and `remquo`, from the `libm` crate.
-//!   All four are exact, so the result does not depend on which libm
-//!   supplies them.
+//!   All four return exact results, so these do not depend on which libm
+//!   supplies them. The one exception is the quotient `remquo` writes,
+//!   where C fixes only the sign and the low three bits. manifold reads
+//!   only its low two bits.
 //!
 //! This module defines them under private names (`__manifold3d_sys_*`).
 //! The C names are weak C wrappers in `wasm32-uu/runtime/libc.c`, so a
-//! consumer's own strong `malloc` (or any of the others) wins. When the
-//! target's `compiler_builtins` already defines one of the libm names,
-//! the build leaves that wrapper out (see `BUILTINS_GATED` in
-//! `build/wasm.rs`), so we never define a name it has.
+//! consumer's own strong `malloc` (or any of the others) wins.
 //!
 //! The C++ runtime glue (`operator new`, `__cxa_atexit`, ...) and the
 //! variadic `fprintf` stubs are C and C++, under `wasm32-uu/runtime/`.

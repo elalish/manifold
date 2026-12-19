@@ -87,8 +87,8 @@ jobs:
     timeout-minutes: 40
     runs-on: ubuntu-24.04
     env:
-      # Where build.rs finds clang++, llvm-ar and llvm-nm, and libc++'s
-      # headers (../include/c++/v1).
+      # Where build.rs finds clang++ and llvm-ar, and libc++'s headers
+      # (../include/c++/v1).
       WASM_CXX_SHIM_LLVM_BIN_DIR: /usr/lib/llvm-20/bin
       FEATURES: --no-default-features --features unstable-wasm-uu,nalgebra
     steps:
@@ -115,9 +115,8 @@ jobs:
     # each build it again.)
     - name: Build manifold3d-sys
       run: cargo build --locked --target wasm32-unknown-unknown -p manifold3d-sys --no-default-features --features unstable-wasm-uu
-    # The crates, the build scripts and the runtime the MSRV's
-    # compiler_builtins selects still compile with the MSRV. Without
-    # nalgebra, which needs a newer Rust.
+    # The crates and the build scripts still compile with the MSRV.
+    # Without nalgebra, which needs a newer Rust.
     - name: Build manifold3d with the MSRV
       run: cargo "+$MSRV" build --locked --target wasm32-unknown-unknown -p manifold3d --no-default-features --features unstable-wasm-uu
     - name: Clippy

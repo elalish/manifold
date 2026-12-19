@@ -27,14 +27,6 @@ use std::{
 // wasm32-uu/toolchain.cmake, -fno-exceptions -fno-rtti, MANIFOLD_PAR=OFF,
 // MANIFOLD_NO_IOSTREAM=ON and MANIFOLD_NO_THREADS=ON.
 
-/// The C names in `wasm32-uu/runtime/libc.c` that Rust's
-/// `compiler_builtins` may define too. Each wrapper there is behind
-/// `#ifndef MANIFOLD3D_BUILTINS_HAS_<name>`, and the runtime compile
-/// defines that macro for each name the target's `compiler_builtins`
-/// already has (see [`builtins_symbols`]), so we never define a symbol
-/// twice (unless that rlib cannot be read, which warns).
-const BUILTINS_GATED: &[&str] = &["frexp", "nextafter", "remquo", "scalbn"];
-
 /// Diagnostic context populated up-front in `build_wasm_unknown_unknown()`,
 /// passed to `bail_with_diagnostics()` so cmake/clang failures emit the
 /// resolved toolchain paths the user actually needs to debug.
@@ -412,13 +404,6 @@ pub fn build_wasm_unknown_unknown() {
     // internals), and runtime/libc.c the weak C names over the
     // allocator, abort and libm functions in src/wasm_uu_rt.rs. Everything
     // else comes from Rust's compiler_builtins.
-    let llvm_nm = sibling_tool(&clangpp, "llvm-nm");
-    let builtins = builtins_or_warn(&llvm_nm);
-    let has_builtin: Vec<String> = BUILTINS_GATED
-        .iter()
-        .filter(|n| builtins.as_ref().is_some_and(|b| b.contains(**n)))
-        .map(|n| format!("-DMANIFOLD3D_BUILTINS_HAS_{n}"))
-        .collect();
     let rt_dir = out_dir.join("wasm32-uu-rt");
     let _ = std::fs::remove_dir_all(&rt_dir);
     std::fs::create_dir_all(&rt_dir).unwrap();
@@ -440,7 +425,7 @@ pub fn build_wasm_unknown_unknown() {
         } else {
             ("-std=c++17", &cxx_flags, &cxx_includes)
         };
-        cmd.arg(std).args(flags).args(&has_builtin);
+        cmd.arg(std).args(flags);
         for dir in includes {
             cmd.arg("-isystem").arg(dir);
         }
@@ -468,10 +453,6 @@ pub fn build_wasm_unknown_unknown() {
         bail_with_diagnostics(&ctx, "runtime llvm-ar", &out_dir);
     }
 
-    if let Some(builtins) = &builtins {
-        warn_on_builtins_overlap(&llvm_nm, &rt_a, builtins);
-    }
-
     // ---- Stage 4: emit cargo metadata -----------------------------------
     println!("cargo:rustc-link-search=native={}", out_dir.display());
     for libname in ["manifoldc", "manifold"] {
@@ -486,134 +467,6 @@ pub fn build_wasm_unknown_unknown() {
     println!("cargo:rustc-link-lib=static=manifoldc");
     println!("cargo:rustc-link-lib=static=manifold");
     println!("cargo:rustc-link-lib=static=manifold_wasm_rt");
-}
-
-/// The symbols the target's `compiler_builtins` defines, or `None` (after
-/// a cargo warning) if they cannot be listed.
-///
-/// On this target `compiler_builtins` defines much of libm as weak
-/// symbols, and each release adds more. Our C wrappers are weak too, and
-/// which of two weak definitions wins depends on link order, so we must
-/// not define a name it has. The runtime compile leaves out the wrapper
-/// for each name in [`BUILTINS_GATED`] found here.
-///
-/// The sysroot is the one `$RUSTC` reports with the target's rustflags,
-/// so a `--sysroot` there counts. If the rlib or `llvm-nm` cannot be found
-/// (for example under `-Zbuild-std`, where the sysroot holds no
-/// `compiler_builtins` for the target), keep all our definitions and warn.
-fn builtins_or_warn(llvm_nm: &Path) -> Option<std::collections::HashSet<String>> {
-    println!("cargo:rerun-if-env-changed=RUSTC");
-    match builtins_symbols(llvm_nm) {
-        Ok(syms) => Some(syms),
-        Err(e) => {
-            println!(
-                "cargo:warning=manifold3d-sys: could not list the symbols Rust's \
-                 compiler_builtins defines ({e}). Keeping our own {BUILTINS_GATED:?}, \
-                 which may replace copies compiler_builtins has."
-            );
-            None
-        }
-    }
-}
-
-/// Warn if the runtime archive defines anything `compiler_builtins` also
-/// defines. The gated names are already left out, and nothing else there
-/// is expected to overlap.
-fn warn_on_builtins_overlap(
-    llvm_nm: &Path,
-    rt_a: &Path,
-    builtins: &std::collections::HashSet<String>,
-) {
-    match defined_symbols(llvm_nm, rt_a) {
-        Ok(ours) => {
-            let mut both: Vec<_> = ours.intersection(builtins).collect();
-            both.sort();
-            if !both.is_empty() {
-                println!(
-                    "cargo:warning=manifold3d-sys: {} defines {both:?}, which Rust's \
-                     compiler_builtins also defines. Which copy the link keeps can \
-                     depend on link order. Please report this as a manifold3d-sys bug.",
-                    rt_a.display()
-                );
-            }
-        }
-        Err(e) => println!("cargo:warning=manifold3d-sys: {e}"),
-    }
-}
-
-/// The external symbols the target's `compiler_builtins` rlib defines.
-fn builtins_symbols(llvm_nm: &Path) -> Result<std::collections::HashSet<String>, String> {
-    let rustc = env::var("RUSTC").unwrap_or_else(|_| "rustc".into());
-    let target = env::var("TARGET").map_err(|e| format!("TARGET: {e}"))?;
-    // The target's rustflags go along, so a `--sysroot` in RUSTFLAGS (or
-    // in cargo config) picks the sysroot the link will really use.
-    let rustflags = env::var("CARGO_ENCODED_RUSTFLAGS").unwrap_or_default();
-    // `--target` too, so a target-only flag (`-Ctarget-cpu=mvp`) is not
-    // read against the host.
-    let out = Command::new(&rustc)
-        .args(["--target", &target])
-        .args(rustflags.split('\x1f').filter(|f| !f.is_empty()))
-        .args(["--print", "sysroot"])
-        .output()
-        .map_err(|e| format!("running {rustc} --print sysroot: {e}"))?;
-    if !out.status.success() {
-        return Err(format!("{rustc} --print sysroot failed"));
-    }
-    let sysroot = String::from_utf8_lossy(&out.stdout).trim().to_string();
-    let lib_dir = Path::new(&sysroot)
-        .join("lib/rustlib")
-        .join(&target)
-        .join("lib");
-    let rlibs: Vec<PathBuf> = std::fs::read_dir(&lib_dir)
-        .map_err(|e| format!("reading {}: {e}", lib_dir.display()))?
-        .filter_map(|e| e.ok().map(|e| e.path()))
-        .filter(|p| {
-            p.file_name()
-                .and_then(|n| n.to_str())
-                .is_some_and(|n| n.starts_with("libcompiler_builtins-") && n.ends_with(".rlib"))
-        })
-        .collect();
-    let [rlib] = rlibs.as_slice() else {
-        return Err(format!(
-            "expected one libcompiler_builtins-*.rlib in {}, found {}",
-            lib_dir.display(),
-            rlibs.len()
-        ));
-    };
-    println!("cargo:rerun-if-changed={}", rlib.display());
-    let syms = defined_symbols(llvm_nm, rlib)?;
-    // Every compiler_builtins defines memcpy on this target. Without it,
-    // llvm-nm read nothing useful, and an empty list must not pass.
-    if !syms.contains("memcpy") {
-        return Err(format!("{} lists no memcpy", rlib.display()));
-    }
-    Ok(syms)
-}
-
-/// The external symbols an archive defines, from `llvm-nm`.
-fn defined_symbols(
-    llvm_nm: &Path,
-    archive: &Path,
-) -> Result<std::collections::HashSet<String>, String> {
-    let out = Command::new(llvm_nm)
-        .args(["--defined-only", "--extern-only", "--format=just-symbols"])
-        .arg(archive)
-        .output()
-        .map_err(|e| format!("running {}: {e}", llvm_nm.display()))?;
-    if !out.status.success() {
-        return Err(format!(
-            "{} failed on {}",
-            llvm_nm.display(),
-            archive.display()
-        ));
-    }
-    // Archive member headers ("name.o:") and blank lines are not symbols.
-    Ok(String::from_utf8_lossy(&out.stdout)
-        .lines()
-        .map(str::trim)
-        .filter(|l| !l.is_empty() && !l.ends_with(':'))
-        .map(String::from)
-        .collect())
 }
 
 /// Join paths into a cmake list (`;`-separated), escaping each `;` in a

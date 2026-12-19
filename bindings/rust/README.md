@@ -252,9 +252,7 @@ Notes:
   (`runtime/`), and the libc++ source-file pieces manifold uses
   (`libcxx-extras.cpp`). The allocator, `abort` and four libm functions
   are in Rust, in `src/wasm_uu_rt.rs`, behind weak C wrappers in
-  `runtime/libc.c`. When the toolchain's `compiler_builtins` already
-  defines one of those libm functions, the build leaves ours out
-  (`BUILTINS_GATED` in `build/wasm.rs`).
+  `runtime/libc.c`.
 - manifold is built from the same tree as the host, with `MANIFOLD_PAR=OFF`,
   `MANIFOLD_NO_IOSTREAM=ON` and `MANIFOLD_NO_THREADS=ON`, against libc++
   configured without threads (`wasm32-uu/include/__config_site`).
