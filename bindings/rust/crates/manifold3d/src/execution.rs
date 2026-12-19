@@ -89,13 +89,12 @@ impl ExecutionContext {
     }
 
     /// Progress of an in-flight evaluation as a fraction in `[0.0, 1.0]`.
-    /// Meaningful only after this context has been attached to a manifold
-    /// via [`Manifold::with_context`](crate::Manifold::with_context) and an
-    /// eager op has started. For an unattached context, upstream reads
-    /// `1.0` ("nothing in flight, complete"). Each evaluation of booleans
-    /// through the context resets it. A call that evaluates no booleans,
-    /// such as a query on an already evaluated manifold, leaves the last
-    /// evaluation's value.
+    /// A fresh context reads `1.0` ("nothing in flight, complete"). Each
+    /// evaluation of booleans through the context resets it, as does each
+    /// mesh or level-set factory run on it, such as
+    /// [`Manifold::from_sdf_with_context`](crate::Manifold::from_sdf_with_context).
+    /// Other calls, such as a query on an already evaluated manifold, leave
+    /// the last value.
     #[must_use]
     pub fn progress(&self) -> f64 {
         // SAFETY: self.ptr is a valid handle; upstream documents thread-safe access.

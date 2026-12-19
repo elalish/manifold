@@ -13,12 +13,10 @@
 //   https://github.com/llvm/llvm-project/blob/main/libcxx/src/verbose_abort.cpp
 //
 // Critical: this TU does NOT #include <__verbose_abort> or any libc++
-// header. The Itanium ABI mangling of this symbol is `noexcept`-
-// invariant, so a definition without `noexcept` still satisfies a
-// reference from any libc++ version. Including the header would bring
-// in version-specific declarations that may noexcept-mismatch this
-// definition. The header-free pattern works across the LLVM 20 and later
-// the build accepts.
+// header. The Itanium ABI mangling of this symbol does not depend on
+// `noexcept`, so this definition satisfies a reference from any libc++
+// version, and leaving out the header's version-specific declaration
+// avoids a conflict with it.
 //
 // Mangled symbol (verified): _ZNSt3__122__libcpp_verbose_abortEPKcz
 // Lives in the VERSIONED std::__1:: namespace, NOT the unversioned

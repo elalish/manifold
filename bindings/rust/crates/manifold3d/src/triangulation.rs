@@ -16,11 +16,13 @@ use crate::cross_section::PolygonsFfi;
 ///
 /// * `polygons` - polygon rings, outer boundaries counterclockwise and
 ///   holes clockwise
-/// * `epsilon` - tolerance for degenerate triangle detection. Triangles with
-///   area smaller than this are considered degenerate. A typical value is `1e-6`.
+/// * `epsilon` - the uncertainty of the input coordinates. Input that is not
+///   valid to within `epsilon` can give overlapping triangles. A typical
+///   value is `1e-6`.
 ///
 /// Returns triangle indices into the flattened vertex list (all rings
-/// concatenated in order). Returns `None` if the input is degenerate.
+/// concatenated in order). Returns `None` for empty input or when no
+/// triangles come out.
 pub fn triangulate_polygons(polygons: &[Vec<[f64; 2]>], epsilon: f64) -> Option<Vec<[u32; 3]>> {
     if polygons.is_empty() {
         return None;

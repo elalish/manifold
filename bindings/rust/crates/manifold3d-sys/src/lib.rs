@@ -1051,8 +1051,8 @@ unsafe extern "C" {
 
     // -- Execution-context static factories ------------------------------
     //
-    // ctx-aware variants of `manifold_level_set` / `manifold_of_meshgl` /
-    // `manifold_smooth`. These have no source manifold to attach a context
+    // ctx-aware variants of `manifold_level_set`, `manifold_level_set_seq`,
+    // `manifold_of_meshgl` and `manifold_of_meshgl64`. These have no source manifold to attach a context
     // to via `manifold_with_context`, so they run on the
     // `ExecutionContext` directly to report progress / observe
     // cancellation. Added upstream in v3.5.1.

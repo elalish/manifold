@@ -766,9 +766,11 @@ impl Manifold {
         Self::from_handle(unsafe { manifold_refine_to_length(self.ptr, length) })
     }
 
-    /// Refine until the deviation from the smooth surface that the halfedge
-    /// tangents define is less than `tolerance`. Without tangents, as from
-    /// [`smooth_by_normals`](Self::smooth_by_normals), the result is a copy.
+    /// Refine toward the smooth surface that the halfedge tangents define
+    /// (such as those [`smooth_by_normals`](Self::smooth_by_normals)
+    /// creates), to roughly `tolerance` from it. The sign of `tolerance` is
+    /// ignored, and zero or NaN gives an invalid manifold. Without tangents
+    /// the result is a copy.
     #[must_use]
     pub fn refine_to_tolerance(&self, tolerance: f64) -> Self {
         // SAFETY: self.ptr is valid (invariant), and the call returns a new handle.

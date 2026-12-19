@@ -48,8 +48,8 @@
 #define _LIBCPP_HAS_TIME_ZONE_DATABASE 0
 #define _LIBCPP_INSTRUMENTED_WITH_ASAN 0
 
-// PSTL backend — serial (no threading), should a header reach the PSTL
-// code. No manifold source includes it now.
+// Serial PSTL backend (no threading). manifold does not use the
+// execution-policy overloads.
 #define _LIBCPP_PSTL_BACKEND_SERIAL
 
 // Hardening: fast. 4 is _LIBCPP_HARDENING_MODE_FAST (1 << 2). The number
