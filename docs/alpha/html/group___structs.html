@@ -247,15 +247,15 @@ crossing = 0</td>
   </tr>
 </table>
 </div><div class="memdoc">
-<p>Specifies the treatment of path/contour joins (corners) when offseting CrossSections. See the <a href="http://www.angusj.com/clipper2/Docs/Units/Clipper/Types/JoinType.htm">Clipper2 doc</a> for illustrations. </p>
+<p>How <a class="el" href="classmanifold_1_1_cross_section.html#a8f30a6fe3351a8a1a7fec6c7b3cb7c1f">CrossSection::Offset()</a> closes the gap where two neighboring offset edges pull apart at a corner. </p>
 <table class="fieldtable">
-<tr><th colspan="2">Enumerator</th></tr><tr><td class="fieldname"><a id="ggaef400c43b34e3ecc3f7b342aa821395daceb46ca115d05c51aa5a16a8867c3304" name="ggaef400c43b34e3ecc3f7b342aa821395daceb46ca115d05c51aa5a16a8867c3304"></a>Square&#160;</td><td class="fielddoc"><p>Squaring is applied uniformly at all joins where the internal join angle is less that 90 degrees. The squared edge will be at exactly the offset distance from the join vertex. </p>
+<tr><th colspan="2">Enumerator</th></tr><tr><td class="fieldname"><a id="ggaef400c43b34e3ecc3f7b342aa821395daceb46ca115d05c51aa5a16a8867c3304" name="ggaef400c43b34e3ecc3f7b342aa821395daceb46ca115d05c51aa5a16a8867c3304"></a>Square&#160;</td><td class="fielddoc"><p>Closes the gap with a straight edge whose midpoint is the offset distance from the corner vertex. </p>
 </td></tr>
-<tr><td class="fieldname"><a id="ggaef400c43b34e3ecc3f7b342aa821395dab7f41fc1412ad2ee75e9b2635d3b9d5c" name="ggaef400c43b34e3ecc3f7b342aa821395dab7f41fc1412ad2ee75e9b2635d3b9d5c"></a>Round&#160;</td><td class="fielddoc"><p>Rounding is applied to all joins that have convex external angles, and it maintains the exact offset distance from the join vertex. </p>
+<tr><td class="fieldname"><a id="ggaef400c43b34e3ecc3f7b342aa821395dab7f41fc1412ad2ee75e9b2635d3b9d5c" name="ggaef400c43b34e3ecc3f7b342aa821395dab7f41fc1412ad2ee75e9b2635d3b9d5c"></a>Round&#160;</td><td class="fielddoc"><p>Closes the gap with an arc around the corner vertex, at the offset distance. </p>
 </td></tr>
-<tr><td class="fieldname"><a id="ggaef400c43b34e3ecc3f7b342aa821395dae4396f81cd926bb129ccf3c147c64514" name="ggaef400c43b34e3ecc3f7b342aa821395dae4396f81cd926bb129ccf3c147c64514"></a>Miter&#160;</td><td class="fielddoc"><p>There's a necessary limit to mitered joins (to avoid narrow angled joins producing excessively long and narrow <a href="http://www.angusj.com/clipper2/Docs/Units/Clipper.Offset/Classes/ClipperOffset/Properties/MiterLimit.htm">spikes</a>). So where mitered joins would exceed a given maximum miter distance (relative to the offset distance), these are 'squared' instead. </p>
+<tr><td class="fieldname"><a id="ggaef400c43b34e3ecc3f7b342aa821395dae4396f81cd926bb129ccf3c147c64514" name="ggaef400c43b34e3ecc3f7b342aa821395dae4396f81cd926bb129ccf3c147c64514"></a>Miter&#160;</td><td class="fielddoc"><p>Extends both offset edges until they meet. If that point is farther from the corner vertex than the miter limit times the offset distance, the join uses Square instead. </p>
 </td></tr>
-<tr><td class="fieldname"><a id="ggaef400c43b34e3ecc3f7b342aa821395da1b9ae4ca6d43fc984af318046e1e7bb5" name="ggaef400c43b34e3ecc3f7b342aa821395da1b9ae4ca6d43fc984af318046e1e7bb5"></a>Bevel&#160;</td><td class="fielddoc"><p>Bevelled joins are similar to 'squared' joins except that squaring won't occur at a fixed distance. While bevelled joins may not be as pretty as squared joins, bevelling is much easier (ie faster) than squaring. And perhaps this is why bevelling rather than squaring is preferred in numerous graphics display formats (including <a href="https://developer.mozilla.org/en-US/docs/Web/SVG/Attribute/stroke-linejoin">SVG</a> and <a href="https://helpx.adobe.com/indesign/using/applying-line-stroke-settings.html">PDF</a> document formats). </p>
+<tr><td class="fieldname"><a id="ggaef400c43b34e3ecc3f7b342aa821395da1b9ae4ca6d43fc984af318046e1e7bb5" name="ggaef400c43b34e3ecc3f7b342aa821395da1b9ae4ca6d43fc984af318046e1e7bb5"></a>Bevel&#160;</td><td class="fielddoc"><p>Connects the ends of the two offset edges with a straight edge. </p>
 </td></tr>
 </table>
 

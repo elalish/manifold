@@ -188,7 +188,7 @@ Convex Hull</h2></td></tr>
         </tr>
       </table>
 </div><div class="memdoc">
-<p>Specifies the treatment of path/contour joins (corners) when offseting CrossSections; alias of <a class="el" href="group___structs.html#gaef400c43b34e3ecc3f7b342aa821395d">manifold::JoinType</a> (see <a class="el" href="common_8h_source.html">common.h</a>), shared with the polygon offset implementation. </p>
+<p>How <a class="el" href="#a8f30a6fe3351a8a1a7fec6c7b3cb7c1f">Offset()</a> closes the gap at corners. An alias of <a class="el" href="group___structs.html#gaef400c43b34e3ecc3f7b342aa821395d">manifold::JoinType</a> (see <a class="el" href="common_8h_source.html">common.h</a>). </p>
 
 </div>
 </div>
@@ -838,8 +838,8 @@ Convex Hull</h2></td></tr>
         </tr>
       </table>
 </div><div class="memdoc">
-<p>Remove vertices from the contours in this <a class="el" href="classmanifold_1_1_cross_section.html" title="Two-dimensional cross sections guaranteed to be without self-intersections, or overlaps between polyg...">CrossSection</a> that are less than the specified distance tolerance from an imaginary line that passes through its two adjacent vertices. Near duplicate vertices and collinear points will be removed at lower tolerances, with elimination of line segments becoming increasingly aggressive with larger tolerances.</p>
-<p>It is recommended to apply this function following Offset, in order to clean up any spurious tiny line segments introduced that do not improve quality in any meaningful way. This is particularly important if further offseting operations are to be performed, which would compound the issue.</p>
+<p>Removes each vertex that lies within the tolerance of the straight line through its two neighbors, smallest deviation first, and drops contours thin enough to vanish at that tolerance. The result is then cleaned up so it has no overlaps or self-intersections, which can add vertices where contours cross.</p>
+<p>Offset keeps a copy of every input vertex, even collinear ones, so this is useful after it, especially before offsetting again.</p>
 <dl class="params"><dt>Parameters</dt><dd>
   <table class="params">
     <tr><td class="paramname">tolerance</td><td>Default 0 uses the cross-section's own tolerance, which is geometry-scale-derived and may be larger than a fixed epsilon for large-coordinate geometry. Pass an explicit value to override. </td></tr>
@@ -880,9 +880,9 @@ Convex Hull</h2></td></tr>
 <p>Inflate the contours in <a class="el" href="classmanifold_1_1_cross_section.html" title="Two-dimensional cross sections guaranteed to be without self-intersections, or overlaps between polyg...">CrossSection</a> by the specified delta, handling corners according to the given <a class="el" href="#a3de0b8bb2916af0d22b796454534e602">JoinType</a>.</p>
 <dl class="params"><dt>Parameters</dt><dd>
   <table class="params">
-    <tr><td class="paramname">delta</td><td>Positive deltas will cause the expansion of outlining contours to expand, and retraction of inner (hole) contours. Negative deltas will have the opposite effect. </td></tr>
-    <tr><td class="paramname">join_type</td><td>The join type specifying the treatment of contour joins (corners). Defaults to Round. </td></tr>
-    <tr><td class="paramname">miter_limit</td><td>The maximum distance in multiples of delta that vertices can be offset from their original positions with before squaring is applied, <b>when the join type is Miter</b> (default is 2, which is the minimum allowed). See the <a href="http://www.angusj.com/clipper2/Docs/Units/Clipper.Offset/Classes/ClipperOffset/Properties/MiterLimit.htm">Clipper2 MiterLimit</a> page for a visual example. </td></tr>
+    <tr><td class="paramname">delta</td><td>How far to move the boundary. Positive values grow the shape: outer contours move out and holes shrink. Negative values shrink it. </td></tr>
+    <tr><td class="paramname">join_type</td><td>How to close the gap at corners where the offset edges pull apart. Defaults to Round. </td></tr>
+    <tr><td class="paramname">miter_limit</td><td>For Miter joins, how far a miter point may be from its corner vertex, as a multiple of |delta|, before Square is used instead. Values below 2 or not finite are treated as 2, the default. </td></tr>
     <tr><td class="paramname">quality</td><td>Number of segments per 360 degrees of <b><a class="el" href="group___structs.html#ggaef400c43b34e3ecc3f7b342aa821395dab7f41fc1412ad2ee75e9b2635d3b9d5c">JoinType::Round</a></b> corners (roughly, the number of vertices that will be added to each contour), see <a class="el" href="structmanifold_1_1_circular_quality.html" title="Controls how circular shapes are quantized on construction. Pass one to CrossSection::Circle(),...">CircularQuality</a>. </td></tr>
   </table>
   </dd>
