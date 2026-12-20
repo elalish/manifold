@@ -16,7 +16,6 @@
 
 #include <functional>
 #include <memory>
-#include <mutex>
 #include <vector>
 
 #include "manifold/common.h"
@@ -54,9 +53,8 @@ class CrossSection {
   ///@}
 
   /**
-   * Specifies the treatment of path/contour joins (corners) when offseting
-   * CrossSections; alias of manifold::JoinType (see common.h), shared with the
-   * polygon offset implementation.
+   * How Offset() closes the gap at corners. An alias of manifold::JoinType
+   * (see common.h).
    */
   using JoinType = ::manifold::JoinType;
 
@@ -135,7 +133,7 @@ class CrossSection {
   ///@}
 
  private:
-  mutable std::mutex pathsMutex_;
+  mutable Mutex pathsMutex_;
   mutable std::shared_ptr<const PathImpl> paths_;
   mutable mat2x3 transform_ = la::identity;
   CrossSection(std::shared_ptr<const PathImpl> paths);

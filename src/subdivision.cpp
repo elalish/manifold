@@ -171,7 +171,7 @@ class Partition {
  private:
   // Geometry is immutable after publication; only idx varies between faces.
   std::shared_ptr<const Data> data_;
-  static inline auto cacheLock = std::mutex();
+  static inline auto cacheLock = Mutex();
   static inline auto cache =
       std::unordered_map<ivec4, std::shared_ptr<const Data>>();
 
@@ -182,7 +182,7 @@ class Partition {
   // triangles, the input must be sorted: n[0] >= n[1] >= n[2] > 0.
   static std::shared_ptr<const Data> GetCachedPartition(ivec4 n) {
     {
-      auto lockGuard = std::lock_guard<std::mutex>(cacheLock);
+      auto lockGuard = std::lock_guard<Mutex>(cacheLock);
       auto cached = cache.find(n);
       if (cached != cache.end()) {
         return cached->second;
@@ -280,7 +280,7 @@ class Partition {
 
     partition.vertBary.shrink_to_fit();
     partition.triVert.shrink_to_fit();
-    auto lockGuard = std::lock_guard<std::mutex>(cacheLock);
+    auto lockGuard = std::lock_guard<Mutex>(cacheLock);
     return cache.emplace(n, std::move(data)).first->second;
   }
 

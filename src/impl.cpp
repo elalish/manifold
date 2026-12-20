@@ -340,14 +340,16 @@ void Manifold::Impl::CreateHalfedges(const Vec<ivec3>& triProp,
   const size_t numTri = triProp.size();
   const int numHalfedge = 3 * numTri;
   Vec<CreateHalfedge> halfedge(numHalfedge);
-  auto policy = autoPolicy(numTri, 1e5);
+  auto policy = autoPolicy(numHalfedge, 1e4);
 
   int vertCount = static_cast<int>(vertPos_.size());
   Vec<int> ids(numHalfedge);
   {
     ZoneScopedN("PrepHalfedges");
-    if (vertCount < (1 << 18)) {
-      // For small vertex count, it is faster to just do sorting
+    if (numHalfedge < 128 ||
+        static_cast<size_t>(vertCount) > 2 * static_cast<size_t>(numHalfedge)) {
+      // A single sort saves bucket setup on small meshes and avoids a large
+      // offset array when vertices far outnumber halfedges.
       Vec<uint64_t> edge(numHalfedge);
       auto setEdge = [&edge](int e, int v0, int v1) {
         edge[e] = static_cast<uint64_t>(v0 < v1 ? 1 : 0) << 63 |
@@ -368,16 +370,18 @@ void Manifold::Impl::CreateHalfedges(const Vec<ivec3>& triProp,
         return edge[a] < edge[b];
       });
     } else {
-      // For larger vertex count, we separate the ids into slices for halfedges
-      // with the same smaller vertex.
-      // We first copy them there (as HalfedgePairData), and then do sorting
-      // locally for each slice.
-      // This helps with memory locality, and is faster for larger meshes.
+      // Group halfedges by direction and lower vertex index.
       Vec<HalfedgePairData> entries(numHalfedge);
       Vec<int> offsets(vertCount * 2, 0);
-      auto setOffset = [&offsets, vertCount](int _e, int v0, int v1) {
+      const auto advanceOffset = [policy](int& offset) {
+        if (MANIFOLD_PAR == 1 && policy == ExecutionPolicy::Par)
+          return AtomicAdd(offset, 1);
+        return offset++;
+      };
+      auto setOffset = [&offsets, vertCount, advanceOffset](int _e, int v0,
+                                                            int v1) {
         const int offset = v0 > v1 ? 0 : vertCount;
-        AtomicAdd(offsets[std::min(v0, v1) + offset], 1);
+        advanceOffset(offsets[std::min(v0, v1) + offset]);
       };
       if (triVert.empty()) {
         for_each_n(policy, countAt(0), numTri,
@@ -390,24 +394,23 @@ void Manifold::Impl::CreateHalfedges(const Vec<ivec3>& triProp,
       }
       exclusive_scan(offsets.begin(), offsets.end(), offsets.begin());
       for_each_n(policy, countAt(0), numTri,
-                 [&halfedge, &offsets, &entries, vertCount](const int tri) {
+                 [&halfedge, &offsets, &entries, vertCount,
+                  advanceOffset](const int tri) {
                    for (const int i : {0, 1, 2}) {
                      const int e = 3 * tri + i;
                      const int v0 = halfedge[e].startVert;
                      const int v1 = halfedge[e].endVert;
                      const int offset = v0 > v1 ? 0 : vertCount;
                      const int start = std::min(v0, v1);
-                     const int index = AtomicAdd(offsets[start + offset], 1);
+                     const int index = advanceOffset(offsets[start + offset]);
                      entries[index] = {std::max(v0, v1), tri, e};
                    }
                  });
       for_each_n(policy, countAt(0), offsets.size(), [&](const int v) {
-        int start = v == 0 ? 0 : offsets[v - 1];
-        int end = offsets[v];
-        for (int i = start; i < end; ++i) ids[i] = i;
-        std::sort(ids.begin() + start, ids.begin() + end,
-                  [&entries](int a, int b) { return entries[a] < entries[b]; });
-        for (int i = start; i < end; ++i) ids[i] = entries[ids[i]].edgeIndex;
+        const int start = v == 0 ? 0 : offsets[v - 1];
+        const int end = offsets[v];
+        std::sort(entries.begin() + start, entries.begin() + end);
+        for (int i = start; i < end; ++i) ids[i] = entries[i].edgeIndex;
       });
     }
   }

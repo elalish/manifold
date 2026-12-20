@@ -33,6 +33,7 @@
 #include "manifold/common.h"
 #include "manifold/cross_section.h"
 #include "manifold/manifold.h"
+#include "polygon_corpus.h"
 
 using namespace manifold;
 
@@ -2199,3 +2200,145 @@ TEST(CrossSectionComplex, DifferenceManyContoursFewCrossings) {
     }
   }
 }
+
+#ifndef MANIFOLD_NO_IOSTREAM
+namespace {
+
+// The Zebra drawing from the polygon test corpus: 177 contours and 62,271
+// vertices, spanning x 0.05 to 6.72 and y 10.55 to 15.05.
+Polygons ZebraPolygons() {
+#ifdef __EMSCRIPTEN__
+  const std::string path = "/polygons/zebra.txt";
+#else
+  const std::string file = __FILE__;
+  const auto end = std::min(file.rfind('\\'), file.rfind('/'));
+  const std::string path = file.substr(0, end) + "/polygons/zebra.txt";
+#endif
+  for (const auto& entry : ReadPolygonCorpus(path))
+    if (entry.name == "Zebra") return entry.polys;
+  return {};
+}
+
+SimplePolygon Ellipse(vec2 center, vec2 radii, int segments) {
+  SimplePolygon ellipse;
+  for (int k = 0; k < segments; ++k) {
+    const double a = 2 * kPi * k / segments;
+    ellipse.push_back(center + radii * vec2(std::cos(a), std::sin(a)));
+  }
+  return ellipse;
+}
+
+SimplePolygon Reversed(SimplePolygon polygon) {
+  std::reverse(polygon.begin(), polygon.end());
+  return polygon;
+}
+
+template <typename F>
+CrossSection RepeatBoolean(F op) {
+  CrossSection result;
+  for (int i = 0; i < 16; ++i) result = op();
+  return result;
+}
+
+}  // namespace
+
+// Timed: the Zebra drawing unioned with a copy shifted 7 to the right. The
+// copies' bounding boxes don't overlap.
+TEST(CrossSectionComplex, ZebraUnionZebraBeside) {
+  const Polygons zebra = ZebraPolygons();
+  ASSERT_FALSE(zebra.empty());
+  Polygons moved = zebra;
+  for (auto& contour : moved)
+    for (vec2& v : contour) v.x += 7;
+  const CrossSection left(zebra), right(moved);
+  const auto result = RepeatBoolean([&] { return left + right; });
+  EXPECT_EQ(result.NumContour(), 2 * left.NumContour());
+  EXPECT_EQ(result.NumVert(), 2 * left.NumVert());
+  EXPECT_NEAR(result.Area(), 2 * left.Area(), 1e-9 * left.Area());
+}
+
+// Timed: the Zebra drawing unioned with a small shape on its back, a disk with
+// three holes and two small squares. The shape lies inside the drawing's
+// bounding box.
+TEST(CrossSectionComplex, ZebraUnionSmallShape) {
+  const Polygons zebra = ZebraPolygons();
+  ASSERT_FALSE(zebra.empty());
+  const vec2 c(1.2, 14.5);
+  const CrossSection drawing(zebra);
+  const CrossSection shape(
+      Polygons{Ellipse(c, vec2(0.12), 64),
+               Reversed(Ellipse(c + vec2(-0.04, 0), vec2(0.025), 24)),
+               Reversed(Ellipse(c + vec2(0.04, 0), vec2(0.025), 24)),
+               Reversed(Ellipse(c + vec2(0, 0.06), vec2(0.018), 16)),
+               CrossSection::Square({0.03, 0.03})
+                   .Translate(c + vec2(-0.13, -0.15))
+                   .ToPolygons()[0],
+               CrossSection::Square({0.03, 0.03})
+                   .Translate(c + vec2(0.1, -0.15))
+                   .ToPolygons()[0]});
+  const auto result = RepeatBoolean([&] { return drawing + shape; });
+  EXPECT_EQ(result.NumContour(), 239);
+  EXPECT_EQ(result.NumVert(), 62236);
+  EXPECT_NEAR(result.Area(), 8.9417467506938255, 1e-9);
+}
+
+// Timed: 128 small dots, scattered over a 0.8 x 0.8 patch of the zebra's body,
+// subtracted in one batch.
+TEST(CrossSectionComplex, ZebraSubtractDots) {
+  const Polygons zebra = ZebraPolygons();
+  ASSERT_FALSE(zebra.empty());
+  std::vector<CrossSection> operands = {CrossSection(zebra)};
+  // A fixed generator, because the output of <random>'s distributions can
+  // differ between standard libraries.
+  uint64_t seed = 3;
+  auto random = [&] {
+    seed = seed * 16807 % 2147483647;
+    return seed / 2147483647.0;
+  };
+  for (int k = 0; k < 128; ++k) {
+    const double x = 3.0 + (random() - 0.5) * 0.8;
+    const double y = 12.5 + (random() - 0.5) * 0.8;
+    const double r = 0.008 + 0.01 * random();
+    operands.push_back(CrossSection(Ellipse({x, y}, vec2(r), 16)));
+  }
+  const auto result = RepeatBoolean(
+      [&] { return CrossSection::BatchBoolean(operands, OpType::Subtract); });
+  EXPECT_EQ(result.NumContour(), 245);
+  EXPECT_EQ(result.NumVert(), 62593);
+  EXPECT_NEAR(result.Area(), 8.912991650584754, 1e-9);
+}
+
+// Timed: the Zebra drawing cropped to an ellipse over its middle. The ellipse
+// crosses some contours, contains others and misses the rest.
+TEST(CrossSectionComplex, ZebraIntersectEllipse) {
+  const Polygons zebra = ZebraPolygons();
+  ASSERT_FALSE(zebra.empty());
+  const CrossSection drawing(zebra);
+  const CrossSection ellipse(Ellipse({3.385, 12.8}, {2.2, 1.6}, 256));
+  const auto result = RepeatBoolean([&] { return drawing ^ ellipse; });
+  EXPECT_EQ(result.NumContour(), 74);
+  EXPECT_EQ(result.NumVert(), 19473);
+  EXPECT_NEAR(result.Area(), 3.7239699763037515, 1e-9);
+}
+
+// Timed: the Zebra drawing unioned with a rectangular frame 0.2 outside its
+// bounds and 0.05 wide. The frame surrounds the drawing without touching it.
+TEST(CrossSectionComplex, ZebraUnionFrame) {
+  const Polygons zebra = ZebraPolygons();
+  ASSERT_FALSE(zebra.empty());
+  const CrossSection drawing(zebra);
+  const Rect bounds = drawing.Bounds();
+  const vec2 lo = bounds.min - vec2(0.2), hi = bounds.max + vec2(0.2);
+  const vec2 width(0.05);
+  const SimplePolygon outer = {lo, {hi.x, lo.y}, hi, {lo.x, hi.y}};
+  const SimplePolygon inner = {lo + width,
+                               {lo.x + width.x, hi.y - width.y},
+                               hi - width,
+                               {hi.x - width.x, lo.y + width.y}};
+  const CrossSection frame(Polygons{outer, inner});
+  const auto result = RepeatBoolean([&] { return drawing + frame; });
+  EXPECT_EQ(result.NumContour(), drawing.NumContour() + 2);
+  EXPECT_EQ(result.NumVert(), drawing.NumVert() + 8);
+  EXPECT_NEAR(result.Area(), drawing.Area() + frame.Area(), 1e-9);
+}
+#endif

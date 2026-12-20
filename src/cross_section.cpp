@@ -31,9 +31,12 @@ using namespace manifold;
 
 namespace manifold {
 struct PathImpl {
-  PathImpl(Polygons paths) : paths_(std::move(paths)) {}
+  PathImpl(Polygons paths, double eps) : paths_(std::move(paths)), eps_(eps) {}
   operator const Polygons&() const { return paths_; }
   const Polygons paths_;
+  // The eps of the sweep that produced paths_, or 0 if they didn't come from a
+  // sweep, as after a transform.
+  const double eps_;
 };
 }  // namespace manifold
 
@@ -89,8 +92,8 @@ Polygons TransformPolygons(const Polygons& paths, const mat2x3& transform) {
   return out;
 }
 
-std::shared_ptr<const PathImpl> shared_paths(Polygons paths) {
-  return std::make_shared<const PathImpl>(std::move(paths));
+std::shared_ptr<const PathImpl> shared_paths(Polygons paths, double eps = 0) {
+  return std::make_shared<const PathImpl>(std::move(paths), eps);
 }
 
 std::shared_ptr<const PathImpl> shared_path(SimplePolygon path) {
@@ -252,14 +255,14 @@ CrossSection::~CrossSection() = default;
 // Explicit move ops keep `other.pathsMutex_` intact so a subsequent copy-
 // or move-assign into the moved-from object can still lock it.
 CrossSection::CrossSection(CrossSection&& other) noexcept {
-  std::lock_guard<std::mutex> lock(other.pathsMutex_);
+  std::lock_guard<Mutex> lock(other.pathsMutex_);
   paths_ = std::move(other.paths_);
   transform_ = other.transform_;
 }
 
 CrossSection& CrossSection::operator=(CrossSection&& other) noexcept {
   if (this == &other) return *this;
-  std::scoped_lock lock(pathsMutex_, other.pathsMutex_);
+  ScopedLock<Mutex, Mutex> lock(pathsMutex_, other.pathsMutex_);
   paths_ = std::move(other.paths_);
   transform_ = other.transform_;
   return *this;
@@ -273,14 +276,14 @@ CrossSection& CrossSection::operator=(CrossSection&& other) noexcept {
  * const methods.
  */
 CrossSection::CrossSection(const CrossSection& other) {
-  std::lock_guard<std::mutex> lock(other.pathsMutex_);
+  std::lock_guard<Mutex> lock(other.pathsMutex_);
   paths_ = other.paths_;
   transform_ = other.transform_;
 }
 
 CrossSection& CrossSection::operator=(const CrossSection& other) {
   if (this == &other) return *this;
-  std::scoped_lock lock(pathsMutex_, other.pathsMutex_);
+  ScopedLock<Mutex, Mutex> lock(pathsMutex_, other.pathsMutex_);
   paths_ = other.paths_;
   transform_ = other.transform_;
   return *this;
@@ -310,7 +313,7 @@ CrossSection::CrossSection(const SimplePolygon& contour)
  */
 CrossSection::CrossSection(const Polygons& contours) {
   const double eps = InferEps(contours, {});
-  paths_ = shared_paths(ApplyFillRule(contours, eps, WindRule::Add));
+  paths_ = shared_paths(ApplyFillRule(contours, eps, WindRule::Add), eps);
 }
 
 /**
@@ -346,7 +349,7 @@ CrossSection CrossSection::EvenOdd(const SimplePolygon& contour) {
 CrossSection CrossSection::EvenOdd(const Polygons& contours) {
   const double eps = InferEps(contours, {});
   return CrossSection(
-      shared_paths(ApplyFillRule(contours, eps, WindRule::EvenOdd)));
+      shared_paths(ApplyFillRule(contours, eps, WindRule::EvenOdd), eps));
 }
 
 /**
@@ -378,7 +381,7 @@ CrossSection CrossSection::NonZero(const SimplePolygon& contour) {
 CrossSection CrossSection::NonZero(const Polygons& contours) {
   const double eps = InferEps(contours, {});
   return CrossSection(
-      shared_paths(ApplyFillRule(contours, eps, WindRule::NonZero)));
+      shared_paths(ApplyFillRule(contours, eps, WindRule::NonZero), eps));
 }
 
 /**
@@ -399,7 +402,7 @@ CrossSection::CrossSection(const Rect& rect) {
 }
 
 std::shared_ptr<const PathImpl> CrossSection::GetPaths() const {
-  std::lock_guard<std::mutex> lock(pathsMutex_);
+  std::lock_guard<Mutex> lock(pathsMutex_);
   if (transform_ == mat2x3(la::identity)) return paths_;
   paths_ = shared_paths(TransformPolygons(paths_->paths_, transform_));
   transform_ = mat2x3(la::identity);
@@ -446,11 +449,12 @@ CrossSection CrossSection::Circle(double radius, CircularQuality quality) {
  */
 CrossSection CrossSection::Boolean(const CrossSection& second,
                                    OpType op) const {
-  // GetPaths() returns a snapshot aliasing each source's paths_, which stays
-  // alive for this call, so bind by reference instead of deep-copying.
-  const Polygons& a = GetPaths()->paths_;
-  const Polygons& b = second.GetPaths()->paths_;
-  return CrossSection(shared_paths(Boolean2D(a, b, op)));
+  const auto pathsA = GetPaths(), pathsB = second.GetPaths();
+  const Polygons& a = pathsA->paths_;
+  const Polygons& b = pathsB->paths_;
+  const double eps = InferEps(a, b);
+  return CrossSection(
+      shared_paths(Boolean2D(a, b, op, eps, pathsA->eps_, pathsB->eps_), eps));
 }
 
 /**
@@ -464,11 +468,16 @@ CrossSection CrossSection::BatchBoolean(
 
   if (op == OpType::Intersect) {
     Polygons result = crossSections[0].GetPaths()->paths_;
+    double eps = crossSections[0].GetPaths()->eps_;
     for (size_t i = 1; i < crossSections.size() && !result.empty(); ++i) {
-      const auto& clip = crossSections[i].GetPaths()->paths_;
-      result = Boolean2D(result, clip, OpType::Intersect);
+      const auto clipPaths = crossSections[i].GetPaths();
+      const Polygons& clip = clipPaths->paths_;
+      const double resultEps = eps;
+      eps = InferEps(result, clip);
+      result = Boolean2D(result, clip, OpType::Intersect, eps, resultEps,
+                         clipPaths->eps_);
     }
-    return CrossSection(shared_paths(std::move(result)));
+    return CrossSection(shared_paths(std::move(result), eps));
   }
 
   Polygons clips;
@@ -476,8 +485,15 @@ CrossSection CrossSection::BatchBoolean(
     const auto& paths = crossSections[i].GetPaths()->paths_;
     clips.insert(clips.end(), paths.begin(), paths.end());
   }
-  const auto& subject = crossSections[0].GetPaths()->paths_;
-  return CrossSection(shared_paths(Boolean2D(subject, clips, op)));
+  const auto subjectPaths = crossSections[0].GetPaths();
+  const Polygons& subject = subjectPaths->paths_;
+  const double eps = InferEps(subject, clips);
+  // Clips from different CrossSections can overlap each other, so pass the
+  // clips' eps only when there is one clip CrossSection.
+  const double clipsEps =
+      crossSections.size() == 2 ? crossSections[1].GetPaths()->eps_ : 0.0;
+  return CrossSection(shared_paths(
+      Boolean2D(subject, clips, op, eps, subjectPaths->eps_, clipsEps), eps));
 }
 
 /**
@@ -611,7 +627,7 @@ CrossSection CrossSection::Mirror(const vec2 normal) const {
 CrossSection CrossSection::Transform(const mat2x3& m) const {
   // A non-finite transform is a no-op rather than poisoning coords.
   if (!AllFinite(m)) return *this;
-  std::lock_guard<std::mutex> lock(pathsMutex_);
+  std::lock_guard<Mutex> lock(pathsMutex_);
   CrossSection transformed;
   transformed.transform_ = m * Mat3(transform_);
   transformed.paths_ = paths_;
@@ -656,20 +672,19 @@ CrossSection CrossSection::WarpBatch(
   const double eps = InferEps(paths, {});
   // Positive regardless of how this section was originally read: a CrossSection
   // carries no fill rule, and its stored geometry is already regularized.
-  return CrossSection(shared_paths(ApplyFillRule(paths, eps, WindRule::Add)));
+  return CrossSection(
+      shared_paths(ApplyFillRule(paths, eps, WindRule::Add), eps));
 }
 
 /**
- * Remove vertices from the contours in this CrossSection that are less than
- * the specified distance tolerance from an imaginary line that passes through
- * its two adjacent vertices. Near duplicate vertices and collinear points
- * will be removed at lower tolerances, with elimination of line segments
- * becoming increasingly aggressive with larger tolerances.
+ * Removes each vertex that lies within the tolerance of the straight line
+ * through its two neighbors, smallest deviation first, and drops contours
+ * thin enough to vanish at that tolerance. The result is then cleaned up so
+ * it has no overlaps or self-intersections, which can add vertices where
+ * contours cross.
  *
- * It is recommended to apply this function following Offset, in order to
- * clean up any spurious tiny line segments introduced that do not improve
- * quality in any meaningful way. This is particularly important if further
- * offseting operations are to be performed, which would compound the issue.
+ * Offset keeps a copy of every input vertex, even collinear ones, so this is
+ * useful after it, especially before offsetting again.
  *
  * @param tolerance Default 0 uses the cross-section's own tolerance, which is
  * geometry-scale-derived and may be larger than a fixed epsilon for
@@ -706,24 +721,21 @@ CrossSection CrossSection::Simplify(double tolerance) const {
   // and the booleans rely on. If nothing was removed, the stored paths
   // already hold it.
   if (!changed) return *this;
-  return CrossSection(shared_paths(ApplyFillRule(out, eps, WindRule::Add)));
+  return CrossSection(
+      shared_paths(ApplyFillRule(out, eps, WindRule::Add), eps));
 }
 
 /**
  * Inflate the contours in CrossSection by the specified delta, handling
  * corners according to the given JoinType.
  *
- * @param delta Positive deltas will cause the expansion of outlining contours
- * to expand, and retraction of inner (hole) contours. Negative deltas will
- * have the opposite effect.
- * @param join_type The join type specifying the treatment of contour joins
- * (corners). Defaults to Round.
- * @param miter_limit The maximum distance in multiples of delta that vertices
- * can be offset from their original positions with before squaring is
- * applied, <B>when the join type is Miter</B> (default is 2, which is the
- * minimum allowed). See the [Clipper2
- * MiterLimit](http://www.angusj.com/clipper2/Docs/Units/Clipper.Offset/Classes/ClipperOffset/Properties/MiterLimit.htm)
- * page for a visual example.
+ * @param delta How far to move the boundary. Positive values grow the
+ * shape: outer contours move out and holes shrink. Negative values shrink it.
+ * @param join_type How to close the gap at corners where the offset edges pull
+ * apart. Defaults to Round.
+ * @param miter_limit For Miter joins, how far a miter point may be from its
+ * corner vertex, as a multiple of |delta|, before Square is used instead.
+ * Values below 2 or not finite are treated as 2, the default.
  * @param quality Number of segments per 360 degrees of
  * <B>JoinType::Round</B> corners (roughly, the number of vertices that
  * will be added to each contour), see CircularQuality.
@@ -841,7 +853,7 @@ std::vector<int> CrossSection::WindingNumber(
 size_t CrossSection::NumVert() const {
   // Affine transforms preserve contour sizes. Keep them deferred when only
   // the topology is requested, without copying or rounding vertex positions.
-  std::lock_guard<std::mutex> lock(pathsMutex_);
+  std::lock_guard<Mutex> lock(pathsMutex_);
   size_t numVert = 0;
   for (const auto& path : paths_->paths_) numVert += path.size();
   return numVert;
@@ -852,7 +864,7 @@ size_t CrossSection::NumVert() const {
  * CrossSection.
  */
 size_t CrossSection::NumContour() const {
-  std::lock_guard<std::mutex> lock(pathsMutex_);
+  std::lock_guard<Mutex> lock(pathsMutex_);
   return paths_->paths_.size();
 }
 
@@ -860,7 +872,7 @@ size_t CrossSection::NumContour() const {
  * Does the CrossSection contain any contours?
  */
 bool CrossSection::IsEmpty() const {
-  std::lock_guard<std::mutex> lock(pathsMutex_);
+  std::lock_guard<Mutex> lock(pathsMutex_);
   return paths_->paths_.empty();
 }
 

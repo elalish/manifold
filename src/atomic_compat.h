@@ -27,13 +27,19 @@
 //     than how it is accessed, and libc++ still leaves
 //     `__cpp_lib_atomic_shared_ptr` undefined. Revisit when the baseline moves
 //     and libc++ ships it.
+//
+// It also holds the lock types `RecursiveMutex` and `ScopedLock`, which, like
+// the shared_ptr overloads, libc++ leaves out when configured without threads
+// (see `Mutex` in manifold/common.h).
 
 #pragma once
 #include <atomic>
 #include <cstdint>
 #include <memory>
+#include <mutex>
 #include <type_traits>
 
+#include "manifold/common.h"
 #include "manifold/optional_assert.h"
 
 namespace manifold {
@@ -145,7 +151,7 @@ class AtomicRef {
 
 // Suppresses every deprecation inside its region, so keep the regions to a
 // single expression. Neither GCC nor Clang offers per-symbol suppression.
-#if defined(_MSC_VER) && !defined(__clang__)
+#ifdef MANIFOLD_MSVC
 #define MANIFOLD_IGNORE_DEPRECATED_BEGIN \
   __pragma(warning(push)) __pragma(warning(disable : 4996))
 #define MANIFOLD_IGNORE_DEPRECATED_END __pragma(warning(pop))
@@ -160,6 +166,19 @@ class AtomicRef {
 // these overloads. There is no atomic_ref equivalent: atomic_ref requires a
 // trivially copyable type, so the C++20 replacement changes the member's type
 // rather than how it is accessed.
+//
+// libc++ without threads leaves these overloads out (see Mutex).
+#ifdef MANIFOLD_NO_THREADS
+template <typename T>
+std::shared_ptr<T> AtomicLoadShared(const std::shared_ptr<T>* ptr) {
+  return *ptr;
+}
+
+template <typename T>
+void AtomicStoreShared(std::shared_ptr<T>* ptr, std::shared_ptr<T> value) {
+  *ptr = std::move(value);
+}
+#else
 template <typename T>
 std::shared_ptr<T> AtomicLoadShared(const std::shared_ptr<T>* ptr) {
   MANIFOLD_IGNORE_DEPRECATED_BEGIN
@@ -173,5 +192,23 @@ void AtomicStoreShared(std::shared_ptr<T>* ptr, std::shared_ptr<T> value) {
   std::atomic_store(ptr, std::move(value));
   MANIFOLD_IGNORE_DEPRECATED_END
 }
+#endif
+
+// The other lock types the library uses, which libc++ without threads also
+// leaves out.
+#ifdef MANIFOLD_NO_THREADS
+using RecursiveMutex = Mutex;
+template <typename... Mutexes>
+class ScopedLock {
+ public:
+  explicit ScopedLock(Mutexes&...) {}
+  ScopedLock(const ScopedLock&) = delete;
+  ScopedLock& operator=(const ScopedLock&) = delete;
+};
+#else
+using RecursiveMutex = std::recursive_mutex;
+template <typename... Mutexes>
+using ScopedLock = std::scoped_lock<Mutexes...>;
+#endif
 
 }  // namespace manifold

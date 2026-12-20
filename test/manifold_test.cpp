@@ -184,7 +184,7 @@ TEST(Manifold, SharedTopologyThrowingCallbacks) {
 }
 #endif
 
-#ifndef __EMSCRIPTEN__
+#if !defined(__EMSCRIPTEN__) && !defined(MANIFOLD_NO_THREADS)
 TEST(Manifold, SharedTopologyConcurrentCopies) {
   const Manifold source = Manifold::Sphere(1, {16}).CalculateNormals(180);
   const MeshGL64 original = source.GetMeshGL64();
@@ -1859,7 +1859,7 @@ TEST(Manifold, Sphere) {
 
 // Native-only: the WASM build is single-threaded (no pthread), so std::thread
 // construction throws, which aborts under -fno-exceptions.
-#ifndef __EMSCRIPTEN__
+#if !defined(__EMSCRIPTEN__) && !defined(MANIFOLD_NO_THREADS)
 TEST(Manifold, CircularQualityPerThread) {
   // Each thread builds with its own quality, so neither can see the other's.
   const CircularQuality coarse{0, 90.0};
@@ -2260,6 +2260,19 @@ TEST(Manifold, RevolveClip) {
   EXPECT_EQ(first.SurfaceArea(), second.SurfaceArea());
 }
 
+TEST(Manifold, RevolveUnusedAxisVerts) {
+  // A vert between two others on the axis is in no triangle of a full revolve.
+  const Polygons square{{{0, 0}, {1, 0}, {1, 1}, {0, 1}}};
+  const Polygons split{{{0, 0}, {1, 0}, {1, 1}, {0, 1}, {0, 0.75}, {0, 0.25}}};
+  const Manifold revolved = Manifold::Revolve(split, {8});
+  EXPECT_EQ(revolved.NumVert(), Manifold::Revolve(square, {8}).NumVert());
+  EXPECT_EQ(revolved.Genus(), 0);
+
+  const Manifold line = Manifold::Revolve({{{0, 0}, {0, 1}, {0, 2}}}, {8});
+  EXPECT_TRUE(line.IsEmpty());
+  EXPECT_EQ(line.NumVert(), 0);
+}
+
 TEST(Manifold, PartialRevolveOnYAxis) {
   Polygons polys = SquareHole(2.0);
   Polygons offsetPolys = SquareHole(10.0);
@@ -2346,7 +2359,8 @@ TEST(Manifold, RevolveAxisVerticesNotRepeated) {
   profile.push_back({1, 0.5});
   const Manifold m = Manifold::Revolve({profile}, {220000});
   EXPECT_EQ(m.Status(), Manifold::Error::NoError);
-  EXPECT_EQ(m.NumVert(), 10000 + 220000);
+  // Only the two axis verts next to the apex are in triangles.
+  EXPECT_EQ(m.NumVert(), 2 + 220000);
 }
 
 TEST(Manifold, RevolveNegativeAngle) {
@@ -2822,6 +2836,63 @@ TEST(Manifold, SimplifyNoOp) {
   EXPECT_EQ(simplified.Status(), Manifold::Error::NoError);
   EXPECT_EQ(simplified.NumTri(), torus.NumTri());
   EXPECT_NEAR(simplified.Volume(), torus.Volume(), 1e-6);
+}
+
+TEST(Manifold, FromMeshGLMergedSoup) {
+  const MeshGL indexed = Manifold::Sphere(1, {256}).GetMeshGL();
+  const size_t numTri = indexed.NumTri();
+  MeshGL soup;
+  soup.numProp = 3;
+  soup.vertProperties.resize(numTri * 9);
+  soup.triVerts.resize(numTri * 3);
+  for (size_t i = 0; i < numTri * 3; ++i) {
+    const uint32_t v = indexed.triVerts[i];
+    soup.vertProperties[3 * i + 0] = indexed.vertProperties[3 * v + 0];
+    soup.vertProperties[3 * i + 1] = indexed.vertProperties[3 * v + 1];
+    soup.vertProperties[3 * i + 2] = indexed.vertProperties[3 * v + 2];
+    soup.triVerts[i] = static_cast<uint32_t>(i);
+  }
+  const MeshGL merged = soup.Merge();
+  ASSERT_FALSE(merged.mergeFromVert.empty());
+
+  constexpr int kReps = 8;
+  for (int r = 0; r < kReps; ++r) {
+    const Manifold m(merged);
+    ASSERT_EQ(m.Status(), Manifold::Error::NoError);
+    ASSERT_EQ(m.NumTri(), numTri);
+    ASSERT_EQ(m.NumVert(), indexed.NumVert());
+    ASSERT_EQ(m.Genus(), 0);
+  }
+}
+
+TEST(Manifold, FromMeshGLIndexed) {
+  const MeshGL indexed = Manifold::Sphere(1, {256}).GetMeshGL();
+  ASSERT_TRUE(indexed.mergeFromVert.empty());
+
+  constexpr int kReps = 8;
+  for (int r = 0; r < kReps; ++r) {
+    const Manifold m(indexed);
+    ASSERT_EQ(m.Status(), Manifold::Error::NoError);
+    ASSERT_EQ(m.NumTri(), indexed.NumTri());
+    ASSERT_EQ(m.NumVert(), indexed.NumVert());
+    ASSERT_EQ(m.Genus(), 0);
+  }
+}
+
+TEST(Manifold, FromMeshGLPropertySeams) {
+  const MeshGL seamed =
+      Manifold::Sphere(1, {256}).CalculateNormals(0).GetMeshGL();
+  ASSERT_EQ(seamed.numProp, 6u);
+  ASSERT_FALSE(seamed.mergeFromVert.empty());
+
+  constexpr int kReps = 8;
+  for (int r = 0; r < kReps; ++r) {
+    const Manifold m(seamed);
+    ASSERT_EQ(m.Status(), Manifold::Error::NoError);
+    ASSERT_EQ(m.NumTri(), seamed.NumTri());
+    ASSERT_EQ(m.NumProp(), 3);
+    ASSERT_EQ(m.Genus(), 0);
+  }
 }
 
 TEST(Manifold, MeshID) {

@@ -12,8 +12,21 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+# MSVC-specific source code must not be used with Clang, even with the MSVC ABI.
+set(MANIFOLD_MSVC OFF)
+if(CMAKE_CXX_COMPILER_ID STREQUAL "MSVC")
+  set(MANIFOLD_MSVC ON)
+  list(APPEND MANIFOLD_FLAGS -DMANIFOLD_MSVC)
+endif()
+
+# Both MSVC and Windows Clang need the MSVC runtime and DLL export setup.
+set(MANIFOLD_MSVC_ABI OFF)
+if(MSVC OR CMAKE_CXX_SIMULATE_ID STREQUAL "MSVC")
+  set(MANIFOLD_MSVC_ABI ON)
+endif()
+
 function(exportbin TARGET)
-  if(MSVC)
+  if(MANIFOLD_MSVC_ABI)
     set_target_properties(
       ${TARGET}
       PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${PROJECT_BINARY_DIR}/bin
@@ -27,7 +40,7 @@ function(exportlib TARGET)
     ${TARGET}
     PROPERTIES VERSION "${MANIFOLD_VERSION}" SOVERSION ${MANIFOLD_VERSION_MAJOR}
   )
-  if(MSVC)
+  if(MANIFOLD_MSVC_ABI)
     set_target_properties(
       ${TARGET}
       PROPERTIES

@@ -28,7 +28,7 @@ Here is an incomplete list of our users, whose integrations may be anywhere from
 | [Bridge Designer](https://www.asce.org/career-growth/pre-college-outreach/bridge-designer) |[AdaShape](https://adashape.com)| [PyVista](https://github.com/pyvista/pyvista-manifold) |
 | [Nasscad 4.7.0](https://www.nasscad.com) | [SolidSKeleton](https://github.com/FerroIT/SolidSKeleton) | [Piecad (Python-based)](https://github.com/briansturgill/Piecad) |
 | [3D Model Print Simple Edit](https://www.huragankodu.com/3defaulthk) | [VormCraft](https://vormcraft.app) | [PlanBeaver](https://planbeaver.app) |
-| [Printaro Tools](https://printaro-tools.com/convert) | | |
+| [ToolBuddy STL Repair](https://www.toolbuddy.io/stl-repair) | [Printaro Tools](https://printaro-tools.com/convert) | |
 
 ### Bindings & Packages
 
@@ -48,6 +48,8 @@ Manifold has bindings to many other languages, some maintained in this repositor
 | Rust | crates.io | [manifold-csg](https://github.com/zmerlynn/manifold-csg) | external |
 | Rust (native port) | crates.io | [manifold-rust](https://crates.io/crates/manifold-rust) | external |
 | Swift | SPM | [Manifold-Swift](https://github.com/tomasf/manifold-swift) | external |
+| FreePascal / Lazarus | N/A | [manifold-pascal](https://github.com/sechshelme/Lazarus-manifoldc-Packages-and-Examples) | external |
+
 
 ## Frontend Sandboxes
 
@@ -126,6 +128,11 @@ CMake flags (usage e.g. `-DMANIFOLD_DEBUG=ON`):
   See profiling section below.
 - `ASSIMP_ENABLE=[<OFF>, ON]`: Enable integration with assimp, which is needed for some of the utilities in `extras`.
 - `MANIFOLD_STRICT=[<OFF>, ON]`: Treat compile warnings as fatal build errors.
+- `MANIFOLD_NO_THREADS=[<OFF>, ON]`: Replace manifold's internal locks with
+  no-ops, for a standard library without threads, such as libc++ configured
+  without them (e.g., `wasm32-unknown-unknown`). Manifold objects are then
+  not safe to share between threads. Also skips the `std::pmr` pool.
+  Incompatible with `MANIFOLD_PAR`.
 - `MANIFOLD_NO_IOSTREAM=[<OFF>, ON]`: Strip iostream- and filesystem-using
   bits from the public API and tests; useful for freestanding/embedded
   builds (e.g., `wasm32-unknown-unknown`). Defines both

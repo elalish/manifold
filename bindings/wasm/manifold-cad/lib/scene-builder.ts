@@ -88,6 +88,75 @@ function applyTransformation(
   }
 }
 
+function hasAnimatedTransform(node: BaseGLTFNode) {
+  return typeof node.translation === 'function' ||
+      typeof node.rotation === 'function' || typeof node.scale === 'function';
+}
+
+/**
+ * Fold a detached static transform chain into its leaf when its local
+ * matrix can be decomposed without losing information.
+ */
+function bakeParentTransforms(node: Node) {
+  const matrix = node.getWorldMatrix();
+  const translation = node.getTranslation();
+  const rotation = node.getRotation();
+  const scale = node.getScale();
+
+  node.setMatrix(matrix);
+  const unitRotation = Math.abs(Math.hypot(...node.getRotation()) - 1) < 1e-10;
+  if (unitRotation &&
+      node.getMatrix().every(
+          (value, i) => Math.abs(value - matrix[i]) <=
+              1e-10 * Math.max(1, Math.abs(matrix[i])))) {
+    return true;
+  }
+
+  node.setTranslation(translation).setRotation(rotation).setScale(scale);
+  return false;
+}
+
+/**
+ * Attach an exported node without exporting any omitted ancestor's contents.
+ */
+function attachExportedNode(
+    doc: Document, source: BaseGLTFNode, node: Node, sceneRoot: Node,
+    nodes: Map<BaseGLTFNode, Node>) {
+  const omitted: BaseGLTFNode[] = [];
+  let parent = source.parent;
+  while (parent && !nodes.has(parent)) {
+    omitted.push(parent);
+    parent = parent.parent;
+  }
+  const target = parent ? nodes.get(parent)! : sceneRoot;
+  if (!omitted.length) {
+    target.addChild(node);
+    return;
+  }
+
+  // Build an isolated transform chain so getWorldMatrix() does not include
+  // the export wrapper's units or any already exported ancestors.
+  const pivots: Node[] = [];
+  for (const ancestor of omitted.reverse()) {
+    const pivot = doc.createNode();
+    applyTransformation(doc, ancestor, pivot);
+    pivots.at(-1)?.addChild(pivot);
+    pivots.push(pivot);
+  }
+  pivots.at(-1)!.addChild(node);
+
+  if (!hasAnimatedTransform(source) && !omitted.some(hasAnimatedTransform) &&
+      bakeParentTransforms(node)) {
+    target.addChild(node);
+    for (const pivot of pivots) pivot.dispose();
+  } else {
+    // A rotated non-uniform scale can produce shear, which glTF does not
+    // allow in a local matrix. Anonymous pivots also keep animation channels
+    // in their original coordinate frames without exposing ancestor meshes.
+    target.addChild(pivots[0]);
+  }
+}
+
 function writeManifold(
     doc: Document, node: Node, nodeDef: GLTFNode,
     backupMaterial: GLTFMaterial = {}) {
@@ -113,7 +182,6 @@ function writeManifold(
   // Material
   const id2properties = new Map<number, Properties>();
   for (const id of manifoldMesh.runOriginalID!) {
-    // This manifold object was not imported.
     const material = getMaterialByID(id) || backupMaterial;
     id2properties.set(id, {
       material: getCachedMaterial(doc, material),
@@ -141,8 +209,18 @@ function writeManifold(
   }
 }
 
+/**
+ * A CrossSection is magenta by default, and visible from both sides.
+ */
+function getCrossSectionMaterial(
+    doc: Document, material: GLTFMaterial): Material {
+  return getCachedMaterial(
+      doc, {baseColorFactor: [1, 0, 1], ...material, doubleSided: true});
+}
+
 function writeCrossSection(
-    doc: Document, node: Node, nodeDef: CrossSectionGLTFNode) {
+    doc: Document, node: Node, nodeDef: CrossSectionGLTFNode,
+    backupMaterial: GLTFMaterial = {}) {
   node.setName(nodeDef.name || `CrossSection_${nodeDef.runID}`);
   const cs = nodeDef.crossSection!;
 
@@ -166,11 +244,7 @@ function writeCrossSection(
   // Material.
   const id2properties = new Map<number, Properties>();
   id2properties.set(nodeDef.runID, {
-    material: getCachedMaterial(doc, {
-      baseColorFactor: [1, 0, 1],
-      ...(nodeDef.material ?? {}),
-      doubleSided: true
-    }),
+    material: getCrossSectionMaterial(doc, backupMaterial),
     // CrossSection does not have vertex attributes beyond position.
     attributes: ['POSITION']
   });
@@ -193,10 +267,14 @@ function writeCrossSection(
 /**
  * Clone a given node in `doc`, retaining materials.
  */
-function cloneNode(toNode: Node, fromNode: Node) {
+function cloneNode(doc: Document, toNode: Node, fromNode: Node) {
   toNode.setMesh(fromNode.getMesh());
+  // The only children at this point are debug nodes. glTF-Transform can't clone
+  // a Node, so make new ones that share their meshes.
   fromNode.listChildren().forEach((child) => {
-    const clone = child.clone();
+    const clone = doc.createNode(child.getName())
+                      .setMesh(child.getMesh())
+                      .setMatrix(child.getMatrix());
     toNode.addChild(clone);
   });
 }
@@ -207,7 +285,7 @@ function cloneNode(toNode: Node, fromNode: Node) {
 function cloneNodeNewMaterial(
     doc: Document, toNode: Node, fromNode: Node, newMaterial: Material,
     oldMaterial: Material) {
-  cloneNode(toNode, fromNode);
+  cloneNode(doc, toNode, fromNode);
   const oldMesh = fromNode.getMesh()!;
   const newMesh = doc.createMesh();
   toNode.setMesh(newMesh);
@@ -221,6 +299,9 @@ function cloneNodeNewMaterial(
   // Track cloned meshes for easier export, later.
   newMesh.setExtras({clonedFrom: oldMesh});
 }
+
+const sameAttributes = (a: GLTFMaterial, b: GLTFMaterial) =>
+    (a.attributes ?? []).join() === (b.attributes ?? []).join();
 
 /**
  * Write a Manifold or CrossSection object, reusing previous conversions if
@@ -249,7 +330,7 @@ function createNodeFromCache(
   if (cachedNodes == null) {
     // Cache miss.
     if (nodeDef instanceof CrossSectionGLTFNode) {
-      writeCrossSection(doc, node, nodeDef);
+      writeCrossSection(doc, node, nodeDef, material);
     } else {
       writeManifold(doc, node, nodeDef as GLTFNode, material);
     }
@@ -263,14 +344,31 @@ function createNodeFromCache(
     const cachedNode = cachedNodes.get(material);
     if (cachedNode == null) {
       // ...but not for this material.
-      const [oldMaterial, oldNode] = cachedNodes.entries().next().value!;
-      cloneNodeNewMaterial(
-          doc, node, oldNode, getCachedMaterial(doc, material),
-          getCachedMaterial(doc, oldMaterial));
+      if (nodeDef instanceof CrossSectionGLTFNode) {
+        const oldNode: Node = cachedNodes.values().next().value!;
+        // A CrossSection is written as a single primitive.
+        const [primitive] = oldNode.getMesh()!.listPrimitives();
+        cloneNodeNewMaterial(
+            doc, node, oldNode, getCrossSectionMaterial(doc, material),
+            primitive.getMaterial()!);
+      } else {
+        // Attributes are part of the mesh, so it can only be reused by
+        // materials with the same ones.
+        const match = [...cachedNodes].find(
+            ([oldMaterial]) => sameAttributes(oldMaterial, material));
+        if (match) {
+          const [oldMaterial, oldNode] = match;
+          cloneNodeNewMaterial(
+              doc, node, oldNode, getCachedMaterial(doc, material),
+              getCachedMaterial(doc, oldMaterial));
+        } else {
+          writeManifold(doc, node, nodeDef as GLTFNode, material);
+        }
+      }
       cachedNodes.set(material, node);
     } else {
       // ...for this exact material.
-      cloneNode(node, cachedNode);
+      cloneNode(doc, node, cachedNode);
     }
   }
 
@@ -278,7 +376,7 @@ function createNodeFromCache(
 }
 
 /**
- * Copy part of a glTF document (on nodeDef) into doc.
+ * Copy a glTF document (on nodeDef) into doc, under a new node.
  *
  * At the time of writing, `copyToDocument()` is flagged as experimental in
  * glTF-Transform. It has a few limitations.   These are not show-stoppers, but
@@ -297,7 +395,6 @@ function createNodeFromCache(
 function copyNodeToDocument(
     doc: Document, nodeDef: VisualizationGLTFNode): Node {
   const sourceDoc = nodeDef.document!;
-  let targetNode: Node|null = null;
 
   // Get a property resolver, to deduplicate what we can.
   const resolve = getPropertyResolver(doc, sourceDoc);
@@ -311,17 +408,11 @@ function copyNodeToDocument(
     if (sourceExtension.isRequired()) targetExtension.setRequired(true);
   }
 
-  if (nodeDef.node) {
-    const sourceNode = nodeDef.node!;
+  const targetNode = doc.createNode();
+  for (const sourceNode of sourceDoc.getRoot().listNodes()) {
     copyToDocument(doc, sourceDoc, [sourceNode], resolve);
-    targetNode = resolve(sourceNode) as Node;
-  } else {
-    targetNode = doc.createNode();
-    for (const sourceNode of sourceDoc.getRoot().listNodes()) {
-      copyToDocument(doc, sourceDoc, [sourceNode], resolve);
-      if (sourceNode.getParentNode()) continue;
-      targetNode.addChild(resolve(sourceNode) as Node);
-    }
+    if (sourceNode.getParentNode()) continue;
+    targetNode.addChild(resolve(sourceNode) as Node);
   }
   if (nodeDef.name) targetNode.setName(nodeDef.name);
   applyTransformation(doc, nodeDef, targetNode);
@@ -409,17 +500,10 @@ export async function GLTFNodesToGLTFDoc(nodes: Array<BaseGLTFNode>) {
     node2gltf.set(nodeDef, node!);
   }
 
-  // Step through each node and set its parent.
-  // Nodes without parents are added directly to the root.
+  // Keep the original transforms even when a selection omits an ancestor.
   const root = exportTransform(doc);
   for (const nodeDef of nodes) {
-    const gltfNode = node2gltf.get(nodeDef)!;
-    const {parent} = nodeDef;
-    if (parent) {
-      node2gltf.get(parent)!.addChild(gltfNode);
-    } else {
-      root.addChild(gltfNode);
-    }
+    attachExportedNode(doc, nodeDef, node2gltf.get(nodeDef)!, root, node2gltf);
   }
 
   log(`Total glTF nodes: ${nodes.length}`);
