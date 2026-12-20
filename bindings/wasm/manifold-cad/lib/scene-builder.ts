@@ -23,7 +23,7 @@
  * @category Core
  */
 
-import {Document, Extension, Material, Node, PropertyType} from '@gltf-transform/core';
+import {Document, Extension, Material, Node, type Property, PropertyType} from '@gltf-transform/core';
 import {copyToDocument, dedup, unpartition} from '@gltf-transform/functions';
 import type {CrossSection, Manifold, Vec2, Vec3} from 'manifold-3d';
 
@@ -396,8 +396,21 @@ function copyNodeToDocument(
     doc: Document, nodeDef: VisualizationGLTFNode): Node {
   const sourceDoc = nodeDef.document!;
 
-  // Get a property resolver, to deduplicate what we can.
-  const resolve = getPropertyResolver(doc, sourceDoc);
+  // Get a property resolver, to deduplicate what we can.  Clones of an imported
+  // model share its document, so each needs its own nodes, and skins as they
+  // refer to nodes.  Everything else is shared.
+  const resolveShared = getPropertyResolver(doc, sourceDoc);
+  const copies = new Map<Property, Property>();
+  const resolve = (property: Property): Property => {
+    const isNode = property.propertyType === PropertyType.NODE;
+    if (!isNode && property.propertyType !== PropertyType.SKIN) {
+      return resolveShared(property);
+    }
+    if (!copies.has(property)) {
+      copies.set(property, isNode ? doc.createNode() : doc.createSkin());
+    }
+    return copies.get(property)!;
+  };
 
   // Ensure that any extensions applied to the
   // source document are carried through.
