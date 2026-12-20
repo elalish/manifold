@@ -12,7 +12,7 @@ export declare type AnimationMode = 'loop' | 'ping-pong';
 /**
  * Set the duration of the animation, in seconds.
  *
- * @param duration in seconds.
+ * @param duration in seconds, positive and finite.
  */
 export declare function setAnimationDuration(duration: number): void;
 
