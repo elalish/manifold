@@ -1,0 +1,86 @@
+# Which CI job groups a change needs, from the files it touches. Called once,
+# from manifold.yml. Each output is 'true' or 'false', and every output is
+# 'true' when core is.
+name: Changes
+
+on:
+  workflow_call:
+    outputs:
+      core:
+        value: ${{ jobs.filter.outputs.core }}
+      python:
+        value: ${{ jobs.filter.outputs.python }}
+      wasm:
+        value: ${{ jobs.filter.outputs.wasm }}
+      rust:
+        value: ${{ jobs.filter.outputs.rust }}
+      any:
+        value: ${{ jobs.filter.outputs.any }}
+
+jobs:
+  filter:
+    name: Detect changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      core: ${{ steps.c.outputs.core }}
+      python: ${{ steps.c.outputs.core == 'true' || steps.f.outputs.python == 'true' }}
+      wasm: ${{ steps.c.outputs.core == 'true' || steps.f.outputs.wasm == 'true' }}
+      rust: ${{ steps.c.outputs.core == 'true' || steps.f.outputs.rust == 'true' }}
+      any: ${{ steps.c.outputs.core == 'true' || steps.f.outputs.python == 'true' || steps.f.outputs.wasm == 'true' || steps.f.outputs.rust == 'true' }}
+    steps:
+    # Pushes, the full-ci label and PRs past the 3000-file API limit run
+    # everything. The leading `true ||` makes every run full for now.
+    - id: mode
+      env:
+        FULL: >-
+          ${{ true ||
+              github.event_name != 'pull_request' ||
+              contains(github.event.pull_request.labels.*.name, 'full-ci') ||
+              github.event.pull_request.changed_files >= 3000 }}
+      run: echo "full=$FULL" >> "$GITHUB_OUTPUT"
+    # A file counts for each filter it matches. core is every file that is
+    # not docs or a binding's own. ci_config is separate because a `!`
+    # exclusion in core is final, and .github/**/*.md must still run
+    # everything.
+    - id: f
+      if: steps.mode.outputs.full != 'true'
+      uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
+      with:
+        predicate-quantifier: some-with-excludes
+        filters: |
+          python: [bindings/python/**, pyproject.toml, pytest.ini]
+          wasm: [bindings/wasm/**, package.json, package-lock.json]
+          rust: [bindings/rust/**]
+          ci_config: [.github/**]
+          core:
+            - '**'
+            - '!**/*.md'
+            - '!docs/**'
+            - '!bindings/python/**'
+            - '!pyproject.toml'
+            - '!pytest.ini'
+            - '!bindings/wasm/**'
+            - '!package.json'
+            - '!package-lock.json'
+            - '!bindings/rust/**'
+    - id: c
+      env:
+        CORE: ${{ steps.mode.outputs.full == 'true' || steps.f.outputs.core == 'true' || steps.f.outputs.ci_config == 'true' }}
+      run: echo "core=$CORE" >> "$GITHUB_OUTPUT"
+    # "CI passed" requires this job, so a manifold.yml job missing from
+    # ci_passed.needs fails here.
+    - uses: actions/checkout@v7
+      with:
+        sparse-checkout: .github/workflows/manifold.yml
+        sparse-checkout-cone-mode: false
+        persist-credentials: false
+    # yq's `-` is right-associative, hence the parentheses. A missing needs
+    # list reads as empty, so it is an explicit error.
+    - name: Every CI job is in ci_passed.needs
+      run: |
+        missing=$(yq '((.jobs | keys) - ["ci_passed"]) - (.jobs.ci_passed.needs // error("ci_passed has no needs")) | .[]' .github/workflows/manifold.yml)
+        [ -z "$missing" ] || { echo "::error::not in ci_passed.needs: $missing"; exit 1; }

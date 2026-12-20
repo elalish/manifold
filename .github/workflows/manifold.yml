@@ -14,9 +14,20 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/master' }}
 
+# Jobs other than changes and ci_passed need `changes` and run only for the
+# file groups that affect them. Every job but ci_passed must be in
+# ci_passed.needs, which `changes` checks.
 jobs:
+  changes:
+    uses: ./.github/workflows/changes.yml
+    permissions:
+      contents: read
+      pull-requests: read
+
   build_windows:
     name: Windows (TBB:${{matrix.parallelization}}, SHARED:${{matrix.shared}})
+    needs: changes
+    if: needs.changes.outputs.core == 'true'
     timeout-minutes: 30
     strategy:
       matrix:
@@ -92,6 +103,8 @@ jobs:
         path: meshes-windows/
   build:
     name: ${{matrix.name}}
+    needs: changes
+    if: needs.changes.outputs.python == 'true'
     timeout-minutes: 45
     strategy:
       matrix:
@@ -195,6 +208,8 @@ jobs:
 
   build_no_iostream:
     name: NO_IOSTREAM (clang)
+    needs: changes
+    if: needs.changes.outputs.core == 'true'
     timeout-minutes: 20
     runs-on: ubuntu-latest
     steps:
@@ -236,6 +251,8 @@ jobs:
 
   build_libcxx_hardened:
     name: Libc++ hardened (clang, EXTENSIVE, TBB:${{matrix.parallelization}})
+    needs: changes
+    if: needs.changes.outputs.core == 'true'
     timeout-minutes: 20
     strategy:
       fail-fast: false
@@ -288,6 +305,8 @@ jobs:
 
   build_gcc_codecov:
     name: code coverage
+    needs: changes
+    if: needs.changes.outputs.core == 'true'
     timeout-minutes: 45
     strategy:
       matrix:
@@ -338,6 +357,8 @@ jobs:
 
   build_wasm:
     name: WASM (TBB:${{matrix.parallelization}}, DEBUG:${{matrix.debug}})
+    needs: changes
+    if: needs.changes.outputs.wasm == 'true'
     timeout-minutes: 30
     runs-on: ubuntu-22.04
     strategy:
@@ -447,6 +468,8 @@ jobs:
 
   build_fuzzer:
     name: fuzzer
+    needs: changes
+    if: needs.changes.outputs.core == 'true'
     timeout-minutes: 30
     strategy:
       matrix:
@@ -483,6 +506,8 @@ jobs:
         ASAN_OPTIONS=detect_container_overflow=0 cmake --build build
 
   sanitizer:
+    needs: changes
+    if: needs.changes.outputs.core == 'true'
     uses: ./.github/workflows/sanitizer.yml
     with:
       subset: core
@@ -490,6 +515,8 @@ jobs:
 
   build_mxe:
     name: MXE (TBB:${{matrix.parallelization == 'ON'}})
+    needs: changes
+    if: needs.changes.outputs.core == 'true'
     timeout-minutes: 30
     strategy:
       matrix:
@@ -520,6 +547,8 @@ jobs:
 
   build_mac:
     name: MacOS (TBB:${{matrix.parallelization == 'ON'}}, shared lib:${{matrix.shared == 'ON'}}, ${{matrix.os}})
+    needs: changes
+    if: needs.changes.outputs.python == 'true'
     timeout-minutes: 30
     strategy:
       matrix:
@@ -580,6 +609,8 @@ jobs:
         LDFLAGS=-Wl,-rpath,/usr/local/lib ./scripts/test-pkgconfig.sh
 
   build_mac_builtin_tbb:
+    needs: changes
+    if: needs.changes.outputs.core == 'true'
     timeout-minutes: 30
     runs-on: macos-latest
     steps:
@@ -622,6 +653,8 @@ jobs:
         LDFLAGS=-Wl,-rpath,/usr/local/lib ./scripts/test-pkgconfig.sh
 
   build_nix:
+    needs: changes
+    if: needs.changes.outputs.python == 'true' || needs.changes.outputs.wasm == 'true'
     timeout-minutes: 30
     strategy:
       matrix:
@@ -647,7 +680,8 @@ jobs:
 
   determinism_check:
     name: Cross-platform determinism check
-    needs: [build, build_windows, build_mac]
+    needs: [changes, build, build_windows, build_mac]
+    if: needs.changes.outputs.core == 'true'
     runs-on: ubuntu-latest
     steps:
     - uses: actions/checkout@v7
@@ -672,7 +706,8 @@ jobs:
 
   benchmark_guard:
     name: perfTest base-vs-head guard
-    if: github.event_name == 'pull_request'
+    needs: changes
+    if: github.event_name == 'pull_request' && needs.changes.outputs.core == 'true'
     timeout-minutes: 45
     runs-on: macos-15
     env:
@@ -704,3 +739,40 @@ jobs:
         --memory-warn-abs-mb "${MEMORY_WARN_ABS_MB}"
         --markdown-out ./bench/summary.md
         --json-out ./bench/result.json
+
+  tsan:
+    needs: changes
+    if: needs.changes.outputs.core == 'true'
+    uses: ./.github/workflows/tsan.yml
+
+  check_format:
+    needs: changes
+    if: needs.changes.outputs.any == 'true'
+    uses: ./.github/workflows/check_format.yml
+
+  rust:
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
+    uses: ./.github/workflows/rust.yml
+
+  # The one required check. A skipped job reads as success, so this must run
+  # under always() and fail on cancelled(), never use !cancelled(). skipped is
+  # fine for every job but changes, since only a tier gate, benchmark_guard's
+  # pull_request check or a failed need skips one. No checkout: under always() it can hang after a cancel.
+  ci_passed:
+    name: CI passed
+    if: always()
+    needs: [changes, build_windows, build, build_no_iostream, build_libcxx_hardened,
+            build_gcc_codecov, build_wasm, build_fuzzer, sanitizer, build_mxe,
+            build_mac, build_mac_builtin_tbb, build_nix, determinism_check, benchmark_guard,
+            tsan, check_format, rust]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+    - if: >-
+        always() && (cancelled() ||
+        needs.changes.result != 'success' ||
+        needs.changes.outputs.any == '' ||
+        contains(needs.*.result, 'failure') ||
+        contains(needs.*.result, 'cancelled'))
+      run: exit 1
