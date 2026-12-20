@@ -20,6 +20,8 @@
 import {originalPositionFor, TraceMap} from '@jridgewell/trace-mapping';
 import convert from 'convert-source-map';
 
+import {FetchError} from './error.ts';
+
 // Source map sources are URLs, so a script named `Leaf Part` is stored as
 // `Leaf%20Part`.  Show the name as written.
 const decodeSource = (source: string|null) => {
@@ -30,8 +32,6 @@ const decodeSource = (source: string|null) => {
     return source;
   }
 };
-
-import {FetchError} from './error.ts';
 
 /**
  * Are we in a web worker?
