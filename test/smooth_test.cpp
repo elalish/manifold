@@ -988,3 +988,57 @@ TEST(Smooth, ComposeMixedRefinement) {
     EXPECT_TRUE(source.GetMeshGL64().halfedgeTangent.empty());
   }
 }
+
+TEST(Smooth, TangentBoundsAndRemoveDegeneratesPreservation) {
+  const Manifold smoothTet =
+      Manifold::Tetrahedron().CalculateNormals(180).SmoothByNormals();
+  MeshGL64 badTangents = smoothTet.GetMeshGL64();
+  badTangents.halfedgeTangent.push_back(0.0);
+  badTangents.halfedgeTangent.push_back(0.0);
+  badTangents.halfedgeTangent.push_back(0.0);
+  badTangents.halfedgeTangent.push_back(1.0);
+  EXPECT_EQ(Manifold(badTangents).Status(),
+            Manifold::Error::InvalidConstruction);
+
+  ASSERT_FALSE(smoothTet.GetMeshGL64().halfedgeTangent.empty());
+
+  // When nothing collapses, RemoveDegenerates and Simplify must retain tangents.
+  const Manifold cleaned = smoothTet.RemoveDegenerates();
+  EXPECT_EQ(cleaned.Status(), Manifold::Error::NoError);
+  EXPECT_EQ(cleaned.GetMeshGL64().halfedgeTangent.size(),
+            4 * cleaned.GetMeshGL64().triVerts.size());
+  EXPECT_GT(cleaned.Refine(4).NumTri(), cleaned.NumTri());
+
+  const Manifold uncollapsedSimplify = smoothTet.Simplify(0.0);
+  EXPECT_EQ(uncollapsedSimplify.Status(), Manifold::Error::NoError);
+  EXPECT_EQ(uncollapsedSimplify.GetMeshGL64().halfedgeTangent.size(),
+            4 * uncollapsedSimplify.GetMeshGL64().triVerts.size());
+
+  // When edges actually collapse under Simplify, stale tangents are cleared
+  // rather than misindexing surviving faces.
+  const Manifold refinedSmooth = smoothTet.Refine(4);
+  const Manifold collapsed = refinedSmooth.Simplify(0.5);
+  ASSERT_EQ(collapsed.Status(), Manifold::Error::NoError);
+  ASSERT_LT(collapsed.NumTri(), refinedSmooth.NumTri());
+  EXPECT_TRUE(collapsed.GetMeshGL64().halfedgeTangent.empty());
+}
+
+TEST(Smooth, RefineToToleranceZeroEdgeAndNonPositiveTolerance) {
+  const Manifold smoothTet =
+      Manifold::Tetrahedron().CalculateNormals(180).SmoothByNormals();
+  const Manifold nanTol =
+      smoothTet.RefineToTolerance(std::numeric_limits<double>::quiet_NaN());
+  EXPECT_NE(nanTol.Status(), Manifold::Error::NoError);
+  EXPECT_EQ(nanTol.NumTri(), 0);
+
+  // Coincident vertices with distinct indices create a zero-length edge while
+  // keeping non-empty halfedgeTangent_; SafeNormalize avoids 0/0 -> INT_MAX.
+  MeshGL64 zeroEdgeMesh = smoothTet.GetMeshGL64();
+  zeroEdgeMesh.vertProperties[3] = zeroEdgeMesh.vertProperties[0];
+  zeroEdgeMesh.vertProperties[4] = zeroEdgeMesh.vertProperties[1];
+  zeroEdgeMesh.vertProperties[5] = zeroEdgeMesh.vertProperties[2];
+  const Manifold zeroEdge(zeroEdgeMesh);
+  ASSERT_EQ(zeroEdge.Status(), Manifold::Error::NoError);
+  const Manifold refined = zeroEdge.RefineToTolerance(0.05);
+  EXPECT_EQ(refined.Status(), Manifold::Error::NoError);
+}

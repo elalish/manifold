@@ -602,7 +602,7 @@ void Manifold::Impl::CreateLevelSet(std::function<double(vec3)> sdf, Box bounds,
         return;
       }
       const size_t minNextSize = gridVerts.Size() * 2;
-      if (index[0] <= 0 || canParallel) {
+      if (index[0] <= 0) {
         tableSize = minNextSize;
       } else {
         const vec3 lastVert = vertPos[index[0] - 1];

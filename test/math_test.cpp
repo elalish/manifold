@@ -92,3 +92,29 @@ TEST(Math, AcosAcrossDomain) {
   EXPECT_EQ(manifold::math::acos(1.0), 0.0);
   EXPECT_TRUE(std::isnan(manifold::math::acos(2.0)));
 }
+
+#include "manifold/linalg.h"
+
+TEST(Math, RotationQuatNearPiAndFloat) {
+  using linalg::dot;
+  using linalg::length;
+  using linalg::normalize;
+  using linalg::qrot;
+  using linalg::rotation_quat;
+  using linalg::vec;
+
+  const vec<double, 3> u = normalize(vec<double, 3>{1.0, 2.0, 3.0});
+  for (double delta : {0.0, 1e-12, 2.5e-8, 1e-6}) {
+    const vec<double, 3> v =
+        normalize(-u + vec<double, 3>{delta, -0.5 * delta, 0.25 * delta});
+    const vec<double, 4> q = rotation_quat(u, v);
+    EXPECT_NEAR(length(q), 1.0, 1e-14);
+    EXPECT_NEAR(dot(qrot(q, u), v), 1.0, 1e-12);
+  }
+
+  const vec<float, 3> uf{0.0f, 0.0f, 1.0f};
+  const vec<float, 3> vf{0.0f, 0.0f, -1.0f};
+  const vec<float, 4> qf = rotation_quat(uf, vf);
+  EXPECT_NEAR(length(qf), 1.0f, 1e-6f);
+  EXPECT_NEAR(dot(qrot(qf, uf), vf), 1.0f, 1e-6f);
+}

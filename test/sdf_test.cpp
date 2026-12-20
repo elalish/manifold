@@ -405,3 +405,19 @@ TEST(SDF, Blobs) {
 
   if (options.exportModels) WriteTestOBJ("blobs.obj", blobs);
 }
+
+TEST(SDF, ResizeZeroMovedVerts) {
+  // Alternating equal-magnitude signs fill gridVerts before any NearSurface
+  // voxel satisfies |val| > kD * |distance| (so index[0] == 0 on resize).
+  Manifold checker = Manifold::LevelSet(
+      [](vec3 p) {
+        const int parity = (static_cast<int>(std::floor(p.x)) +
+                            static_cast<int>(std::floor(p.y)) +
+                            static_cast<int>(std::floor(p.z))) &
+                           1;
+        return parity ? 1.0 : -1.0;
+      },
+      {vec3(0.0), vec3(16.0)}, 1.0);
+  EXPECT_EQ(checker.Status(), Manifold::Error::NoError);
+  EXPECT_GT(checker.NumTri(), 0);
+}
