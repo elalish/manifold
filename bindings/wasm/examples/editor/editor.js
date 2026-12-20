@@ -1849,6 +1849,7 @@ function onWorkerMessage(e) {
     consolePane.scrollTop = consolePane.scrollHeight;
     mv.showPoster();
     poster.textContent = 'Error';
+    animationContainer.style.display = 'none';
 
     clearOutput();
 
@@ -1958,6 +1959,7 @@ async function run() {
 function cancel() {
   restartWorker();
   finishRun();
+  poster.textContent = 'Run canceled';
   console.log('Run canceled');
 }
 
