@@ -1,0 +1,9 @@
+# Workspace cargo config. Cargo reads it only for commands run inside
+# bindings/rust, not for crates that depend on these by git or path.
+
+# Test runner for wasm32-unknown-unknown, so `cargo test --target
+# wasm32-unknown-unknown` runs the tests under Node.js (needs Node on
+# PATH). A program path with a slash is relative to the directory that
+# holds .cargo/, the workspace root, whatever directory cargo runs from.
+[target.wasm32-unknown-unknown]
+runner = "crates/manifold3d/wasm32-uu-runner/test-runner.mjs"

@@ -14,6 +14,38 @@
 
 #pragma once
 
+// Portions of this file are adapted from NVIDIA PhysX 5.3.1
+// (https://github.com/NVIDIA-Omniverse/PhysX/tree/105.1-physx-5.3.1), under
+// the following license:
+//
+// Redistribution and use in source and binary forms, with or without
+// modification, are permitted provided that the following conditions
+// are met:
+//  * Redistributions of source code must retain the above copyright
+//    notice, this list of conditions and the following disclaimer.
+//  * Redistributions in binary form must reproduce the above copyright
+//    notice, this list of conditions and the following disclaimer in the
+//    documentation and/or other materials provided with the distribution.
+//  * Neither the name of NVIDIA CORPORATION nor the names of its
+//    contributors may be used to endorse or promote products derived
+//    from this software without specific prior written permission.
+//
+// THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS ''AS IS'' AND ANY
+// EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+// IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR
+// PURPOSE ARE DISCLAIMED.  IN NO EVENT SHALL THE COPYRIGHT OWNER OR
+// CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL,
+// EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO,
+// PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR
+// PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY
+// OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+// (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+// OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+//
+// Copyright (c) 2008-2023 NVIDIA Corporation. All rights reserved.
+// Copyright (c) 2004-2008 AGEIA Technologies, Inc. All rights reserved.
+// Copyright (c) 2001-2004 NovodeX AG. All rights reserved.
+
 #include <array>
 #include <cmath>
 #include <cstdint>
@@ -105,10 +137,8 @@ inline double PointTriangleDistanceSquared(vec3 p,
   return bestSquared;
 }
 
-// From NVIDIA-Omniverse PhysX - BSD 3-Clause "New" or "Revised" License
-// https://github.com/NVIDIA-Omniverse/PhysX/blob/main/LICENSE.md
-// https://github.com/NVIDIA-Omniverse/PhysX/blob/main/physx/source/geomutils/src/sweep/GuSweepCapsuleCapsule.cpp
-// With minor modifications
+// Adapted from PhysX (see the notice above), with minor modifications:
+// https://github.com/NVIDIA-Omniverse/PhysX/blob/105.1-physx-5.3.1/physx/source/geomutils/src/sweep/GuSweepCapsuleCapsule.cpp
 
 /**
  * Returns the distance between two line segments.
@@ -169,10 +199,8 @@ inline void EdgeEdgeDist(vec3& x, vec3& y,  // closest points
   y = q + b * u;
 }
 
-// From NVIDIA-Omniverse PhysX - BSD 3-Clause "New" or "Revised" License
-// https://github.com/NVIDIA-Omniverse/PhysX/blob/main/LICENSE.md
-// https://github.com/NVIDIA-Omniverse/PhysX/blob/main/physx/source/geomutils/src/distance/GuDistanceTriangleTriangle.cpp
-// With minor modifications
+// Adapted from PhysX (see the notice above), with minor modifications:
+// https://github.com/NVIDIA-Omniverse/PhysX/blob/105.1-physx-5.3.1/physx/source/geomutils/src/distance/GuDistanceTriangleTriangle.cpp
 
 /**
  * Returns the minimum squared distance between two triangles.

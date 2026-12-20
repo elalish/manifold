@@ -1127,33 +1127,23 @@ NB_MODULE(manifold3d, m) {
       "A short English description of the error, the same text every "
       "binding uses.");
 
-  nb::enum_<CrossSection::JoinType>(m, "JoinType")
+  nb::enum_<CrossSection::JoinType>(
+      m, "JoinType",
+      "How CrossSection.offset closes the gap where two neighboring offset "
+      "edges pull apart at a corner.")
       .value("Square", CrossSection::JoinType::Square,
-             "Squaring is applied uniformly at all joins where the internal "
-             "join angle is less that 90 degrees. The squared edge will be at "
-             "exactly the offset distance from the join vertex.")
+             "Closes the gap with a straight edge whose midpoint is the offset "
+             "distance from the corner vertex.")
       .value("Round", CrossSection::JoinType::Round,
-             "Rounding is applied to all joins that have convex external "
-             "angles, and it maintains the exact offset distance from the join "
-             "vertex.")
-      .value(
-          "Miter", CrossSection::JoinType::Miter,
-          "There's a necessary limit to mitered joins (to avoid narrow "
-          "angled joins producing excessively long and narrow "
-          "[spikes](http://www.angusj.com/clipper2/Docs/Units/Clipper.Offset/"
-          "Classes/ClipperOffset/Properties/MiterLimit.htm)). So where "
-          "mitered joins would exceed a given maximum miter distance "
-          "(relative to the offset distance), these are 'squared' instead.")
+             "Closes the gap with an arc around the corner vertex, at the "
+             "offset distance.")
+      .value("Miter", CrossSection::JoinType::Miter,
+             "Extends both offset edges until they meet. If that point is "
+             "farther from the corner vertex than the miter limit times the "
+             "offset distance, the join uses Square instead.")
       .value("Bevel", CrossSection::JoinType::Bevel,
-             "Bevelled joins are similar to 'squared' joins except that "
-             "squaring won't occur at a fixed distance. While bevelled joins "
-             "may not be as pretty as squared joins, bevelling is much easier "
-             "(ie faster) than squaring. And perhaps this is why bevelling "
-             "rather than squaring is preferred in numerous graphics display "
-             "formats (including [SVG](https://developer.mozilla.org/en-US/"
-             "docs/Web/SVG/Attribute/stroke-linejoin) and [PDF]"
-             "(https://helpx.adobe.com/indesign/using/"
-             "applying-line-stroke-settings.html) document formats).");
+             "Connects the ends of the two offset edges with a straight "
+             "edge.");
 
   nb::enum_<OpType>(m, "OpType", "Operation types for batch_boolean")
       .value("Add", OpType::Add)
