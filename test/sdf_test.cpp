@@ -427,16 +427,14 @@ TEST(SDF, RangeQuerySphere) {
   const auto range = [&](const Box& box) {
     const vec3 nearest = la::max(vec3(0.0), la::max(box.min, -box.max));
     const vec3 farthest = la::max(la::abs(box.min), la::abs(box.max));
-    if (sphere(nearest) < level) return LevelSetRange::Below;
-    if (sphere(farthest) > level) return LevelSetRange::Above;
-    return LevelSetRange::Unknown;
+    return sphere(nearest) < level || sphere(farthest) > level;
   };
 
   for (bool parallel : {false, true}) {
     for (double tolerance : {-1.0, 1e-4}) {
       SCOPED_TRACE(::testing::Message() << parallel << ", " << tolerance);
       std::atomic<size_t> denseCalls{0}, sparseCalls{0};
-      size_t rangeCalls = 0;
+      std::atomic<size_t> rangeCalls{0};
       const auto dense = Manifold::LevelSet(
           [&](vec3 p) {
             ++denseCalls;
@@ -455,10 +453,33 @@ TEST(SDF, RangeQuerySphere) {
           bounds, 0.11, level, tolerance, parallel);
       ASSERT_FALSE(dense.IsEmpty());
       ExpectSameLevelSet(dense, sparse);
-      EXPECT_GT(rangeCalls, 0);
+      EXPECT_GT(rangeCalls.load(), 0);
       EXPECT_LT(sparseCalls.load(), denseCalls.load() * 3 / 4);
     }
   }
+}
+
+TEST(SDF, RangeQueryThinGrid) {
+  // Only one interior tile along x. Splitting y and z must not duplicate
+  // or drop boxes along the unsplit axis.
+  const Box bounds(vec3(-0.5, -3.0, -2.5), vec3(0.5, 3.0, 2.5));
+  const auto field = [](vec3 p) { return 1.0 - la::length(p); };
+  const auto dense = Manifold::LevelSet(field, bounds, 0.1);
+  const auto run = [&](bool parallel) {
+    std::atomic<size_t> calls{0};
+    const auto result = Manifold::LevelSet(
+        field,
+        [&](const Box& box) {
+          ++calls;
+          return box.min.y > 1 || box.max.y < -1;
+        },
+        bounds, 0.1, 0, -1, parallel);
+    ExpectSameLevelSet(dense, result);
+    return calls.load();
+  };
+  const size_t serialCalls = run(false);
+  EXPECT_GT(serialCalls, 1);
+  EXPECT_EQ(run(true), serialCalls);
 }
 
 TEST(SDF, RangeQueryBoundaryCap) {
@@ -466,14 +487,14 @@ TEST(SDF, RangeQueryBoundaryCap) {
   // boundary. The range query must not prune the samples used by that cap.
   const Box bounds(vec3(-2.3, -1.7, -3.1), vec3(2.7, 2.1, 2.4));
   const auto field = [](vec3 p) { return 2 + 0.1 * p.x; };
-  const auto range = [](const Box&) { return LevelSetRange::Above; };
+  const auto range = [](const Box&) { return true; };
   const auto dense = Manifold::LevelSet(field, bounds, 0.15);
   const auto sparse = Manifold::LevelSet(field, range, bounds, 0.15);
   ASSERT_FALSE(dense.IsEmpty());
   ExpectSameLevelSet(dense, sparse);
 }
 
-TEST(SDF, RangeQueryUnknown) {
+TEST(SDF, RangeQueryInconclusive) {
   const Box bounds(vec3(-2), vec3(2));
   size_t denseCalls = 0, sparseCalls = 0, rangeCalls = 0;
   const auto dense = Manifold::LevelSet(
@@ -489,7 +510,7 @@ TEST(SDF, RangeQueryUnknown) {
       },
       [&](const Box&) {
         ++rangeCalls;
-        return LevelSetRange::Unknown;
+        return false;
       },
       bounds, 0.2, 0, -1, false);
   ASSERT_FALSE(dense.IsEmpty());
@@ -503,26 +524,26 @@ TEST(SDF, RangeQueryContext) {
   const auto field = [](vec3 p) { return 1 - la::length(p); };
   const auto range = [](const Box& box) {
     const vec3 nearest = la::max(vec3(0.0), la::max(box.min, -box.max));
-    return la::length(nearest) > 1 ? LevelSetRange::Below
-                                   : LevelSetRange::Unknown;
+    return la::length(nearest) > 1;
   };
   ExecutionContext ctx;
   const auto dense = Manifold::LevelSet(field, bounds, 0.1);
   ExpectSameLevelSet(dense, ctx.LevelSet(field, range, bounds, 0.1));
   EXPECT_EQ(ctx.Progress(), 1.0);
 
+  // Cancel from a child query, after the root box has been split.
   ExecutionContext cancelled;
-  size_t calls = 0;
+  std::atomic<size_t> queries{0}, calls{0};
   const auto result = cancelled.LevelSet(
       [&](vec3 p) {
         ++calls;
         return field(p);
       },
       [&](const Box&) {
-        cancelled.Cancel();
-        return LevelSetRange::Unknown;
+        if (++queries == 2) cancelled.Cancel();
+        return false;
       },
-      bounds, 0.1, 0, -1, false);
+      bounds, 0.1);
   EXPECT_EQ(result.Status(), Manifold::Error::Cancelled);
-  EXPECT_EQ(calls, 0);
+  EXPECT_EQ(calls.load(), 0);
 }

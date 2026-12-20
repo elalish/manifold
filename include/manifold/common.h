@@ -39,9 +39,9 @@ using MeshGL = MeshGLP<float>;
 using MeshGL64 = MeshGLP<double, uint64_t>;
 struct Box;  // defined below; needed by ExecutionContext::LevelSet
 
-/// Classifies an entire box relative to the level passed to LevelSet.
-enum class LevelSetRange { Unknown, Below, Above };
-using LevelSetRangeQuery = std::function<LevelSetRange(const Box&)>;
+/// Return true only when the entire box is strictly on one side of the
+/// requested level. Return false if unsure or if the box touches the level.
+using LevelSetRangeQuery = std::function<bool(const Box&)>;
 
 // MANIFOLD_NO_THREADS (a CMake option) makes the locks no-ops, for a standard
 // library without std::mutex. Manifold objects are then not safe to share

@@ -149,8 +149,17 @@ double BoundedSDF(ivec4 gridIndex, vec3 origin, vec3 spacing, ivec3 gridSize,
   return boundDist == 0 ? std::min(d, 0.0) : d;
 }
 
-// Both shifted lattices are stored together in small tiles. A tile whose
-// entire neighborhood is strictly on one side of the level needs only a sign.
+struct DenseSamples {
+  VecView<const double> values;
+  ivec3 gridPow;
+
+  double Read(ivec4 p, double = 0.0) const {
+    return values[EncodeIndex(p + kVoxelOffset, gridPow)];
+  }
+};
+
+// Store both shifted grids in each tile. Skip tiles whose entire
+// neighborhood lies on one side of the level.
 class SparseSamples {
  public:
   SparseSamples(ivec3 gridSize, ivec3 gridPow)
@@ -158,8 +167,9 @@ class SparseSamples {
         gridPow_(gridPow),
         dims_((gridSize + kTile) / kTile) {}
 
-  bool Classify(const LevelSetRangeQuery& range, vec3 origin, vec3 spacing,
-                uint64_t denseSize, ExecutionContext::Impl* ctx) {
+  bool Classify(ExecutionPolicy pol, const LevelSetRangeQuery& range,
+                vec3 origin, vec3 spacing, uint64_t denseSize,
+                ExecutionContext::Impl* ctx) {
     // The boundary of the grid is clamped to nonpositive values even if the
     // SDF is positive there. Leave it (and its neighbors) unclassified.
     const ivec3 lo(1);
@@ -171,20 +181,20 @@ class SparseSamples {
     if (tileCount > std::numeric_limits<size_t>::max() / sizeof(size_t))
       return false;
     tiles_.resize(static_cast<size_t>(tileCount), 0);
-    ClassifyBox(range, origin, spacing, lo, end, ctx);
+    ClassifyBox(pol, range, origin, spacing, lo, end, ctx);
     if (IsCancelled(ctx)) return false;
 
     size_t slots = 0;
     size_t skipped = 0;
     for (size_t& tile : tiles_) {
-      if (tile == kBelow || tile == kAbove) {
+      if (tile == kSkipped) {
         ++skipped;
       } else {
         tile = slots++;
       }
     }
-    // No certificates, or no storage advantage over the original layout:
-    // use the original dense sampling and meshing paths.
+    // Fall back to dense sampling if no tiles can be skipped or if
+    // the tile index and remaining samples would use as much memory.
     const uint64_t valueCount = static_cast<uint64_t>(slots) * kValues;
     if (skipped == 0 ||
         valueCount > std::numeric_limits<size_t>::max() / sizeof(double) ||
@@ -212,14 +222,14 @@ class SparseSamples {
     });
   }
 
-  double operator[](uint64_t index) const {
-    const ivec4 p = DecodeIndex(index, gridPow_) - kVoxelOffset;
+  double Read(ivec4 p, double from = 0.0) const {
     if (la::any(la::less(ivec3(p), ivec3(0))) ||
         la::maxelem(ivec3(p) - gridSize_ + p.w) > 0)
       return 0.0;
     const size_t tile = tiles_[Index(ivec3(p) / kTile)];
-    if (tile == kBelow) return -1.0;
-    if (tile == kAbove) return 1.0;
+    // Only a neighbor can be skipped. The expanded query covered both
+    // ends of this edge, so it cannot cross the surface.
+    if (tile == kSkipped) return from;
     return values_[tile * kValues + Offset(p)];
   }
 
@@ -242,8 +252,7 @@ class SparseSamples {
  private:
   static constexpr int kTile = 4;
   static constexpr size_t kValues = 2 * kTile * kTile * kTile;
-  static constexpr size_t kBelow = std::numeric_limits<size_t>::max();
-  static constexpr size_t kAbove = kBelow - 1;
+  static constexpr size_t kSkipped = std::numeric_limits<size_t>::max();
 
   ivec3 gridSize_;
   ivec3 gridPow_;
@@ -265,7 +274,7 @@ class SparseSamples {
                    F f) const {
     for_each_n(pol, countAt(0_uz), tiles_.size(), ctx, [&](size_t i) {
       const size_t tile = tiles_[i];
-      if (tile >= kAbove || IsCancelled(ctx)) return;
+      if (tile == kSkipped || IsCancelled(ctx)) return;
       const int z = i % dims_.z;
       i /= dims_.z;
       const int y = i % dims_.y;
@@ -276,32 +285,38 @@ class SparseSamples {
     });
   }
 
-  void ClassifyBox(const LevelSetRangeQuery& range, vec3 origin, vec3 spacing,
-                   ivec3 lo, ivec3 end, ExecutionContext::Impl* ctx) {
+  void ClassifyBox(ExecutionPolicy pol, const LevelSetRangeQuery& range,
+                   vec3 origin, vec3 spacing, ivec3 lo, ivec3 end,
+                   ExecutionContext::Impl* ctx) {
     if (IsCancelled(ctx)) return;
-    // Include a one-grid-step halo. Otherwise a skipped sample could be
-    // used as a crossing endpoint, where its actual magnitude is required.
+    // Expand by one step to include every neighbor the mesher reads.
     const Box box(Position(ivec4(lo * kTile - 1, 0), origin, spacing),
                   Position(ivec4(end * kTile, 1), origin, spacing));
-    const LevelSetRange sign = range(box);
-    if (sign == LevelSetRange::Below || sign == LevelSetRange::Above) {
+    if (range(box)) {
       for (int x = lo.x; x < end.x; ++x)
         for (int y = lo.y; y < end.y; ++y)
           for (int z = lo.z; z < end.z; ++z)
-            tiles_[Index(ivec3(x, y, z))] =
-                sign == LevelSetRange::Below ? kBelow : kAbove;
+            tiles_[Index(ivec3(x, y, z))] = kSkipped;
       return;
     }
-    if (la::all(la::equal(end - lo, ivec3(1)))) return;
-    const ivec3 mid = lo + la::max((end - lo) / 2, ivec3(1));
-    for (int x = lo.x; x < end.x; x = x == lo.x ? mid.x : end.x)
-      for (int y = lo.y; y < end.y; y = y == lo.y ? mid.y : end.y)
-        for (int z = lo.z; z < end.z; z = z == lo.z ? mid.z : end.z)
-          ClassifyBox(
-              range, origin, spacing, ivec3(x, y, z),
-              ivec3(x == lo.x ? mid.x : end.x, y == lo.y ? mid.y : end.y,
-                    z == lo.z ? mid.z : end.z),
-              ctx);
+    const ivec3 size = end - lo;
+    if (la::maxelem(size) == 1) return;
+
+    // Each child writes disjoint tiles. Keep small subtrees on the same
+    // thread, using the grid sampling threshold in units of tiles.
+    if (pol == ExecutionPolicy::Par) {
+      const size_t tiles = static_cast<size_t>(size.x) * size.y * size.z;
+      pol = autoPolicy(tiles, kSeqThreshold / kValues);
+    }
+    const ivec3 mid = lo + size / 2;
+    for_each_n(pol, countAt(0), 8, ctx, [&](int i) {
+      const ivec3 upper(i & 4, i & 2, i & 1);
+      const ivec3 childLo = la::select(upper, mid, lo);
+      const ivec3 childEnd = la::select(upper, end, mid);
+      // An axis that is only one tile wide has no lower half.
+      if (la::any(la::equal(childLo, childEnd))) return;
+      ClassifyBox(pol, range, origin, spacing, childLo, childEnd, ctx);
+    });
   }
 };
 
@@ -399,17 +414,16 @@ struct NearSurface {
     if (la::any(la::greater(ivec3(gridIndex), gridSize))) return;
 
     GridVert gridVert;
-    gridVert.distance = voxels[EncodeIndex(gridIndex + kVoxelOffset, gridPow)];
+    gridVert.distance = voxels.Read(gridIndex);
 
     bool keep = false;
     double vMax = 0;
     int closestNeighbor = -1;
     int opposedVerts = 0;
     for (int i = 0; i < 7; ++i) {
-      const double val =
-          voxels[EncodeIndex(Neighbor(gridIndex, i) + kVoxelOffset, gridPow)];
-      const double valOp = voxels[EncodeIndex(
-          Neighbor(gridIndex, i + 7) + kVoxelOffset, gridPow)];
+      const double val = voxels.Read(Neighbor(gridIndex, i), gridVert.distance);
+      const double valOp =
+          voxels.Read(Neighbor(gridIndex, i + 7), gridVert.distance);
 
       if (!gridVert.SameSide(val)) {
         gridVert.edgeVerts[i] = kCrossing;
@@ -495,10 +509,9 @@ struct ComputeVerts {
       const ivec4 neighborIndex = Neighbor(gridIndex, i);
       const GridVert& neighbor = gridVerts[EncodeIndex(neighborIndex, gridPow)];
 
-      const double val =
-          std::isfinite(neighbor.distance)
-              ? neighbor.distance
-              : voxels[EncodeIndex(neighborIndex + kVoxelOffset, gridPow)];
+      const double val = std::isfinite(neighbor.distance)
+                             ? neighbor.distance
+                             : voxels.Read(neighborIndex, gridVert.distance);
       if (gridVert.SameSide(val)) continue;
 
       if (neighbor.HasMoved()) {
@@ -653,13 +666,12 @@ Manifold Manifold::LevelSet(std::function<double(vec3)> sdf, Box bounds,
  * LevelSet with an optional conservative range query to avoid sampling
  * regions that cannot intersect the surface.
  *
- * @param range Called with a box in SDF coordinates. Return Below if every
- * SDF value in the box is strictly below level, Above if every value is
- * strictly above level, and Unknown otherwise (including equality). An
- * incorrect certificate can give incorrect geometry. The callable may be
- * empty, in which case this behaves exactly like the ordinary LevelSet.
- * Range queries run on the calling thread; canParallel applies to the SDF
- * evaluations and mesh extraction as in the ordinary LevelSet.
+ * @param range Return true to skip a box only if all SDF values in it
+ * are strictly above the requested level or all are strictly below it.
+ * Return false if unsure or if the box touches the level. An empty callback
+ * uses the ordinary LevelSet sampling path.
+ * When canParallel is true, both range and sdf may be called concurrently
+ * and must be thread-safe. Set it to false to run both on the calling thread.
  *
  * The remaining parameters are the same as in the ordinary LevelSet.
  */
@@ -745,7 +757,8 @@ void Manifold::Impl::CreateLevelSet(std::function<double(vec3)> sdf, Box bounds,
   const vec3 origin = bounds.min;
   Vec<double> voxels;
   SparseSamples sparse(gridSize, gridPow);
-  const bool useSparse = sparse.Classify(range, origin, spacing, maxIndex, ctx);
+  const bool useSparse =
+      sparse.Classify(pol, range, origin, spacing, maxIndex, ctx);
   if (IsCancelled(ctx)) {
     MakeEmpty(Error::Cancelled);
     return;
@@ -766,6 +779,7 @@ void Manifold::Impl::CreateLevelSet(std::function<double(vec3)> sdf, Box bounds,
   }
   ADVANCE_PHASE_OR_RETURN(ctx);
 
+  const DenseSamples dense{voxels, gridPow};
   const uint64_t tableSizeCap =
       static_cast<uint64_t>(std::numeric_limits<size_t>::max());
   const uint64_t denseTableSize64 =
@@ -789,11 +803,11 @@ void Manifold::Impl::CreateLevelSet(std::function<double(vec3)> sdf, Box bounds,
                       vertPos, index, vertKey, gridVerts.D(), sparse, sdf,
                       origin, gridSize, gridPow, spacing, level, tolerance});
     } else {
-      for_each_n(pol, countAt(0_uz), EncodeIndex(ivec4(gridSize, 1), gridPow),
-                 ctx,
-                 NearSurface<VecView<const double>>{
-                     vertPos, index, vertKey, gridVerts.D(), voxels, sdf,
-                     origin, gridSize, gridPow, spacing, level, tolerance});
+      for_each_n(
+          pol, countAt(0_uz), EncodeIndex(ivec4(gridSize, 1), gridPow), ctx,
+          NearSurface<DenseSamples>{vertPos, index, vertKey, gridVerts.D(),
+                                    dense, sdf, origin, gridSize, gridPow,
+                                    spacing, level, tolerance});
     }
 
     if (gridVerts.Full()) {  // Resize HashTable
@@ -825,8 +839,8 @@ void Manifold::Impl::CreateLevelSet(std::function<double(vec3)> sdf, Box bounds,
                        origin, gridSize, gridPow, spacing, level, tolerance});
       } else {
         for_each_n(pol, countAt(0), gridVerts.Size(), ctx,
-                   ComputeVerts<VecView<const double>>{
-                       vertPos, index, vertKey, gridVerts.D(), voxels, sdf,
+                   ComputeVerts<DenseSamples>{
+                       vertPos, index, vertKey, gridVerts.D(), dense, sdf,
                        origin, gridSize, gridPow, spacing, level, tolerance});
       }
       ADVANCE_PHASE_OR_RETURN(ctx);
