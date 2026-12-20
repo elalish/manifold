@@ -107,8 +107,13 @@ if (unversionedLink ||
 }
 // Links name the site root, where this editor is.
 const siteRoot = new URL('./', window.location.href);
+// Whether a run started on this page, even if it has since ended.
+let ranOnThisPage = false;
 
 if (navigator.serviceWorker) {
+  // Read now: clients.claim() can give this page a controller while it
+  // registers, though what it loaded so far did not go through the cache.
+  const controlledAtStart = navigator.serviceWorker.controller != null;
   const params = new URLSearchParams(window.location.search);
   const disableServiceWorker = params.has('no-sw');
   const isLocalhost = window.location.hostname === 'localhost' ||
@@ -140,16 +145,16 @@ if (navigator.serviceWorker) {
         .register(serviceWorkerUrl, {scope: './', updateViaCache: 'none'})
         .then(async registration => {
           await navigator.serviceWorker.ready;
-          if (!navigator.serviceWorker.controller) {
+          if (!controlledAtStart) {
             const key = 'manifoldcad-sw-controller-refresh';
             if (!window.sessionStorage.getItem(key)) {
               // One-time marker for this tab to avoid a reload loop.
               window.sessionStorage.setItem(key, '1');
-              // A run this reload cuts short did not fail. The page keeps
+              // The reload can cut a run short with an error it did not
+              // cause, so the reloaded page runs it again. The page keeps
               // running until it unloads, so a run can still start.
               window.addEventListener('pagehide', () => {
-                if (document.querySelector('#compile')
-                        .classList.contains('cancel')) {
+                if (ranOnThisPage) {
                   window.localStorage.setItem('ManifoldCADsafe', 'true');
                 }
               }, {once: true});
@@ -1920,6 +1925,7 @@ function onWorkerMessage(e) {
 }
 
 async function run() {
+  ranOnThisPage = true;
   saveCurrent();
   setScript('safe', 'false');
   enableCancel();
