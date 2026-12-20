@@ -834,6 +834,58 @@ export default Manifold.cube([12, 8, 4]);
       retried.map(({name}) => name).join() === 'Intro.3mf',
       `Save 3MF after a failure saved ${JSON.stringify(retried)}`);
 
+  // Cancel before the first model loads, then with an animation in view.
+  await open(
+      page,
+      site + '#v=alpha&' + encodeURIComponent('preview<code>' + scripts.slow));
+  await waitForEditor(page);
+  await page.click('#compile.cancel');
+  check(
+      await page.$eval('#poster', poster => poster.textContent) ===
+          'Run canceled',
+      'the first run still looks in progress after cancel');
+
+  const showAnimation = async () => {
+    await edit(`import {GLTFNode, Manifold} from 'manifold-cad/manifoldCAD';
+const node = new GLTFNode();
+node.manifold = Manifold.cube([10, 6, 3], true);
+node.rotation = t => [0, 0, 360 * t];
+export default node;`);
+    check(await run(page) === 'done', 'the animation did not run');
+    await page.waitForSelector('#play.pause', {visible: true});
+    await page.click('#play');
+    await page.waitForSelector('#scrubber', {visible: true});
+  };
+  await showAnimation();
+  const animated = await viewerSrc(page);
+  await edit(scripts.slow);
+  await page.click('#compile');
+  await page.click('#compile.cancel');
+  check(
+      await viewerSrc(page) === animated &&
+          await page.$eval('#viewer', viewer => viewer.modelIsVisible) &&
+          await page.$eval('#scrubber', slider => slider.checkVisibility()) &&
+          await page.$eval('#glb', button => button.disabled),
+      'cancel should leave the animation visible but not saveable');
+
+  // Errors cover the model and its controls until another animation loads.
+  const errors = [
+    ['', 'No output as no model was exported'],
+    [scripts.bad, 'deliberate model error'],
+  ];
+  for (const [code, message] of errors) {
+    await edit(code);
+    check(
+        await run(page) === 'error' &&
+            (await consoleText(page)).includes(message),
+        `expected ${message}`);
+    check(
+        !await page.$eval('#viewer', viewer => viewer.modelIsVisible) &&
+            !await page.$eval('#animation', bar => bar.checkVisibility()),
+        `model or animation controls still visible after ${message}`);
+    await showAnimation();
+  }
+
   // A v= link runs on its runtime in place, and is saved with it.
   await open(
       page,
