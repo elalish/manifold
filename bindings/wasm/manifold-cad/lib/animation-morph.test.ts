@@ -215,15 +215,20 @@ test(
       expect(model.getMesh().vertProperties).toEqual(input.vertProperties);
     });
 
-test.each([[0, 30], [1, 0], [0.01, 30]])(
-    'animation times are finite for duration %f at %i fps', (duration, fps) => {
-      setAnimationDuration(duration);
-      setAnimationFPS(fps);
-      const doc = new Document();
-      doc.createBuffer();
-      addAnimationToDoc(doc);
-      const sampler = doc.getRoot().listAnimations()[0].listSamplers()[0];
-      expect(sampler.getInput()!.getArray()!.every(Number.isFinite)).toBe(true);
-      expect(sampler.getOutput()!.getArray()!.every(Number.isFinite))
-          .toBe(true);
+test.each([
+  [1, 0], [0.01, 30]
+])('animation times are finite for duration %f at %i fps', (duration, fps) => {
+  setAnimationDuration(duration);
+  setAnimationFPS(fps);
+  const doc = new Document();
+  doc.createBuffer();
+  addAnimationToDoc(doc);
+  const sampler = doc.getRoot().listAnimations()[0].listSamplers()[0];
+  expect(sampler.getInput()!.getArray()!.every(Number.isFinite)).toBe(true);
+  expect(sampler.getOutput()!.getArray()!.every(Number.isFinite)).toBe(true);
+});
+
+test.each([0, -1, NaN, Infinity])(
+    'rejects animation duration %f', (duration) => {
+      expect(() => setAnimationDuration(duration)).toThrow();
     });

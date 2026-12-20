@@ -54,9 +54,12 @@ export function getAnimationMode(): AnimationMode {
 /**
  * Set the duration of the animation, in seconds.
  *
- * @param duration in seconds.
+ * @param duration in seconds, positive and finite.
  */
 export function setAnimationDuration(duration: number): void {
+  if (!(duration > 0 && Number.isFinite(duration))) {
+    throw new Error('Animation duration must be positive and finite.');
+  }
   animationDuration = duration;
 };
 
@@ -293,8 +296,7 @@ export function addAnimationToDoc(doc: Document) {
   const buffer = doc.getRoot().listBuffers()[0];
   animation = doc.createAnimation('');
   hasAnimation = false;
-  const nFrames =
-      Math.max(2, Math.round(animationDuration * animationFPS) + 1);
+  const nFrames = Math.max(2, Math.round(animationDuration * animationFPS) + 1);
   const times = new Float32Array(nFrames);
   const weights = new Float32Array(nFrames);
   for (let i = 0; i < nFrames; ++i) {
