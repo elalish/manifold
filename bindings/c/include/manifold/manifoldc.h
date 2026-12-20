@@ -284,6 +284,11 @@ ManifoldManifold* manifold_calculate_normals(const ManifoldManifold* m,
 ManifoldRayHitVec* manifold_ray_cast(const ManifoldManifold* m, double origin_x,
                                      double origin_y, double origin_z,
                                      double end_x, double end_y, double end_z);
+// One hit per point in input order, with distance in model units.
+// Release the result with manifold_delete_ray_hit_vec.
+ManifoldRayHitVec* manifold_nearest_point(const ManifoldManifold* m,
+                                          const ManifoldVec3* points,
+                                          size_t length);
 size_t manifold_ray_hit_vec_length(const ManifoldRayHitVec* v);
 ManifoldRayHit manifold_ray_hit_vec_get(const ManifoldRayHitVec* v, size_t idx);
 

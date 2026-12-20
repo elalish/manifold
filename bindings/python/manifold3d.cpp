@@ -458,6 +458,12 @@ NB_MODULE(manifold3d, m) {
           nb::arg("origin"), nb::arg("endpoint"),
           "Cast a ray segment, returning all hits sorted by distance.")
       .def(
+          "nearest_point",
+          [](const Manifold& self, const std::vector<vec3>& points) {
+            return Check(self).NearestPoint(points);
+          },
+          nb::arg("points"), manifold__nearest_point__points)
+      .def(
           "winding_number",
           [](const Manifold& self, const std::vector<vec3>& points) {
             return Check(self).WindingNumber(points);

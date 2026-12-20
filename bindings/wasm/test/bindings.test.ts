@@ -250,6 +250,14 @@ suite('Manifold Bindings', () => {
         .toBeCloseTo(4.5);
   });
 
+  test('nearestPoint returns hits in input order', () => {
+    const cube = manifoldModule.Manifold.cube([1, 1, 1]);
+    const hits = cube.nearestPoint([[3, 0.25, 0.75], [0.125, 0.5, 0.5]]);
+    expect(hits).toHaveLength(2);
+    expect(hits[0].position).toEqual([1, 0.25, 0.75]);
+    expect(hits[1].crossing).toEqual(-1);
+  });
+
   test('rayCast returns hits through cube', () => {
     const cube = manifoldModule.Manifold.cube([1, 1, 1], true);
     const hits = cube.rayCast([0, 0, -5], [0, 0, 5]);

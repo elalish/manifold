@@ -1122,6 +1122,14 @@ export class Manifold {
   rayCast(origin: Vec3, endpoint: Vec3): RayHit[];
 
   /**
+   * Returns the closest surface point for each query point, in input order.
+   * The distance is infinite for an empty manifold or a non-finite point.
+   *
+   * @group Spatial Queries
+   */
+  nearestPoint(points: Vec3[]): RayHit[];
+
+  /**
    * Returns the winding number of this manifold around each of the given
    * points. Returns 0 for points outside and 1 for points
    * inside a non-overlapped manifold. Any other values indicate overlapping

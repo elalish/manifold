@@ -203,6 +203,8 @@ const CATEGORIES: Record<string, Entry> = {
   'Manifold.minGap': {cat: 'B', call: () => good().minGap(bad(), 1)},
   'Manifold.rayCast':
       {cat: 'B', call: () => bad().rayCast([0, 0, -5], [0, 0, 5])},
+  'Manifold.nearestPoint':
+      {cat: 'B', call: () => bad().nearestPoint([[0, 0, 0]])},
   'Manifold.windingNumber':
       {cat: 'B', call: () => bad().windingNumber([[0, 0, 0]])},
   'Manifold.slice': {cat: 'B', call: () => bad().slice(0.5)},
