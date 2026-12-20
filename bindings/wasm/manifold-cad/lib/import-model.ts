@@ -201,8 +201,9 @@ export async function importModel(
   const targetNode = new VisualizationGLTFNode();
   targetNode.document = sourceDoc
   if (sourceNodes.length == 1) {
+    // Only take the name: the file's own node holds the conversion to mm and +Z
+    // up, which a transform set on the model must not replace.
     const [sourceNode] = sourceNodes;
-    targetNode.node = sourceNode;
     targetNode.name = sourceNode.getName() || getSourceFilename(source);
   }
   else {
