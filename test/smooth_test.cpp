@@ -992,17 +992,19 @@ TEST(Smooth, ComposeMixedRefinement) {
 TEST(Smooth, TangentBoundsAndRemoveDegeneratesPreservation) {
   const Manifold smoothTet =
       Manifold::Tetrahedron().CalculateNormals(180).SmoothByNormals();
-  MeshGL64 badTangents = smoothTet.GetMeshGL64();
-  badTangents.halfedgeTangent.push_back(0.0);
-  badTangents.halfedgeTangent.push_back(0.0);
-  badTangents.halfedgeTangent.push_back(0.0);
-  badTangents.halfedgeTangent.push_back(1.0);
-  EXPECT_EQ(Manifold(badTangents).Status(),
-            Manifold::Error::InvalidConstruction);
+  MeshGL64 longTangents = smoothTet.GetMeshGL64();
+  longTangents.halfedgeTangent.resize(4 * longTangents.triVerts.size() + 4,
+                                      0.0);
+  const Manifold fromLong(longTangents);
+  ASSERT_EQ(fromLong.Status(), Manifold::Error::NoError);
+  EXPECT_EQ(fromLong.GetMeshGL64().halfedgeTangent.size(),
+            4 * fromLong.GetMeshGL64().triVerts.size());
+  EXPECT_GT(fromLong.Refine(4).NumTri(), fromLong.NumTri());
 
   ASSERT_FALSE(smoothTet.GetMeshGL64().halfedgeTangent.empty());
 
-  // When nothing collapses, RemoveDegenerates and Simplify must retain tangents.
+  // When nothing collapses, RemoveDegenerates and Simplify must retain
+  // tangents.
   const Manifold cleaned = smoothTet.RemoveDegenerates();
   EXPECT_EQ(cleaned.Status(), Manifold::Error::NoError);
   EXPECT_EQ(cleaned.GetMeshGL64().halfedgeTangent.size(),

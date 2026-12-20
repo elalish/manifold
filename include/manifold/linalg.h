@@ -2413,8 +2413,7 @@ linalg::vec<T, 4> linalg::rotation_quat(const vec<T, 3>& orig,
     const vec<T, 3> sum = u + v;
     q = {cross(u, sum), T(0.5) * length2(sum)};
   }
-  if (length2(q) >
-      std::numeric_limits<T>::min() * T(4)) {
+  if (length2(q) > std::numeric_limits<T>::min() * T(4)) {
     return normalize(q);
   }
   vec<T, 3> ortho = cross(vec<T, 3>(0, 0, 1), u);
