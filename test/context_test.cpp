@@ -1313,6 +1313,60 @@ TEST(Context, LevelSetCancelBeforeSampling) {
   EXPECT_EQ(m.Status(), Manifold::Error::Cancelled);
 }
 
+// The batch form gives the plain LevelSetBatch result and credits every phase.
+TEST(Context, LevelSetBatchMatchesFactory) {
+  auto batch = [](VecView<const vec3> points, VecView<double> values) {
+    for (size_t i = 0; i < points.size(); ++i) {
+      values[i] = 1.0 - la::length(points[i]);
+    }
+  };
+  const Box bounds = {vec3(-1.1), vec3(1.1)};
+  ExecutionContext ctx;
+  const Manifold viaCtx = ctx.LevelSetBatch(batch, bounds, 0.1, 0, 1e-4);
+  const Manifold viaFactory =
+      Manifold::LevelSetBatch(batch, bounds, 0.1, 0, 1e-4);
+  ASSERT_EQ(viaCtx.Status(), Manifold::Error::NoError);
+  EXPECT_EQ(viaCtx.GetMeshGL().vertProperties,
+            viaFactory.GetMeshGL().vertProperties);
+  EXPECT_EQ(viaCtx.GetMeshGL().triVerts, viaFactory.GetMeshGL().triVerts);
+  EXPECT_EQ(ctx.impl_->donePhases.load(), kPhasesPerLevelSet);
+  EXPECT_DOUBLE_EQ(ctx.Progress(), 1.0);
+}
+
+// A cancel from inside the sdf stops before its next call, whether it lands
+// while the grid is sampled or while the surface is refined.
+TEST(Context, LevelSetBatchCancelBetweenCalls) {
+  const Box bounds = {vec3(-1.1), vec3(1.1)};
+  // A fine grid takes several chunks to sample.
+  const double edgeLength = 0.02;
+  size_t gridCalls = 0;
+  Manifold::LevelSetBatch(
+      [&](VecView<const vec3> points, VecView<double> values) {
+        ++gridCalls;
+        for (size_t i = 0; i < points.size(); ++i) {
+          values[i] = 1.0 - la::length(points[i]);
+        }
+      },
+      bounds, edgeLength);
+  ASSERT_GT(gridCalls, 1);
+
+  for (size_t cancelAt : {size_t(1), gridCalls + 1}) {
+    ExecutionContext ctx;
+    size_t calls = 0;
+    const Manifold m = ctx.LevelSetBatch(
+        [&](VecView<const vec3> points, VecView<double> values) {
+          if (++calls == cancelAt) ctx.Cancel();
+          for (size_t i = 0; i < points.size(); ++i) {
+            values[i] = 1.0 - la::length(points[i]);
+          }
+        },
+        bounds, edgeLength, 0, 1e-6);
+    EXPECT_EQ(m.Status(), Manifold::Error::Cancelled);
+    EXPECT_EQ(calls, cancelAt);
+    EXPECT_LT(ctx.impl_->donePhases.load(), ctx.impl_->totalPhases.load());
+  }
+}
+
 // Concurrent cancel mid-sampling. A deliberately slow sdf (a few us per
 // evaluation) over a largish grid keeps the voxel-sampling phase running long
 // enough that cancel reliably lands before the first phase boundary. Adaptive

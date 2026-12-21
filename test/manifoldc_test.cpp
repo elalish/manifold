@@ -600,6 +600,51 @@ TEST(CBIND, level_set) {
   free(context);
 }
 
+TEST(CBIND, level_set_batch) {
+  ManifoldSdf sdf = [](double x, double y, double z, void* ctx) {
+    return *static_cast<double*>(ctx) - std::sqrt(x * x + y * y + z * z);
+  };
+  ManifoldBatchSdf batch = [](const double* points, double* values, size_t n,
+                              void* ctx) {
+    for (size_t i = 0; i < n; ++i) {
+      const double* p = points + 3 * i;
+      values[i] = *static_cast<double*>(ctx) -
+                  std::sqrt(p[0] * p[0] + p[1] * p[1] + p[2] * p[2]);
+    }
+  };
+  double radius = 1;
+  ManifoldBox* bounds = manifold_box(-1.2, -1.2, -1.2, 1.2, 1.2, 1.2);
+  for (double tolerance : {-1.0, 1e-6}) {
+    ManifoldManifold* single =
+        manifold_level_set_seq(sdf, bounds, 0.1, 0, tolerance, &radius);
+    ManifoldManifold* batched =
+        manifold_level_set_batch(batch, bounds, 0.1, 0, tolerance, &radius);
+    ManifoldExecutionContext* ec = manifold_execution_context();
+    ManifoldManifold* viaCtx = manifold_execution_context_level_set_batch(
+        ec, batch, bounds, 0.1, 0, tolerance, &radius);
+    EXPECT_EQ(manifold_status(batched), MANIFOLD_NO_ERROR);
+    EXPECT_EQ(manifold_status(viaCtx), MANIFOLD_NO_ERROR);
+    EXPECT_DOUBLE_EQ(manifold_execution_context_progress(ec), 1.0);
+    EXPECT_EQ(manifold_num_vert(batched), manifold_num_vert(single));
+    EXPECT_EQ(manifold_num_tri(batched), manifold_num_tri(single));
+    EXPECT_DOUBLE_EQ(manifold_volume(batched), manifold_volume(single));
+    EXPECT_DOUBLE_EQ(manifold_volume(viaCtx), manifold_volume(single));
+    manifold_delete_manifold(single);
+    manifold_delete_manifold(batched);
+    manifold_delete_manifold(viaCtx);
+    manifold_delete_execution_context(ec);
+  }
+
+  ManifoldExecutionContext* cancelled = manifold_execution_context();
+  manifold_execution_context_cancel(cancelled);
+  ManifoldManifold* none = manifold_execution_context_level_set_batch(
+      cancelled, batch, bounds, 0.1, 0, -1, &radius);
+  EXPECT_EQ(manifold_status(none), MANIFOLD_CANCELLED);
+  manifold_delete_manifold(none);
+  manifold_delete_execution_context(cancelled);
+  manifold_delete_box(bounds);
+}
+
 TEST(CBIND, execution_context_factories) {
   double (*sdf)(double, double, double, void*) = [](double x, double y,
                                                     double z, void*) {
@@ -991,6 +1036,17 @@ TEST(CBIND, execution_context_of_meshgl_precision) {
   manifold_delete_execution_context(ec);
   manifold_delete_meshgl(mesh);
   manifold_delete_meshgl64(mesh64);
+  manifold_delete_manifold(cube);
+}
+
+TEST(CBIND, nearest_point) {
+  ManifoldManifold* cube = manifold_cube(1, 1, 1, 0);
+  const ManifoldVec3 points[] = {{3, 0.25, 0.75}, {0.125, 0.5, 0.5}};
+  ManifoldRayHitVec* hits = manifold_nearest_point(cube, points, 2);
+  ASSERT_EQ(manifold_ray_hit_vec_length(hits), 2u);
+  EXPECT_EQ(manifold_ray_hit_vec_get(hits, 0).distance, 2);
+  EXPECT_EQ(manifold_ray_hit_vec_get(hits, 1).crossing, -1);
+  manifold_delete_ray_hit_vec(hits);
   manifold_delete_manifold(cube);
 }
 

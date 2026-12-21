@@ -116,6 +116,49 @@ suite('Build a model with the worker', () => {
     expect(rest.length).toEqual(2);
   });
 
+  test('Stack traces name imported scripts that are not files', async () => {
+    // The editor passes saved scripts as virtual files.
+    const files = {
+      './part': 'export function part(size) {\n' +
+          '  if (size < 0) throw new Error(\'negative size\');\n' +
+          '  return size;\n' +
+          '}\n',
+      './model': 'import {part} from \'./part\';\n' +
+          'part(-1);\n',
+    };
+    let error: RuntimeError|null = null;
+    try {
+      await worker.evaluate(files['./model'], {filename: 'model', files});
+    } catch (e) {
+      error = e as RuntimeError;
+    }
+    const [frame, ...rest] = stackTraceParser.parse(error!.manifoldStack!);
+    expect(frame.file).toBe('part');
+    expect(frame.lineNumber).toBe(2);
+    expect(frame.methodName).toBe('part');
+    expect(rest[0].file).toBe('model');
+    expect(rest[0].lineNumber).toBe(2);
+  });
+
+  test('Stack traces show imported script names with spaces', async () => {
+    const files = {
+      './Leaf Part': 'export function leaf() {\n' +
+          '  throw new Error(\'boom\');\n' +
+          '}\n',
+      './Main Model': 'import {leaf} from \'./Leaf Part\';\n' +
+          'leaf();\n',
+    };
+    let error: RuntimeError|null = null;
+    try {
+      await worker.evaluate(
+          files['./Main Model'], {filename: 'Main Model', files});
+    } catch (e) {
+      error = e as RuntimeError;
+    }
+    expect(error!.manifoldStack).toContain('at leaf (Leaf Part:2:9)');
+    expect(error!.manifoldStack).toContain('at Main Model:2:1');
+  });
+
   test(
       'A ManifoldError from an eager call stops at the model line',
       async () => {
@@ -174,6 +217,22 @@ suite('Build a model with the worker', () => {
     expect(frame.column).toBe(21);
     expect(frame.file).toMatch(/bundlerError\.mjs$/);
     expect(rest.length).toEqual(0);
+  });
+
+  test('Bundler stack traces are accurate for remote modules', async () => {
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = async () => new Response('const a = 1;\nconst = 2;\n');
+    let error: RuntimeError|null = null;
+    try {
+      await bundleFile('main.ts', {
+        files: {'main.ts': 'import \'https://example.com/bad.js\';'},
+      });
+    } catch (e) {
+      error = e as RuntimeError;
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+    expect(error!.manifoldStack).toContain('https://example.com/bad.js:2:6');
   });
 });
 

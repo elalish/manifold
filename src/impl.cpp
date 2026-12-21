@@ -183,12 +183,14 @@ void Manifold::Impl::EagerTransformPropNormals(
 /**
  * Initialize the mesh IDs and face IDs of this manifold.
  *
- * @param id The original ID to assign to this manifold. If -1, a new ID is
- *          generated.
+ * @param id Original ID, or a negative value to generate one.
  */
 void Manifold::Impl::InitializeOriginal(int id) {
-  const int meshID = id < 0 ? ReserveIDs(1) : id;
-  meshRelation_.originalID = meshID;
+  // Compose assumes mesh IDs are below the current counter. A caller's
+  // original ID can be outside that range.
+  const int meshID = id == 0 ? 0 : ReserveIDs(1);
+  const int originalID = id < 0 ? meshID : id;
+  meshRelation_.originalID = originalID;
   auto& triRef = meshRelation_.triRef;
   const int numTri = NumTri();
   // AsOriginal of a result where only some runs record normals keeps two
@@ -203,27 +205,23 @@ void Manifold::Impl::InitializeOriginal(int id) {
   }
   const int numN = std::count(hasN.begin(), hasN.end(), true);
   const bool split = numN > 0 && numN < numTri;
-  int otherID = meshID;
-  // An explicit id can equal the next reserved one.
-  while (split && otherID == meshID) otherID = ReserveIDs(1);
+  const int otherID = split ? ReserveIDs(1) : meshID;
   meshRelation_.meshIDtransform.clear();
-  meshRelation_.meshIDtransform[meshID] = {meshID, la::identity, false,
+  meshRelation_.meshIDtransform[meshID] = {originalID, la::identity, false,
                                            numN > 0};
   if (split) {
-    meshRelation_.meshIDtransform[otherID] = {meshID, la::identity, false,
+    meshRelation_.meshIDtransform[otherID] = {originalID, la::identity, false,
                                               false};
   }
   triRef.resize_nofill(numTri);
-  // GetMeshGL sorts the runs by meshID, so the run with normals comes first
-  // unless an explicit id is above the reserved range.
-  const bool nFirst = otherID > meshID;
-  int nextN = nFirst ? 0 : numTri - numN;
-  int nextOther = nFirst ? numN : 0;
+  // GetMeshGL sorts by meshID, so the run with normals comes first.
+  int nextN = 0;
+  int nextOther = numN;
   for (int tri = 0; tri < numTri; ++tri) {
     if (split && !hasN[tri]) {
-      triRef[tri] = {otherID, meshID, -1, nextOther++};
+      triRef[tri] = {otherID, originalID, -1, nextOther++};
     } else {
-      triRef[tri] = {meshID, meshID, -1, split ? nextN++ : tri};
+      triRef[tri] = {meshID, originalID, -1, nextN++};
     }
   }
 }
