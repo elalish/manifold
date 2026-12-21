@@ -279,6 +279,13 @@ suite('toArrayBuffer with plain glTF meshes', () => {
     parent.addChild(
         doc.createNode('solid').setMesh(tetrahedron(doc, TRIANGLES)));
     parent.addChild(doc.createNode('points').setMesh(tetrahedron(doc, POINTS)));
+    // A flat triangle, like a CrossSection shown in 3D.
+    const flat = doc.createPrimitive().setAttribute(
+        'POSITION',
+        doc.createAccessor().setType('VEC3').setArray(
+            new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0])));
+    parent.addChild(
+        doc.createNode('flat').setMesh(doc.createMesh().addPrimitive(flat)));
     const onlyPoints =
         doc.createNode('only points')
             .addChild(
@@ -296,6 +303,7 @@ suite('toArrayBuffer with plain glTF meshes', () => {
     const names = objects.map(object => object.name);
     expect(names).toContain('solid');
     expect(names).not.toContain('points');
+    expect(names).not.toContain('flat');
     expect(names).not.toContain('only points');
     expect(items).toHaveLength(1);
   });

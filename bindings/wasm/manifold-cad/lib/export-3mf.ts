@@ -154,7 +154,7 @@ export const toposort = (unsorted: Component3MF[]): Component3MF[] => {
 /**
  * Merge the triangle primitives of a plain glTF mesh (one without the
  * EXT_mesh_manifold extension, such as an imported model) into a single list
- * of vertices and triangles.  Points and lines are left out.
+ * of vertices and triangles.  Points, lines and flat meshes are left out.
  */
 const plainMeshTriangles = (mesh: GLTFTransform.Mesh) => {
   const {TRIANGLES, TRIANGLE_STRIP, TRIANGLE_FAN} =
@@ -191,6 +191,15 @@ const plainMeshTriangles = (mesh: GLTFTransform.Mesh) => {
       vertices.push(...position.getElement(i, element));
   }
   if (!indices.length) return null;
+  // A flat mesh, like a CrossSection, has nothing to print.
+  for (let axis = 0; axis < 3; ++axis) {
+    let min = Infinity, max = -Infinity;
+    for (let i = axis; i < vertices.length; i += 3) {
+      min = Math.min(min, vertices[i]);
+      max = Math.max(max, vertices[i]);
+    }
+    if (min === max) return null;
+  }
   return {
     vertices: new Float32Array(vertices),
     indices: new Uint32Array(indices)
