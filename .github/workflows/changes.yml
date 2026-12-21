@@ -33,12 +33,11 @@ jobs:
       any: ${{ steps.c.outputs.core == 'true' || steps.f.outputs.python == 'true' || steps.f.outputs.wasm == 'true' || steps.f.outputs.rust == 'true' }}
     steps:
     # Pushes, the full-ci label and PRs past the 3000-file API limit run
-    # everything. The leading `true ||` makes every run full for now.
+    # everything.
     - id: mode
       env:
         FULL: >-
-          ${{ true ||
-              github.event_name != 'pull_request' ||
+          ${{ github.event_name != 'pull_request' ||
               contains(github.event.pull_request.labels.*.name, 'full-ci') ||
               github.event.pull_request.changed_files >= 3000 }}
       run: echo "full=$FULL" >> "$GITHUB_OUTPUT"
