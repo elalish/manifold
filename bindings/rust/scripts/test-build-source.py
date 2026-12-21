@@ -30,12 +30,8 @@ build shows whether cargo reran it. Cases:
   (`.cargo_vcs_info.json` present) or not, and with a `manifold-src` that
   is not a manifold tree. With a bundle it builds the bundle.
 - a `Cargo.toml.orig` next to a manifest cargo did not write is no package
-- `cargo package` of each of the four crates fails in its verify build,
-  also with DOCS_RS set, and `cargo publish --no-verify` of each is
-  refused, since no crate can be published from this tree until it has a
-  crates.io release workflow
-- a stray `Cargo.toml.orig` beside the source manifests of the safe crate
-  and the facades does not trip their packaged-copy check
+- `cargo package` of the sys crate from this tree, which bundles no
+  manifold source, fails in its verify build, also with DOCS_RS set
 
 Needs cargo (and the crates.io index on a first run), a POSIX shell, and
 Python 3.11.4 or later. Uses its own target dir under a temp dir.
@@ -82,8 +78,6 @@ echo "fake cmake stdout"
 exit "${FAKE_CMAKE_EXIT:-1}"
 """
 
-CRATES = ["manifold3d-sys", "manifold-csg-sys", "manifold3d", "manifold-csg"]
-NO_PUBLISH = "cannot be packaged or published from the manifold tree yet"
 SENTINELS = ["CMakeLists.txt", "src/CMakeLists.txt", "bindings/c/CMakeLists.txt"]
 
 
@@ -309,51 +303,17 @@ def main():
                   [line.split(" B=")[0] for line in log] == [f"S={checkout}"], out)
             shutil.rmtree(checkout)
 
-        # No crate can be published from this tree, and an ordinary
-        # `cargo package` fails for each. DOCS_RS skips the source build,
-        # but does not get past the check. The safe crate and the facades
-        # verify against manifold3d-sys and manifold3d, patched below to
-        # this tree, with DOCS_RS so that build does not compile manifold.
-        docs_rs = {"DOCS_RS": "1"}
-        # The sys crate's own bundle check stops its verify. The others fail
-        # on the publish = false check in their build scripts.
+        # A plain `cargo package` of the sys crate bundles no manifold
+        # source, so its verify build fails. DOCS_RS skips the source
+        # build, but does not get past the check.
         no_source = "this packaged crate carries no manifold source"
-        attempts = [("manifold3d-sys", "", {}, no_source),
-                    ("manifold3d-sys", " with DOCS_RS", docs_rs, no_source)]
-        attempts += [(c, " with DOCS_RS", docs_rs, f"{c}: {NO_PUBLISH}") for c in CRATES[1:]]
-        # A verify resolves the in-tree dependencies from crates.io. Patch
-        # them to this tree, so a version not yet published resolves too.
-        patch = [arg for c in ("manifold3d-sys", "manifold3d")
-                 for arg in ("--config", f'patch.crates-io.{c}.path="{ROOT / "crates" / c}"')]
-        for crate, label, extra, expected in attempts:
-            r = subprocess.run(["cargo", "package", "-p", crate, "--allow-dirty", *patch,
+        for label, extra in (("", {}), (" with DOCS_RS", {"DOCS_RS": "1"})):
+            r = subprocess.run(["cargo", "package", "-p", "manifold3d-sys", "--allow-dirty",
                                 "--target-dir", str(tmp / "pkg-verify")], cwd=ROOT,
                                env=dict(run.env, **extra), capture_output=True, text=True)
             out = r.stdout + r.stderr
-            check(f"cargo package -p {crate}{label} fails its verify build",
-                  r.returncode != 0 and expected in out, out)
-        # Cargo itself refuses to publish, even with no verify build.
-        for crate in CRATES:
-            r = subprocess.run(["cargo", "publish", "--dry-run", "--no-verify", "-p", crate, "--allow-dirty",
-                                "--target-dir", str(tmp / "pkg-verify")], cwd=ROOT,
-                               env=run.env, capture_output=True, text=True)
-            out = r.stdout + r.stderr
-            check(f"cargo publish --no-verify -p {crate} is refused",
-                  r.returncode != 0 and "cannot be published" in out, out)
-
-        # A stray Cargo.toml.orig (a merge or patch backup) beside the source
-        # manifests of the safe crate and the facades must not make their
-        # build scripts treat the source tree as a package. In a copy of the
-        # workspace, with DOCS_RS so nothing compiles.
-        copy = workspace_copy(tmp / "ws-copy")
-        for crate in CRATES[1:]:
-            (copy / "crates" / crate / "Cargo.toml.orig").write_text("")
-        r = subprocess.run(["cargo", "build", *(a for c in CRATES[1:] for a in ("-p", c)),
-                            "--target-dir", str(tmp / "ws-copy-target")], cwd=copy,
-                           env=dict(run.env, **docs_rs), capture_output=True, text=True)
-        out = r.stdout + r.stderr
-        check("a stray Cargo.toml.orig in a source tree is not a package",
-              r.returncode == 0 and NO_PUBLISH not in out, out)
+            check(f"cargo package -p manifold3d-sys{label} fails its verify build",
+                  r.returncode != 0 and no_source in out, out)
 
     if failures:
         raise SystemExit(f"test-build-source: {len(failures)} case(s) failed")

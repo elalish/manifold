@@ -75,9 +75,7 @@ def main():
     path_sys = 'path = "../manifold3d-sys"'
     cases = [
         # (name, mutation, expected message)
-        ("publish line removed", crate("manifold3d-sys", r"^publish = false\n", ""), "must say `publish = false`"),
-        ("publish = true", crate("manifold-csg", r"^publish = false$", "publish = true"), "must say `publish = false`"),
-        ("publish = []", crate("manifold3d", r"^publish = false$", "publish = []"), "must say `publish = false`"),
+        ("publish = false", crate("manifold3d-sys", r"^(version\.workspace = true)$", r"\1\npublish = false"), "must not set `publish`"),
         ("a crate's own version", crate("manifold-csg-sys", r"^version\.workspace = true$", f'version = "{V}"'), "version.workspace"),
         ("workspace off manifold's version", workspace(r'^version = "[^"]+"', f'version = "{OTHER}"'), "not manifold's"),
         ("pin not exact", workspace(r'(manifold3d-sys = \{.*version = ")=', r"\1"), "expected '="),

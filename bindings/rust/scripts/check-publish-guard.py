@@ -16,9 +16,9 @@ scripts/set_version.py at the repo root sets.
   resolve to the same release. No other edge may exist, in any dependency
   table, target-specific ones included.
 - Only `manifold3d-sys` has `links`.
-- Each must say `publish = false` for now: they cannot be published from
-  the manifold tree until it has a crates.io release workflow. When that
-  lands, this rule flips back to forbidding it.
+- None sets `publish`. .github/workflows/rust-publish.yml runs `cargo
+  publish --workspace`, which skips a crate with `publish = false` with
+  only a warning, so a release would ship without it.
 
     python3 scripts/check-publish-guard.py
 """
@@ -39,11 +39,6 @@ EDGES = {
     "manifold-csg": "manifold3d",
 }
 DEP_TABLES = ("dependencies", "dev-dependencies", "build-dependencies")
-
-# What every crate's `publish` must be until the release workflow lands. The
-# boolean, not `[]`: cargo writes `[]` into a packaged manifest as a line the
-# build scripts' packaged-copy check would not match.
-PUBLISH = False
 
 
 def load(path):
@@ -100,9 +95,8 @@ def main():
         package = manifest["package"]
         if package.get("version") != {"workspace": True}:
             problems.append(f"{name}: must say `version.workspace = true`")
-        if package.get("publish", True) is not PUBLISH:
-            problems.append(f"{name}: must say `publish = false` until the release workflow lands "
-                            "(see the README, 'Publishing from this tree')")
+        if "publish" in package:
+            problems.append(f"{name}: must not set `publish`, since rust-publish.yml publishes it")
         if bool(package.get("links")) != (name == "manifold3d-sys"):
             problems.append(f"{name}: only manifold3d-sys may have `links`")
 
