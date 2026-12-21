@@ -152,6 +152,95 @@ export const toposort = (unsorted: Component3MF[]): Component3MF[] => {
 };
 
 /**
+ * Merge the triangle primitives of a plain glTF mesh (one without the
+ * EXT_mesh_manifold extension, such as an imported model) into a single list
+ * of vertices and triangles.  Points, lines and flat meshes are left out.
+ */
+const plainMeshTriangles = (mesh: GLTFTransform.Mesh) => {
+  const {TRIANGLES, TRIANGLE_STRIP, TRIANGLE_FAN} =
+      GLTFTransform.Primitive.Mode;
+  const vertices: number[] = [];
+  const indices: number[] = [];
+  // glTF splits vertices at hard edges, UV seams and between primitives.
+  // Vertices at the same position are merged so the 3MF mesh is closed.
+  const vertexByPosition = new Map<string, number>();
+  for (const primitive of mesh.listPrimitives()) {
+    const mode = primitive.getMode();
+    const position = primitive.getAttribute('POSITION');
+    if (!position) continue;
+    const count = position.getCount();
+    const tris = primitive.getIndices()?.getArray() ??
+        Array.from({length: count}, (_, i) => i);
+    const welded = new Map<number, number>();
+    const element: number[] = [];
+    const weld = (i: number) => {
+      let vert = welded.get(i);
+      if (vert === undefined) {
+        const [x, y, z] = position.getElement(i, element);
+        const key = `${x},${y},${z}`;
+        vert = vertexByPosition.get(key);
+        if (vert === undefined) {
+          vert = vertices.length / 3;
+          vertexByPosition.set(key, vert);
+          vertices.push(x, y, z);
+        }
+        welded.set(i, vert);
+      }
+      return vert;
+    };
+    const add = (a: number, b: number, c: number) => {
+      const [i, j, k] = [weld(a), weld(b), weld(c)];
+      if (i !== j && j !== k && k !== i) indices.push(i, j, k);
+    };
+    if (mode === TRIANGLES) {
+      for (let i = 0; i + 2 < tris.length; i += 3)
+        add(tris[i], tris[i + 1], tris[i + 2]);
+    } else if (mode === TRIANGLE_STRIP) {
+      for (let i = 0; i + 2 < tris.length; ++i)
+        i % 2 ? add(tris[i + 1], tris[i], tris[i + 2]) :
+                add(tris[i], tris[i + 1], tris[i + 2]);
+    } else if (mode === TRIANGLE_FAN) {
+      for (let i = 1; i + 1 < tris.length; ++i)
+        add(tris[0], tris[i], tris[i + 1]);
+    }
+  }
+  if (!indices.length) return null;
+  // A flat mesh, like a CrossSection, has nothing to print.
+  for (let axis = 0; axis < 3; ++axis) {
+    let min = Infinity, max = -Infinity;
+    for (let i = axis; i < vertices.length; i += 3) {
+      min = Math.min(min, vertices[i]);
+      max = Math.max(max, vertices[i]);
+    }
+    if (min === max) return null;
+  }
+  return {
+    vertices: new Float32Array(vertices),
+    indices: new Uint32Array(indices)
+  };
+};
+
+/**
+ * Remove objects that would end up with neither a mesh nor components, such
+ * as nodes whose mesh has no triangles.  3MF doesn't allow empty objects, and
+ * some readers reject the whole file because of one.
+ */
+const removeEmptyComponents = (to3mf: To3MF, components: Component3MF[]) => {
+  const meshIDs = new Set(to3mf.meshes.map(mesh => mesh.id));
+  let kept = components;
+  while (true) {
+    const keptIDs = new Set(kept.map(comp => comp.id));
+    const valid = (child: Child3MF) =>
+        meshIDs.has(child.objectID) || keptIDs.has(child.objectID);
+    for (const comp of kept) comp.children = comp.children.filter(valid);
+    to3mf.items = to3mf.items.filter(valid);
+    const next = kept.filter(comp => comp.children.length);
+    if (next.length === kept.length) return kept;
+    kept = next;
+  }
+};
+
+/**
  * Convert a GLTF-Transform document to a 3MF model.
  *
  * 3MF files are more sophisticated than STL files; they can encode meshes,
@@ -231,10 +320,11 @@ export async function toArrayBuffer(
       continue;
     }
     if (!manifoldPrimitive && !clonedFrom) {
-      // GLTF Mesh, no manifold primitive,
-      // not an instance of another mesh.
-      // We should handle this case, but for now we do not.
-      console.log('skipping non-ManifoldCAD mesh')
+      // GLTF Mesh without a manifold primitive, such as an imported model.
+      const triangles = plainMeshTriangles(mesh);
+      if (triangles) {
+        to3mf.meshes.push({...triangles, id: setObjectID(mesh)});
+      }
     }
   }
 
@@ -279,8 +369,11 @@ export async function toArrayBuffer(
     }
   }
 
+  // ...drop anything left empty...
+  const nonEmpty = removeEmptyComponents(to3mf, components);
+
   // ...and sort it so that parents always follow children.
-  to3mf.components = toposort(components);
+  to3mf.components = toposort(nonEmpty);
 
   const fileForRelThumbnail = new FileForRelThumbnail();
   fileForRelThumbnail.add3dModel('3D/3dmodel.model')
