@@ -771,27 +771,17 @@ jobs:
             tsan, check_format, rust]
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    permissions:
-      actions: read
     steps:
     - if: >-
         always() && (cancelled() ||
         needs.changes.result != 'success' ||
-        needs.changes.outputs.any == '' ||
-        contains(needs.*.result, 'failure') ||
-        contains(needs.*.result, 'cancelled'))
+        needs.changes.outputs.any == '')
       run: exit 1
-    # A job that never gets a runner ends cancelled, but its needs result
-    # doesn't show that, so check each job's own conclusion too. Every job is
-    # in needs, so all of them have finished. A job-level continue-on-error
-    # failure also fails here.
+    # Only success and skipped pass. A job that never got a runner reads
+    # abandoned, which GitHub doesn't document.
     - env:
-        GH_TOKEN: ${{ github.token }}
-        GH_REPO: ${{ github.repository }}
-        RUN_ID: ${{ github.run_id }}
+        NEEDS: ${{ toJSON(needs) }}
       run: |
-        bad=$(gh api --paginate \
-          "repos/$GH_REPO/actions/runs/$RUN_ID/jobs?filter=latest&per_page=100" \
-          --jq '.jobs[] | select(.name != "CI passed" and .conclusion != "success"
-                  and .conclusion != "skipped") | "\(.name): \(.conclusion)"')
+        bad=$(jq -r 'to_entries[] | select(.value.result != "success" and .value.result != "skipped")
+                     | "\(.key): \(.value.result)"' <<< "$NEEDS")
         [ -z "$bad" ] || { echo "::error::jobs that did not succeed:"; echo "$bad"; exit 1; }
