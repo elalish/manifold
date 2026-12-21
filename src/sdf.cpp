@@ -151,54 +151,47 @@ double ClampToBounds(double d, int boundDist) {
   return boundDist == 0 ? std::min(d, 0.0) : d;
 }
 
-double BoundedSDF(ivec4 gridIndex, vec3 origin, vec3 spacing, ivec3 gridSize,
-                  double level, std::function<double(vec3)> sdf) {
-  const int boundDist = BoundDist(gridIndex, gridSize);
-  if (boundDist < 0) {
-    return 0.0;
-  }
-  const double d = sdf(Position(gridIndex, origin, spacing)) - level;
-  return ClampToBounds(d, boundDist);
-}
-
-// Fills voxels like BoundedSDF does, but with one batchSdf call per chunk of
-// grid points instead of one sdf call per point.
-void BatchedVoxels(
-    VecView<double> voxels,
+// Samples the sdf, minus level, at every grid point, with one batchSdf call per
+// chunk of them. Points outside the grid never reach batchSdf, and keep the
+// value they have in voxels.
+void SampleVoxels(
+    ExecutionPolicy pol, VecView<double> voxels,
     const std::function<void(VecView<const vec3>, VecView<double>)>& batchSdf,
     double level, vec3 origin, vec3 spacing, ivec3 gridSize, ivec3 gridPow,
     ExecutionContext::Impl* ctx) {
   const uint64_t maxIndex = voxels.size();
-  std::vector<vec3> points;
-  std::vector<uint64_t> pointIndex;
-  std::vector<double> values;
-  points.reserve(std::min(maxIndex, kBatchChunk));
-  pointIndex.reserve(points.capacity());
+  Vec<uint64_t> pointIndex(std::min(maxIndex, kBatchChunk));
+  Vec<vec3> points(pointIndex.size());
+  Vec<double> values(pointIndex.size());
   for (uint64_t start = 0; start < maxIndex; start += kBatchChunk) {
     if (IsCancelled(ctx)) return;
     const uint64_t end = std::min(maxIndex, start + kBatchChunk);
-    points.clear();
-    pointIndex.clear();
-    for (uint64_t idx = start; idx < end; ++idx) {
-      const ivec4 gridIndex = DecodeIndex(idx, gridPow) - kVoxelOffset;
-      if (BoundDist(gridIndex, gridSize) < 0) {
-        voxels[idx] = 0.0;
-        continue;
-      }
-      points.push_back(Position(gridIndex, origin, spacing));
-      pointIndex.push_back(idx);
-    }
-    if (points.empty()) continue;
-
-    values.assign(points.size(), NAN);
-    batchSdf(VecView<const vec3>(points.data(), points.size()),
-             VecView<double>(values.data(), values.size()));
-    for (size_t i = 0; i < points.size(); ++i) {
-      const uint64_t idx = pointIndex[i];
-      const ivec4 gridIndex = DecodeIndex(idx, gridPow) - kVoxelOffset;
-      voxels[idx] =
-          ClampToBounds(values[i] - level, BoundDist(gridIndex, gridSize));
-    }
+    const size_t numPoint =
+        copy_if(pol, countAt(start), countAt(end), pointIndex.begin(),
+                [gridSize, gridPow](uint64_t idx) {
+                  return BoundDist(DecodeIndex(idx, gridPow) - kVoxelOffset,
+                                   gridSize) >= 0;
+                }) -
+        pointIndex.begin();
+    if (numPoint == 0) continue;
+    for_each_n(
+        pol, countAt(0_uz), numPoint,
+        [&points, &values, &pointIndex, origin, spacing, gridPow](size_t i) {
+          points[i] =
+              Position(DecodeIndex(pointIndex[i], gridPow) - kVoxelOffset,
+                       origin, spacing);
+          values[i] = NAN;
+        });
+    batchSdf(VecView<const vec3>(points.data(), numPoint),
+             VecView<double>(values.data(), numPoint));
+    for_each_n(
+        pol, countAt(0_uz), numPoint,
+        [&voxels, &values, &pointIndex, level, gridSize, gridPow](size_t i) {
+          const ivec4 gridIndex =
+              DecodeIndex(pointIndex[i], gridPow) - kVoxelOffset;
+          voxels[pointIndex[i]] =
+              ClampToBounds(values[i] - level, BoundDist(gridIndex, gridSize));
+        });
   }
 }
 
@@ -211,8 +204,8 @@ double CrossingFraction(double d0, double d1) {
 
 // Simplified ITP root finding algorithm - same worst-case performance as
 // bisection, better average performance. The search advances one sdf
-// evaluation at a time, so LevelSetBatch can run many of them in lockstep and
-// share each callback; FindSurface below runs a single one to completion.
+// evaluation at a time, so SolveSearches can run many of them in lockstep and
+// share each callback.
 class SurfaceSearch {
  public:
   SurfaceSearch() = default;
@@ -267,25 +260,12 @@ class SurfaceSearch {
   double x_ = 0;
 };
 
-inline vec3 FindSurface(SurfaceSearch search, double level,
-                        const std::function<double(vec3)>& sdf) {
-  while (search.Active()) {
-    const vec3 mid = search.Next();
-    search.Update(mid, sdf(mid) - level);
-  }
-  return search.Result();
-}
-
-// Runs every search to completion, calling batchSdf once per round for up to
-// kBatchChunk of the searches still active, from this thread only.
+// Runs every search in active to completion, calling batchSdf once per round
+// for up to kBatchChunk of those not done yet, from this thread only.
 void SolveSearches(
-    VecView<SurfaceSearch> searches, double level,
+    ExecutionPolicy pol, std::vector<SurfaceSearch*> active, double level,
     const std::function<void(VecView<const vec3>, VecView<double>)>& batchSdf,
     ExecutionContext::Impl* ctx) {
-  std::vector<size_t> active;
-  for (size_t i = 0; i < searches.size(); ++i) {
-    if (searches[i].Active()) active.push_back(i);
-  }
   std::vector<vec3> points;
   std::vector<double> values;
   while (!active.empty()) {
@@ -293,22 +273,24 @@ void SolveSearches(
       // The caller checks for a cancel after this returns.
       if (IsCancelled(ctx)) return;
       const size_t end = std::min<size_t>(active.size(), start + kBatchChunk);
-      points.clear();
-      for (size_t i = start; i < end; ++i) {
-        points.push_back(searches[active[i]].Next());
-      }
+      points.resize(end - start);
+      for_each_n(pol, countAt(0_uz), points.size(),
+                 [&points, &active, start](size_t i) {
+                   points[i] = active[start + i]->Next();
+                 });
       values.assign(points.size(), NAN);
       batchSdf(VecView<const vec3>(points.data(), points.size()),
                VecView<double>(values.data(), values.size()));
-      for (size_t i = start; i < end; ++i) {
-        searches[active[i]].Update(points[i - start],
-                                   values[i - start] - level);
-      }
+      for_each_n(pol, countAt(0_uz), points.size(),
+                 [&points, &values, &active, start, level](size_t i) {
+                   active[start + i]->Update(points[i], values[i] - level);
+                 });
     }
-    active.erase(
-        std::remove_if(active.begin(), active.end(),
-                       [&searches](size_t i) { return !searches[i].Active(); }),
-        active.end());
+    active.erase(std::remove_if(active.begin(), active.end(),
+                                [](const SurfaceSearch* search) {
+                                  return !search->Active();
+                                }),
+                 active.end());
   }
 }
 
@@ -336,8 +318,8 @@ struct GridVert {
   }
 };
 
-// What NearSurface decides about one grid vert from the voxels alone: which of
-// its edges cross the surface, whether it is kept, and whether its crossing
+// What NearSurface() decides about one grid vert from the voxels alone: which
+// of its edges cross the surface, whether it is kept, and whether its crossing
 // edges collapse into a single vert, which `search` then places.
 struct GridVertCandidate {
   uint64_t index = 0;
@@ -355,6 +337,13 @@ struct NearSurfaceGrid {
   const ivec3 gridPow;
   const vec3 spacing;
   const double tol;
+
+  // The distance at gridIndex, whose entry in the table, if any, is gridVert.
+  double Distance(const GridVert& gridVert, ivec4 gridIndex) const {
+    return std::isfinite(gridVert.distance)
+               ? gridVert.distance
+               : voxels[EncodeIndex(gridIndex + kVoxelOffset, gridPow)];
+  }
 
   // Returns false when index lies outside the grid.
   bool Classify(uint64_t index, GridVertCandidate& candidate) const {
@@ -433,40 +422,13 @@ struct NearSurfaceGrid {
   }
 };
 
-struct NearSurface {
-  VecView<vec3> vertPos;
-  VecView<int> vertIndex;
-  VecView<uint64_t> vertKey;
-  HashTableD<GridVert> gridVerts;
-  const NearSurfaceGrid grid;
-  const std::function<double(vec3)> sdf;
-  const double level;
-
-  inline void operator()(uint64_t index) {
-    ZoneScoped;
-    if (gridVerts.Full()) return;
-
-    GridVertCandidate candidate;
-    if (!grid.Classify(index, candidate)) return;
-
-    if (candidate.collapse) {
-      grid.Collapse(candidate, FindSurface(candidate.search, level, sdf),
-                    vertPos, vertIndex, vertKey);
-    }
-
-    if (candidate.keep) gridVerts.Insert(index, candidate.gridVert);
-  }
-};
-
-// Gives each crossing edge of the grid vert in table slot idx a new vert,
-// unless the edge's far end has moved onto the surface. These seven edges are
-// uniquely owned by this gridVert; any of them which intersect the surface
-// create a vert. newVert(vert, search) is called after vert is allocated and
-// recorded, and must set its position from search.
-template <typename NewVert>
+// Gives each crossing edge of the grid vert in table slot idx a new vert at the
+// interpolated crossing, unless the edge's far end has moved onto the surface.
+// These seven edges are uniquely owned by this gridVert; any of them which
+// intersect the surface create a vert.
 void EdgeVerts(int idx, HashTableD<GridVert>& gridVerts,
                const NearSurfaceGrid& grid, VecView<int> vertIndex,
-               VecView<uint64_t> vertKey, NewVert newVert) {
+               VecView<uint64_t> vertKey, VecView<vec3> vertPos) {
   const uint64_t baseKey = gridVerts.KeyAt(idx);
   if (baseKey == kOpen) return;
 
@@ -483,10 +445,7 @@ void EdgeVerts(int idx, HashTableD<GridVert>& gridVerts,
     const GridVert& neighbor =
         gridVerts[EncodeIndex(neighborIndex, grid.gridPow)];
 
-    const double val = std::isfinite(neighbor.distance)
-                           ? neighbor.distance
-                           : grid.voxels[EncodeIndex(
-                                 neighborIndex + kVoxelOffset, grid.gridPow)];
+    const double val = grid.Distance(neighbor, neighborIndex);
     if (gridVert.SameSide(val)) continue;
 
     if (neighbor.HasMoved()) {
@@ -497,44 +456,25 @@ void EdgeVerts(int idx, HashTableD<GridVert>& gridVerts,
     const int vert = AtomicAdd(vertIndex[0], 1);
     vertKey[vert] = baseKey * 8 + i;
     gridVert.edgeVerts[i] = vert;
-    newVert(vert,
-            SurfaceSearch(position, gridVert.distance,
-                          Position(neighborIndex, grid.origin, grid.spacing),
-                          val, grid.tol));
+    const vec3 pos =
+        SurfaceSearch(position, gridVert.distance,
+                      Position(neighborIndex, grid.origin, grid.spacing), val,
+                      grid.tol)
+            .Result();
+    vertPos[vert] = Bound(pos, grid.origin, grid.spacing, grid.gridSize);
   }
 }
 
-struct ComputeVerts {
-  VecView<vec3> vertPos;
-  VecView<int> vertIndex;
-  VecView<uint64_t> vertKey;
-  HashTableD<GridVert> gridVerts;
-  const NearSurfaceGrid grid;
-  const std::function<double(vec3)> sdf;
-  const double level;
-
-  void operator()(int idx) {
-    ZoneScoped;
-    EdgeVerts(idx, gridVerts, grid, vertIndex, vertKey,
-              [this](int vert, const SurfaceSearch& search) {
-                vertPos[vert] = Bound(FindSurface(search, level, sdf),
-                                      grid.origin, grid.spacing, grid.gridSize);
-              });
-  }
-};
-
-// LevelSetBatch's versions of the NearSurface and ComputeVerts passes do the
-// same work, but every surface search of a pass runs in lockstep, so each step
-// of all of them is one batchSdf call per chunk. Unlike NearSurface, this
-// counts the grid verts it may keep first, so the table never fills and no
-// pass, and so no sdf call, is repeated. Each returns false on a cancel.
-bool BatchedNearSurface(
+// Finds the grid verts near the surface and collapses those close enough to it.
+// The verts that may be kept are counted first, so the table never fills and no
+// sdf call is repeated. Returns false on a cancel.
+bool NearSurface(
     ExecutionPolicy pol, const NearSurfaceGrid& grid, uint64_t numIndex,
     double level,
     const std::function<void(VecView<const vec3>, VecView<double>)>& batchSdf,
     ExecutionContext::Impl* ctx, HashTable<GridVert>& gridVerts,
     Vec<vec3>& vertPos, Vec<uint64_t>& vertKey, Vec<int>& index) {
-  // Which grid verts NearSurface would consider, from the voxels alone.
+  // Which grid verts are worth considering, from the voxels alone.
   Vec<uint8_t> isCandidate(numIndex);
   for_each_n(pol, countAt(0_uz), numIndex, ctx,
              [&isCandidate, &grid](uint64_t i) {
@@ -556,15 +496,12 @@ bool BatchedNearSurface(
                grid.Classify(candidateIndex[i], candidates[i]);
              });
 
-  std::vector<SurfaceSearch> searches;
-  std::vector<size_t> searchOwner;
-  for (size_t i = 0; i < numCandidate; ++i) {
-    if (!candidates[i].collapse) continue;
-    searches.push_back(candidates[i].search);
-    searchOwner.push_back(i);
+  std::vector<SurfaceSearch*> active;
+  for (GridVertCandidate& candidate : candidates) {
+    if (candidate.collapse && candidate.search.Active())
+      active.push_back(&candidate.search);
   }
-  SolveSearches(VecView<SurfaceSearch>(searches.data(), searches.size()), level,
-                batchSdf, ctx);
+  SolveSearches(pol, std::move(active), level, batchSdf, ctx);
   if (IsCancelled(ctx)) return false;
 
   // Full() needs more than half the table used, and each candidate uses at
@@ -574,40 +511,65 @@ bool BatchedNearSurface(
   vertPos = Vec<vec3>(std::max<size_t>(1, 7 * numCandidate));
   vertKey = Vec<uint64_t>(vertPos.size());
   index = Vec<int>(1, 0);
-  for (size_t s = 0; s < searches.size(); ++s) {
-    grid.Collapse(candidates[searchOwner[s]], searches[s].Result(), vertPos,
-                  index, vertKey);
-  }
+  VecView<vec3> vertPosView = vertPos;
+  VecView<uint64_t> vertKeyView = vertKey;
+  VecView<int> indexView = index;
   HashTableD<GridVert> table = gridVerts.D();
-  for_each_n(pol, countAt(0_uz), numCandidate, [&candidates, &table](size_t i) {
-    if (candidates[i].keep)
-      table.Insert(candidates[i].index, candidates[i].gridVert);
-  });
+  for_each_n(pol, countAt(0_uz), numCandidate,
+             [&candidates, &grid, &table, vertPosView, vertKeyView,
+              indexView](size_t i) {
+               GridVertCandidate& candidate = candidates[i];
+               if (candidate.collapse) {
+                 grid.Collapse(candidate, candidate.search.Result(),
+                               vertPosView, indexView, vertKeyView);
+               }
+               if (candidate.keep)
+                 table.Insert(candidate.index, candidate.gridVert);
+             });
   return true;
 }
 
-bool BatchedComputeVerts(
-    const NearSurfaceGrid& grid, double level,
+// Places a vert on every crossing edge left. Returns false on a cancel.
+bool ComputeVerts(
+    ExecutionPolicy pol, const NearSurfaceGrid& grid, double level,
     const std::function<void(VecView<const vec3>, VecView<double>)>& batchSdf,
     ExecutionContext::Impl* ctx, HashTable<GridVert>& gridVerts,
     VecView<vec3> vertPos, VecView<uint64_t> vertKey, VecView<int> vertIndex) {
-  std::vector<SurfaceSearch> searches;
-  std::vector<int> searchVert;
   HashTableD<GridVert> table = gridVerts.D();
-  for (size_t idx = 0; idx < gridVerts.Size(); ++idx) {
-    EdgeVerts(static_cast<int>(idx), table, grid, vertIndex, vertKey,
-              [&searches, &searchVert](int vert, const SurfaceSearch& search) {
-                searches.push_back(search);
-                searchVert.push_back(vert);
-              });
-  }
-  SolveSearches(VecView<SurfaceSearch>(searches.data(), searches.size()), level,
-                batchSdf, ctx);
+  const int firstVert = vertIndex[0];
+  for_each_n(pol, countAt(0), gridVerts.Size(), ctx,
+             [&table, &grid, &vertPos, &vertKey, &vertIndex](int idx) {
+               EdgeVerts(idx, table, grid, vertIndex, vertKey, vertPos);
+             });
   if (IsCancelled(ctx)) return false;
-  for (size_t s = 0; s < searches.size(); ++s) {
-    vertPos[searchVert[s]] =
-        Bound(searches[s].Result(), grid.origin, grid.spacing, grid.gridSize);
+  // Without a tolerance the interpolated positions above are the result.
+  if (!std::isfinite(grid.tol)) return true;
+
+  std::vector<SurfaceSearch> searches(vertIndex[0] - firstVert);
+  for_each_n(pol, countAt(0_uz), searches.size(),
+             [&searches, &table, &grid, &vertKey, firstVert](size_t i) {
+               const uint64_t key = vertKey[firstVert + i];
+               const ivec4 gridIndex = DecodeIndex(key / 8, grid.gridPow);
+               const ivec4 neighborIndex = Neighbor(gridIndex, key % 8);
+               const GridVert& neighbor =
+                   table[EncodeIndex(neighborIndex, grid.gridPow)];
+               searches[i] = SurfaceSearch(
+                   Position(gridIndex, grid.origin, grid.spacing),
+                   table[key / 8].distance,
+                   Position(neighborIndex, grid.origin, grid.spacing),
+                   grid.Distance(neighbor, neighborIndex), grid.tol);
+             });
+  std::vector<SurfaceSearch*> active;
+  for (SurfaceSearch& search : searches) {
+    if (search.Active()) active.push_back(&search);
   }
+  SolveSearches(pol, std::move(active), level, batchSdf, ctx);
+  if (IsCancelled(ctx)) return false;
+  for_each_n(pol, countAt(0_uz), searches.size(),
+             [&searches, &grid, &vertPos, firstVert](size_t i) {
+               vertPos[firstVert + i] = Bound(searches[i].Result(), grid.origin,
+                                              grid.spacing, grid.gridSize);
+             });
   return true;
 }
 
@@ -746,8 +708,8 @@ Manifold Manifold::LevelSet(std::function<double(vec3)> sdf, Box bounds,
 
 /**
  * The same as LevelSet(), but the sdf is evaluated on many points per call.
- * This is much faster for bindings, where each call into the host language
- * is expensive. The result is identical to LevelSet() with the equivalent
+ * This is faster for bindings, where each call into the host language has a
+ * cost. The result is identical to LevelSet() with the equivalent
  * per-point function.
  *
  * @param sdf A function `void(VecView<const vec3> points,
@@ -843,96 +805,40 @@ void Manifold::Impl::CreateLevelSet(
   const auto pol = canParallel ? autoPolicy(maxIndex) : ExecutionPolicy::Seq;
 
   const vec3 origin = bounds.min;
-  Vec<double> voxels(maxIndex);
+  Vec<double> voxels(maxIndex, 0.0);
   // Per-chunk cancel only: a cancel cannot interrupt a single in-flight user
   // sdf evaluation, same granularity as the other eager ops.
-  if (batchSdf) {
-    BatchedVoxels(voxels, batchSdf, level, origin, spacing, gridSize, gridPow,
-                  ctx);
-  } else {
-    for_each_n(pol, countAt(0_uz), maxIndex, ctx,
-               [&voxels, sdf, level, origin, spacing, gridSize,
-                gridPow](uint64_t idx) {
-                 voxels[idx] =
-                     BoundedSDF(DecodeIndex(idx, gridPow) - kVoxelOffset,
-                                origin, spacing, gridSize, level, sdf);
-               });
+  if (!batchSdf) {
+    batchSdf = [&sdf, pol, ctx](VecView<const vec3> points,
+                                VecView<double> values) {
+      for_each_n(
+          pol, countAt(0_uz), points.size(), ctx,
+          [&sdf, points, &values](size_t i) { values[i] = sdf(points[i]); });
+    };
   }
+  SampleVoxels(pol, voxels, batchSdf, level, origin, spacing, gridSize, gridPow,
+               ctx);
   ADVANCE_PHASE_OR_RETURN(ctx);
 
-  const uint64_t tableSizeCap =
-      static_cast<uint64_t>(std::numeric_limits<size_t>::max());
-  const uint64_t denseTableSize64 =
-      maxIndex > tableSizeCap / 2 ? tableSizeCap : 2 * maxIndex;
-  // Level sets are sparse in the volume; cap dense sizing for large grids.
-  const uint64_t sparseTableSize64 = std::min(
-      tableSizeCap,
-      static_cast<uint64_t>(10 * std::sqrt(static_cast<double>(maxIndex))));
-  uint64_t tableSize64 = std::min(denseTableSize64, sparseTableSize64);
-  tableSize64 = std::max<uint64_t>(1, tableSize64);
-  size_t tableSize = static_cast<size_t>(tableSize64);
   const NearSurfaceGrid grid{voxels,  origin,  gridSize,
                              gridPow, spacing, tolerance};
   const uint64_t numIndex = EncodeIndex(ivec4(gridSize, 1), gridPow);
-  HashTable<GridVert> gridVerts(batchSdf ? 1 : tableSize);
+  HashTable<GridVert> gridVerts(1);
   Vec<uint64_t> vertKey;
-
-  if (batchSdf) {
-    Vec<int> index;
-    if (!BatchedNearSurface(pol, grid, numIndex, level, batchSdf, ctx,
-                            gridVerts, vertPos, vertKey, index)) {
-      MakeEmpty(Error::Cancelled);
-      return;
-    }
-    ADVANCE_PHASE_OR_RETURN(ctx);
-    if (!BatchedComputeVerts(grid, level, batchSdf, ctx, gridVerts, vertPos,
-                             vertKey, index)) {
-      MakeEmpty(Error::Cancelled);
-      return;
-    }
-    ADVANCE_PHASE_OR_RETURN(ctx);
-    vertPos.resize(index[0]);
-  } else {
-    vertPos.resize_nofill(gridVerts.Size() * 7);
-    vertKey = Vec<uint64_t>(gridVerts.Size() * 7);
+  Vec<int> numVerts;
+  if (!NearSurface(pol, grid, numIndex, level, batchSdf, ctx, gridVerts,
+                   vertPos, vertKey, numVerts)) {
+    MakeEmpty(Error::Cancelled);
+    return;
   }
-
-  while (!batchSdf) {
-    Vec<int> index(1, 0);
-    for_each_n(pol, countAt(0_uz), numIndex, ctx,
-               NearSurface(
-                   {vertPos, index, vertKey, gridVerts.D(), grid, sdf, level}));
-
-    if (gridVerts.Full()) {  // Resize HashTable
-      // Skip the reallocation and the NearSurface re-run if cancel landed
-      // during this pass, before reading partial NearSurface output below.
-      if (IsCancelled(ctx)) {
-        MakeEmpty(Error::Cancelled);
-        return;
-      }
-      const vec3 lastVert = vertPos[index[0] - 1];
-      const uint64_t lastIndex =
-          EncodeIndex(ivec4(ivec3((lastVert - origin) / spacing), 1), gridPow);
-      const double ratio = static_cast<double>(maxIndex) / lastIndex;
-
-      if (ratio > 1000)  // do not trust the ratio if it is too large
-        tableSize *= 2;
-      else
-        tableSize *= ratio;
-      gridVerts = HashTable<GridVert>(tableSize);
-      vertPos = Vec<vec3>(gridVerts.Size() * 7);
-      vertKey = Vec<uint64_t>(gridVerts.Size() * 7);
-    } else {  // Success
-      // NearSurface counts as one phase regardless of resize iterations.
-      ADVANCE_PHASE_OR_RETURN(ctx);
-      for_each_n(pol, countAt(0), gridVerts.Size(), ctx,
-                 ComputeVerts({vertPos, index, vertKey, gridVerts.D(), grid,
-                               sdf, level}));
-      ADVANCE_PHASE_OR_RETURN(ctx);
-      vertPos.resize(index[0]);
-      break;
-    }
+  ADVANCE_PHASE_OR_RETURN(ctx);
+  if (!ComputeVerts(pol, grid, level, batchSdf, ctx, gridVerts, vertPos,
+                    vertKey, numVerts)) {
+    MakeEmpty(Error::Cancelled);
+    return;
   }
+  ADVANCE_PHASE_OR_RETURN(ctx);
+  vertPos.resize(numVerts[0]);
 
   Vec<ivec3> triVerts(gridVerts.Entries() * 12);  // worst case
 
