@@ -1,8 +1,10 @@
 # LICENSES
 
-License texts for third-party code in `wasm32-uu/`. The rest of
-manifold3d-sys is Apache-2.0 (see `../../LICENSE`). The files
-below keep their own licenses.
+License texts for third-party code in `wasm32-uu/`. The crate's own
+code is Apache-2.0 (see `../../LICENSE`). The files below keep their
+own licenses. A package made by `scripts/stage-package.py` also
+bundles manifold and oneTBB (see the License section of the
+README).
 
 | File | License | Covers |
 |---|---|---|

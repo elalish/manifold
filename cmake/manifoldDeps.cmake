@@ -43,6 +43,8 @@ if(MANIFOLD_PAR)
   if(NOT MANIFOLD_USE_BUILTIN_TBB)
     find_package(TBB QUIET)
     find_package(PkgConfig QUIET)
+    # The Rust sys crate's build script (manifold3d-sys/build/build.rs) sets
+    # TBB_FOUND, TBB_INCLUDE_DIRS and TBB_LINK_LIBRARIES to skip this lookup.
     if(NOT TBB_FOUND AND PKG_CONFIG_FOUND)
       pkg_check_modules(TBB tbb)
     endif()

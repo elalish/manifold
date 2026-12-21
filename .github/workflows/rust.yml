@@ -38,8 +38,8 @@ jobs:
         RUSTDOCFLAGS: -D warnings
     # Runs the real build scripts with a fake cmake: which manifold tree
     # the sys crate picks, rerun tracking, and that cargo package fails and
-    # cargo publish is refused for each of the four crates until the source
-    # is bundled.
+    # cargo publish is refused for each of the four crates until the
+    # release workflow lands.
     - name: Source selection and the publish block
       run: python3 scripts/test-build-source.py
     - name: Publish guard
@@ -139,3 +139,59 @@ jobs:
       run: |
         cargo test --locked --target wasm32-unknown-unknown -p manifold3d $FEATURES --tests
         cargo test --locked --target wasm32-unknown-unknown -p manifold3d-sys --no-default-features --features unstable-wasm-uu --lib
+    # Links an example against the packaged sys crate, so a file under
+    # wasm32-uu/ that the build reads and the package leaves out fails
+    # here. No network namespace: this build fetches nothing, and
+    # --offline keeps cargo off the network.
+    - name: Link a wasm example from the .crate offline
+      run: |
+        python3 scripts/stage-package.py "$RUNNER_TEMP/stage"
+        cd "$RUNNER_TEMP/stage/ws"
+        cargo fetch --locked
+        rm -rf crates/manifold3d-sys
+        tar -xzf ../manifold3d-sys-*.crate -C crates
+        mv crates/manifold3d-sys-* crates/manifold3d-sys
+        cargo build --offline --locked --target wasm32-unknown-unknown -p manifold3d --no-default-features --features unstable-wasm-uu --example wasm32_uu_smoke
+
+  # Packages manifold3d-sys with the manifold and oneTBB sources, as a
+  # release would, and builds the safe crate's tests against that .crate
+  # with the network cut, so the package is shown to be complete.
+  rust_package:
+    name: Rust (package)
+    timeout-minutes: 30
+    runs-on: ubuntu-24.04
+    steps:
+    - uses: actions/checkout@v7
+    - name: Install Rust
+      run: rustup toolchain install
+    # For the MANIFOLD3D_SYSTEM_TBB build below.
+    - name: Install oneTBB
+      run: sudo apt-get update && sudo apt-get install -y libtbb-dev
+    # Needs the network, for oneTBB and the crates.io index.
+    - name: Stage and package manifold3d-sys
+      run: python3 scripts/stage-package.py "$RUNNER_TEMP/stage"
+    # Put the packaged sys crate where the source one was, so the
+    # workspace builds it, and fetch the locked Rust dependencies.
+    - name: Swap in the packaged crate
+      working-directory: ${{ runner.temp }}/stage/ws
+      run: |
+        cargo fetch --locked
+        rm -rf crates/manifold3d-sys
+        tar -xzf ../manifold3d-sys-*.crate -C crates
+        mv crates/manifold3d-sys-* crates/manifold3d-sys
+    # Ubuntu 24.04 blocks unprivileged user namespaces through AppArmor,
+    # so `unshare -rn` fails until this sysctl is lifted. unshare errors
+    # out rather than run with the network.
+    - name: Build and test from the .crate with no network
+      working-directory: ${{ runner.temp }}/stage/ws
+      run: |
+        sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+        unshare -rn bash -euo pipefail -c '
+          cargo test --offline --locked -p manifold3d --features nalgebra
+          cargo test --offline --locked -p manifold3d --no-default-features --features nalgebra
+          # The system oneTBB from pkg-config, linked as a shared library.
+          export MANIFOLD3D_SYSTEM_TBB=1
+          cargo test --offline --locked -p manifold3d --features nalgebra
+          BIN=$(cargo test --offline --locked -p manifold3d --features nalgebra --no-run --message-format=json \
+            | jq -r "select(.reason == \"compiler-artifact\" and .target.name == \"integration\" and .profile.test) | .executable")
+          ldd "$BIN" | grep libtbb'
