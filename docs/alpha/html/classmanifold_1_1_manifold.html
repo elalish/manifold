@@ -190,6 +190,7 @@ Measurement</h2></td></tr>
 <tr class="memitem:a678f606b1ff10c8959240d2985e022ad" id="r_a678f606b1ff10c8959240d2985e022ad"><td class="memItemLeft">double&#160;</td><td class="memItemRight"><a class="el" href="#a678f606b1ff10c8959240d2985e022ad">Volume</a> () const</td></tr>
 <tr class="memitem:a1b7ab47f4da039eb3dff5b46ba71658b" id="r_a1b7ab47f4da039eb3dff5b46ba71658b"><td class="memItemLeft">double&#160;</td><td class="memItemRight"><a class="el" href="#a1b7ab47f4da039eb3dff5b46ba71658b">MinGap</a> (const <a class="el" href="#ad5f60691d05e3402630122740cdf3a0b">Manifold</a> &amp;other, double searchLength) const</td></tr>
 <tr class="memitem:a0fdce550ba71de0ee95ae6068f167c0c" id="r_a0fdce550ba71de0ee95ae6068f167c0c"><td class="memItemLeft">std::vector&lt; <a class="el" href="group___structs.html#structmanifold_1_1_ray_hit">RayHit</a> &gt;&#160;</td><td class="memItemRight"><a class="el" href="#a0fdce550ba71de0ee95ae6068f167c0c">RayCast</a> (vec3 origin, vec3 endpoint) const</td></tr>
+<tr class="memitem:a5961f1527dd373da0d7e1b6a27cef6fd" id="r_a5961f1527dd373da0d7e1b6a27cef6fd"><td class="memItemLeft">std::vector&lt; <a class="el" href="group___structs.html#structmanifold_1_1_ray_hit">RayHit</a> &gt;&#160;</td><td class="memItemRight"><a class="el" href="#a5961f1527dd373da0d7e1b6a27cef6fd">NearestPoint</a> (const std::vector&lt; vec3 &gt; &amp;points) const</td></tr>
 <tr class="memitem:ac1aa0d3ad229052aa208348fd8cbc7c7" id="r_ac1aa0d3ad229052aa208348fd8cbc7c7"><td class="memItemLeft">std::vector&lt; int &gt;&#160;</td><td class="memItemRight"><a class="el" href="#ac1aa0d3ad229052aa208348fd8cbc7c7">WindingNumber</a> (const std::vector&lt; vec3 &gt; &amp;points) const</td></tr>
 </table><table class="memberdecls">
 <tr class="heading"><td colspan="2"><h2 id="header-member-group" class="groupheader"><a id="member-group" name="member-group"></a>
@@ -1104,7 +1105,25 @@ Testing Hooks</h2></td></tr>
   </table>
   </dd>
 </dl>
-<dl class="section return"><dt>Returns</dt><dd>A vector of <a class="el" href="group___structs.html#structmanifold_1_1_ray_hit" title="Result of a ray cast query against a Manifold.">RayHit</a> sorted by distance, empty on miss. </dd></dl>
+<dl class="section return"><dt>Returns</dt><dd>A vector of <a class="el" href="group___structs.html#structmanifold_1_1_ray_hit" title="Result of a ray cast or nearest-surface query against a Manifold.">RayHit</a> sorted by distance, empty on miss. </dd></dl>
+
+</div>
+</div>
+<a id="a5961f1527dd373da0d7e1b6a27cef6fd" name="a5961f1527dd373da0d7e1b6a27cef6fd"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a5961f1527dd373da0d7e1b6a27cef6fd">&#9670;&#160;</a></span>NearestPoint()</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname">std::vector&lt; <a class="el" href="group___structs.html#structmanifold_1_1_ray_hit">RayHit</a> &gt; NearestPoint </td>
+          <td>(</td>
+          <td class="paramtype">const std::vector&lt; vec3 &gt; &amp;</td>          <td class="paramname"><span class="paramname"><em>points</em></span></td><td>)</td>
+          <td> const</td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+<p>Returns the closest point on the surface for each query point, in input order. Each hit describes one of the closest triangles and reports a Euclidean distance in model units. An empty manifold or a non-finite query gives a result with infinite distance. </p>
 
 </div>
 </div>

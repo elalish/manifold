@@ -35,6 +35,7 @@ var group___core =
       [ "Volume", "classmanifold_1_1_manifold.html#a678f606b1ff10c8959240d2985e022ad", null ],
       [ "MinGap", "classmanifold_1_1_manifold.html#a1b7ab47f4da039eb3dff5b46ba71658b", null ],
       [ "RayCast", "classmanifold_1_1_manifold.html#a0fdce550ba71de0ee95ae6068f167c0c", null ],
+      [ "NearestPoint", "classmanifold_1_1_manifold.html#a5961f1527dd373da0d7e1b6a27cef6fd", null ],
       [ "WindingNumber", "classmanifold_1_1_manifold.html#ac1aa0d3ad229052aa208348fd8cbc7c7", null ],
       [ "OriginalID", "classmanifold_1_1_manifold.html#a65b3ff79efc694738a4f56270cc608e6", null ],
       [ "AsOriginal", "classmanifold_1_1_manifold.html#a1a4d28e093d1fff6b8f32fd4ca48040d", null ],
