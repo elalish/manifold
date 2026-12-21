@@ -220,3 +220,83 @@ suite('Sorts components topologically', () => {
         expect(sorted.indexOf(child1)).to.be.lessThan(sorted.indexOf(parent1));
       });
 })
+
+suite('toArrayBuffer with plain glTF meshes', () => {
+  // A unit tetrahedron, as an imported model would have it: a plain glTF
+  // mesh without the EXT_mesh_manifold extension.
+  const tetrahedron = (doc: GLTFTransform.Document, mode: number) => {
+    const positions = [0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1];
+    const {TRIANGLES} = GLTFTransform.Primitive.Mode;
+    const indices = mode === TRIANGLES ?
+        [0, 2, 1, 0, 1, 3, 0, 3, 2, 1, 2, 3] :
+        [2, 0, 1, 3];  // Strip covering two faces.
+    const primitive =
+        doc.createPrimitive()
+            .setMode(mode as GLTFTransform.GLTF.MeshPrimitiveMode)
+            .setAttribute(
+                'POSITION',
+                doc.createAccessor().setType('VEC3').setArray(
+                    new Float32Array(positions)))
+            .setIndices(doc.createAccessor().setType('SCALAR').setArray(
+                new Uint32Array(indices)));
+    return doc.createMesh().addPrimitive(primitive);
+  };
+
+  const exportDoc = async (doc: GLTFTransform.Document) => {
+    const files = unzipSync(new Uint8Array(await toArrayBuffer3MF(doc)));
+    const xml = new TextDecoder().decode(files['3D/3dmodel.model']);
+    const objects = [...xml.matchAll(/<object[^>]*>[\s\S]*?<\/object>/g)].map(
+        ([object]) => ({
+          id: object.match(/id="(\d+)"/)![1],
+          name: object.match(/name="([^"]*)"/)?.[1],
+          triangles: object.match(/<triangle /g)?.length ?? 0,
+          components: [...object.matchAll(/<component objectid="(\d+)"/g)].map(
+              ([, id]) => id)
+        }));
+    const items =
+        [...xml.matchAll(/<item objectid="(\d+)"/g)].map(([, id]) => id);
+    return {objects, items};
+  };
+
+  test(
+      'includes triangles of meshes without a manifold primitive', async () => {
+        const doc = new GLTFTransform.Document();
+        const {TRIANGLES, TRIANGLE_STRIP} = GLTFTransform.Primitive.Mode;
+        doc.createScene().addChild(
+            doc.createNode('imported').setMesh(tetrahedron(doc, TRIANGLES)));
+        doc.createScene().addChild(
+            doc.createNode('strip').setMesh(tetrahedron(doc, TRIANGLE_STRIP)));
+
+        const {objects} = await exportDoc(doc);
+        const meshes = objects.filter(object => object.triangles);
+        expect(meshes.map(mesh => mesh.triangles).sort()).toEqual([2, 4]);
+      });
+
+  test('leaves out objects that end up empty', async () => {
+    const doc = new GLTFTransform.Document();
+    const {TRIANGLES, POINTS} = GLTFTransform.Primitive.Mode;
+    const parent = doc.createNode('parent');
+    parent.addChild(
+        doc.createNode('solid').setMesh(tetrahedron(doc, TRIANGLES)));
+    parent.addChild(doc.createNode('points').setMesh(tetrahedron(doc, POINTS)));
+    const onlyPoints =
+        doc.createNode('only points')
+            .addChild(
+                doc.createNode('points too').setMesh(tetrahedron(doc, POINTS)));
+    doc.createScene().addChild(parent).addChild(onlyPoints);
+
+    const {objects, items} = await exportDoc(doc);
+    const ids = new Set(objects.map(object => object.id));
+    // Every object has a mesh or components, and every reference resolves.
+    for (const object of objects) {
+      expect(object.triangles + object.components.length).toBeGreaterThan(0);
+      for (const id of object.components) expect(ids.has(id)).toBe(true);
+    }
+    for (const id of items) expect(ids.has(id)).toBe(true);
+    const names = objects.map(object => object.name);
+    expect(names).toContain('solid');
+    expect(names).not.toContain('points');
+    expect(names).not.toContain('only points');
+    expect(items).toHaveLength(1);
+  });
+});
