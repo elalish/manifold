@@ -31,14 +31,14 @@ import {Document} from '@gltf-transform/core';
 
 import * as animation from './animation.ts';
 import {bundleCode, setHasOwnWorker, setWasmUrl as setEsbuildWasmUrl} from './bundler.ts';
-import {RuntimeError} from './error.ts';
+import {getWorkerErrorMessage, RuntimeError} from './error.ts';
 import * as exportModel from './export-model.ts';
 import * as garbageCollector from './garbage-collector.ts';
 import * as gltfNode from './gltf-node.ts'
 import {formatLogArguments} from './log-format.ts';
 import * as scenebuilder from './scene-builder.ts';
 import {getSourceMappedStackTrace, isWebWorker} from './util.ts';
-import {getManifoldModule, setWasmUrl as setManifoldWasmUrl} from './wasm.ts';
+import {getManifoldModule, getManifoldModuleSync, setWasmUrl as setManifoldWasmUrl} from './wasm.ts';
 
 const AsyncFunction = Object.getPrototypeOf(async function() {}).constructor;
 
@@ -355,10 +355,13 @@ const initializeWebWorker = (): void => {
     if ((error as RuntimeError).manifoldStack)
       console.error('manifoldStack:', (error as RuntimeError).manifoldStack);
 
+    const module = getManifoldModuleSync();
+    const heap = module && 'HEAPU8' in module ? module.HEAPU8 : undefined;
+    const heapSize = heap instanceof Uint8Array ? heap.byteLength : undefined;
     self.postMessage({
       type: 'error',
       name: error.name,
-      message: error.message,
+      message: getWorkerErrorMessage(error, heapSize),
       stack: (error as any).manifoldStack ?? error.stack
     } as MessageFromWorker.Error);
   };

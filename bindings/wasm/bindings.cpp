@@ -192,6 +192,7 @@ EMSCRIPTEN_BINDINGS(whatever) {
       .function("_SurfaceArea", &Manifold::SurfaceArea)
       .function("_MinGap", &Manifold::MinGap)
       .function("_RayCast", &man_js::RayCast)
+      .function("_NearestPoint", &Manifold::NearestPoint)
       .function("_WindingNumber", &Manifold::WindingNumber)
       .function("_CalculateCurvature", &Manifold::CalculateCurvature)
       .function("_CalculateNormals", &Manifold::CalculateNormals)

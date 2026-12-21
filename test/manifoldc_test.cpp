@@ -1039,6 +1039,17 @@ TEST(CBIND, execution_context_of_meshgl_precision) {
   manifold_delete_manifold(cube);
 }
 
+TEST(CBIND, nearest_point) {
+  ManifoldManifold* cube = manifold_cube(1, 1, 1, 0);
+  const ManifoldVec3 points[] = {{3, 0.25, 0.75}, {0.125, 0.5, 0.5}};
+  ManifoldRayHitVec* hits = manifold_nearest_point(cube, points, 2);
+  ASSERT_EQ(manifold_ray_hit_vec_length(hits), 2u);
+  EXPECT_EQ(manifold_ray_hit_vec_get(hits, 0).distance, 2);
+  EXPECT_EQ(manifold_ray_hit_vec_get(hits, 1).crossing, -1);
+  manifold_delete_ray_hit_vec(hits);
+  manifold_delete_manifold(cube);
+}
+
 TEST(CBIND, ray_cast) {
   ManifoldManifold* cube = manifold_cube(1.0, 1.0, 1.0, 1);
 

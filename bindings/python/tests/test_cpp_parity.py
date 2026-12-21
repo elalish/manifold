@@ -115,6 +115,14 @@ def test_remove_degenerates_collapses_a_zero_area_triangle():
     assert result.volume() == pytest.approx(m.volume())
 
 
+def test_nearest_point():
+    cube = Manifold.cube().as_original()
+    outside, inside = cube.nearest_point([(3, 0.25, 0.75), (0.125, 0.5, 0.5)])
+    assert outside.original_id == cube.original_id()
+    assert tuple(outside.position) == (1, 0.25, 0.75)
+    assert inside.crossing == -1
+
+
 def test_cross_section_winding_number():
     ring = CrossSection.square((4, 4), True) - CrossSection.square((2, 2), True)
     assert ring.winding_number([(1.5, 0), (0, 0), (3, 0)]) == [1, 0, 0]

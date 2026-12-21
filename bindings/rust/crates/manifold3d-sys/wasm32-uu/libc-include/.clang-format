@@ -1,0 +1,4 @@
+# The C headers manifold and libc++ compile against here, mostly trimmed
+# from musl (see ../LICENSES/README.md). The repo's format check leaves the
+# whole set as it is, so the musl parts stay close to their source.
+DisableFormat: true

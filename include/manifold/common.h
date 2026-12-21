@@ -206,7 +206,7 @@ using SimplePolygon = std::vector<vec2>;
 using Polygons = std::vector<SimplePolygon>;
 
 /**
- * @brief Result of a ray cast query against a Manifold.
+ * @brief Result of a ray cast or nearest-surface query against a Manifold.
  */
 struct RayHit {
   /// The originalID of the input mesh the hit triangle came from, as in
@@ -218,7 +218,8 @@ struct RayHit {
   uint32_t faceID = 0;
   /// The parametric distance along the ray segment in the closed interval
   /// [0, 1], where 0 is the origin and 1 is the endpoint. Hits exactly at
-  /// the origin or endpoint are included.
+  /// the origin or endpoint are included. For NearestPoint(), this is the
+  /// Euclidean distance to the surface, or infinity if there is no result.
   double distance = 0;
   /// The 3D position of the hit point.
   vec3 position = vec3(0.0);
@@ -230,6 +231,9 @@ struct RayHit {
   /// can disagree with the mesh's internal crossing in degenerate cases.
   /// A ray grazing a vertex or edge can return a +1/-1 pair at the same
   /// distance. Such ties are returned in a deterministic order.
+  /// For NearestPoint(), the sign describes a segment from the query point
+  /// toward the surface: +1 outside, -1 inside, and 0 for a zero distance
+  /// or a missing result.
   int crossing = 0;
 };
 
@@ -678,37 +682,20 @@ struct Rect {
  */
 enum class OpType : char { Add, Subtract, Intersect };
 
-// Adapted from Clipper2 docs:
-// http://www.angusj.com/clipper2/Docs/Units/Clipper/Types/JoinType.htm
-// (Copyright © 2010-2023 Angus Johnson)
 /**
- * Specifies the treatment of path/contour joins (corners) when offseting
- * CrossSections. See the [Clipper2
- * doc](http://www.angusj.com/clipper2/Docs/Units/Clipper/Types/JoinType.htm)
- * for illustrations.
+ * How CrossSection::Offset() closes the gap where two neighboring offset edges
+ * pull apart at a corner.
  */
 enum class JoinType {
-  Square, /*!< Squaring is applied uniformly at all joins where the internal
-            join angle is less that 90 degrees. The squared edge will be at
-            exactly the offset distance from the join vertex. */
-  Round,  /*!< Rounding is applied to all joins that have convex external
-           angles, and it maintains the exact offset distance from the join
-           vertex. */
-  Miter,  /*!< There's a necessary limit to mitered joins (to avoid narrow
-           angled joins producing excessively long and narrow
-           [spikes](http://www.angusj.com/clipper2/Docs/Units/Clipper.Offset/Classes/ClipperOffset/Properties/MiterLimit.htm)).
-           So where mitered joins would exceed a given maximum miter distance
-           (relative to the offset distance), these are 'squared' instead. */
-  Bevel   /*!< Bevelled joins are similar to 'squared' joins except that
-           squaring won't occur at a fixed distance. While bevelled joins may
-           not be as pretty as squared joins, bevelling is much easier (ie
-           faster) than squaring. And perhaps this is why bevelling rather
-           than squaring is preferred in numerous graphics display formats
-           (including
-           [SVG](https://developer.mozilla.org/en-US/docs/Web/SVG/Attribute/stroke-linejoin)
-           and
-           [PDF](https://helpx.adobe.com/indesign/using/applying-line-stroke-settings.html)
-           document formats). */
+  Square, /*!< Closes the gap with a straight edge whose midpoint is the offset
+            distance from the corner vertex. */
+  Round,  /*!< Closes the gap with an arc around the corner vertex, at the
+           offset distance. */
+  Miter,  /*!< Extends both offset edges until they meet. If that point is
+           farther from the corner vertex than the miter limit times the offset
+           distance, the join uses Square instead. */
+  Bevel   /*!< Connects the ends of the two offset edges with a straight
+           edge. */
 };
 
 /**

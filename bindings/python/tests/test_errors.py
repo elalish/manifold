@@ -238,6 +238,7 @@ CATEGORIES = {
         ],
     ),
     "Manifold.ray_cast": (B, [(NFV, lambda: bad().ray_cast((0, 0, -1), (0, 0, 1)))]),
+    "Manifold.nearest_point": (B, [(NFV, lambda: bad().nearest_point([(0, 0, 0)]))]),
     "Manifold.winding_number": (B, [(NFV, lambda: bad().winding_number([(0, 0, 0)]))]),
     "Manifold.slice": (B, [(NFV, lambda: bad().slice(0.5))]),
     "Manifold.project": (B, [(NFV, lambda: bad().project())]),

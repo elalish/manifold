@@ -64,14 +64,15 @@ export interface BundlerOptions {
 }
 
 const insertMetaData =
-    (text: string, sourceUrl?: string) => {
+    (text: string, sourceUrl?: string, source?: string) => {
       if (sourceUrl) {
         const st = new MagicString(text);
         // Quote the url, so a Windows path can't add escape sequences.
         st.prepend(`const _import_meta_url=_manifold_runtime_url ?? ${
             JSON.stringify(sourceUrl)};\n`);
 
-        const map = st.generateMap({hires: true});
+        // Name the source, so stack traces can say which file an error is in.
+        const map = st.generateMap({hires: true, source});
         return `${st.toString()}\n//# sourceMappingURL=${map.toUrl()}`;
       };
       return text;
@@ -277,7 +278,8 @@ export const esbuildManifoldPlugin = (options: BundlerOptions = {}):
         (args): esbuild.OnLoadResult => {
           const text = (options.files!)[args.path];
 
-          const contents = insertMetaData(text, `file://${args.path}`);
+          const contents = insertMetaData(
+              text, `file://${args.path}`, args.path.replace(/^\.\//, ''));
           const loader = (args.path.match(/\.js$/)) ? 'js' : 'ts';
           return {contents, loader};
         });
