@@ -3038,6 +3038,31 @@ TEST(Manifold, Merge) {
   CheckCube(merged);
 }
 
+TEST(Manifold, ReversedMergePairs) {
+  MeshGL mesh = Manifold::Cube().CalculateNormals().GetMeshGL();
+  std::swap(mesh.mergeFromVert, mesh.mergeToVert);
+  CheckCube(mesh);
+
+  // The cube is already closed, so Merge() should leave the pairs alone.
+  const MeshGL merged = mesh.Merge();
+  EXPECT_EQ(merged.mergeFromVert, mesh.mergeFromVert);
+  EXPECT_EQ(merged.mergeToVert, mesh.mergeToVert);
+}
+
+TEST(Manifold, ChainedMergePairs) {
+  // Each face at the origin uses a different copy of that vertex.
+  MeshGL64 mesh;
+  mesh.vertProperties = {0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0};
+  mesh.triVerts = {0, 2, 1, 4, 1, 3, 5, 3, 2, 1, 2, 3};
+  mesh.mergeFromVert = {4, 5};
+  mesh.mergeToVert = {5, 0};
+
+  const Manifold tet(mesh);
+  ASSERT_EQ(tet.Status(), Manifold::Error::NoError);
+  EXPECT_EQ(tet.NumVert(), 4);
+  EXPECT_EQ(tet.NumTri(), 4);
+}
+
 TEST(Manifold, MergeTolerance) {
   MeshGL mesh = CubeSTL();
   mesh.vertProperties[0] += 1e-4f;

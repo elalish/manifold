@@ -87,18 +87,12 @@ void MergeMeshGLP(MeshGLP<Precision, I>& mesh, Precision requestedTolerance) {
   const auto numVert = mesh.NumVert();
   const auto numTri = mesh.NumTri();
   const auto inRange = [numVert](I v) { return v < numVert; };
-  if (!std::all_of(mesh.mergeFromVert.begin(), mesh.mergeFromVert.end(),
-                   inRange) ||
-      !std::all_of(mesh.mergeToVert.begin(), mesh.mergeToVert.end(), inRange) ||
-      !std::all_of(mesh.triVerts.begin(), mesh.triVerts.end(), inRange)) {
+  if (!std::all_of(mesh.triVerts.begin(), mesh.triVerts.end(), inRange)) {
     return;
   }
 
-  std::vector<int> merge(numVert);
-  std::iota(merge.begin(), merge.end(), 0);
-  for (size_t i = 0; i < mesh.mergeFromVert.size(); ++i) {
-    merge[mesh.mergeFromVert[i]] = mesh.mergeToVert[i];
-  }
+  std::vector<int> merge;
+  if (!GetMergeMap(mesh, merge)) return;
 
   Vec<uint64_t> edges(3 * numTri);
   const int next[3] = {1, 2, 0};
