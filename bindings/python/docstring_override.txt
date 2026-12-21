@@ -44,6 +44,8 @@ manifold__level_set__sdf__bounds__edge_length__level__tolerance__can_parallel:
   Cubes, but better for manifoldness). Instead of using a cubic grid, it uses a
   body-centered cubic grid (two shifted cubic grids). These grid points are
   snapped to the surface where possible to keep short edges from forming.
+  Prefer level_set_batch() where the sdf can be written with array operations:
+  this makes one Python call per point, which is much slower.
   Invalid bounds or edge_length raise ManifoldError with code
   InvalidConstruction.
   :param sdf: The signed-distance function sdf(x, y, z), which returns the
