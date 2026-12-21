@@ -10,9 +10,10 @@ but change output, so the compiler will not catch them for you.
 
 ## Unreleased
 
-- `manifold3d-sys` builds the manifold source tree it sits in
-  (`bindings/rust/` of a manifold checkout) instead of cloning a tagged
-  release, so for now depend on the crates by git or path.
+- The crates publish from elalish/manifold. `manifold3d-sys` builds the
+  manifold source it carries, with oneTBB, instead of cloning a tagged
+  release, so its native build fetches nothing. In a manifold checkout (a
+  git or path dependency) it builds that checkout.
 - All four crates now carry manifold's version, and pin each other exactly.
   `manifold3d` goes from 0.5.x to manifold's version, and `manifold3d-sys`
   drops the `100 * upstream_patch + n` numbering below. Manifold 4.0.1 is
@@ -44,11 +45,11 @@ but change output, so the compiler will not catch them for you.
   longer fail the build. They are ignored.
 - `MANIFOLD3D_LIB_DIR` and `MANIFOLD3D_LIB_KIND` are gone: `manifold3d-sys`
   always builds manifold from source and can no longer link a prebuilt
-  library. The variables are ignored. Offline builds will come with the
-  publishing work, through the manifold source bundled in the crate.
+  library. The variables are ignored. The crate now bundles the manifold
+  and oneTBB sources instead, so its native build fetches nothing.
 - `manifold3d-sys`'s license field is now `Apache-2.0 AND MIT AND Zlib
   AND BSD-3-Clause AND Apache-2.0 WITH LLVM-exception`, since some of the
-  manifold and oneTBB files a package of it will carry are under Zlib or
+  manifold and oneTBB files it carries are under Zlib or
   BSD-3-Clause. A license checker such as cargo-deny needs those allowed.
 - On `wasm32-unknown-unknown`, the build now starts a fresh CMake build when
   the clang++ it uses changes. Before, it could link stale manifold objects

@@ -32,17 +32,17 @@ you need direct C-level control, it's there.
 
 **`manifold3d`** wraps the most commonly needed operations in safe Rust:
 
-- **3D solids** ([`Manifold`](crates/manifold3d/src/manifold.rs)) - primitives
+- **3D solids** ([`Manifold`](https://github.com/elalish/manifold/blob/master/bindings/rust/crates/manifold3d/src/manifold.rs)) - primitives
   (cube, sphere, cylinder, tetrahedron), boolean operations (union, difference,
   intersection), transforms, convex hull, decomposition, Minkowski sum/difference,
   mesh refinement, smoothing, SDF level sets, warp deformation, and OBJ I/O
-- **2D regions** ([`CrossSection`](crates/manifold3d/src/cross_section.rs)) -
+- **2D regions** ([`CrossSection`](https://github.com/elalish/manifold/blob/master/bindings/rust/crates/manifold3d/src/cross_section.rs)) -
   primitives (square, circle, polygons), boolean operations,
   geometric offset, convex hull, transforms, warp, and simplification
-- **Mesh data** ([`MeshGL64`](crates/manifold3d/src/mesh.rs) /
-  [`MeshGL`](crates/manifold3d/src/mesh.rs)) - f64 and f32 mesh types for
+- **Mesh data** ([`MeshGL64`](https://github.com/elalish/manifold/blob/master/bindings/rust/crates/manifold3d/src/mesh.rs) /
+  [`MeshGL`](https://github.com/elalish/manifold/blob/master/bindings/rust/crates/manifold3d/src/mesh.rs)) - f64 and f32 mesh types for
   getting data in and out
-- **Triangulation** ([`triangulate_polygons`](crates/manifold3d/src/triangulation.rs))
+- **Triangulation** ([`triangulate_polygons`](https://github.com/elalish/manifold/blob/master/bindings/rust/crates/manifold3d/src/triangulation.rs))
   - triangulation of 2D polygons
 - **2D-to-3D** - extrude (with optional twist and scale) and revolve cross-sections
   into solids; slice solids back to cross-sections
@@ -88,16 +88,16 @@ let expanded = section.offset(2.0, JoinType::Round, 2.0, 16);
 let solid = expanded.extrude(20.0);
 ```
 
-See the [`examples/`](crates/manifold3d/examples/) directory for more
+See the [`examples/`](https://github.com/elalish/manifold/tree/master/bindings/rust/crates/manifold3d/examples) directory for more
 complete, runnable examples.
 
 ## Crates
 
 | Crate | Description |
 |-------|-------------|
-| [`manifold3d`](crates/manifold3d/) | Safe Rust wrapper (start here) |
-| [`manifold3d-sys`](crates/manifold3d-sys/) | Raw FFI bindings to the full C API |
-| [`manifold-csg`](crates/manifold-csg/) / [`manifold-csg-sys`](crates/manifold-csg-sys/) | The same two crates under their names before 0.5.0. Each re-exports its `manifold3d` counterpart at the same version. |
+| [`manifold3d`](https://github.com/elalish/manifold/tree/master/bindings/rust/crates/manifold3d) | Safe Rust wrapper (start here) |
+| [`manifold3d-sys`](https://github.com/elalish/manifold/tree/master/bindings/rust/crates/manifold3d-sys) | Raw FFI bindings to the full C API |
+| [`manifold-csg`](https://github.com/elalish/manifold/tree/master/bindings/rust/crates/manifold-csg) / [`manifold-csg-sys`](https://github.com/elalish/manifold/tree/master/bindings/rust/crates/manifold-csg-sys) | The same two crates under their names before 0.5.0. Each re-exports its `manifold3d` counterpart at the same version. |
 
 All four crates carry manifold's version, like the npm and Python packages: `manifold3d` 4.1.0 wraps manifold 4.1.0. Releases from zmerlynn/manifold-csg used their own numbers (`manifold3d` 0.5.x, `manifold3d-sys` 4.0.1), so the crates skip manifold 4.0.1, which crates.io already has.
 
@@ -106,11 +106,12 @@ All four crates carry manifold's version, like the npm and Python packages: `man
 - Rust 1.85+, or 1.89+ with the `nalgebra` feature (nalgebra 0.35 needs it)
 - cmake, a C++ compiler
 - The sys crate compiles manifold from the source tree it lives in: this
-  checkout, when you build here or depend on it by git or path. Subsequent
-  builds use the cached build. With the default `parallel` feature,
-  manifold's cmake downloads oneTBB with git on the first build. A package
-  made by `scripts/stage-package.py` carries manifold and oneTBB, and
-  builds with no network.
+  checkout, when you build here or depend on it by git or path, and the
+  copy of it bundled in the crates.io package otherwise. Subsequent builds
+  use the cached build. In a checkout, with the default `parallel`
+  feature, manifold's cmake downloads oneTBB with git on the first build.
+  The crates.io package carries manifold and oneTBB, and builds with no
+  network.
 
 ```sh
 cd bindings/rust
@@ -118,9 +119,9 @@ cargo build           # builds the workspace
 cargo test --features nalgebra   # runs the test suite
 ```
 
-Releases so far, from zmerlynn/manifold-csg, were tested there on Linux,
-macOS, Windows, `wasm32-unknown-unknown` and `wasm32-unknown-emscripten`,
-which these crates no longer support. In this tree, CI covers Linux and
+Releases up to 4.0.1 (`manifold3d` 0.5.1), from zmerlynn/manifold-csg,
+were tested there on Linux, macOS, Windows, `wasm32-unknown-unknown` and
+`wasm32-unknown-emscripten`, which these crates no longer support. In this tree, CI covers Linux and
 `wasm32-unknown-unknown` (see below).
 
 ### System oneTBB
@@ -266,7 +267,7 @@ Notes:
 ## Documentation
 
 - **[docs.rs](https://docs.rs/manifold3d)** - generated API docs
-- **[examples/](crates/manifold3d/examples/)** - runnable code examples
+- **[examples/](https://github.com/elalish/manifold/tree/master/bindings/rust/crates/manifold3d/examples)** - runnable code examples
 - **[Upstream docs](https://elalish.github.io/manifold/docs/html/)** - manifold3d
   C++ API documentation (helpful for understanding parameter semantics)
 - **Migration guides** - one per breaking-change version pair, each structured for AI-assisted migration:
@@ -276,11 +277,11 @@ Notes:
   - [0.3.4 -> 0.4.0](https://github.com/zmerlynn/manifold-csg/blob/main/MIGRATION_0.3.4_TO_0.4.0.md) - optional `nalgebra` dependency moves to 0.35; no API change.
   - [0.4.2 -> 0.5.0](https://github.com/zmerlynn/manifold-csg/blob/main/MIGRATION_0.4.2_TO_0.5.0.md) - upstream manifold 4.0: removed smoothing and tolerance APIs, `as_original(id)`, fill-rule and `compose` changes, per-call `CircularQuality`, normals in channels 3-5.
 
-  These guides live in zmerlynn/manifold-csg, where the crates came from. A condensed [CHANGELOG.md](crates/manifold3d/CHANGELOG.md) ships inside the crate and flags behavioral (non-compile-breaking) changes.
+  These guides live in zmerlynn/manifold-csg, where the crates came from. A condensed [CHANGELOG.md](https://github.com/elalish/manifold/blob/master/bindings/rust/crates/manifold3d/CHANGELOG.md) ships inside the crate and flags behavioral (non-compile-breaking) changes.
 
 ## Working on the bindings
 
-`bindings/rust/` is a cargo workspace of its own. `rust-toolchain.toml` pins the Rust version and `Cargo.lock` the dependencies, so a new Rust or crate release cannot change a build here until a Dependabot PR moves them. The MSRV, 1.85, is checked separately. `.github/workflows/rust.yml` at the repo root runs the checks below on every PR.
+`bindings/rust/` is a cargo workspace of its own. `rust-toolchain.toml` pins the Rust version and `Cargo.lock` the dependencies, so a new Rust or crate release cannot change a build here until a Dependabot PR moves them. The MSRV, 1.85, is checked separately. `.github/workflows/rust.yml` at the repo root runs the checks below on every PR that touches `bindings/rust`.
 
 ```sh
 cd bindings/rust
@@ -289,27 +290,33 @@ cargo clippy --all-targets --features nalgebra -- -D warnings
 cargo test --features nalgebra
 python3 scripts/check-api-coverage.py   # every C function is declared
 python3 scripts/check-publish-guard.py && python3 scripts/test-publish-guard.py
-python3 scripts/test-build-source.py    # source selection, rerun tracking, the publish block
+python3 scripts/test-build-source.py    # source selection, rerun tracking
 ```
 
 The wasm32-unknown-unknown checks (the MSRV build, the zero-imports check, the tests under Node) are in the workflow's wasm job. A C function added to `bindings/c` needs a declaration in `crates/manifold3d-sys/src/lib.rs`, or `check-api-coverage.py` fails. That check compares names only. Nothing checks that the parameter, struct and enum types in `lib.rs` match the header, so a change to one in `manifoldc.h` has to be copied by hand.
 
 ### Publishing from this tree
 
-Nothing publishes from this tree yet. The published `manifold3d-sys` is meant to carry the manifold and oneTBB sources, so it builds offline. `scripts/stage-package.py DEST` makes that package:
+`.github/workflows/rust-publish.yml` publishes the four crates to crates.io when a release is published, after a maintainer approves the `crates-io` environment. It publishes `manifold3d-sys`, then `manifold-csg-sys`, then `manifold3d`, then `manifold-csg`, all at manifold's version. It refuses a pre-release version, and a tag that is not a full release or does not match the crates' version. A dispatch with `publish` checked needs `tag` set to such a release. A crate whose version is already on crates.io is skipped, so if a publish fails part way, re-running the workflow publishes the rest. cargo waits up to 60 seconds for each crate to reach the index before publishing the crates that pin it, and fails if it times out. Re-run it then too. The skip assumes nothing else publishes these versions: zmerlynn/manifold-csg publishes no 4.x release after 4.0.1.
+
+The published `manifold3d-sys` carries the manifold and oneTBB sources, so it builds offline. `scripts/stage-package.py DEST` stages the workspace that the workflow publishes from:
 
 ```sh
 python3 scripts/stage-package.py /tmp/stage   # DEST must not exist
+cd /tmp/stage/ws
+cargo publish --workspace --locked --dry-run
 ```
 
-It copies the tracked files of `bindings/rust` into `DEST/ws`, as they are in the working tree, adds manifold's build files under `crates/manifold3d-sys/manifold-src/` and, under `onetbb-src/`, the oneTBB that manifold's CMake fetches when it configures that copy, and writes `DEST/manifold3d-sys-<version>.crate`. It needs cmake, a C++ compiler for the configure, and the network, for oneTBB and the crates.io index. Put `DEST` outside any git checkout, or in a gitignored directory, and stage on Linux or macOS, where the `LICENSE` symlinks check out as links. The Rust (package) CI job builds the safe crate's tests against that `.crate` with the network cut.
+`stage-package.py` copies the tracked files of `bindings/rust` into `DEST/ws`, as they are in the working tree, adds manifold's build files under `crates/manifold3d-sys/manifold-src/` and, under `onetbb-src/`, the oneTBB that manifold's CMake fetches when it configures that copy, and writes `DEST/manifold3d-sys-<version>.crate`. It needs cmake, a C++ compiler for the configure, and the network, for oneTBB and the crates.io index. Put `DEST` outside any git checkout, or in a gitignored directory, and stage on Linux or macOS, where the `LICENSE` symlinks check out as links. The dry run packages all four crates and builds each package, the safe crate and the facades against the packages before them. The workflow's package job does the same, and so does a dispatch of the workflow without `publish`, or a PR that changes it. The Rust (package) CI job builds the safe crate's tests against the staged `.crate` with the network cut.
 
-Until there is a release workflow:
+In this checkout, a plain `cargo package -p manifold3d-sys` fails its verify build, since that package carries no manifold source. `--no-verify` still writes one, so only publish through the workflow.
 
-- All four crates say `publish = false`, so `cargo publish` refuses them, whatever flags or config are set. `scripts/check-publish-guard.py` requires it.
-- In this checkout, `cargo package` fails for each of them. The build scripts of `manifold3d` and the facades fail a packaged copy that says `publish = false`, and the sys crate fails a packaged copy without its bundled `manifold-src/`. `--no-verify`, or a cargo `links` override for the sys crate, still writes a `.crate`, which cargo will not publish.
+The crates' version is set with the rest of manifold's, by `scripts/set_version.py` at the repo root, so on master it is a pre-release such as `4.1.0-alpha.0`. `check-publish-guard.py` checks that all four inherit it, that it matches `bindings/wasm/package.json`, that they pin each other with `=` through `[workspace.dependencies]`, and that none sets `publish`.
 
-When the release workflow lands, `publish` and the guard's rule flip, and the `publish = false` checks in the build scripts go. The crates' version is set with the rest of manifold's, by `scripts/set_version.py` at the repo root, so on master it is a pre-release such as `4.1.0-alpha.0`. `check-publish-guard.py` checks that all four inherit it, that it matches `bindings/wasm/package.json`, and that they pin each other with `=` through `[workspace.dependencies]`.
+One-time setup, by an owner of the repo and of the crates:
+
+- A `crates-io` environment in the repo settings, with required reviewers, and deployment rules that let release tags deploy (no rule, or one that allows tags `v*`).
+- On crates.io, for each of the four crates, a trusted publisher: owner `elalish`, repository `manifold`, workflow `rust-publish.yml`, environment `crates-io`.
 
 ## License
 

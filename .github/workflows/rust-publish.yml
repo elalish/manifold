@@ -1,0 +1,143 @@
+# Publishes the Rust crates in bindings/rust to crates.io: manifold3d-sys,
+# with the manifold and oneTBB sources bundled, then the facade
+# manifold-csg-sys, then manifold3d, then the facade manifold-csg. The
+# package job stages and verifies all four. The publish job uploads that
+# same workspace, after an approval on the crates-io environment, with a
+# token from crates.io trusted publishing. See bindings/rust/README.md,
+# "Publishing from this tree".
+name: rust_publish
+
+on:
+  # Full releases only, including a pre-release promoted to one.
+  release:
+    types: [released]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Released tag to publish, e.g. v4.1.0. Empty runs a dry run of the selected branch.'
+      publish:
+        description: 'Upload to crates.io. Only allowed for an already-released tag.'
+        type: boolean
+        default: false
+  # A dry run, so a change to this workflow is exercised before a release.
+  pull_request:
+    paths: [.github/workflows/rust-publish.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    name: Package the Rust crates
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: bindings/rust
+    steps:
+    # refs/tags/, so a branch with the tag's name cannot stand in for it.
+    - uses: actions/checkout@v7
+      with:
+        ref: ${{ inputs.tag && format('refs/tags/{0}', inputs.tag) || github.sha }}
+    # The version comes from rust-toolchain.toml.
+    - name: Install Rust
+      run: rustup toolchain install
+    # cargo publish --workspace skips a crate that says publish = false,
+    # with only a warning, and this checks none does.
+    - name: Publish guard
+      run: python3 scripts/check-publish-guard.py
+    # Needs the network, for oneTBB and the crates.io index.
+    - name: Stage the workspace
+      run: python3 scripts/stage-package.py "$RUNNER_TEMP/stage"
+    # Packages all four in publish order and builds each package, the
+    # safe crate and the facades against the packages before them.
+    # Uploads nothing.
+    - name: Dry run
+      working-directory: ${{ runner.temp }}/stage/ws
+      run: cargo publish --workspace --locked --dry-run --target-dir "$RUNNER_TEMP/target"
+    # A tarball keeps file modes, which an artifact does not.
+    - name: Pack the staged workspace
+      working-directory: ${{ runner.temp }}/stage
+      run: tar -czf ws.tar.gz ws
+    - uses: actions/upload-artifact@v7
+      with:
+        name: rust-staged-ws
+        path: ${{ runner.temp }}/stage/ws.tar.gz
+
+  publish:
+    name: Publish to crates.io
+    needs: package
+    # A release creates a version. A dispatch can only publish one that
+    # already exists, which the next step enforces.
+    if: ${{ github.event_name == 'release' || inputs.publish }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment:
+      name: crates-io
+    permissions:
+      contents: read  # the release lookup below
+      id-token: write  # crates.io trusted publishing
+    steps:
+    - uses: actions/download-artifact@v8
+      with:
+        name: rust-staged-ws
+        path: ${{ runner.temp }}
+    - name: Unpack the staged workspace
+      working-directory: ${{ runner.temp }}
+      run: tar -xzf ws.tar.gz
+    - name: Install Rust
+      working-directory: ${{ runner.temp }}/ws
+      run: rustup toolchain install
+    # Also on a release, so a tag on a commit at an -alpha version cannot
+    # publish it.
+    - name: Check the tag is a published release matching the crates
+      working-directory: ${{ runner.temp }}/ws
+      env:
+        GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        TAG: ${{ github.event.release.tag_name || inputs.tag }}
+      run: |
+        if [ -z "$TAG" ]; then
+          echo "Set the tag input to the release to publish, e.g. v4.1.0"
+          exit 1
+        fi
+        release=$(gh release view "$TAG" -R "$GITHUB_REPOSITORY" --json isDraft,isPrerelease --jq '.isDraft or .isPrerelease')
+        if [ "$release" != false ]; then
+          echo "$TAG is not a published full release"
+          exit 1
+        fi
+        version=$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[0].version')
+        if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+          echo "$version is a pre-release; not publishing it."
+          exit 1
+        fi
+        if [ "v$version" != "$TAG" ]; then
+          echo "The crates say $version but the tag is $TAG"
+          exit 1
+        fi
+        echo "VERSION=$version" >> "$GITHUB_ENV"
+    - uses: rust-lang/crates-io-auth-action@v1
+      id: auth
+    # A version already on crates.io is skipped, so if a publish fails part
+    # way, re-running the workflow publishes the rest. cargo uploads in
+    # dependency order and waits for each crate to reach the index before
+    # the crates that pin it, for up to 60 seconds. If that times out, it
+    # fails, and a re-run carries on. No verify: the package job built this
+    # same workspace.
+    - name: Publish
+      working-directory: ${{ runner.temp }}/ws
+      env:
+        CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
+      run: |
+        exclude=()
+        for crate in manifold3d-sys manifold-csg-sys manifold3d manifold-csg; do
+          if curl -sf "https://index.crates.io/${crate:0:2}/${crate:2:2}/$crate" | grep -qF "\"vers\":\"$VERSION\""; then
+            echo "$crate $VERSION is already on crates.io; skipping."
+            exclude+=(--exclude "$crate")
+          fi
+        done
+        # cargo fails when every crate is excluded.
+        if [ ${#exclude[@]} -eq 8 ]; then
+          echo "All four crates are already on crates.io."
+          exit 0
+        fi
+        cargo publish --workspace --locked --no-verify "${exclude[@]}"
