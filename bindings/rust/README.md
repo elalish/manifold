@@ -110,8 +110,8 @@ All four crates carry manifold's version, like the npm and Python packages: `man
   copy of it bundled in the crates.io package otherwise. Subsequent builds
   use the cached build. In a checkout, with the default `parallel`
   feature, manifold's cmake downloads oneTBB with git on the first build.
-  The crates.io package carries manifold and oneTBB, and builds with no
-  network.
+  The crates.io package carries manifold and oneTBB, so its native build
+  fetches nothing.
 
 ```sh
 cd bindings/rust
@@ -297,9 +297,11 @@ The wasm32-unknown-unknown checks (the MSRV build, the zero-imports check, the t
 
 ### Publishing from this tree
 
-`.github/workflows/rust-publish.yml` publishes the four crates to crates.io when a release is published, after a maintainer approves the `crates-io` environment. It publishes `manifold3d-sys`, then `manifold-csg-sys`, then `manifold3d`, then `manifold-csg`, all at manifold's version. It refuses a pre-release version, and a tag that is not a full release or does not match the crates' version. A dispatch with `publish` checked needs `tag` set to such a release. A crate whose version is already on crates.io is skipped, so if a publish fails part way, re-running the workflow publishes the rest. cargo waits up to 60 seconds for each crate to reach the index before publishing the crates that pin it, and fails if it times out. Re-run it then too. The skip assumes nothing else publishes these versions: zmerlynn/manifold-csg publishes no 4.x release after 4.0.1.
+`.github/workflows/rust-publish.yml` publishes the four crates to crates.io when a release is published, after a maintainer approves the `crates-io` environment. It publishes `manifold3d-sys`, then `manifold-csg-sys`, then `manifold3d`, then `manifold-csg`, all at manifold's version. It refuses a pre-release version, and a tag that is not a full release or does not match the crates' version. A dispatch with `publish` checked needs `tag` set to such a release. A crate whose version is already on crates.io is skipped, so if a publish fails part way, re-run the failed run, and it publishes the rest. cargo waits for each crate to reach the index before publishing the crates that pin it, and fails if that wait times out. Re-run then too, after a minute.
 
-The published `manifold3d-sys` carries the manifold and oneTBB sources, so it builds offline. `scripts/stage-package.py DEST` stages the workspace that the workflow publishes from:
+The skip trusts that whatever already holds a version came from this workflow. So zmerlynn/manifold-csg, where the crates came from, must not publish any version from 4.0.2 on.
+
+The published `manifold3d-sys` carries the manifold and oneTBB sources, so its native build fetches nothing. `scripts/stage-package.py DEST` stages the workspace that the workflow publishes from:
 
 ```sh
 python3 scripts/stage-package.py /tmp/stage   # DEST must not exist
@@ -315,7 +317,7 @@ The crates' version is set with the rest of manifold's, by `scripts/set_version.
 
 One-time setup, by an owner of the repo and of the crates:
 
-- A `crates-io` environment in the repo settings, with required reviewers, and deployment rules that let release tags deploy (no rule, or one that allows tags `v*`).
+- A `crates-io` environment in the repo settings, with required reviewers. Leave its deployment branches and tags unrestricted: a release runs on its tag, and a dispatch on the branch or tag it is run from.
 - On crates.io, for each of the four crates, a trusted publisher: owner `elalish`, repository `manifold`, workflow `rust-publish.yml`, environment `crates-io`.
 
 ## License

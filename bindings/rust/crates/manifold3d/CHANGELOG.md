@@ -45,8 +45,8 @@ but change output, so the compiler will not catch them for you.
   longer fail the build. They are ignored.
 - `MANIFOLD3D_LIB_DIR` and `MANIFOLD3D_LIB_KIND` are gone: `manifold3d-sys`
   always builds manifold from source and can no longer link a prebuilt
-  library. The variables are ignored. The crate now bundles the manifold
-  and oneTBB sources instead, so its native build fetches nothing.
+  library. The variables are ignored. The crate bundles the manifold and
+  oneTBB sources instead (see above).
 - `manifold3d-sys`'s license field is now `Apache-2.0 AND MIT AND Zlib
   AND BSD-3-Clause AND Apache-2.0 WITH LLVM-exception`, since some of the
   manifold and oneTBB files it carries are under Zlib or

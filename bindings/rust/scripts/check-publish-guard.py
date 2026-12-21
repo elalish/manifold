@@ -16,9 +16,10 @@ scripts/set_version.py at the repo root sets.
   resolve to the same release. No other edge may exist, in any dependency
   table, target-specific ones included.
 - Only `manifold3d-sys` has `links`.
-- None sets `publish`. .github/workflows/rust-publish.yml runs `cargo
-  publish --workspace`, which skips a crate with `publish = false` with
-  only a warning, so a release would ship without it.
+- The workspace members are exactly the four, and none sets `publish`.
+  .github/workflows/rust-publish.yml runs `cargo publish --workspace`,
+  which publishes only the members and skips a crate with `publish =
+  false` with only a warning, so a release would ship without it.
 
     python3 scripts/check-publish-guard.py
 """
@@ -82,6 +83,9 @@ def main():
     version = workspace["package"]["version"]
     workspace_deps = workspace.get("dependencies", {})
     problems = []
+
+    if sorted(workspace.get("members", [])) != sorted(f"crates/{n}" for n in CRATES):
+        problems.append(f"workspace members must be exactly {', '.join(CRATES)}")
 
     manifold = json.loads(PACKAGE_JSON.read_text())["version"]
     if version != manifold:

@@ -77,6 +77,7 @@ def main():
         # (name, mutation, expected message)
         ("publish = false", crate("manifold3d-sys", r"^(version\.workspace = true)$", r"\1\npublish = false"), "must not set `publish`"),
         ("a crate's own version", crate("manifold-csg-sys", r"^version\.workspace = true$", f'version = "{V}"'), "version.workspace"),
+        ("crate left out of the workspace", workspace(r'^    "crates/manifold-csg",\n', ""), "workspace members"),
         ("workspace off manifold's version", workspace(r'^version = "[^"]+"', f'version = "{OTHER}"'), "not manifold's"),
         ("pin not exact", workspace(r'(manifold3d-sys = \{.*version = ")=', r"\1"), "expected '="),
         ("pin to another version", workspace(r'(manifold3d = \{.*version = "=)[^"]+', rf"\g<1>{OTHER}"), "expected '="),

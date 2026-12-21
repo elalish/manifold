@@ -306,7 +306,6 @@ def main():
         # A plain `cargo package` of the sys crate bundles no manifold
         # source, so its verify build fails. DOCS_RS skips the source
         # build, but does not get past the check.
-        no_source = "this packaged crate carries no manifold source"
         for label, extra in (("", {}), (" with DOCS_RS", {"DOCS_RS": "1"})):
             r = subprocess.run(["cargo", "package", "-p", "manifold3d-sys", "--allow-dirty",
                                 "--target-dir", str(tmp / "pkg-verify")], cwd=ROOT,
