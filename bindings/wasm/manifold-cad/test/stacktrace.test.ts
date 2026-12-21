@@ -218,6 +218,22 @@ suite('Build a model with the worker', () => {
     expect(frame.file).toMatch(/bundlerError\.mjs$/);
     expect(rest.length).toEqual(0);
   });
+
+  test('Bundler stack traces are accurate for remote modules', async () => {
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = async () => new Response('const a = 1;\nconst = 2;\n');
+    let error: RuntimeError|null = null;
+    try {
+      await bundleFile('main.ts', {
+        files: {'main.ts': 'import \'https://example.com/bad.js\';'},
+      });
+    } catch (e) {
+      error = e as RuntimeError;
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+    expect(error!.manifoldStack).toContain('https://example.com/bad.js:2:6');
+  });
 });
 
 suite('Build a model without the worker', () => {
