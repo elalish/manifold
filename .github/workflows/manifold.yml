@@ -759,9 +759,8 @@ jobs:
     uses: ./.github/workflows/rust.yml
 
   # The one required check. A skipped job reads as success, so this must run
-  # under always() and fail on cancelled(), never use !cancelled(). skipped is
-  # fine for every job but changes, since only a tier gate, benchmark_guard's
-  # pull_request check or a failed need skips one. No checkout: under always() it can hang after a cancel.
+  # under always() and fail on cancelled(), never use !cancelled(). No
+  # checkout: under always() it can hang after a cancel.
   ci_passed:
     name: CI passed
     if: always()
@@ -778,10 +777,17 @@ jobs:
         needs.changes.outputs.any == '')
       run: exit 1
     # Only success and skipped pass. A job that never got a runner reads
-    # abandoned, which GitHub doesn't document.
+    # abandoned, which GitHub doesn't document. When core is on every job
+    # should run except benchmark_guard on pushes, so a skip there means a
+    # broken gate.
     - env:
         NEEDS: ${{ toJSON(needs) }}
+        CORE: ${{ needs.changes.outputs.core }}
+        EVENT: ${{ github.event_name }}
       run: |
-        bad=$(jq -r 'to_entries[] | select(.value.result != "success" and .value.result != "skipped")
+        bad=$(jq -r --arg core "$CORE" --arg event "$EVENT" 'to_entries[]
+                     | select(.value.result != "success" and
+                              (.value.result != "skipped" or ($core == "true" and
+                               (.key != "benchmark_guard" or $event == "pull_request"))))
                      | "\(.key): \(.value.result)"' <<< "$NEEDS")
         [ -z "$bad" ] || { echo "::error::jobs that did not succeed:"; echo "$bad"; exit 1; }
