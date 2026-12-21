@@ -272,6 +272,56 @@ suite('toArrayBuffer with plain glTF meshes', () => {
         expect(meshes.map(mesh => mesh.triangles).sort()).toEqual([2, 4]);
       });
 
+  test('merges vertices that glTF splits at hard edges', async () => {
+    // A unit cube with its own 4 vertices per face, as glTF exporters write
+    // flat-shaded models, with half the faces in a second primitive.
+    const faces = [
+      [[0, 0, 0], [0, 1, 0], [1, 1, 0], [1, 0, 0]],
+      [[0, 0, 1], [1, 0, 1], [1, 1, 1], [0, 1, 1]],
+      [[0, 0, 0], [1, 0, 0], [1, 0, 1], [0, 0, 1]],
+      [[0, 1, 0], [0, 1, 1], [1, 1, 1], [1, 1, 0]],
+      [[0, 0, 0], [0, 0, 1], [0, 1, 1], [0, 1, 0]],
+      [[1, 0, 0], [1, 1, 0], [1, 1, 1], [1, 0, 1]],
+    ];
+    const doc = new GLTFTransform.Document();
+    const mesh = doc.createMesh();
+    for (const half of [faces.slice(0, 3), faces.slice(3)]) {
+      const positions = half.flat(2);
+      const indices =
+          half.flatMap((_, f) => [0, 1, 2, 0, 2, 3].map(i => 4 * f + i));
+      mesh.addPrimitive(
+          doc.createPrimitive()
+              .setAttribute(
+                  'POSITION',
+                  doc.createAccessor().setType('VEC3').setArray(
+                      new Float32Array(positions)))
+              .setIndices(doc.createAccessor().setType('SCALAR').setArray(
+                  new Uint32Array(indices))));
+    }
+    doc.createScene().addChild(doc.createNode('cube').setMesh(mesh));
+
+    const files = unzipSync(new Uint8Array(await toArrayBuffer3MF(doc)));
+    const xml = new TextDecoder().decode(files['3D/3dmodel.model']);
+    expect(xml.match(/<vertex /g)).toHaveLength(8);
+    const triangles =
+        [...xml.matchAll(/<triangle v1="(\d+)" v2="(\d+)" v3="(\d+)"/g)].map(
+            ([, ...v]) => v.map(Number));
+    expect(triangles).toHaveLength(12);
+
+    // Closed: every edge is used once in each direction.
+    const edges = new Map<string, number>();
+    for (const [a, b, c] of triangles) {
+      for (const [i, j] of [[a, b], [b, c], [c, a]]) {
+        edges.set(`${i},${j}`, (edges.get(`${i},${j}`) ?? 0) + 1);
+      }
+    }
+    for (const [edge, uses] of edges) {
+      const [i, j] = edge.split(',');
+      expect(uses).toBe(1);
+      expect(edges.get(`${j},${i}`)).toBe(1);
+    }
+  });
+
   test('leaves out objects that end up empty', async () => {
     const doc = new GLTFTransform.Document();
     const {TRIANGLES, POINTS} = GLTFTransform.Primitive.Mode;

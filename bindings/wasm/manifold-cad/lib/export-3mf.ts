@@ -161,6 +161,9 @@ const plainMeshTriangles = (mesh: GLTFTransform.Mesh) => {
       GLTFTransform.Primitive.Mode;
   const vertices: number[] = [];
   const indices: number[] = [];
+  // glTF splits vertices at hard edges, UV seams and between primitives.
+  // Vertices at the same position are merged so the 3MF mesh is closed.
+  const vertexByPosition = new Map<string, number>();
   for (const primitive of mesh.listPrimitives()) {
     const mode = primitive.getMode();
     const position = primitive.getAttribute('POSITION');
@@ -168,10 +171,26 @@ const plainMeshTriangles = (mesh: GLTFTransform.Mesh) => {
     const count = position.getCount();
     const tris = primitive.getIndices()?.getArray() ??
         Array.from({length: count}, (_, i) => i);
-    const offset = vertices.length / 3;
+    const welded = new Map<number, number>();
+    const element: number[] = [];
+    const weld = (i: number) => {
+      let vert = welded.get(i);
+      if (vert === undefined) {
+        const [x, y, z] = position.getElement(i, element);
+        const key = `${x},${y},${z}`;
+        vert = vertexByPosition.get(key);
+        if (vert === undefined) {
+          vert = vertices.length / 3;
+          vertexByPosition.set(key, vert);
+          vertices.push(x, y, z);
+        }
+        welded.set(i, vert);
+      }
+      return vert;
+    };
     const add = (a: number, b: number, c: number) => {
-      if (a !== b && b !== c && c !== a)
-        indices.push(a + offset, b + offset, c + offset);
+      const [i, j, k] = [weld(a), weld(b), weld(c)];
+      if (i !== j && j !== k && k !== i) indices.push(i, j, k);
     };
     if (mode === TRIANGLES) {
       for (let i = 0; i + 2 < tris.length; i += 3)
@@ -183,12 +202,7 @@ const plainMeshTriangles = (mesh: GLTFTransform.Mesh) => {
     } else if (mode === TRIANGLE_FAN) {
       for (let i = 1; i + 1 < tris.length; ++i)
         add(tris[0], tris[i], tris[i + 1]);
-    } else {
-      continue;
     }
-    const element: number[] = [];
-    for (let i = 0; i < count; ++i)
-      vertices.push(...position.getElement(i, element));
   }
   if (!indices.length) return null;
   // A flat mesh, like a CrossSection, has nothing to print.
