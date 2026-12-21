@@ -782,7 +782,9 @@ jobs:
         contains(needs.*.result, 'cancelled'))
       run: exit 1
     # A job that never gets a runner ends cancelled, but its needs result
-    # doesn't show that, so check each job's own conclusion too.
+    # doesn't show that, so check each job's own conclusion too. Every job is
+    # in needs, so all of them have finished. A job-level continue-on-error
+    # failure also fails here.
     - env:
         GH_TOKEN: ${{ github.token }}
         GH_REPO: ${{ github.repository }}
