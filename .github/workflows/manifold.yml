@@ -9,6 +9,9 @@ on:
     branches: [ master, 'v*-release' ]
   pull_request:
     branches: [ master, 'v*-release' ]
+    # labeled starts a new run when the full-ci label is added, since a re-run
+    # replays the old event and doesn't see the label.
+    types: [ opened, synchronize, reopened, labeled ]
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
