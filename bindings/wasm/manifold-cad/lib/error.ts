@@ -36,7 +36,7 @@ export class BundlerError extends Error {
       let {file, line, column} = this.error.location!;
       // FIXME Given that we insert metadata into each file, we need to run this
       // through sourcemap.
-      line--;
+      if (!file.startsWith('http-url:')) line--;
       this.manifoldStack =
           `${this.toString()}\n    at ${file}:${line}:${column}`;
     }
