@@ -164,6 +164,9 @@ jobs:
     - uses: actions/checkout@v7
     - name: Install Rust
       run: rustup toolchain install
+    # For the MANIFOLD3D_SYSTEM_TBB build below.
+    - name: Install oneTBB
+      run: sudo apt-get update && sudo apt-get install -y libtbb-dev
     # Needs the network, for oneTBB and the crates.io index.
     - name: Stage and package manifold3d-sys
       run: python3 scripts/stage-package.py "$RUNNER_TEMP/stage"
@@ -185,4 +188,10 @@ jobs:
         sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
         unshare -rn bash -euo pipefail -c '
           cargo test --offline --locked -p manifold3d --features nalgebra
-          cargo test --offline --locked -p manifold3d --no-default-features --features nalgebra'
+          cargo test --offline --locked -p manifold3d --no-default-features --features nalgebra
+          # The system oneTBB from pkg-config, linked as a shared library.
+          export MANIFOLD3D_SYSTEM_TBB=1
+          cargo test --offline --locked -p manifold3d --features nalgebra
+          BIN=$(cargo test --offline --locked -p manifold3d --features nalgebra --no-run --message-format=json \
+            | jq -r "select(.reason == \"compiler-artifact\" and .target.name == \"integration\" and .profile.test) | .executable")
+          ldd "$BIN" | grep libtbb'

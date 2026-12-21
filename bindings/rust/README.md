@@ -19,6 +19,7 @@ details on the underlying algorithms and behavior.
 - [Quick start](#quick-start)
 - [Crates](#crates)
 - [Build requirements](#build-requirements)
+  - [System oneTBB](#system-onetbb)
   - [Browser / WebAssembly (`wasm32-unknown-unknown`)](#browser--webassembly-wasm32-unknown-unknown)
 - [Feature flags](#feature-flags)
 - [Documentation](#documentation)
@@ -121,6 +122,21 @@ Releases so far, from zmerlynn/manifold-csg, were tested there on Linux,
 macOS, Windows, `wasm32-unknown-unknown` and `wasm32-unknown-emscripten`,
 which these crates no longer support. In this tree, CI covers Linux and
 `wasm32-unknown-unknown` (see below).
+
+### System oneTBB
+
+With `parallel`, the sys crate builds oneTBB from source and links it
+statically. Set `MANIFOLD3D_SYSTEM_TBB=1` to link an installed oneTBB
+2021.3 or later instead, as a shared library unless the install has only
+a static one. This is the crate's equivalent of manifold's
+`MANIFOLD_USE_BUILTIN_TBB=OFF`, which the Python sdist also offers. The
+build finds oneTBB with pkg-config (`tbb.pc`, see `PKG_CONFIG_PATH`), and
+fails if there is none instead of falling back to the bundled copy. A
+oneTBB outside the loader's default path needs an rpath or the loader's
+search path (`LD_LIBRARY_PATH` on Linux) at run time. It is an
+environment variable, not a feature, because features unify across the
+dependency graph. Without `parallel`, and on `wasm32-unknown-unknown`, it
+has no effect.
 
 ### Browser / WebAssembly (`wasm32-unknown-unknown`)
 
@@ -243,7 +259,7 @@ Notes:
 
 | Feature | Default | Description |
 |---------|---------|-------------|
-| `parallel` | yes | Enables TBB-based parallelism for boolean operations |
+| `parallel` | yes | Enables TBB-based parallelism for boolean operations. See [System oneTBB](#system-onetbb) to link an installed oneTBB. |
 | `nalgebra` | no | Adds convenience methods that accept `nalgebra::Matrix3`, `Vector3`, `Point3` |
 | `unstable-wasm-uu` | no | **Required** when targeting `wasm32-unknown-unknown`. Acknowledges that target's provisional status (stubbed libc++, no exceptions, no OBJ I/O). Has no effect on other targets. |
 

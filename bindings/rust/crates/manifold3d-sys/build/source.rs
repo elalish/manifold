@@ -138,15 +138,17 @@ pub fn track(root: &Path) {
 }
 
 /// Remove `build_dir` if it was configured from something else. `current`
-/// names what it is configured from now: the source root, and for the wasm
-/// build also its clang++. Cargo hashes a path package's location relative
-/// to its workspace root, so two checkouts sharing a `CARGO_TARGET_DIR`, or
-/// a checkout moved with its `target/`, use the same `OUT_DIR`, and CMake
-/// refuses to configure a build dir for another source. When the C++
-/// compiler passed with `-D` changes, CMake deletes its cache and
-/// configures again without the other options, and the old archives stay.
-/// The stamp moves only after the removal worked, so a failed one is
-/// retried on the next build.
+/// names what it is configured from now: the source root, for the host
+/// build whether it uses a system TBB, and for the wasm build its clang++.
+/// Cargo hashes a path package's location relative to its workspace root,
+/// so two checkouts sharing a `CARGO_TARGET_DIR`, or a checkout moved with
+/// its `target/`, use the same `OUT_DIR`, and CMake refuses to configure a
+/// build dir for another source. When the C++ compiler passed with `-D`
+/// changes, CMake deletes its cache and configures again without the other
+/// options, and the old archives stay. A system TBB leaves `TBB_FOUND` in
+/// CMake's cache, which would keep a later bundled build from fetching
+/// oneTBB. The stamp moves only after the removal worked, so a failed one
+/// is retried on the next build.
 pub fn clear_stale_build(out_dir: &Path, current: &str, build_dir: &Path) {
     let stamp = out_dir.join(".source-stamp");
     let old = fs::read_to_string(&stamp).unwrap_or_default();

@@ -95,6 +95,18 @@ fn main() {
     let manifold_src = source::locate();
     source::track(&manifold_src);
     let build_dir = out_dir.join("build");
-    source::clear_stale_build(&out_dir, &manifold_src.to_string_lossy(), &build_dir);
-    build::build(&manifold_src, &build_dir, &target_env, &target_vendor)
+    let system_tbb = build::system_tbb();
+    let configured_from = format!(
+        "{}\nsystem TBB: {}",
+        manifold_src.display(),
+        system_tbb.is_some()
+    );
+    source::clear_stale_build(&out_dir, &configured_from, &build_dir);
+    build::build(
+        &manifold_src,
+        &build_dir,
+        &target_env,
+        &target_vendor,
+        system_tbb.as_ref(),
+    )
 }

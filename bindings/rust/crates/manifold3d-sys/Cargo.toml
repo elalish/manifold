@@ -29,6 +29,10 @@ unstable-wasm-uu = []
 [target.'cfg(all(target_arch = "wasm32", target_os = "unknown"))'.dependencies]
 libm = "0.2"
 
+# Finds a system oneTBB when MANIFOLD3D_SYSTEM_TBB is set (see build.rs).
+[build-dependencies]
+pkg-config = "0.3"
+
 [package.metadata.docs.rs]
 features = ["parallel"]
 

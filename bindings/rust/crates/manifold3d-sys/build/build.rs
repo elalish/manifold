@@ -4,7 +4,8 @@
 //! Picks up `parallel` (TBB) and standard manifold options. Emits the
 //! `cargo:rustc-link-lib=static` directives at the end, with library
 //! paths discovered via [`super::find_lib_recursive`] so we don't have to
-//! hardcode cmake's internal layout.
+//! hardcode cmake's internal layout. A system TBB is linked as pkg-config
+//! says instead.
 //!
 //! Does NOT cover the wasm32-unknown-unknown path; that lives in
 //! `super::wasm`.
@@ -13,7 +14,44 @@ use std::{env, path::Path, process::Command};
 
 use super::{cmake_parallel_args, find_lib_recursive};
 
-pub fn build(manifold_src: &Path, build_dir: &Path, target_env: &str, target_vendor: &str) {
+/// The oldest oneTBB that `MANIFOLD3D_SYSTEM_TBB` accepts.
+const MIN_SYSTEM_TBB: &str = "2021.3";
+
+/// With `parallel` and `MANIFOLD3D_SYSTEM_TBB` set (not empty or `0`), find
+/// a system oneTBB with pkg-config and return what it found. The probe
+/// prints the cargo lines that link its libtbb, shared unless the install
+/// has only a static one.
+/// Otherwise `None`, and the build uses the bundled oneTBB. An env var
+/// rather than a feature, since features unify across the dependency graph.
+pub fn system_tbb() -> Option<pkg_config::Library> {
+    // Without `parallel` nothing links TBB.
+    env::var_os("CARGO_FEATURE_PARALLEL")?;
+    println!("cargo:rerun-if-env-changed=MANIFOLD3D_SYSTEM_TBB");
+    if !env::var_os("MANIFOLD3D_SYSTEM_TBB").is_some_and(|v| !v.is_empty() && v != "0") {
+        return None;
+    }
+    let tbb = pkg_config::Config::new()
+        .atleast_version(MIN_SYSTEM_TBB)
+        .statik(false)
+        .probe("tbb")
+        .unwrap_or_else(|e| {
+            panic!(
+                "manifold3d-sys: MANIFOLD3D_SYSTEM_TBB is set, but pkg-config found no \
+                 oneTBB {MIN_SYSTEM_TBB} or later. Install oneTBB's development files, \
+                 point PKG_CONFIG_PATH at its tbb.pc, or unset MANIFOLD3D_SYSTEM_TBB to \
+                 build the bundled oneTBB.\n{e}"
+            )
+        });
+    Some(tbb)
+}
+
+pub fn build(
+    manifold_src: &Path,
+    build_dir: &Path,
+    target_env: &str,
+    target_vendor: &str,
+    system_tbb: Option<&pkg_config::Library>,
+) {
     // Configure with cmake.
     let parallel = env::var("CARGO_FEATURE_PARALLEL").is_ok();
 
@@ -32,12 +70,32 @@ pub fn build(manifold_src: &Path, build_dir: &Path, target_env: &str, target_ven
 
     if parallel {
         cmake_args.push("-DMANIFOLD_PAR=ON".to_string());
-        cmake_args.push("-DMANIFOLD_USE_BUILTIN_TBB=ON".to_string());
-        // A packaged crate builds the oneTBB it bundles, so FetchContent
-        // does not clone it.
-        if super::source::packaged() {
-            let tbb = super::source::manifest_dir().join("onetbb-src");
-            cmake_args.push(format!("-DFETCHCONTENT_SOURCE_DIR_TBB={}", tbb.display()));
+        if let Some(tbb) = system_tbb {
+            // Skip TBB's CMake package and hand cmake/manifoldDeps.cmake
+            // the probe's result as if its own pkg-config lookup found it,
+            // so manifold compiles against the headers of the libtbb that
+            // cargo links. Nothing in this static build links the imported
+            // target it makes, but CMake wants a location for it, so the
+            // library's name stands in for its path.
+            let include_dirs: Vec<String> = tbb
+                .include_paths
+                .iter()
+                .map(|p| p.display().to_string())
+                .collect();
+            let name = tbb.libs.first().map_or("tbb", String::as_str);
+            cmake_args.push("-DMANIFOLD_USE_BUILTIN_TBB=OFF".to_string());
+            cmake_args.push("-DCMAKE_DISABLE_FIND_PACKAGE_TBB=ON".to_string());
+            cmake_args.push("-DTBB_FOUND=ON".to_string());
+            cmake_args.push(format!("-DTBB_INCLUDE_DIRS={}", include_dirs.join(";")));
+            cmake_args.push(format!("-DTBB_LINK_LIBRARIES={name}"));
+        } else {
+            cmake_args.push("-DMANIFOLD_USE_BUILTIN_TBB=ON".to_string());
+            // A packaged crate builds the oneTBB it bundles, so
+            // FetchContent does not clone it.
+            if super::source::packaged() {
+                let tbb = super::source::manifest_dir().join("onetbb-src");
+                cmake_args.push(format!("-DFETCHCONTENT_SOURCE_DIR_TBB={}", tbb.display()));
+            }
         }
     } else {
         cmake_args.push("-DMANIFOLD_PAR=OFF".to_string());
@@ -87,7 +145,7 @@ pub fn build(manifold_src: &Path, build_dir: &Path, target_env: &str, target_ven
     // TBB (builtin, for parallel CSG operations — only when "parallel" feature is enabled).
     // On different platforms, the TBB static library has different names:
     // Unix: libtbb.a, MSVC: tbb.lib or tbb12.lib or tbb12_static.lib
-    if parallel {
+    if parallel && system_tbb.is_none() {
         let tbb_names = ["tbb", "tbb12", "tbb12_static"];
         let (name, tbb_dir) = tbb_names
             .iter()
