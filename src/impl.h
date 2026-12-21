@@ -82,9 +82,13 @@ struct Manifold::Impl {
   // sdf.cpp. Populates an empty Impl with the level set of `sdf`. `ctx`
   // (when non-null) checks cancel and credits Progress() between the five
   // phases counted by kPhasesPerLevelSet.
+  // `batchSdf`, when set, samples the voxel grid in chunks instead of calling
+  // `sdf` once per grid point; `sdf` is still used for surface refinement.
   void CreateLevelSet(std::function<double(vec3)> sdf, Box bounds,
                       double edgeLength, double level, double tolerance,
-                      bool canParallel, ExecutionContext::Impl* ctx = nullptr);
+                      bool canParallel, ExecutionContext::Impl* ctx = nullptr,
+                      std::function<void(VecView<const vec3>, VecView<double>)>
+                          batchSdf = nullptr);
 
   template <typename F>
   inline void ForVert(int halfedge, F func) const;

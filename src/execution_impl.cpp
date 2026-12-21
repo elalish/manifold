@@ -110,4 +110,14 @@ Manifold ExecutionContext::LevelSet(std::function<double(vec3)> sdf, Box bounds,
   return Manifold::FromImpl(pImpl);
 }
 
+Manifold ExecutionContext::LevelSetBatch(
+    std::function<void(VecView<const vec3>, VecView<double>)> sdf, Box bounds,
+    double edgeLength, double level, double tolerance, bool canParallel) {
+  ResetForStaticFactory(impl_.get(), kPhasesPerLevelSet);
+  auto pImpl = std::make_shared<Manifold::Impl>();
+  pImpl->CreateLevelSet(nullptr, bounds, edgeLength, level, tolerance,
+                        canParallel, impl_.get(), sdf);
+  return Manifold::FromImpl(pImpl);
+}
+
 }  // namespace manifold

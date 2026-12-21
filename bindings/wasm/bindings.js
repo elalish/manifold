@@ -917,6 +917,50 @@ Module.setup = function() {
             Module._LevelSet(pointer, bounds2, edgeLength, level, tolerance)));
   };
 
+  function withLevelSetBatchCallback(sdf, level, operation) {
+    return withCallback(state => function(pointsPtr, valuesPtr, count) {
+      // Outside the surface, so later evaluations add no geometry.
+      const fillOutside = () => {
+        const heapF64 = Module.HEAPF64 ?? HEAPF64;
+        new Float64Array(heapF64.buffer, valuesPtr, count).fill(level - 1);
+      };
+      if (state.failed) {
+        fillOutside();
+        return;
+      }
+      try {
+        const heapF64 = Module.HEAPF64 ?? HEAPF64;
+        if (!heapF64) {
+          throw new Error('WASM heap is not initialized (HEAPF64 unavailable)');
+        }
+        // Copies, so they stay valid if the callback grows WASM memory.
+        const points =
+            new Float64Array(heapF64.buffer, pointsPtr, count * 3).slice();
+        const values = new Float64Array(count);
+        sdf(points, values, count);
+        const currentHeap = Module.HEAPF64 ?? HEAPF64;
+        new Float64Array(currentHeap.buffer, valuesPtr, count).set(values);
+      } catch (error) {
+        // Return normally so C++ can destroy its local allocations.
+        state.failed = true;
+        state.failure = error;
+        fillOutside();
+      }
+    }, 'viii', operation);
+  }
+
+  Module.Manifold.levelSetBatch = function(
+      sdf, bounds, edgeLength, level = 0, tolerance = -1) {
+    const bounds2 = {
+      min: {x: bounds.min[0], y: bounds.min[1], z: bounds.min[2]},
+      max: {x: bounds.max[0], y: bounds.max[1], z: bounds.max[2]},
+    };
+    return checkedManifold(withLevelSetBatchCallback(
+        sdf, level,
+        pointer => Module._LevelSetBatch(
+            pointer, bounds2, edgeLength, level, tolerance)));
+  };
+
   // ctx-aware static factories: mirror new Manifold / levelSet but
   // run under this ExecutionContext so progress/cancellation are observed.
   Module.ExecutionContext.prototype.fromMesh = function(mesh) {
@@ -934,6 +978,18 @@ Module.setup = function() {
         sdf, level,
         pointer =>
             this._LevelSet(pointer, bounds2, edgeLength, level, tolerance)));
+  };
+
+  Module.ExecutionContext.prototype.levelSetBatch = function(
+      sdf, bounds, edgeLength, level = 0, tolerance = -1) {
+    const bounds2 = {
+      min: {x: bounds.min[0], y: bounds.min[1], z: bounds.min[2]},
+      max: {x: bounds.max[0], y: bounds.max[1], z: bounds.max[2]},
+    };
+    return checkedManifold(withLevelSetBatchCallback(
+        sdf, level,
+        pointer => this._LevelSetBatch(
+            pointer, bounds2, edgeLength, level, tolerance)));
   };
 
   function pushVec3(vec, ps) {

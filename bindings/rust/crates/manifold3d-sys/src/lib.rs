@@ -325,6 +325,11 @@ pub const MANIFOLD_MIN_RELATIVE_PRECISION: f64 = 1e-12;
 /// SDF callback: `fn(x, y, z, ctx) -> distance`
 pub type ManifoldSdf = Option<unsafe extern "C" fn(f64, f64, f64, *mut std::ffi::c_void) -> f64>;
 
+/// Batch SDF callback: `fn(points, values, n, ctx)`, which writes the signed
+/// distance of each of the `n` points, stored as x, y, z triples, to `values`.
+pub type ManifoldBatchSdf =
+    Option<unsafe extern "C" fn(*const f64, *mut f64, usize, *mut std::ffi::c_void)>;
+
 // ── C API declarations ──────────────────────────────────────────────────
 
 unsafe extern "C" {
@@ -655,6 +660,17 @@ unsafe extern "C" {
     /// preventing parallel execution of closures.
     pub fn manifold_level_set_seq(
         sdf: ManifoldSdf,
+        bounds: *const ManifoldBox,
+        edge_length: f64,
+        level: f64,
+        tolerance: f64,
+        ctx: *mut c_void,
+    ) -> *mut ManifoldManifold;
+
+    /// Like [`manifold_level_set`], but `sdf` is called with chunks of up to
+    /// 65536 points at a time, and only ever from the calling thread.
+    pub fn manifold_level_set_batch(
+        sdf: ManifoldBatchSdf,
         bounds: *const ManifoldBox,
         edge_length: f64,
         level: f64,
@@ -1057,7 +1073,7 @@ unsafe extern "C" {
     // -- Execution-context static factories ------------------------------
     //
     // ctx-aware variants of `manifold_level_set`, `manifold_level_set_seq`,
-    // `manifold_of_meshgl` and `manifold_of_meshgl64`. These have no source manifold to attach a context
+    // `manifold_level_set_batch`, `manifold_of_meshgl` and `manifold_of_meshgl64`. These have no source manifold to attach a context
     // to via `manifold_with_context`, so they run on the
     // `ExecutionContext` directly to report progress / observe
     // cancellation. Added upstream in v3.5.1.
@@ -1077,6 +1093,17 @@ unsafe extern "C" {
     pub fn manifold_execution_context_level_set_seq(
         ec: *mut ManifoldExecutionContext,
         sdf: ManifoldSdf,
+        bounds: *const ManifoldBox,
+        edge_length: f64,
+        level: f64,
+        tolerance: f64,
+        sdf_context: *mut c_void,
+    ) -> *mut ManifoldManifold;
+
+    /// ctx-aware [`manifold_level_set_batch`].
+    pub fn manifold_execution_context_level_set_batch(
+        ec: *mut ManifoldExecutionContext,
+        sdf: ManifoldBatchSdf,
         bounds: *const ManifoldBox,
         edge_length: f64,
         level: f64,

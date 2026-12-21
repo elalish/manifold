@@ -886,7 +886,7 @@ OutputIter copy_if(ExecutionPolicy policy, InputIter first, InputIter last,
   if (policy == ExecutionPolicy::Par) {
     auto pred2 = [&](size_t i) { return pred(first[i]); };
     details::CopyIfScanBody body(pred2, first, d_first);
-    tbb::this_task_arena::isolate([&]() {
+    return tbb::this_task_arena::isolate([&]() {
       tbb::parallel_scan(
           tbb::blocked_range<size_t>(0, std::distance(first, last)), body);
       return d_first + body.get_sum();

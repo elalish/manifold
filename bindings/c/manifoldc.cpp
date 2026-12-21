@@ -53,6 +53,22 @@ ManifoldManifold* level_set(double (*sdf_context)(double, double, double,
   return to_c(new Manifold(result));
 }
 
+ManifoldManifold* level_set_batch(ManifoldBatchSdf sdf,
+                                  const ManifoldBox* bounds, double edge_length,
+                                  double level, double tolerance, void* ctx,
+                                  ExecutionContext* ec = nullptr) {
+  // vec3 is three packed doubles, so the points pass through without a copy.
+  auto batch = [sdf, ctx](VecView<const vec3> points, VecView<double> values) {
+    sdf(points.empty() ? nullptr : &points.data()->x, values.data(),
+        points.size(), ctx);
+  };
+  Manifold result = ec ? ec->LevelSetBatch(batch, *from_c(bounds), edge_length,
+                                           level, tolerance)
+                       : Manifold::LevelSetBatch(batch, *from_c(bounds),
+                                                 edge_length, level, tolerance);
+  return to_c(new Manifold(result));
+}
+
 template <typename Mesh, typename Float, typename Index, typename Options>
 Mesh* meshgl_w_options(const Float* vert_props, size_t n_verts, size_t n_props,
                        const Index* tri_verts, size_t n_tris,
@@ -366,6 +382,13 @@ ManifoldManifold* manifold_level_set_seq(
     double (*sdf)(double, double, double, void*), const ManifoldBox* bounds,
     double edge_length, double level, double tolerance, void* ctx) {
   return level_set(sdf, bounds, edge_length, level, tolerance, true, ctx);
+}
+
+ManifoldManifold* manifold_level_set_batch(ManifoldBatchSdf sdf,
+                                           const ManifoldBox* bounds,
+                                           double edge_length, double level,
+                                           double tolerance, void* ctx) {
+  return level_set_batch(sdf, bounds, edge_length, level, tolerance, ctx);
 }
 
 ManifoldManifold* manifold_smooth_by_normals(const ManifoldManifold* m) {
@@ -900,6 +923,14 @@ ManifoldManifold* manifold_execution_context_level_set_seq(
     double tolerance, void* sdf_context) {
   return level_set(sdf, bounds, edge_length, level, tolerance, true,
                    sdf_context, from_c(ec));
+}
+
+ManifoldManifold* manifold_execution_context_level_set_batch(
+    ManifoldExecutionContext* ec, ManifoldBatchSdf sdf,
+    const ManifoldBox* bounds, double edge_length, double level,
+    double tolerance, void* sdf_context) {
+  return level_set_batch(sdf, bounds, edge_length, level, tolerance,
+                         sdf_context, from_c(ec));
 }
 
 ManifoldManifold* manifold_execution_context_of_meshgl(

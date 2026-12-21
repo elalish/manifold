@@ -183,6 +183,31 @@ test.each(levelSets)(
       expect(reused.volume()).toBeGreaterThan(0);
     });
 
+test('Manifold.levelSetBatch releases native results after a throw', () => {
+  const results = observeNativeResults(module as any, '_LevelSetBatch');
+  const failure = new Error('sdf failed');
+  let calls = 0;
+  const sdf = (points: Float64Array, values: Float64Array, count: number) => {
+    if (++calls === 2) throw failure;
+    for (let i = 0; i < count; i++) {
+      values[i] = ball([points[3 * i], points[3 * i + 1], points[3 * i + 2]]);
+    }
+  };
+  // A small edgeLength gives several chunks, so there are calls to skip.
+  expectThrownValue(
+      () => module.Manifold.levelSetBatch(sdf, bounds, 0.02), failure);
+  // The sdf is not called again after it throws.
+  expect(calls).toBe(2);
+  expect(results).toHaveLength(1);
+  expect(results[0].handle.isDeleted()).toBe(true);
+  const reused = keep(module.Manifold.levelSetBatch((points, values, count) => {
+    for (let i = 0; i < count; i++) {
+      values[i] = ball([points[3 * i], points[3 * i + 1], points[3 * i + 2]]);
+    }
+  }, bounds, 0.5));
+  expect(reused.volume()).toBeGreaterThan(0);
+});
+
 test.each([undefined, null, 0, 'callback failed'])(
     'preserves the thrown value %j after rolling back a batch mutation',
     failure => {
