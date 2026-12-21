@@ -2,15 +2,10 @@
 # tree's C API, on the host and on wasm32-unknown-unknown.
 name: Rust
 
+# Called from CI (manifold.yml). No concurrency block: a called workflow's
+# github.workflow is the caller's, so it would share CI's group and cancel CI.
 on:
-  push:
-    branches: [ master, 'v*-release' ]
-  pull_request:
-    branches: [ master, 'v*-release' ]
-
-concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.ref != 'refs/heads/master' }}
+  workflow_call:
 
 defaults:
   run:

@@ -1,10 +1,9 @@
 name: Check code formatting
 
+# Called from CI (manifold.yml). No concurrency block: a called workflow's
+# github.workflow is the caller's, so it would share CI's group and cancel CI.
 on:
-  push:
-    branches: [ master, 'v*-release' ]
-  pull_request:
-    branches: [ master, 'v*-release' ]
+  workflow_call:
 
 jobs:
   check_format:
@@ -31,6 +30,12 @@ jobs:
       # shell: bash adds pipefail, so a failed tag query fails the step.
       shell: bash
       run: git ls-remote --tags --refs origin 'v*' | python3 scripts/set_version.py --check-tags
+    # test_set_version.py checks the version carriers of every binding, and
+    # this job runs for a change to any of them.
+    - name: Script tests
+      run: |
+        pip install pytest
+        python -m pytest scripts
     - uses: psf/black@stable
       with:
         options: "--check --verbose"
