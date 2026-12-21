@@ -109,21 +109,22 @@ export type Box = {
 };
 
 /**
- * One hit of {@link Manifold.rayCast}.
+ * One result of {@link Manifold.rayCast} or {@link Manifold.nearestPoint}.
  *
  * @property originalID The originalID of the input mesh the hit triangle came
  * from, as in Mesh.runOriginalID. It is 0 if that mesh was not tracked, e.g. a
  * primitive that never went through asOriginal().
  * @property faceID The faceID the hit triangle got from its input mesh, as in
  * Mesh.faceID. It is 0 if that mesh had no faceID.
- * @property distance The parametric distance along the ray segment, in [0, 1],
- * where 0 is the origin and 1 is the endpoint.
+ * @property distance For rayCast, the fraction along the segment from 0 to 1.
+ * For nearestPoint, the unsigned distance in model units.
  * @property position The hit point.
  * @property normal The geometric face normal at the hit.
  * @property crossing +1 if the ray enters the solid here, -1 if it exits.
  * Summing these along the ray gives the change in winding number from origin
  * to endpoint. Prefer this over the sign of the normal along the ray, which
- * can disagree in degenerate cases.
+ * can disagree in degenerate cases. For nearestPoint, +1 outside, -1 inside
+ * and 0 on the surface or when there is no hit.
  */
 export type RayHit = {
   originalID: number,

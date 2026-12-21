@@ -1,16 +1,12 @@
-//! Ray casting against manifold solids.
-//!
-//! Cast rays against a [`Manifold`](crate::Manifold) to find intersection
-//! points, surface normals, and face IDs.
+//! Ray casts and nearest points on manifold solids.
 
-/// Result of a single ray-manifold intersection.
+/// Result of a ray cast or nearest-point query.
 ///
-/// See the [upstream ray casting docs](https://manifoldcad.org/docs/html/group___structs.html#structmanifold_1_1_ray_hit)
+/// See the [upstream RayHit docs](https://manifoldcad.org/docs/html/group___structs.html#structmanifold_1_1_ray_hit)
 /// for details on the fields.
 ///
-/// Non-exhaustive: upstream adds fields (`crossing` and `original_id` arrived
-/// in manifold 4.0), and results only come from
-/// [`Manifold::ray_cast`](crate::Manifold::ray_cast).
+/// Results come from [`Manifold::ray_cast`](crate::Manifold::ray_cast)
+/// and [`Manifold::nearest_point`](crate::Manifold::nearest_point).
 #[derive(Debug, Clone, Copy)]
 #[non_exhaustive]
 pub struct RayHit {
@@ -25,6 +21,7 @@ pub struct RayHit {
     pub face_id: u32,
     /// Parametric distance along the ray segment, in `[0, 1]`: `0` at the
     /// origin and `1` at the end. Hits exactly at either end are included.
+    /// For `nearest_point`, the unsigned distance in model units.
     pub distance: f64,
     /// World-space position of the hit.
     pub position: [f64; 3],
@@ -35,5 +32,7 @@ pub struct RayHit {
     /// Upstream recommends this over the sign of `normal` dotted with the ray
     /// direction, which can disagree in degenerate cases. A ray grazing a
     /// vertex or edge can return a `+1`/`-1` pair at the same distance.
+    /// For `nearest_point`, `+1` outside, `-1` inside, and `0` on the surface
+    /// or when there is no hit.
     pub crossing: i32,
 }

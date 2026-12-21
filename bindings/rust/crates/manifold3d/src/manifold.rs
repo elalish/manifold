@@ -721,18 +721,18 @@ impl Manifold {
         Self { ptr }
     }
 
+    fn to_vec3s(points: &[[f64; 3]]) -> Vec<ManifoldVec3> {
+        points
+            .iter()
+            .map(|&[x, y, z]| ManifoldVec3 { x, y, z })
+            .collect()
+    }
+
     /// Convex hull of a set of 3D points. A non-finite point gives an empty
     /// manifold with `NonFiniteVertex` (check [`status`](Self::status)).
     #[must_use]
     pub fn hull_pts(points: &[[f64; 3]]) -> Self {
-        let vec3s: Vec<ManifoldVec3> = points
-            .iter()
-            .map(|p| ManifoldVec3 {
-                x: p[0],
-                y: p[1],
-                z: p[2],
-            })
-            .collect();
+        let vec3s = Self::to_vec3s(points);
         // SAFETY: takes plain values and returns a new handle.
         Self::from_handle(unsafe { manifold_hull_pts(vec3s.as_ptr(), vec3s.len()) })
     }
@@ -1107,7 +1107,7 @@ impl Manifold {
         Self::from_handle(unsafe { manifold_with_context(self.ptr, ctx.as_ptr()) })
     }
 
-    // ── Ray casting ─────────────────────────────────────────────────
+    // ── Spatial queries ──────────────────────────────────────────────
 
     /// Cast a ray against this manifold, returning all intersection hits.
     ///
@@ -1116,27 +1116,39 @@ impl Manifold {
     /// distance, the hit position and the surface normal.
     #[must_use]
     pub fn ray_cast(&self, origin: [f64; 3], end: [f64; 3]) -> Vec<crate::RayHit> {
-        /// Owns the hit vector so it is freed on every path out, including an
-        /// unwind from the collect below, without threading a manual free
-        /// through each exit.
+        // SAFETY: self.ptr is valid and the call returns a new hit vector.
+        let hits = unsafe {
+            manifold_ray_cast(
+                self.ptr, origin[0], origin[1], origin[2], end[0], end[1], end[2],
+            )
+        };
+        Self::collect_hits(hits)
+    }
+
+    /// Closest surface point for each query point, in input order.
+    /// Distance is in model units, or infinite for an empty manifold or a
+    /// non-finite query point.
+    #[must_use]
+    pub fn nearest_point(&self, points: &[[f64; 3]]) -> Vec<crate::RayHit> {
+        let points = Self::to_vec3s(points);
+        // SAFETY: self.ptr and the points are valid for the call, which returns
+        // a new hit vector.
+        let hits = unsafe { manifold_nearest_point(self.ptr, points.as_ptr(), points.len()) };
+        Self::collect_hits(hits)
+    }
+
+    fn collect_hits(ptr: *mut ManifoldRayHitVec) -> Vec<crate::RayHit> {
+        // Free the vector even if collecting the hits panics.
         struct HitVec(*mut ManifoldRayHitVec);
 
         impl Drop for HitVec {
             fn drop(&mut self) {
-                if !self.0.is_null() {
-                    // SAFETY: self.0 came from manifold_ray_cast and is
-                    // freed exactly once, here.
-                    unsafe { manifold_delete_ray_hit_vec(self.0) };
-                }
+                // SAFETY: HitVec owns the vector returned by the query.
+                unsafe { manifold_delete_ray_hit_vec(self.0) };
             }
         }
 
-        // SAFETY: self.ptr is valid (invariant), and the call returns a new handle.
-        let hits = HitVec(owned(unsafe {
-            manifold_ray_cast(
-                self.ptr, origin[0], origin[1], origin[2], end[0], end[1], end[2],
-            )
-        }));
+        let hits = HitVec(owned(ptr));
         // SAFETY: hits.0 is valid.
         let len = unsafe { manifold_ray_hit_vec_length(hits.0) };
         (0..len)

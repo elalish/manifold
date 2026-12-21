@@ -143,7 +143,7 @@ pub struct ManifoldVec3 {
     pub z: f64,
 }
 
-/// Result of a ray-manifold intersection test.
+/// Result of a ray cast or nearest-point query.
 #[repr(C)]
 #[derive(Debug, Clone, Copy)]
 pub struct ManifoldRayHit {
@@ -1010,7 +1010,7 @@ unsafe extern "C" {
         min_sharp_angle: f64,
     ) -> *mut ManifoldManifold;
 
-    // ── Ray casting ─────────────────────────────────────────────────────
+    // ── Spatial queries ──────────────────────────────────────────────────
 
     /// Cast a ray from `origin` to `end` against a manifold, returning all hits.
     pub fn manifold_ray_cast(
@@ -1021,6 +1021,13 @@ unsafe extern "C" {
         end_x: f64,
         end_y: f64,
         end_z: f64,
+    ) -> *mut ManifoldRayHitVec;
+
+    /// One hit per query point. Free with [`manifold_delete_ray_hit_vec`].
+    pub fn manifold_nearest_point(
+        m: *const ManifoldManifold,
+        points: *const ManifoldVec3,
+        length: usize,
     ) -> *mut ManifoldRayHitVec;
 
     /// Number of hits in a ray hit vector.

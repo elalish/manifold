@@ -1049,7 +1049,16 @@ fn min_gap_between_separated_cubes() {
     assert_relative_eq!(gap, 6.0, epsilon = 0.5);
 }
 
-// ── Ray casting tests ──────────────────────────────────────────────
+// ── Spatial query tests ────────────────────────────────────────────
+
+#[test]
+fn nearest_point_preserves_input_order() {
+    let cube = Manifold::cube(1.0, 1.0, 1.0, false);
+    let hits = cube.nearest_point(&[[3.0, 0.25, 0.75], [0.125, 0.5, 0.5]]);
+    assert_eq!(hits.len(), 2);
+    assert_eq!(hits[0].position, [1.0, 0.25, 0.75]);
+    assert_eq!(hits[1].crossing, -1);
+}
 
 #[test]
 fn ray_cast_through_cube() {

@@ -47,11 +47,95 @@
 // Copyright (c) 2001-2004 NovodeX AG. All rights reserved.
 
 #include <array>
+#include <cmath>
 #include <cstdint>
 
 #include "manifold/common.h"
 
 namespace manifold {
+
+// Return the unnormalized barycentric weights of a strict face-interior
+// projection. The weight at each vertex comes from its opposite edge.
+inline bool PointProjectsInsideTriangle(vec3 point,
+                                        const std::array<vec3, 3>& triangle,
+                                        const std::array<vec3, 3>& edges,
+                                        vec3 normal, vec3& weights) {
+  for (int i = 0; i < 3; ++i) {
+    const double weight =
+        la::dot(point - triangle[i], la::cross(normal, edges[i]));
+    if (!(weight > 0.0)) return false;
+    weights[(i + 2) % 3] = weight;
+  }
+  return true;
+}
+
+inline double ClampedSegmentParameter(double projection, double lengthSquared) {
+  return lengthSquared != 0.0 ? la::clamp(projection / lengthSquared, 0.0, 1.0)
+                              : 0.0;
+}
+
+// Use the face projection inside the triangle and the closest edge otherwise.
+// The edge path also handles degenerate triangles.
+inline double PointTriangleDistanceSquared(vec3 p,
+                                           const std::array<vec3, 3>& tri,
+                                           vec3& closest) {
+  const std::array<vec3, 3> edge = {tri[1] - tri[0], tri[2] - tri[1],
+                                    tri[0] - tri[2]};
+  const vec3 normal = la::cross(edge[0], edge[1]);
+  const double normalLen2 = la::dot(normal, normal);
+
+  vec3 weights;
+  if (normalLen2 > 0.0 && std::isfinite(normalLen2) &&
+      PointProjectsInsideTriangle(p, tri, edge, normal, weights)) {
+    const double sum = weights.x + weights.y + weights.z;
+    if (std::isfinite(sum)) {
+      // Anchor the interpolation at the vertex with the largest weight.
+      int k = weights.y > weights.x ? 1 : 0;
+      if (weights.z > weights[k]) k = 2;
+      const vec3 delta = edge[k] * (weights[(k + 1) % 3] / sum) -
+                         edge[(k + 2) % 3] * (weights[(k + 2) % 3] / sum);
+      closest = tri[k] + delta;
+      const vec3 diff = (tri[k] - p) + delta;
+      return la::length2(diff);
+    }
+  }
+
+  double bestSquared = std::numeric_limits<double>::infinity();
+  for (int i = 0; i < 3; ++i) {
+    const vec3& v0 = tri[i];
+    const vec3& v1 = tri[(i + 1) % 3];
+    const vec3& e = edge[i];
+    const vec3 ap = p - v0;
+    const vec3 bp = p - v1;
+    const double ee = la::dot(e, e);
+    const double dotA = la::dot(ap, e);
+    const double dotB = la::dot(bp, e);
+    vec3 diff;
+    vec3 cand;
+    // Project relative to the nearer endpoint to preserve small residuals.
+    if (!(ee > 0.0 && std::isfinite(ee)) || dotA <= 0.0) {
+      diff = ap;
+      cand = v0;
+    } else if (dotB >= 0.0) {
+      diff = bp;
+      cand = v1;
+    } else if (dotA <= -dotB) {
+      const double t = ClampedSegmentParameter(dotA, ee);
+      diff = ap - e * t;
+      cand = v0 + e * t;
+    } else {
+      const double s = ClampedSegmentParameter(-dotB, ee);
+      diff = bp + e * s;
+      cand = v1 - e * s;
+    }
+    const double distanceSquared = la::length2(diff);
+    if (i == 0 || distanceSquared < bestSquared) {
+      bestSquared = distanceSquared;
+      closest = cand;
+    }
+  }
+  return bestSquared;
+}
 
 // Adapted from PhysX (see the notice above), with minor modifications:
 // https://github.com/NVIDIA-Omniverse/PhysX/blob/105.1-physx-5.3.1/physx/source/geomutils/src/sweep/GuSweepCapsuleCapsule.cpp
@@ -102,14 +186,14 @@ inline void EdgeEdgeDist(vec3& x, vec3& y,  // closest points
     // otherwise, clamp u, recompute and clamp t
     if (u < 0.0) {
       u = 0.0;
-      t = ADotA != 0.0 ? la::clamp(ADotT / ADotA, 0.0, 1.0) : 0.0;
+      t = ClampedSegmentParameter(ADotT, ADotA);
     } else if (u > 1.0) {
       u = 1.0;
-      t = ADotA != 0.0 ? la::clamp((ADotB + ADotT) / ADotA, 0.0, 1.0) : 0.0;
+      t = ClampedSegmentParameter(ADotB + ADotT, ADotA);
     }
   } else {
     u = 0.0;
-    t = ADotA != 0.0 ? la::clamp(ADotT / ADotA, 0.0, 1.0) : 0.0;
+    t = ClampedSegmentParameter(ADotT, ADotA);
   }
   x = p + a * t;
   y = q + b * u;
@@ -197,20 +281,11 @@ inline auto DistanceTriangleTriangleSquared(const std::array<vec3, 3>& p,
 
       const vec3& qIndex = q[index];
 
-      vec3 V = qIndex - p[0];
-      vec3 Z = la::cross(Sn, Sv[0]);
-      if (la::dot(V, Z) > 0.0) {
-        V = qIndex - p[1];
-        Z = la::cross(Sn, Sv[1]);
-        if (la::dot(V, Z) > 0.0) {
-          V = qIndex - p[2];
-          Z = la::cross(Sn, Sv[2]);
-          if (la::dot(V, Z) > 0.0) {
-            vec3 cp = qIndex + Sn * Tp[index] / Snl;
-            vec3 cq = qIndex;
-            return la::dot(cp - cq, cp - cq);
-          }
-        }
+      vec3 weights;
+      if (PointProjectsInsideTriangle(qIndex, p, Sv, Sn, weights)) {
+        vec3 cp = qIndex + Sn * Tp[index] / Snl;
+        vec3 cq = qIndex;
+        return la::dot(cp - cq, cp - cq);
       }
     }
   }
@@ -236,20 +311,11 @@ inline auto DistanceTriangleTriangleSquared(const std::array<vec3, 3>& p,
 
       const vec3& pIndex = p[index];
 
-      vec3 V = pIndex - q[0];
-      vec3 Z = la::cross(Tn, Tv[0]);
-      if (la::dot(V, Z) > 0.0) {
-        V = pIndex - q[1];
-        Z = la::cross(Tn, Tv[1]);
-        if (la::dot(V, Z) > 0.0) {
-          V = pIndex - q[2];
-          Z = la::cross(Tn, Tv[2]);
-          if (la::dot(V, Z) > 0.0) {
-            vec3 cp = pIndex;
-            vec3 cq = pIndex + Tn * Sp[index] / Tnl;
-            return la::dot(cp - cq, cp - cq);
-          }
-        }
+      vec3 weights;
+      if (PointProjectsInsideTriangle(pIndex, q, Tv, Tn, weights)) {
+        vec3 cp = pIndex;
+        vec3 cq = pIndex + Tn * Sp[index] / Tnl;
+        return la::dot(cp - cq, cp - cq);
       }
     }
   }

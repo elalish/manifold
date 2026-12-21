@@ -107,6 +107,14 @@ Mesh* meshgl_w_options(const Float* vert_props, size_t n_verts, size_t n_props,
   }
   return mesh;
 }
+
+std::vector<vec3> to_points(const ManifoldVec3* ps, size_t length) {
+  std::vector<vec3> vec(length);
+  for (size_t i = 0; i < length; ++i) {
+    vec[i] = {ps[i].x, ps[i].y, ps[i].z};
+  }
+  return vec;
+}
 }  // namespace
 
 #ifdef __cplusplus
@@ -283,11 +291,7 @@ ManifoldManifold* manifold_batch_hull(const ManifoldManifoldVec* ms) {
 }
 
 ManifoldManifold* manifold_hull_pts(const ManifoldVec3* ps, size_t length) {
-  std::vector<vec3> vec(length);
-  for (size_t i = 0; i < length; ++i) {
-    vec[i] = {ps[i].x, ps[i].y, ps[i].z};
-  }
-  auto hulled = Manifold::Hull(vec);
+  auto hulled = Manifold::Hull(to_points(ps, length));
   return to_c(new Manifold(hulled));
 }
 
@@ -834,6 +838,13 @@ ManifoldRayHitVec* manifold_ray_cast(const ManifoldManifold* m, double origin_x,
   auto hits = from_c(m)->RayCast(vec3(origin_x, origin_y, origin_z),
                                  vec3(end_x, end_y, end_z));
   return to_c(new RayHitVec(std::move(hits)));
+}
+
+ManifoldRayHitVec* manifold_nearest_point(const ManifoldManifold* m,
+                                          const ManifoldVec3* points,
+                                          size_t length) {
+  return to_c(
+      new RayHitVec(from_c(m)->NearestPoint(to_points(points, length))));
 }
 
 size_t manifold_ray_hit_vec_length(const ManifoldRayHitVec* v) {
