@@ -99,7 +99,7 @@ complete, runnable examples.
 | [`manifold3d-sys`](https://github.com/elalish/manifold/tree/master/bindings/rust/crates/manifold3d-sys) | Raw FFI bindings to the full C API |
 | [`manifold-csg`](https://github.com/elalish/manifold/tree/master/bindings/rust/crates/manifold-csg) / [`manifold-csg-sys`](https://github.com/elalish/manifold/tree/master/bindings/rust/crates/manifold-csg-sys) | The same two crates under their names before 0.5.0. Each re-exports its `manifold3d` counterpart at the same version. |
 
-All four crates carry manifold's version, like the npm and Python packages: `manifold3d` 4.1.0 wraps manifold 4.1.0. Releases from zmerlynn/manifold-csg used their own numbers (`manifold3d` 0.5.x, `manifold3d-sys` 4.0.1), so the crates skip manifold 4.0.1, which crates.io already has.
+All four crates carry manifold's version, like the npm and Python packages: `manifold3d` 4.1.0 wraps manifold 4.1.0. Releases for manifold 4.0.x come from zmerlynn/manifold-csg, with their own numbers (`manifold3d` 0.5.x, `manifold3d-sys` 4.0.x), so the first release from here is 4.1.0.
 
 ## Build requirements
 
@@ -119,8 +119,8 @@ cargo build           # builds the workspace
 cargo test --features nalgebra   # runs the test suite
 ```
 
-Releases up to 4.0.1 (`manifold3d` 0.5.1), from zmerlynn/manifold-csg,
-were tested there on Linux, macOS, Windows, `wasm32-unknown-unknown` and
+Releases for manifold 4.0.x (`manifold3d` 0.5.x), from zmerlynn/manifold-csg,
+are tested there on Linux, macOS, Windows, `wasm32-unknown-unknown` and
 `wasm32-unknown-emscripten`, which these crates no longer support. In this tree, CI covers Linux and
 `wasm32-unknown-unknown` (see below).
 
@@ -299,7 +299,7 @@ The wasm32-unknown-unknown checks (the MSRV build, the zero-imports check, the t
 
 `.github/workflows/rust-publish.yml` publishes the four crates to crates.io when a release is published, after a maintainer approves the `crates-io` environment. It publishes `manifold3d-sys`, then `manifold-csg-sys`, then `manifold3d`, then `manifold-csg`, all at manifold's version. It refuses a pre-release version, and a tag that is not a full release or does not match the crates' version. A dispatch with `publish` checked needs `tag` set to such a release. A crate whose version is already on crates.io is skipped, so if a publish fails part way, re-run the failed run, and it publishes the rest. cargo waits for each crate to reach the index before publishing the crates that pin it, and fails if that wait times out. Re-run then too, after a minute.
 
-The skip trusts that whatever already holds a version came from this workflow. So zmerlynn/manifold-csg, where the crates came from, must not publish any version from 4.0.2 on.
+The skip trusts that whatever already holds a version came from this workflow. So zmerlynn/manifold-csg, where the crates came from, must not publish any version from 4.1.0 on.
 
 The published `manifold3d-sys` carries the manifold and oneTBB sources, so its native build fetches nothing. `scripts/stage-package.py DEST` stages the workspace that the workflow publishes from:
 

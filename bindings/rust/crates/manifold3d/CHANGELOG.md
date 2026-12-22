@@ -16,8 +16,9 @@ but change output, so the compiler will not catch them for you.
   git or path dependency) it builds that checkout.
 - All four crates now carry manifold's version, and pin each other exactly.
   `manifold3d` goes from 0.5.x to manifold's version, and `manifold3d-sys`
-  drops the `100 * upstream_patch + n` numbering below. Manifold 4.0.1 is
-  skipped, since `manifold3d-sys` 4.0.1 is already published. Depend on
+  drops the `100 * upstream_patch + n` numbering below. The 4.0.x crates
+  still come from zmerlynn/manifold-csg, so the first release from here is
+  4.1.0. Depend on
   `manifold3d` with the manifold version you want.
 - The crates no longer build for `wasm32-unknown-emscripten`, and
   `manifold3d-sys` no longer passes link flags as `DEP_MANIFOLD_LINK_ARGS`.
