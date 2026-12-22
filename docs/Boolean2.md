@@ -129,9 +129,11 @@ Boolean2 predicates are:
   signs at every nonzero magnitude.
 
 The rule is not selectable for boolean operations - `Boolean2D` picks `Add` or
-`Intersect` from the `OpType`. `Subtract` is handled by negating the second input's multiplicity and dispatching to Add (so only Add and Intersect are directly selected as the rule). It is selectable only where the input's own
+`Intersect` from the `OpType`. `Subtract` is handled by negating the second 
+input's multiplicity and dispatching to Add (so only Add and Intersect are 
+directly selected as the rule). It is selectable only where the input's own
 winding is first read, which is single-operand construction. What gets stored is
-consistently-oriented and positive either way, so nothing downstream sees the
+normal-oriented and positive either way, so nothing downstream sees the
 difference.
 
 ## Regularization And Epsilon
