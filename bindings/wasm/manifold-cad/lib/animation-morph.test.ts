@@ -16,7 +16,7 @@ import {Document, WebIO} from '@gltf-transform/core';
 import type {Manifold, ManifoldToplevel, Mesh, Vec3} from 'manifold-3d';
 import {afterEach, beforeAll, expect, test, vi} from 'vitest';
 
-import {morphEnd, morphStart, setMorphEnd, setMorphStart} from './animation.ts';
+import {addAnimationToDoc, morphEnd, morphStart, setAnimationDuration, setAnimationFPS, setMorphEnd, setMorphStart} from './animation.ts';
 import {fromArrayBuffer, type Properties, toArrayBuffer, writeMesh} from './gltf-io.ts';
 import {cleanup as cleanupNodes} from './gltf-node.ts';
 import {setMaterial} from './material.ts';
@@ -213,4 +213,22 @@ test(
       }
       expect(model.volume()).toBe(2);
       expect(model.getMesh().vertProperties).toEqual(input.vertProperties);
+    });
+
+test.each([
+  [1, 0], [0.01, 30]
+])('animation times are finite for duration %f at %i fps', (duration, fps) => {
+  setAnimationDuration(duration);
+  setAnimationFPS(fps);
+  const doc = new Document();
+  doc.createBuffer();
+  addAnimationToDoc(doc);
+  const sampler = doc.getRoot().listAnimations()[0].listSamplers()[0];
+  expect(sampler.getInput()!.getArray()!.every(Number.isFinite)).toBe(true);
+  expect(sampler.getOutput()!.getArray()!.every(Number.isFinite)).toBe(true);
+});
+
+test.each([0, -1, NaN, Infinity])(
+    'rejects animation duration %f', (duration) => {
+      expect(() => setAnimationDuration(duration)).toThrow();
     });

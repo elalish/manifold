@@ -250,6 +250,14 @@ suite('Manifold Bindings', () => {
         .toBeCloseTo(4.5);
   });
 
+  test('nearestPoint returns hits in input order', () => {
+    const cube = manifoldModule.Manifold.cube([1, 1, 1]);
+    const hits = cube.nearestPoint([[3, 0.25, 0.75], [0.125, 0.5, 0.5]]);
+    expect(hits).toHaveLength(2);
+    expect(hits[0].position).toEqual([1, 0.25, 0.75]);
+    expect(hits[1].crossing).toEqual(-1);
+  });
+
   test('rayCast returns hits through cube', () => {
     const cube = manifoldModule.Manifold.cube([1, 1, 1], true);
     const hits = cube.rayCast([0, 0, -5], [0, 0, 5]);
@@ -346,6 +354,66 @@ suite('Manifold Bindings', () => {
     sdfCtx.delete();
     ingestCtx.delete();
     cancelCtx.delete();
+  });
+
+  test('ExecutionContext.levelSetBatch refines in batches', () => {
+    const {Manifold, ExecutionContext} = manifoldModule;
+    const bounds = {min: [-1.5, -1.5, -1.5], max: [1.5, 1.5, 1.5]} as const;
+    const counts: number[] = [];
+    const batch =
+        (points: Float64Array, values: Float64Array, count: number) => {
+          counts.push(count);
+          for (let i = 0; i < count; i++) {
+            const [x, y, z] = points.subarray(3 * i, 3 * i + 3);
+            values[i] = 1 - Math.sqrt(x * x + y * y + z * z);
+          }
+        };
+    const coarse = Manifold.levelSetBatch(batch, bounds, 0.05);
+    const gridCalls = counts.length;
+    counts.length = 0;
+    const ctx = new ExecutionContext();
+    const viaCtx = ctx.levelSetBatch(batch, bounds, 0.05, 0, 1e-6);
+    const plain = Manifold.levelSetBatch(batch, bounds, 0.05, 0, 1e-6);
+    expect(ctx.progress()).toEqual(1);
+    expect(viaCtx.getMesh().vertProperties)
+        .toEqual(plain.getMesh().vertProperties);
+    // Refinement adds a few calls per search step, not one per point.
+    expect(counts.length / 2 - gridCalls).toBeLessThan(60);
+    coarse.delete();
+    viaCtx.delete();
+    plain.delete();
+    ctx.delete();
+  });
+
+  test('levelSetBatch gives the same mesh as levelSet', () => {
+    const {Manifold} = manifoldModule;
+    const sphere = (x: number, y: number, z: number) =>
+        1 - Math.sqrt(x * x + y * y + z * z);
+    const bounds = {min: [-1.5, -1.5, -1.5], max: [1.5, 1.5, 1.5]} as const;
+    for (const tolerance of [-1, 0.001]) {
+      const counts: number[] = [];
+      const batched = Manifold.levelSetBatch((points, values, count) => {
+        expect(points).toHaveLength(3 * count);
+        expect(values).toHaveLength(count);
+        counts.push(count);
+        for (let i = 0; i < count; i++) {
+          values[i] =
+              sphere(points[3 * i], points[3 * i + 1], points[3 * i + 2]);
+        }
+      }, bounds, 0.05, 0, tolerance);
+      const single = Manifold.levelSet(
+          ([x, y, z]) => sphere(x, y, z), bounds, 0.05, 0, tolerance);
+      expect(batched.status()).toEqual('NoError');
+      const batchedMesh = batched.getMesh();
+      const singleMesh = single.getMesh();
+      expect(batchedMesh.vertProperties).toEqual(singleMesh.vertProperties);
+      expect(batchedMesh.triVerts).toEqual(singleMesh.triVerts);
+      // The grid is sampled in several chunks, each far larger than one point.
+      expect(counts.filter(n => n > 1).length).toBeGreaterThan(1);
+      expect(Math.max(...counts)).toBeLessThanOrEqual(1 << 16);
+      batched.delete();
+      single.delete();
+    }
   });
 
   test('ManifoldError messages', () => {

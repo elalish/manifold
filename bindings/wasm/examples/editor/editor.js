@@ -107,8 +107,13 @@ if (unversionedLink ||
 }
 // Links name the site root, where this editor is.
 const siteRoot = new URL('./', window.location.href);
+// Whether a run started on this page, even if it has since ended.
+let ranOnThisPage = false;
 
 if (navigator.serviceWorker) {
+  // Read now: clients.claim() can give this page a controller while it
+  // registers, though what it loaded so far did not go through the cache.
+  const controlledAtStart = navigator.serviceWorker.controller != null;
   const params = new URLSearchParams(window.location.search);
   const disableServiceWorker = params.has('no-sw');
   const isLocalhost = window.location.hostname === 'localhost' ||
@@ -140,16 +145,16 @@ if (navigator.serviceWorker) {
         .register(serviceWorkerUrl, {scope: './', updateViaCache: 'none'})
         .then(async registration => {
           await navigator.serviceWorker.ready;
-          if (!navigator.serviceWorker.controller) {
+          if (!controlledAtStart) {
             const key = 'manifoldcad-sw-controller-refresh';
             if (!window.sessionStorage.getItem(key)) {
               // One-time marker for this tab to avoid a reload loop.
               window.sessionStorage.setItem(key, '1');
-              // A run this reload cuts short did not fail. The page keeps
+              // The reload can cut a run short with an error it did not
+              // cause, so the reloaded page runs it again. The page keeps
               // running until it unloads, so a run can still start.
               window.addEventListener('pagehide', () => {
-                if (document.querySelector('#compile')
-                        .classList.contains('cancel')) {
+                if (ranOnThisPage) {
                   window.localStorage.setItem('ManifoldCADsafe', 'true');
                 }
               }, {once: true});
@@ -168,7 +173,7 @@ if (navigator.serviceWorker) {
   }
 }
 
-let poster = document.querySelector('#poster');
+const poster = document.querySelector('#poster');
 if (linkVersion != null && !runtimes.has(linkVersion)) {
   // The script stays in the link, unsaved and not run. Nothing else runs, so
   // the editor's controls do nothing.
@@ -257,6 +262,17 @@ const ensureMonacoSuggestLoadedMemoized = memoizeAsync(
           'monaco-editor/esm/vs/editor/contrib/suggest/browser/suggestController.js'),
       import(
           'monaco-editor/esm/vs/editor/contrib/parameterHints/browser/parameterHints.js'),
+    ]),
+    {resetOnReject: true});
+
+const ensureMonacoEditingLoaded = memoizeAsync(
+    () => Promise.all([
+      import(
+          'monaco-editor/esm/vs/editor/contrib/bracketMatching/browser/bracketMatching.js'),
+      import(
+          'monaco-editor/esm/vs/editor/contrib/find/browser/findController.js'),
+      import(
+          'monaco-editor/esm/vs/editor/contrib/wordHighlighter/browser/wordHighlighter.js'),
     ]),
     {resetOnReject: true});
 
@@ -623,10 +639,8 @@ function switchTo(scriptName) {
     try {
       editor.setModel(model);
       resetCamera = true;
-
       // Another script's model is not this one's to show or save.
-      if (output.name !== scriptName ||
-          (mv.loaded && !hasValidViewerCamera())) {
+      if (output.name !== scriptName) {
         clearOutput();
         mv.showPoster?.();
         poster.textContent = 'Run to see this model';
@@ -1036,8 +1050,11 @@ async function createEditor() {
   const monacoModules = await loadMonacoModules();
   monaco = monacoModules.monaco;
   const {editorWorker, tsWorker} = monacoModules;
-  await ensureMonacoSuggestLoaded();
-  await ensureMonacoNavigationLoaded();
+  await Promise.all([
+    ensureMonacoSuggestLoaded(),
+    ensureMonacoNavigationLoaded(),
+    ensureMonacoEditingLoaded(),
+  ]);
   self.MonacoEnvironment = {
     getWorker: (_, label) => {
       if (label === 'typescript' || label === 'javascript') {
@@ -1318,13 +1335,11 @@ async function initializeAutoTypings(showTypeIndicator) {
 }
 
 // Viewer additions -----------------------------------------------------
+const mv = document.querySelector('model-viewer');
+const scene =
+    mv[Object.getOwnPropertySymbols(mv).find(x => x.description === 'scene')];
 
-let mv = document.querySelector('model-viewer');
-let scene;
-let animationContainer;
-let playButton;
-let scrubber;
-
+const animationContainer = document.querySelector('#animation');
 let showEdges = false;
 
 const camera = {
@@ -1332,152 +1347,40 @@ const camera = {
   target: null,
   fov: 0,
 };
-function hasValidCameraState() {
-  if (!camera.orbit || !camera.target) return false;
 
-  return [
-    camera.orbit.theta,
-    camera.orbit.phi,
-    camera.orbit.radius,
-    camera.target.x,
-    camera.target.y,
-    camera.target.z,
-    camera.fov,
-  ].every(Number.isFinite);
-}
-function hasValidViewerCamera() {
-  if (!mv.loaded) return true;
-
-  try {
-    const orbit = mv.getCameraOrbit();
-    const target = mv.getCameraTarget();
-
-    return [
-      orbit.theta,
-      orbit.phi,
-      orbit.radius,
-      target.x,
-      target.y,
-      target.z,
-      mv.getFieldOfView(),
-    ].every(Number.isFinite);
-  } catch {
-    return false;
+mv.addEventListener('before-render', async () => {
+  if (resetCamera) {
+    mv.fieldOfView = 'auto';
+    await mv.updateComplete;
+    mv.cameraOrbit = 'auto auto auto';
+    mv.maxCameraOrbit = 'auto 180deg auto';
+    mv.cameraTarget = 'auto auto auto';
+    resetCamera = false;
+  } else {
+    scene.setTarget(camera.target.x, camera.target.y, camera.target.z);
+    mv.cameraOrbit = camera.orbit.toString();
+    mv.fieldOfView = camera.fov.toString() + 'deg';
   }
-}
+  mv.jumpCameraToGoal();
+});
+
+mv.addEventListener('load', () => {
+  const hasAnimation = mv.availableAnimations.length > 0;
+  animationContainer.style.display = hasAnimation ? 'flex' : 'none';
+  if (hasAnimation) {
+    play();
+  }
+  updateOrientationGrid();
+  syncEdgeToggleButton();
+  if (showEdges) {
+    setEdgesVisible(true);
+  }
+});
+
+// Animation ------------------------------------------------------------
+const playButton = document.querySelector('#play');
+const scrubber = document.querySelector('#scrubber');
 let paused = false;
-
-function bindViewer(viewer) {
-  mv = viewer;
-
-  const sceneSymbol = Object.getOwnPropertySymbols(viewer).find(
-      symbol => symbol.description === 'scene');
-
-  if (!sceneSymbol) {
-    throw new Error('Could not find model-viewer scene');
-  }
-
-  scene = viewer[sceneSymbol];
-
-  poster = viewer.querySelector('#poster');
-  animationContainer = viewer.querySelector('#animation');
-  playButton = viewer.querySelector('#play');
-  scrubber = viewer.querySelector('#scrubber');
-
-  paused = false;
-  animationContainer.style.display = 'none';
-  playButton.classList.remove('play');
-  playButton.classList.add('pause');
-  scrubber.classList.add('hide');
-  scrubber.value = '0';
-
-  let resettingCamera = false;
-
-  viewer.addEventListener('before-render', async () => {
-    if (viewer !== mv || !viewer.loaded) return;
-
-    if (resetCamera || !hasValidCameraState()) {
-      if (resettingCamera) return;
-
-      resettingCamera = true;
-
-      try {
-        viewer.fieldOfView = 'auto';
-
-        await viewer.updateComplete;
-
-        if (viewer !== mv || !viewer.loaded) return;
-
-        viewer.cameraOrbit = 'auto auto auto';
-        viewer.maxCameraOrbit = 'auto 180deg auto';
-        viewer.cameraTarget = 'auto auto auto';
-
-        viewer.jumpCameraToGoal();
-
-        const orbit = viewer.getCameraOrbit();
-        const target = viewer.getCameraTarget();
-        const fov = viewer.getFieldOfView();
-
-        if ([
-              orbit.theta,
-              orbit.phi,
-              orbit.radius,
-              target.x,
-              target.y,
-              target.z,
-              fov,
-            ].every(Number.isFinite)) {
-          camera.orbit = orbit;
-          camera.target = target;
-          camera.fov = fov;
-          resetCamera = false;
-        }
-      } finally {
-        resettingCamera = false;
-      }
-
-      return;
-    }
-
-    viewer.cameraTarget = camera.target.toString();
-
-    viewer.cameraOrbit = camera.orbit.toString();
-    viewer.fieldOfView = camera.fov.toString() + 'deg';
-
-    viewer.jumpCameraToGoal();
-  });
-
-  viewer.addEventListener('load', () => {
-    if (viewer !== mv) return;
-
-    const hasAnimation = viewer.availableAnimations.length > 0;
-
-    animationContainer.style.display = hasAnimation ? 'flex' : 'none';
-
-    if (hasAnimation) {
-      play();
-    }
-
-    updateOrientationGrid();
-    syncEdgeToggleButton();
-
-    if (showEdges) {
-      setEdgesVisible(true);
-    }
-  });
-
-  playButton.onclick = function() {
-    if (paused) {
-      play();
-    } else {
-      pause();
-    }
-  };
-
-  scrubber.oninput = function() {
-    viewer.currentTime = scrubber.value;
-  };
-}
 
 function play() {
   mv.play();
@@ -1497,7 +1400,17 @@ function pause() {
   scrubber.classList.remove('hide');
 }
 
-bindViewer(mv);
+playButton.onclick = function() {
+  if (paused) {
+    play();
+  } else {
+    pause();
+  }
+};
+
+scrubber.oninput = function() {
+  mv.currentTime = scrubber.value;
+};
 
 // Wireframe ------------------------------------------------------------
 const edgeToggle = document.getElementById('edgesToggle');
@@ -1848,35 +1761,8 @@ let runName = null;
 let runCode = null;
 
 function clearOutput() {
-  const oldViewer = mv;
-
-  // Stop loading the previous model.
-  oldViewer.src = null;
-
-  // Create a fresh model-viewer with the same markup and configuration.
-  const newViewer = oldViewer.cloneNode(true);
-
-  // Do not carry over the previous model or camera attributes.
-  newViewer.removeAttribute('src');
-  newViewer.removeAttribute('camera-orbit');
-  newViewer.removeAttribute('camera-target');
-  newViewer.removeAttribute('field-of-view');
-
-  oldViewer.replaceWith(newViewer);
-
-  // Discard the previous camera state.
-  camera.orbit = null;
-  camera.target = null;
-  camera.fov = 0;
-  resetCamera = true;
-
-  // Refresh all viewer references and event listeners.
-  bindViewer(newViewer);
-  mv.showPoster?.();
-
   if (output.glbURL) URL.revokeObjectURL(output.glbURL);
   if (output.threeMFURL) URL.revokeObjectURL(output.threeMFURL);
-
   output.name = null;
   output.worker = null;
   output.glbURL = null;
@@ -1966,9 +1852,11 @@ function onWorkerMessage(e) {
       consoleElement.textContent += errorText + '\r\n';
     }
     consolePane.scrollTop = consolePane.scrollHeight;
+    mv.showPoster();
+    poster.textContent = 'Error';
+    animationContainer.style.display = 'none';
 
     clearOutput();
-    poster.textContent = 'Error';
 
     // Start all over again.  Stop the old worker first, or it stays alive
     // with its wasm memory after every error.
@@ -2027,40 +1915,18 @@ function onWorkerMessage(e) {
       glbButton.disabled = false;
       updateThreeMFButton();
       // Record view to maintain on reload
-      // Preserve the previous view only when it is valid.
-      if (mv.loaded && !resetCamera) {
-        const orbit = mv.getCameraOrbit();
-        const target = mv.getCameraTarget();
-        const fov = mv.getFieldOfView();
-
-        const validCamera = [
-          orbit.theta,
-          orbit.phi,
-          orbit.radius,
-          target.x,
-          target.y,
-          target.z,
-          fov,
-        ].every(Number.isFinite);
-
-        if (validCamera) {
-          camera.orbit = orbit;
-          camera.target = target;
-          camera.fov = fov;
-        } else {
-          resetCamera = true;
-        }
-      } else {
-        resetCamera = true;
-      }
-
+      camera.orbit = mv.getCameraOrbit();
+      camera.target = mv.getCameraTarget();
+      camera.fov = mv.getFieldOfView();
       mv.fieldOfView = 'auto';
+
       mv.src = output.glbURL;
     }
   }
 }
 
 async function run() {
+  ranOnThisPage = true;
   saveCurrent();
   setScript('safe', 'false');
   enableCancel();
@@ -2099,6 +1965,7 @@ async function run() {
 function cancel() {
   restartWorker();
   finishRun();
+  poster.textContent = 'Run canceled';
   console.log('Run canceled');
 }
 

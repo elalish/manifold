@@ -165,3 +165,7 @@ typedef enum ManifoldJoinType {
 
 // function pointer
 typedef double (*ManifoldSdf)(double, double, double, void*);
+// Writes the signed distance of each of the n points, stored as x, y, z
+// triples, to values[0..n).
+typedef void (*ManifoldBatchSdf)(const double* points, double* values, size_t n,
+                                 void* ctx);

@@ -22,6 +22,17 @@ import convert from 'convert-source-map';
 
 import {FetchError} from './error.ts';
 
+// Source map sources are URLs, so a script named `Leaf Part` is stored as
+// `Leaf%20Part`.  Show the name as written.
+const decodeSource = (source: string|null) => {
+  if (!source) return source;
+  try {
+    return decodeURIComponent(source);
+  } catch {
+    return source;
+  }
+};
+
 /**
  * Are we in a web worker?
  *
@@ -111,7 +122,12 @@ export const getSourceMappedStackTrace =
             tracer, {line: frame.line! + lineOffset, column: frame.column!});
         const {methodName} = frame;
         // column numbers should be 1 indexed.  Results are 0 indexed.
-        return {line, column: column! + 1, file, methodName};
+        return {
+          line,
+          column: column! + 1,
+          file: decodeSource(file),
+          methodName
+        };
       });
 
       return [

@@ -109,6 +109,10 @@ class Manifold {
   static Manifold LevelSet(std::function<double(vec3)> sdf, Box bounds,
                            double edgeLength, double level = 0,
                            double tolerance = -1, bool canParallel = true);
+  static Manifold LevelSetBatch(
+      std::function<void(VecView<const vec3>, VecView<double>)> sdf, Box bounds,
+      double edgeLength, double level = 0, double tolerance = -1,
+      bool canParallel = true);
   ///@}
 
   /** @name Polygons
@@ -197,6 +201,7 @@ class Manifold {
   double Volume() const;
   double MinGap(const Manifold& other, double searchLength) const;
   std::vector<RayHit> RayCast(vec3 origin, vec3 endpoint) const;
+  std::vector<RayHit> NearestPoint(const std::vector<vec3>& points) const;
   std::vector<int> WindingNumber(const std::vector<vec3>& points) const;
   ///@}
 

@@ -41,6 +41,7 @@ import type {CrossSection, Manifold, Vec3} from 'manifold-3d';
 import {getManifoldModuleSync} from './wasm.ts';
 
 const nodes = new Array<BaseGLTFNode>();
+const childrenByParent = new WeakMap<BaseGLTFNode, BaseGLTFNode[]>();
 
 
 /**
@@ -193,6 +194,14 @@ export abstract class BaseGLTFNode {
 
   constructor(parent?: BaseGLTFNode) {
     this.#parent = parent;
+    if (parent) {
+      const children = childrenByParent.get(parent);
+      if (children) {
+        children.push(this);
+      } else {
+        childrenByParent.set(parent, [this]);
+      }
+    }
   }
 
   get parent() {
@@ -373,7 +382,7 @@ export const cleanup = () => {
 };
 
 /**
- * Map various types to a flat array of GLTFNodes
+ * Select GLTFNodes for the supplied models, including their descendants.
  *
  * @param any An object or array of models.
  * @returns An array of GLTFNodes.
@@ -381,22 +390,32 @@ export const cleanup = () => {
 export async function anyToGLTFNodeList(
     any: Manifold|BaseGLTFNode|CrossSection|
     Array<Manifold|BaseGLTFNode|CrossSection>): Promise<Array<BaseGLTFNode>> {
-  if (Array.isArray(any)) {
-    return await any.map(anyToGLTFNodeList)
-        .reduce(
-            async (acc, cur) => ([...(await acc), ...(await cur)]),
-            new Promise(resolve => resolve([])));
-  } else if (any instanceof BaseGLTFNode) {
-    return [any];
-  } else if (any.constructor.name === 'Manifold') {
-    const node = new GLTFNode();
-    node.manifold = any as Manifold;
-    return [node];
-  } else if (any.constructor.name === 'CrossSection') {
-    const node = new CrossSectionGLTFNode();
-    node.crossSection = any as CrossSection;
-    return [node];
-  }
+  const selected = new Set<BaseGLTFNode>();
+  const add = (model: typeof any) => {
+    if (Array.isArray(model)) {
+      model.forEach(add);
+    } else if (model instanceof BaseGLTFNode) {
+      selected.add(model);
+    } else if (model.constructor.name === 'Manifold') {
+      const node = new GLTFNode();
+      node.manifold = model as Manifold;
+      selected.add(node);
+    } else if (model.constructor.name === 'CrossSection') {
+      const node = new CrossSectionGLTFNode();
+      node.crossSection = model as CrossSection;
+      selected.add(node);
+    } else {
+      throw new Error('Cannot convert model to GLTFNode!');
+    }
+  };
+  add(any);
 
-  throw new Error('Cannot convert model to GLTFNode!');
+  // Set iteration also visits the newly appended descendants. This retains
+  // the explicit selection's order and visits overlapping subtrees only once.
+  for (const node of selected) {
+    for (const child of childrenByParent.get(node) ?? []) {
+      selected.add(child);
+    }
+  }
+  return [...selected];
 }

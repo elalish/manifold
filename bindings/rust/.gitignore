@@ -1,0 +1,9 @@
+/target
+
+# Python bytecode from scripts/
+__pycache__/
+*.pyc
+
+# The repo's root .gitignore ignores every `build` dir. The sys crate's
+# build script modules live in one.
+!/crates/manifold3d-sys/build/

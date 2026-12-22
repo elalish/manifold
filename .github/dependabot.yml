@@ -14,3 +14,18 @@ updates:
       actions:
         patterns: ["*"]
         update-types: ["minor", "patch"]
+  # The Rust bindings: crate versions in bindings/rust/Cargo.lock (the
+  # requirements in the Cargo.toml files stay as written) and the toolchain
+  # bindings/rust/rust-toolchain.toml pins.
+  - package-ecosystem: "cargo"
+    directory: "/bindings/rust"
+    schedule:
+      interval: "weekly"
+    versioning-strategy: "lockfile-only"
+    groups:
+      cargo:
+        patterns: ["*"]
+  - package-ecosystem: "rust-toolchain"
+    directory: "/bindings/rust"
+    schedule:
+      interval: "weekly"

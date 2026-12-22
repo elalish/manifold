@@ -29,18 +29,25 @@ jobs:
         HEAD_REPO: ${{ github.event.workflow_run.head_repository.full_name }}
       run: |
         # A job that never got a runner ends with no steps. Anything else that
-        # did not succeed or get skipped counts as a real failure.
+        # did not succeed or get skipped counts as a real failure. "CI passed"
+        # fails whenever another job does, so it only counts when it has no
+        # steps either.
         jobs=$(gh api --paginate \
           "repos/$GH_REPO/actions/runs/$RUN_ID/jobs?filter=latest&per_page=100" \
-          --jq '.jobs[] | select(.conclusion != "success" and .conclusion != "skipped")
+          --jq '.jobs[] | select(.conclusion != "success" and .conclusion != "skipped"
+                  and (.name != "CI passed" or (.steps | length) == 0))
                 | [.name, .conclusion, (.steps | length)] | @tsv')
         echo "$jobs"
+        if [ -z "$jobs" ]; then
+          echo "Only CI passed failed, so not rerunning."
+          exit 0
+        fi
         if echo "$jobs" | awk -F'\t' '$3 != 0 { found = 1 } END { exit !found }'; then
           echo "A job ran and did not succeed, so not rerunning."
           exit 0
         fi
-        # A rerun joins CI's concurrency group, so it would cancel a newer run
-        # for the same branch.
+        # A rerun joins the workflow's concurrency group, so it would cancel
+        # a newer run for the same branch.
         newer=$(gh api -X GET "repos/$GH_REPO/actions/workflows/$WORKFLOW_ID/runs" \
           -f branch="$HEAD_BRANCH" -F per_page=20 \
           --jq "[.workflow_runs[] | select(.head_repository.full_name == env.HEAD_REPO

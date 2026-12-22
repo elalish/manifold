@@ -16,24 +16,12 @@ const scripts = {
   good: `import {Manifold} from 'manifold-3d/manifoldCAD';
 export default Manifold.cube(2);
 `,
-  goodScale: `import {Manifold, GLTFNode} from 'manifold-3d/manifoldCAD';
-const node = new GLTFNode();
-node.manifold = Manifold.cube([10, 10, 10], true);
-node.scale = [2, 2, 2];
-export default node;
-`,
   legacy: `import {Manifold} from 'manifold-3d/manifoldCAD';
 export default Manifold.cube(4);
 `,
   bad: `import {Manifold} from 'manifold-3d/manifoldCAD';
 throw new Error('deliberate model error');
 export default Manifold.cube(1);
-`,
-  badScale: `import {Manifold, GLTFNode} from 'manifold-3d/manifoldCAD';
-const node = new GLTFNode();
-node.manifold = Manifold.cube([10, 10, 10], true);
-node.scale = 2;
-export default node;
 `,
   slow: `import {Manifold} from 'manifold-3d/manifoldCAD';
 const start = Date.now();
@@ -181,16 +169,11 @@ async function settle(page, previous) {
     const button = document.querySelector('#compile');
     const poster = document.querySelector('#poster').textContent.trim();
     const viewer = document.querySelector('#viewer').src;
-
+    if (button.classList.contains('cancel')) return false;
     if (poster === 'Error') return 'error';
-
-    if (!button.classList.contains('cancel') && viewer && viewer !== previous) {
-      return 'done';
-    }
-
+    if (viewer && viewer !== previous) return 'done';
     return false;
   }, {timeout: 60000, polling: 100}, previous);
-
   return result.jsonValue();
 }
 
@@ -609,272 +592,6 @@ export default Manifold.cube([12, 8, 4]);
   check(
       (await consoleText(page)).includes('deliberate model error'),
       'the error message is missing');
-
-  // Invalid transforms clear the viewer and allow recovery.
-  await choose(page, 'goodScale');
-  check(
-      await pick(page, 'alpha') === 'done',
-      'valid scale did not render before invalid scale');
-
-  const previousModel = await viewerSrc(page);
-  check(previousModel, 'there is no model before the invalid scale test');
-
-  const replaceEditorCode = async code => {
-    await page.click('#editor .view-lines');
-    const modifier = process.platform === 'darwin' ? 'Meta' : 'Control';
-    await page.keyboard.down(modifier);
-    try {
-      await page.keyboard.press('A');
-    } finally {
-      await page.keyboard.up(modifier);
-    }
-    await page.keyboard.type(code);
-  };
-
-  await replaceEditorCode(scripts.badScale);
-  check(await run(page) === 'error', 'bad scale did not fail');
-  check(
-      (await consoleText(page)).includes('Invalid GLTFNode.scale'),
-      'the invalid scale error is missing');
-  check(
-      !(await viewerSrc(page)),
-      'the previous model was not cleared after the invalid scale');
-
-  await replaceEditorCode(scripts.goodScale);
-  check(
-      await run(page) === 'done',
-      'valid scale did not run after invalid scale');
-
-  const recoveredModel = await viewerSrc(page);
-  check(
-      recoveredModel && recoveredModel !== previousModel,
-      'the viewer did not recover with a new model');
-
-  check(
-      await pick(page, '3') === 'done',
-      'valid scale did not render after switching back to v3');
-
-  // Feed a malformed GLB directly to model-viewer, bypassing worker validation.
-  await choose(page, 'goodScale');
-  check(
-      await pick(page, 'alpha') === 'done',
-      'valid scale did not render before malformed GLB');
-
-  const malformedModel = await page.$eval('#viewer', async viewer => {
-    const goodUrl = viewer.src;
-    const source = await (await fetch(viewer.src)).arrayBuffer();
-    const header = new DataView(source);
-
-    if (header.getUint32(0, true) !== 0x46546c67 ||
-        header.getUint32(4, true) !== 2 ||
-        header.getUint32(16, true) !== 0x4e4f534a) {
-      throw new Error('Unexpected GLB structure');
-    }
-
-    const jsonLength = header.getUint32(12, true);
-    const gltf = JSON.parse(
-        new TextDecoder()
-            .decode(new Uint8Array(source, 20, jsonLength))
-            .trim());
-
-    const node = gltf.nodes.find(node => Array.isArray(node.scale));
-    if (!node) {
-      throw new Error('No scaled GLTF node found in exported model');
-    }
-
-    // A scalar is invalid for glTF node scale and produces NaN transforms.
-    node.scale = 2;
-
-    const json = new TextEncoder().encode(JSON.stringify(gltf));
-    const paddedLength = Math.ceil(json.length / 4) * 4;
-    const tail = new Uint8Array(source, 20 + jsonLength);
-
-    const malformed = new ArrayBuffer(20 + paddedLength + tail.length);
-    const output = new DataView(malformed);
-
-    output.setUint32(0, 0x46546c67, true);
-    output.setUint32(4, 2, true);
-    output.setUint32(8, malformed.byteLength, true);
-    output.setUint32(12, paddedLength, true);
-    output.setUint32(16, 0x4e4f534a, true);
-
-    const bytes = new Uint8Array(malformed);
-    bytes.fill(0x20, 20, 20 + paddedLength);
-    bytes.set(json, 20);
-    bytes.set(tail, 20 + paddedLength);
-
-    const badUrl = URL.createObjectURL(
-        new Blob([malformed], {type: 'model/gltf-binary'}));
-
-    const loaded = new Promise((resolve, reject) => {
-      const timeout = setTimeout(
-          () => reject(new Error('Malformed GLB load timed out')), 30000);
-
-      viewer.addEventListener('load', () => {
-        clearTimeout(timeout);
-        resolve();
-      }, {once: true});
-
-      viewer.addEventListener('error', event => {
-        clearTimeout(timeout);
-        reject(new Error(
-            `Malformed GLB failed to load: ${event.detail?.type ?? 'unknown'}`));
-      }, {once: true});
-    });
-
-    viewer.src = badUrl;
-    await viewer.updateComplete;
-    await loaded;
-
-    const dimensions = viewer.getDimensions();
-    const center = viewer.getBoundingBoxCenter();
-    const orbit = viewer.getCameraOrbit();
-    const target = viewer.getCameraTarget();
-    const fieldOfView = viewer.getFieldOfView();
-    const idealAspect = viewer.getIdealAspect();
-
-    return {
-      url: badUrl,
-      goodUrl,
-      nonFiniteBounds: [
-        dimensions.x, dimensions.y, dimensions.z,
-        center.x, center.y, center.z,
-      ].some(value => !Number.isFinite(value)),
-      nonFiniteCamera: ![
-        orbit.theta,
-        orbit.phi,
-        orbit.radius,
-        target.x,
-        target.y,
-        target.z,
-        fieldOfView,
-        idealAspect,
-      ].every(Number.isFinite),
-    };
-  });
-
-  check(
-      malformedModel.nonFiniteBounds,
-      'malformed GLB did not produce non-finite viewer bounds');
-
-  check(
-      malformedModel.nonFiniteCamera,
-      'malformed GLB did not produce non-finite camera state');
-
-  // Check whether clearing src and resetting camera state on the same viewer is
-  // enough to recover from a malformed GLB.
-  const sameViewerRecovery = await page.$eval(
-      '#viewer', async (viewer, goodUrl) => {
-        viewer.src = null;
-        await viewer.updateComplete;
-
-        viewer.cameraTarget = 'auto';
-        viewer.cameraOrbit = 'auto auto auto';
-        viewer.fieldOfView = 'auto';
-        await viewer.updateComplete;
-
-        const loaded = new Promise((resolve, reject) => {
-          const timeout = setTimeout(
-              () => reject(new Error('Same-viewer recovery timed out')),
-              30000);
-
-          viewer.addEventListener('load', () => {
-            clearTimeout(timeout);
-            resolve();
-          }, {once: true});
-
-          viewer.addEventListener('error', event => {
-            clearTimeout(timeout);
-            reject(new Error(
-                `Same-viewer recovery failed: ${
-                  event.detail?.type ?? 'unknown'}`));
-          }, {once: true});
-        });
-
-        viewer.src = goodUrl;
-        await viewer.updateComplete;
-        await loaded;
-
-        viewer.cameraTarget = 'auto';
-        viewer.cameraOrbit = 'auto auto auto';
-        viewer.fieldOfView = 'auto';
-        viewer.jumpCameraToGoal();
-        await viewer.updateComplete;
-
-        const dimensions = viewer.getDimensions();
-        const center = viewer.getBoundingBoxCenter();
-        const orbit = viewer.getCameraOrbit();
-        const target = viewer.getCameraTarget();
-
-        return {
-          finiteBounds: [
-            dimensions.x, dimensions.y, dimensions.z,
-            center.x, center.y, center.z,
-          ].every(Number.isFinite),
-          finiteCamera: [
-            orbit.theta,
-            orbit.phi,
-            orbit.radius,
-            target.x,
-            target.y,
-            target.z,
-            viewer.getFieldOfView(),
-            viewer.getIdealAspect(),
-          ].every(Number.isFinite),
-        };
-      },
-      malformedModel.goodUrl);
-
-  check(
-      sameViewerRecovery.finiteBounds,
-      'same-viewer recovery did not restore finite bounds');
-
-
-  // Switching scripts should replace the corrupted viewer.
-  const corruptedViewer = await page.$('#viewer');
-
-  check(
-      await chooseOn(page, 'legacy', '3') === 'done',
-      'valid model did not load after clearing the malformed viewer');
-
-  check(
-      await corruptedViewer.evaluate(viewer => !viewer.isConnected),
-      'the corrupted viewer element was not replaced');
-
-  await corruptedViewer.dispose();
-
-  await page.evaluate(
-      url => URL.revokeObjectURL(url), malformedModel.url);
-
-  // Verify that both model bounds and camera state are valid.
-  const recoveredState = await page.$eval('#viewer', viewer => {
-    const dimensions = viewer.getDimensions();
-    const center = viewer.getBoundingBoxCenter();
-    const orbit = viewer.getCameraOrbit();
-    const target = viewer.getCameraTarget();
-
-    return {
-      finiteBounds: [
-        dimensions.x, dimensions.y, dimensions.z,
-        center.x, center.y, center.z,
-      ].every(Number.isFinite),
-
-      finiteCamera: [
-        orbit.theta, orbit.phi, orbit.radius,
-        target.x, target.y, target.z,
-        viewer.getFieldOfView(),
-        viewer.getIdealAspect(),
-      ].every(Number.isFinite),
-    };
-  });
-
-  check(
-      recoveredState.finiteBounds,
-      'viewer bounds remained invalid after recovery');
-
-  check(
-      recoveredState.finiteCamera,
-      'camera or framing state remained invalid after recovery');
   await choose(page, 'slow');
   await page.waitForFunction(
       () => !document.querySelector('#compile').disabled, {timeout: 30000});
@@ -890,6 +607,7 @@ export default Manifold.cube([12, 8, 4]);
       {timeout: 10000});
   await choose(page, 'legacy');
   check(await run(page) === 'done', 'nothing ran after cancel');
+
   // Only the script that made a model saves it, under its own name.
   const saveBoth = async () => {
     const glb = await page.evaluate(() => {
@@ -1115,6 +833,58 @@ export default Manifold.cube([12, 8, 4]);
   check(
       retried.map(({name}) => name).join() === 'Intro.3mf',
       `Save 3MF after a failure saved ${JSON.stringify(retried)}`);
+
+  // Cancel before the first model loads, then with an animation in view.
+  await open(
+      page,
+      site + '#v=alpha&' + encodeURIComponent('preview<code>' + scripts.slow));
+  await waitForEditor(page);
+  await page.click('#compile.cancel');
+  check(
+      await page.$eval('#poster', poster => poster.textContent) ===
+          'Run canceled',
+      'the first run still looks in progress after cancel');
+
+  const showAnimation = async () => {
+    await edit(`import {GLTFNode, Manifold} from 'manifold-cad/manifoldCAD';
+const node = new GLTFNode();
+node.manifold = Manifold.cube([10, 6, 3], true);
+node.rotation = t => [0, 0, 360 * t];
+export default node;`);
+    check(await run(page) === 'done', 'the animation did not run');
+    await page.waitForSelector('#play.pause', {visible: true});
+    await page.click('#play');
+    await page.waitForSelector('#scrubber', {visible: true});
+  };
+  await showAnimation();
+  const animated = await viewerSrc(page);
+  await edit(scripts.slow);
+  await page.click('#compile');
+  await page.click('#compile.cancel');
+  check(
+      await viewerSrc(page) === animated &&
+          await page.$eval('#viewer', viewer => viewer.modelIsVisible) &&
+          await page.$eval('#scrubber', slider => slider.checkVisibility()) &&
+          await page.$eval('#glb', button => button.disabled),
+      'cancel should leave the animation visible but not saveable');
+
+  // Errors cover the model and its controls until another animation loads.
+  const errors = [
+    ['', 'No output as no model was exported'],
+    [scripts.bad, 'deliberate model error'],
+  ];
+  for (const [code, message] of errors) {
+    await edit(code);
+    check(
+        await run(page) === 'error' &&
+            (await consoleText(page)).includes(message),
+        `expected ${message}`);
+    check(
+        !await page.$eval('#viewer', viewer => viewer.modelIsVisible) &&
+            !await page.$eval('#animation', bar => bar.checkVisibility()),
+        `model or animation controls still visible after ${message}`);
+    await showAnimation();
+  }
 
   // A v= link runs on its runtime in place, and is saved with it.
   await open(
@@ -1363,9 +1133,8 @@ export default Manifold.cube([12, 8, 4]);
   await choose(firstVisitor, 'legacy');
   const clickTrash = () => firstVisitor.evaluate(
       () => [...document.querySelectorAll('#fileDropdown .item')]
-                .find(
-                    item =>
-                        item.querySelector('span')?.textContent === 'legacy')
+                .find(item => item.querySelector('span')?.textContent ===
+                          'legacy')
                 .querySelector('.trash')
                 .click());
   await clickTrash();

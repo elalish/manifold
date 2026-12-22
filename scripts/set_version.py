@@ -8,9 +8,9 @@ tagged. Run this instead:
     python3 scripts/set_version.py 3.6.0
     python3 scripts/set_version.py 3.7.0-alpha.0
 
-A version with an -alpha.N suffix marks an unreleased build. npm and flake.nix
-carry it as written, Python as 3.7.0a0 (PEP 440), and CMake as the three
-numbers plus MANIFOLD_VERSION_SUFFIX, which only reaches version.h's
+A version with an -alpha.N suffix marks an unreleased build. npm, flake.nix and
+the Rust crates carry it as written, Python as 3.7.0a0 (PEP 440), and CMake as
+the three numbers plus MANIFOLD_VERSION_SUFFIX, which only reaches version.h's
 MANIFOLD_VERSION_STRING. Everything that compares versions sees the numbers.
 
 Prints the files it changed.
@@ -125,7 +125,41 @@ def set_version(
             re.compile(r"(MANIFOLD_VERSION_NUMBER\()\d+,\s*\d+,\s*\d+(\))"),
             rf"\g<1>{major}, {minor}, {patch}\g<2>",
         ),
+        # The Rust crates share the version too. The workspace sets it for
+        # all four, and its [workspace.dependencies] pins it exactly, so the
+        # crates always resolve to each other. Cargo.lock records it for
+        # each, and CI builds with --locked. Each edit names its table, its
+        # dependency or its package, so another `version = ` line in these
+        # files is left alone, and a carrier that stops matching fails here.
+        (
+            Path("bindings/rust/Cargo.toml"),
+            # The version key anywhere in [workspace.package], up to the
+            # next table header.
+            re.compile(
+                rf'(?ms)(^\[workspace\.package\]\s*$(?:(?!^\[).)*?^version\s*=\s*")'
+                rf'{SEMVER}(")'
+            ),
+            rf"\g<1>{full}\g<2>",
+        ),
     ]
+    for crate in ["manifold3d-sys", "manifold3d"]:
+        edits.append(
+            (
+                Path("bindings/rust/Cargo.toml"),
+                re.compile(
+                    rf'(?m)^({crate}\s*=\s*\{{[^\n]*?\bversion\s*=\s*"=){SEMVER}(")'
+                ),
+                rf"\g<1>{full}\g<2>",
+            )
+        )
+    for crate in ["manifold3d-sys", "manifold3d", "manifold-csg-sys", "manifold-csg"]:
+        edits.append(
+            (
+                Path("bindings/rust/Cargo.lock"),
+                re.compile(rf'(name = "{crate}"\r?\nversion = "){SEMVER}(")'),
+                rf"\g<1>{full}\g<2>",
+            )
+        )
 
     # The lockfiles embed the version in their manifold-3d entries. Editing
     # them directly rather than running npm install keeps the release commit
