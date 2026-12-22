@@ -236,11 +236,10 @@ Manifold& Manifold::operator=(const Manifold& other) {
 /**
  * Returns a copy of this Manifold with the given ExecutionContext attached.
  * The attachment is consumed by the eager ops on the result (Status,
- * WithPrecision, GetPrecision, the Refine family, Hull, MinkowskiSum /
- * MinkowskiDifference). Every other op
- * that returns a Manifold produces a result with no attached ctx. A raw copy
- * preserves the attachment. See ExecutionContext in common.h for the full
- * model.
+ * WithPrecision, GetPrecision, the Refine family, Hull, ConvexDecomposition,
+ * MinkowskiSum / MinkowskiDifference). Every other op that returns a Manifold
+ * produces a result with no attached ctx. A raw copy preserves the attachment.
+ * See ExecutionContext in common.h for the full model.
  */
 Manifold Manifold::WithContext(const ExecutionContext& ctx) const {
   Manifold result = *this;
@@ -1277,6 +1276,35 @@ Manifold Manifold::Hull(const std::vector<Manifold>& manifolds) {
   impl->relPrecision_ = relPrecision;
   impl->Hull(VecView<const vec3>(vertPos));
   return Manifold(std::make_shared<CsgLeafNode>(impl));
+}
+
+/**
+ * Split this manifold into convex pieces, by cutting it along planes through
+ * its concave edges. The pieces do not overlap and together fill the same
+ * space, to within epsilon. Any part thinner than epsilon is left out, so an
+ * empty or degenerate manifold gives an empty vector. The pieces have no
+ * properties, and their number is not necessarily the fewest possible.
+ *
+ * The surface should not cross itself by more than epsilon. The pieces are
+ * still convex if it does, but they can overlap or fill too much there.
+ *
+ * An exact decomposition of a curved concave surface needs about one piece for
+ * each of its facets. A tolerance gives far fewer pieces, by letting each one
+ * be the convex hull of a part that is only nearly convex.
+ *
+ * If this manifold has an error, the result is a single manifold with that
+ * error. The same goes for Cancelled, when the context attached by
+ * WithContext() is cancelled.
+ *
+ * @param tolerance How far the pieces may extend beyond the surface of this
+ * manifold. They then overlap each other as well. They always cover all of it.
+ * The default, or anything less than epsilon, gives an exact decomposition.
+ */
+std::vector<Manifold> Manifold::ConvexDecomposition(double tolerance) const {
+  auto ctx = AtomicLoadShared(&ctx_);
+  auto impl = GetCsgLeafNode(ctx.get()).GetImpl();
+  if (impl->status_ != Error::NoError) return {PropagateStatus(impl->status_)};
+  return impl->ConvexDecomposition(tolerance, ctx.get());
 }
 
 /**

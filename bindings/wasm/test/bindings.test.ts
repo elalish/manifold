@@ -127,6 +127,16 @@ suite('Manifold Bindings', () => {
     expect(manifold.volume()).toBeGreaterThan(0);
   });
 
+  test('convexDecomposition fills the same space', () => {
+    const {Manifold} = manifoldModule;
+    const lShape = Manifold.cube([2, 2, 1]).subtract(
+        Manifold.cube(2).translate([1, 1, -0.5]));
+    const pieces = lShape.convexDecomposition();
+    expect(pieces).toHaveLength(2);
+    expect(pieces[0].volume() + pieces[1].volume()).toBeCloseTo(3);
+    expect(lShape.convexDecomposition(2)).toHaveLength(1);
+  });
+
   test('asOriginal assigns distinct IDs by default', () => {
     const {Manifold} = manifoldModule;
     const first = Manifold.cube().asOriginal();

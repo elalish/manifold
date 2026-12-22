@@ -673,8 +673,11 @@ impl Manifold {
     #[must_use]
     pub fn decompose(&self) -> Vec<Self> {
         // SAFETY: self.ptr is valid (invariant), and the call returns a new handle.
-        let vec_ptr = owned(unsafe { manifold_decompose(self.ptr) });
+        Self::take_vec(owned(unsafe { manifold_decompose(self.ptr) }))
+    }
 
+    /// Copy the elements out of a vector and delete it.
+    fn take_vec(vec_ptr: *mut ManifoldManifoldVec) -> Vec<Self> {
         // SAFETY: vec_ptr is valid.
         let len = unsafe { manifold_manifold_vec_length(vec_ptr) };
         let mut result = Vec::with_capacity(len);
@@ -726,6 +729,24 @@ impl Manifold {
             .iter()
             .map(|&[x, y, z]| ManifoldVec3 { x, y, z })
             .collect()
+    }
+
+    /// Split into convex pieces that together fill the same space, to within
+    /// epsilon.
+    ///
+    /// `tolerance` is how far the pieces may extend beyond the surface of
+    /// `self`, which gives far fewer of them for curved concave shapes. They
+    /// then overlap each other as well. Pass 0 for an exact decomposition. An
+    /// empty manifold gives an empty vector. The pieces have no properties.
+    ///
+    /// The surface should not cross itself by more than epsilon. The pieces are
+    /// still convex if it does, but they can overlap or fill too much there.
+    #[must_use]
+    pub fn convex_decomposition(&self, tolerance: f64) -> Vec<Self> {
+        // SAFETY: self.ptr is valid (invariant), and the call returns a new handle.
+        Self::take_vec(owned(unsafe {
+            manifold_convex_decomposition(self.ptr, tolerance)
+        }))
     }
 
     /// Convex hull of a set of 3D points. A non-finite point gives an empty

@@ -25,6 +25,20 @@ manifold__warp_batch__warp_func:
   :param warp_func: A function that takes multiple vertex positions as an
   ndarray[n, 3] and returns the new vertex positions. The result should have the
   same shape as the input.
+manifold__convex_decomposition__tolerance:
+  Split this manifold into convex pieces, by cutting it along planes through
+  its concave edges. The pieces do not overlap and together fill the same
+  space, to within epsilon. Any part thinner than epsilon is left out, so an
+  empty or degenerate manifold gives an empty list. The pieces have no
+  properties, and their number is not necessarily the fewest possible.
+  The surface should not cross itself by more than epsilon. The pieces are
+  still convex if it does, but they can overlap or fill too much there.
+  An exact decomposition of a curved concave surface needs about one piece for
+  each of its facets. A tolerance gives far fewer pieces, by letting each one
+  be the convex hull of a part that is only nearly convex.
+  :param tolerance: How far the pieces may extend beyond the surface of this
+  manifold. They then overlap each other as well. They always cover all of it.
+  The default, or anything less than epsilon, gives an exact decomposition.
 manifold__set_properties__num_prop__prop_func:
   Create a new copy of this manifold with updated vertex properties by
   supplying a function that takes the existing position and properties as

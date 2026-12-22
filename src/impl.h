@@ -268,6 +268,10 @@ struct Manifold::Impl {
   // quickhull.cpp
   void Hull(VecView<const vec3> vertPos, ExecutionContext::Impl* ctx = nullptr);
 
+  // convex_decomposition.cpp
+  std::vector<Manifold> ConvexDecomposition(
+      double tolerance, ExecutionContext::Impl* ctx = nullptr) const;
+
   // minkowski.cpp
   Manifold Minkowski(const Impl& other, bool inset,
                      ExecutionContext::Impl* ctx = nullptr) const;

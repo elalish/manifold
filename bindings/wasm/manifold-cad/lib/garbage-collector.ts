@@ -38,6 +38,7 @@ const manifoldMemberFunctions = [
   'add',
   'subtract',
   'intersect',
+  'convexDecomposition',
   'decompose',
   'warp',
   'warpBatch',

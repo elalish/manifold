@@ -1024,6 +1024,27 @@ export class Manifold {
    */
   static hull(points: readonly(Manifold|Vec3)[]): Manifold;
 
+  /**
+   * Split this Manifold into convex pieces, by cutting it along planes through
+   * its concave edges. The pieces do not overlap and together fill the same
+   * space, to within epsilon. They have no properties, and their number is not
+   * necessarily the fewest possible.
+   *
+   * The surface should not cross itself by more than epsilon. The pieces are
+   * still convex if it does, but they can overlap or fill too much there.
+   *
+   * An exact decomposition of a curved concave surface needs about one piece
+   * for each of its facets. A tolerance gives far fewer pieces, by letting each
+   * one be the convex hull of a part that is only nearly convex.
+   *
+   * @param tolerance How far the pieces may extend beyond the surface of this
+   * Manifold. They then overlap each other as well. They always cover all of
+   * it. The default gives an exact decomposition.
+   *
+   * @group Convex Hull
+   */
+  convexDecomposition(tolerance?: number): Manifold[];
+
   // Topological Operations
 
   /**
@@ -1183,8 +1204,8 @@ export class Manifold {
    * Returns a copy of this Manifold with the given ExecutionContext attached.
    * The attachment is consumed by the next eager op invoked on the result:
    * status(), withPrecision() or getPrecision() for a deferred CSG tree,
-   * refine() / refineToLength() / refineToTolerance(), hull(), or
-   * minkowskiSum() / minkowskiDifference().
+   * refine() / refineToLength() / refineToTolerance(), hull(),
+   * convexDecomposition(), or minkowskiSum() / minkowskiDifference().
    * Deferred ops (Boolean operators, transforms, batch ops) ignore any
    * attached ctx and produce a result with no attached ctx. See
    * ExecutionContext for the full model.
