@@ -255,7 +255,7 @@ export async function readModel(
     return await fromBlob(source, options);
   }
   if (source instanceof ArrayBuffer) {
-    return await fromArrayBuffer(source, options.mimetype!);
+    return await fromArrayBuffer(source, options);
   }
 
   let path: string|null = null;
@@ -330,14 +330,18 @@ export async function fromBlob(
  * @group Low Level Functions
  */
 export async function fromArrayBuffer(
-    // FIXME consistency
-    buffer: ArrayBuffer, identifier: string): Promise<GLTFTransform.Document> {
-  if (!identifier) {
+    buffer: ArrayBuffer,
+    options: ImportOptions|string = {}): Promise<GLTFTransform.Document> {
+  const importOptions =
+      typeof options === 'string' ? {mimetype: options} : options;
+
+  if (!importOptions.mimetype) {
     throw new ImportError(
         'Must specify a mime type when reading an ArrayBuffer');
   }
-  const importer = getImporter(identifier);
-  return importTransform(await importer.fromArrayBuffer(buffer));
+
+  const importer = getImporter(importOptions.mimetype);
+  return importTransform(await importer.fromArrayBuffer(buffer, importOptions));
 }
 
 /**
