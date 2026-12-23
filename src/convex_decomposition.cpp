@@ -840,7 +840,7 @@ std::vector<Manifold> Manifold::Impl::ConvexDecomposition(
     for (const Piece* p : {&a, &b}) {
       for (const Facet& facet : p->facets) cutIDs.push_back(facet.cut);
     }
-    std::sort(cutIDs.begin(), cutIDs.end());
+    manifold::stable_sort(cutIDs.begin(), cutIDs.end());
     cutIDs.erase(std::unique(cutIDs.begin(), cutIDs.end()), cutIDs.end());
     merged = {hull, volume, error, facetsOf(*hull, cutIDs)};
     return merged;
@@ -853,7 +853,7 @@ std::vector<Manifold> Manifold::Impl::ConvexDecomposition(
   const auto enqueue = [&](int piece) {
     const std::vector<Facet>& facets = pieces[piece].facets;
     for (size_t i = 0; i < facets.size(); ++i)
-      queue.push({facets[i].cut, piece, i});
+      queue.push({facets[i].cut, piece, static_cast<int>(i)});
   };
   for (size_t i = 0; i < pieces.size(); ++i) enqueue(i);
 
