@@ -41,13 +41,11 @@ constexpr double kRounding = 1e-13;
 // only the highest can be negative. This keeps every sum of products of digits
 // below 2^58.
 int DeterminantSign(const std::array<std::array<int64_t, 3>, 3>& vectors) {
+  // MSVC gets this wrong with / and % instead of >> and &.
   const auto carry = [](int64_t* digits, int num) {
-    constexpr int64_t kBase = int64_t{1} << 27;
     for (int i = 0; i + 1 < num; ++i) {
-      int64_t next = digits[i] / kBase;
-      if (digits[i] % kBase < 0) --next;
-      digits[i] -= next * kBase;
-      digits[i + 1] += next;
+      digits[i + 1] += digits[i] >> 27;
+      digits[i] &= (int64_t{1} << 27) - 1;
     }
   };
   int64_t v[3][3][2];
