@@ -27,20 +27,31 @@ const box =
 const meshes = (doc: Awaited<ReturnType<typeof readModel>>) =>
     doc.getRoot().listMeshes().length;
 
-// Serves box.glb at any path, with the Content-Type named by ?type=.
+// Serves box.glb at any path, with the Content-Type named by ?type=. At
+// /endless it sends one chunk and never finishes, and calls onHangUp when the
+// client closes the connection.
 let server: Server;
 let origin: string;
+let onHangUp = () => {};
 beforeAll(async () => {
   server = createServer((request, response) => {
-    const type =
-        new URL(request.url!, 'http://localhost').searchParams.get('type');
+    const url = new URL(request.url!, 'http://localhost');
+    const type = url.searchParams.get('type');
     response.writeHead(200, type ? {'Content-Type': type} : {});
+    if (url.pathname === '/endless') {
+      response.on('close', () => onHangUp());
+      response.write(box);
+      return;
+    }
     response.end(box);
   });
   await new Promise<void>(done => server.listen(0, '127.0.0.1', done));
   origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 });
-afterAll(() => new Promise<void>(done => server.close(() => done())));
+afterAll(async () => {
+  server.closeAllConnections();
+  await new Promise<void>(done => server.close(() => done()));
+});
 
 test.each(['', 'application/octet-stream'])(
     'uses the name of a File whose MIME type is "%s"', async type => {
@@ -98,4 +109,19 @@ test(
       const url = `${origin}/download?id=7&type=application/octet-stream`;
       await expect(readModel(url))
           .rejects.toThrow(`Unsupported format \`${url}\``);
+      // No Content-Type at all.
+      const bare = `${origin}/download?id=8`;
+      await expect(readModel(bare))
+          .rejects.toThrow(`Unsupported format \`${bare}\``);
     });
+
+test(
+    'rejects an unsupported response without waiting for its body',
+    async () => {
+      const hungUp = new Promise<void>(done => onHangUp = done);
+      const url = `${origin}/endless?type=text/html`;
+      await expect(readModel(url))
+          .rejects.toThrow(`Unsupported format \`${url}\``);
+      await hungUp;
+    },
+    5000);

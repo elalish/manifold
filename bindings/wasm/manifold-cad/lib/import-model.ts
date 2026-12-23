@@ -307,11 +307,18 @@ export async function fetchModel(
   const identifier = options.mimetype ?? (supports(uri) ? uri : undefined);
   const importer = identifier === undefined ? null : getImporter(identifier);
   const response = await fetchWithRetry(uri);
-  const blob = await response.blob();
-  const mimetype = blob.type.split(';', 1)[0].trim();
+  const mimetype = (response.headers.get('Content-Type') ?? '')
+                       .split(';', 1)[0]
+                       .trim()
+                       .toLowerCase();
+  if (!importer && !supports(mimetype)) {
+    // Unsupported either way, so don't download the body. The error below is
+    // the one to report, whatever happens to the cancellation.
+    response.body?.cancel().catch(() => {});
+  }
   const resolved = importer ?? getImporter(supports(mimetype) ? mimetype : uri);
   return importTransform(
-      await resolved.fromArrayBuffer(await blob.arrayBuffer(), options));
+      await resolved.fromArrayBuffer(await response.arrayBuffer(), options));
 }
 
 /**
