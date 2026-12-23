@@ -349,7 +349,9 @@ function setupPaneSplitters() {
   if (!pageElement || !workbenchElement || !rightPaneElement) return;
 
   // Restore saved pane percentages on refresh when they are valid numbers.
-  const savedLeftPane = Number(window.localStorage.getItem(leftPaneStorageKey));
+  // With none saved, parseFloat(null) is NaN, where Number(null) would be 0.
+  const savedLeftPane =
+      parseFloat(window.localStorage.getItem(leftPaneStorageKey));
   if (Number.isFinite(savedLeftPane)) {
     const clampedLeftPanePercent = clampToRange(
         savedLeftPane, LEFT_PANE_MIN_PERCENT, LEFT_PANE_MAX_PERCENT);
@@ -357,7 +359,7 @@ function setupPaneSplitters() {
   }
 
   const savedViewerPane =
-      Number(window.localStorage.getItem(viewerPaneStorageKey));
+      parseFloat(window.localStorage.getItem(viewerPaneStorageKey));
   if (Number.isFinite(savedViewerPane)) {
     const clampedViewerPanePercent = clampToRange(
         savedViewerPane, VIEWER_PANE_MIN_PERCENT, VIEWER_PANE_MAX_PERCENT);
