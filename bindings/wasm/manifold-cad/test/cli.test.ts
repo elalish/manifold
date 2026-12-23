@@ -92,6 +92,33 @@ suite('When executed, the CLI will', () => {
             /^BundlerError: Unexpected ";"\n\s+at .*syntaxErrorHelper\.mjs:3:21$/);
   });
 
+  test.each([
+    [
+      'unitSphereNoManifoldImport.mjs', 'Import it by adding `import {Manifold}'
+    ],
+    ['glMatrixNoImport.mjs', 'Import it by adding `import * as glMatrix'],
+  ])('Keep the import hint for %s', async (infile, hint) => {
+    const error = await execCLI(infile).catch(e => e);
+    expect(error.code).toBe(1);
+    expect(error.stderr).toMatch(/^ReferenceError: /);
+    expect(error.stderr).toContain(hint);
+    expect(error.stderr).toMatch(new RegExp(`\\n\\s+at .*${infile}:1:16`));
+  });
+
+  test('Exit after an error even with a timer running', async () => {
+    const error = await execFile(
+                      process.execPath,
+                      [
+                        '../bin/manifold-cad', './fixtures/throwWithTimer.mjs',
+                        `${resultPath}/throwWithTimer.glb`
+                      ],
+                      {cwd: import.meta.dirname, timeout: 30000})
+                      .catch(e => e);
+    expect(error.killed).toBe(false);
+    expect(error.code).toBe(1);
+    expect(error.stderr).toMatch(/^Error: failed with a timer running/);
+  });
+
   test('Report an unsupported output format without a stack', async () => {
     const error = await execCLI('unitSphere.mjs', `${resultPath}/sphere.xyz`)
                       .catch(e => e);

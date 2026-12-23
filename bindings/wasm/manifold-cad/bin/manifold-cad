@@ -21,6 +21,23 @@ import {bundleFile} from '../lib/bundler.js';
 import * as worker from '../lib/worker.js';
 import * as exportModel from '../lib/export-model.js';
 
+/**
+ * Describe an error for the terminal.  Errors from the script carry a stack
+ * that points into the user's own files, with line numbers corrected for the
+ * bundle; show those locations under the error's message, which may include a
+ * hint such as a missing import.  Show other errors by their message alone,
+ * not a stack through the CLI's own code.
+ */
+const formatError = error => {
+  if (!(error instanceof Error)) return error;
+  // RuntimeError wraps the script's own error; show that error's type.
+  const name =
+      error.name === 'RuntimeError' ? error.cause?.name ?? 'Error' : error.name;
+  const locations =
+      (error.manifoldStack ?? '').split('\n').filter(line => /^\s+at /.test(line));
+  return [`${name}: ${error.message}`, ...locations].join('\n');
+};
+
 const program = new Command();
 program.name('manifold-cad')
     .description('Compile a ManifoldCAD program into a mesh.')
@@ -60,11 +77,7 @@ program.name('manifold-cad')
 try {
   await program.parseAsync(process.argv);
 } catch (error) {
-  // Errors from the script carry a stack that points into the user's own
-  // files, with line numbers corrected for the bundle. Show that, or just the
-  // message, instead of a stack through the CLI's own code.
-  console.error(
-      error?.manifoldStack ??
-      (error instanceof Error ? `${error.name}: ${error.message}` : error));
-  process.exitCode = 1;
+  console.error(formatError(error));
+  // Exit even if the script left timers running.
+  process.exit(1);
 }
