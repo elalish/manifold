@@ -7,10 +7,12 @@
 1. CI on that PR waits for approval, since a workflow opened it. Select "Approve workflows to run" in the PR's merge box. PR CI doesn't build wheels, so also run the build_wheels workflow from the Actions tab on the PR's branch with publish unchecked. Once both pass, merge.
 1. Wait for CI on the merge commit to pass. The release's docs deploy uses that run's build and fails without it. If the run was cancelled because another PR merged right after, re-run it.
 1. On Github, draft a new release, make a new tag with the version number on the merge commit, add release notes, and publish.
-1. Check the Actions and verify that Deploy documentation and both PyPI and npm publishing actions ran successfully. The npm action publishes `manifold-3d` first, then `manifold-cad`; if it fails part way, re-run it, since versions already on npm are skipped.
+1. The rust_publish action waits for approval of its `crates-io` environment. Approve it under Actions once its package job passes. A branch without `rust-publish.yml`, such as v3's, publishes no Rust crates.
+1. Check the Actions and verify that Deploy documentation and the PyPI, npm and crates.io publishing actions ran successfully. The npm action publishes `manifold-3d` first, then `manifold-cad`; if it fails part way, re-run it, since versions already on npm are skipped.
 1. Verify the npm [manifold-3d](https://www.npmjs.com/package/manifold-3d?activeTab=code) package looks good - unpacked size should be under 1MB, with no dependencies.
 1. Verify the npm [manifold-cad](https://www.npmjs.com/package/manifold-cad?activeTab=code) package looks good - unpacked size should be around 2MB, and it should depend on exactly the `manifold-3d` version just released.
 1. Verify PyPI [package](https://pypi.org/project/manifold3d/#files) looks good - a bunch of built distributions ranging from ~600kB to ~1.1MB.
+1. Verify crates.io has the new version of [manifold3d-sys](https://crates.io/crates/manifold3d-sys), [manifold3d](https://crates.io/crates/manifold3d), [manifold-csg-sys](https://crates.io/crates/manifold-csg-sys) and [manifold-csg](https://crates.io/crates/manifold-csg). If the publish failed part way, re-run the failed run, since versions already on crates.io are skipped.
 1. Publishing an X.Y.0 release from master also opens a PR that moves master to the next X.(Y+1).0-alpha.0. Once the checks above pass, approve its workflows and merge it. If no PR appears, run Prepare release on master with `X.(Y+1).0-alpha.0`.
 1. If this is the newest release of its major, the Bump editor runtime workflow opens a PR to master that moves the editor's runtime for this major to it, once it is on npm. Approve its workflows and merge it. manifoldcad.org runs the new release once that merges. A new major has no runtime to move yet, so add its runtime by hand, as in [Editor runtimes](#editor-runtimes).
 1. If there's a problem with release deployment, the release workflows can be triggered separately, manually for any branch, under the Actions tab. Deploy documentation takes only master or a release tag, see [Deploying manually](#deploying-manually).
@@ -31,7 +33,9 @@ master PRs it comes from.
 A published release runs the workflows from the tagged commit, not from
 master. If master's release workflows have changed since the branch was cut
 (for example `build_wheels.yml` picking up a new Python version), copy them
-to the branch before releasing. The v3 line's branch, `v3.5.2-release`, has a
+to the branch before releasing. A branch without `rust-publish.yml` does not
+publish the Rust crates. It also needs `bindings/rust` and the Rust parts of
+`scripts/set_version.py`. The v3 line's branch, `v3.5.2-release`, has a
 `deploy.yml` that does not deploy releases. After a v3 release, deploy its
 docs by hand with its tag, as in [Deploying manually](#deploying-manually).
 
