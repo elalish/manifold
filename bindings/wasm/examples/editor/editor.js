@@ -294,15 +294,6 @@ const ensureMonacoNavigationLoadedMemoized = memoizeAsync(
     ]),
     {resetOnReject: true});
 
-const ensureEsbuildWasmPreloaded = memoizeAsync(
-    () => fetch(esbuildWasmUrl, {cache: 'force-cache'}).then(response => {
-      if (!response.ok) {
-        throw new Error(`Failed to preload esbuild.wasm (${response.status})`);
-      }
-      return response.arrayBuffer();
-    }),
-    {resetOnReject: true});
-
 // Pane resizing - draggable pane dividers ---------------------
 
 const LEFT_PANE_MIN_PERCENT = 20;
@@ -1166,9 +1157,6 @@ async function createEditor() {
     if (enhancementsStarted) return;
     enhancementsStarted = true;
     // Start downloads in background; don't block editor interactivity.
-    ensureEsbuildWasmPreloaded().catch(error => {
-      console.warn('Failed to preload esbuild.wasm:', error);
-    });
     ensureMonacoContributionsLoaded().catch(error => {
       console.error('Failed to load Monaco contributions:', error);
     });

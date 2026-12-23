@@ -308,11 +308,13 @@ async function newPage(context) {
 }
 
 // Open the site in a new profile. The editor reloads itself once to come
-// under its service worker.
+// under its service worker. The first page can have a controller before it
+// reloads, so wait for the reloaded one.
 async function firstVisit(page) {
   await page.goto(site, {waitUntil: 'domcontentloaded', timeout: 30000});
   await page.waitForFunction(
       () => navigator.serviceWorker.controller &&
+          performance.getEntriesByType('navigation')[0]?.type === 'reload' &&
           !sessionStorage.getItem('manifoldcad-sw-controller-refresh'),
       {timeout: 30000});
   await waitForEditor(page);
