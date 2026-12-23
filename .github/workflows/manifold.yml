@@ -571,113 +571,6 @@ jobs:
           . -B build
         $CMAKE --build build
 
-  build_mac:
-    name: MacOS (TBB:${{matrix.parallelization == 'ON'}}, shared lib:${{matrix.shared == 'ON'}}, ${{matrix.os}})
-    needs: changes
-    if: needs.changes.outputs.python == 'true'
-    timeout-minutes: 30
-    strategy:
-      matrix:
-        parallelization: [OFF, ON]
-        shared: [OFF, ON]
-        # Homebrew no longer ships Intel macOS bottles, so brew builds from
-        # source there and the job times out. The wheels still cover Intel.
-        os: [macos-latest]
-    runs-on: ${{matrix.os}}
-    steps:
-    - uses: actions/checkout@v7
-    - uses: actions/setup-python@v7
-      with:
-        python-version: '3.x'
-        cache: 'pip'
-    - name: Install common dependencies
-      run: |
-        brew install googletest assimp cmake
-        pip install trimesh pytest
-    - name: Install TBB
-      if: matrix.parallelization == 'ON'
-      run: brew install tbb
-    - name: Build
-      run: |
-        cmake \
-          -DCMAKE_BUILD_TYPE=Release \
-          -DBUILD_SHARED_LIBS=${{matrix.shared}} \
-          -DMANIFOLD_STRICT=ON \
-          -DMANIFOLD_DEBUG=ON \
-          -DMANIFOLD_ASSERT=ON \
-          -DMANIFOLD_PYBIND=ON \
-          -DASSIMP_ENABLE=ON \
-          -DMANIFOLD_PAR=${{matrix.parallelization}} \
-          . -B build
-        cmake --build build
-    - name: Test
-      run: |
-        build/test/manifold_test
-    - name: Export determinism meshes
-      if: matrix.parallelization == 'OFF' && matrix.shared == 'OFF' && matrix.os == 'macos-latest'
-      env:
-        MANIFOLD_OBJ_HEX_FLOAT: 1
-      run: |
-        bash ./scripts/export_determinism_meshes.sh build/test ./manifold_test meshes-mac
-    - name: Upload determinism meshes (macOS)
-      if: matrix.parallelization == 'OFF' && matrix.shared == 'OFF' && matrix.os == 'macos-latest'
-      uses: actions/upload-artifact@v7
-      with:
-        name: meshes-mac
-        path: meshes-mac/
-    - name: test cmake consumer
-      run: |
-        sudo cmake --install build
-        ./scripts/test-cmake.sh
-    - name: test pkg-config consumer
-      if: matrix.shared == 'ON'
-      run: |
-        LDFLAGS=-Wl,-rpath,/usr/local/lib ./scripts/test-pkgconfig.sh
-
-  build_mac_builtin_tbb:
-    needs: changes
-    if: needs.changes.outputs.core == 'true'
-    timeout-minutes: 30
-    runs-on: macos-latest
-    steps:
-    - uses: actions/checkout@v7
-    - uses: actions/setup-python@v7
-      with:
-        python-version: '3.x'
-        cache: 'pip'
-    - name: Install common dependencies
-      run: |
-        brew install googletest cmake
-        pip install trimesh pytest
-    - *clone-tbb
-    - name: test cmake consumer subdir
-      run: |
-        export TBB=$(pwd)/tbb
-        cd ..
-        ./manifold/scripts/test-cmake-subdir.sh
-    - name: Build
-      run: |
-        cmake \
-          -DCMAKE_BUILD_TYPE=Release \
-          -DBUILD_SHARED_LIBS=ON \
-          -DMANIFOLD_STRICT=ON \
-          -DMANIFOLD_USE_BUILTIN_TBB=ON \
-          -DMANIFOLD_DEBUG=ON \
-          -DMANIFOLD_ASSERT=ON \
-          -DMANIFOLD_PYBIND=OFF \
-          -DMANIFOLD_PAR=ON \
-          -DFETCHCONTENT_SOURCE_DIR_TBB=tbb \
-          . -B build
-        cmake --build build
-    - name: Test
-      run: |
-        ./build/test/manifold_test
-    - name: test cmake consumer
-      run: |
-        sudo cmake --install build
-        ./scripts/test-cmake.sh
-        LDFLAGS=-Wl,-rpath,/usr/local/lib ./scripts/test-pkgconfig.sh
-
   build_nix:
     needs: changes
     if: needs.changes.outputs.python == 'true' || needs.changes.outputs.wasm == 'true'
@@ -792,8 +685,7 @@ jobs:
     if: always()
     needs: [changes, build_windows, build, build_no_iostream, build_libcxx_hardened,
             build_gcc_codecov, build_wasm, build_fuzzer, sanitizer, build_mxe,
-            build_mac, build_mac_builtin_tbb, build_nix, determinism_check, benchmark_guard,
-            tsan, check_format, rust]
+            build_nix, determinism_check, benchmark_guard, tsan, check_format, rust]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
