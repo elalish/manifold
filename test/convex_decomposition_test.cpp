@@ -28,43 +28,26 @@ double TotalVolume(const std::vector<Manifold>& pieces) {
   return volume;
 }
 
-// Each piece must be a valid manifold that fills its own convex hull.
+// Each piece must be a valid manifold in one part and convex: no vert can be
+// above a face, apart from rounding errors, no matter how thin the piece is.
 void CheckPieces(const std::vector<Manifold>& pieces) {
   for (const Manifold& piece : pieces) {
     ASSERT_EQ(piece.Status(), Manifold::Error::NoError);
     EXPECT_FALSE(piece.IsEmpty());
     EXPECT_EQ(piece.NumProp(), 0);
     EXPECT_GE(piece.OriginalID(), 0);
-    EXPECT_NEAR(piece.Hull().Volume(), piece.Volume(),
-                1e-6 * piece.SurfaceArea() * piece.BoundingBox().Scale());
-  }
-}
-
-// Unlike CheckPieces, this does not rely on Hull().
-void CheckConvex(const std::vector<Manifold>& pieces) {
-  for (const Manifold& piece : pieces) {
+    EXPECT_EQ(piece.Genus(), 0);
+    EXPECT_EQ(piece.Decompose().size(), 1);
     const MeshGL64 mesh = piece.GetMeshGL64();
-    const double epsilon = 1e-7 * piece.BoundingBox().Scale();
-    vec3 center(0.0);
-    for (size_t vert = 0; vert < mesh.NumVert(); ++vert)
-      center += mesh.GetVertPos(vert) / static_cast<double>(mesh.NumVert());
-    // This is not defined if the piece is about as thin as epsilon.
-    if (piece.NearestPoint({center})[0].distance > 2 * piece.GetEpsilon()) {
-      EXPECT_EQ(piece.WindingNumber({center})[0], 1);
-    }
+    const double scale = piece.BoundingBox().Scale();
     for (size_t tri = 0; tri < mesh.NumTri(); ++tri) {
       const ivec3 verts(mesh.GetTriVerts(tri));
       const vec3 pos = mesh.GetVertPos(verts[0]);
-      const vec3 edge1 = mesh.GetVertPos(verts[1]) - pos;
-      const vec3 edge2 = mesh.GetVertPos(verts[2]) - pos;
-      const vec3 cross = la::cross(edge1, edge2);
-      const double area = la::length(cross);
-      const double base = std::max(la::length(edge1), la::length(edge2));
-      // The plane of a sliver is meaningless.
-      if (area <= 1e3 * epsilon * base) continue;
+      const vec3 cross = la::cross(mesh.GetVertPos(verts[1]) - pos,
+                                   mesh.GetVertPos(verts[2]) - pos);
       for (size_t vert = 0; vert < mesh.NumVert(); ++vert) {
-        ASSERT_LE(la::dot(cross / area, mesh.GetVertPos(vert) - pos),
-                  1e-3 * piece.BoundingBox().Scale());
+        ASSERT_LE(la::dot(cross, mesh.GetVertPos(vert) - pos),
+                  1e-14 * scale * scale * scale);
       }
     }
   }
@@ -82,6 +65,19 @@ std::vector<Manifold> CheckExact(const Manifold& input) {
   EXPECT_NEAR((all - input).Volume(), 0, tolerance);
   EXPECT_NEAR((input - all).Volume(), 0, tolerance);
   return pieces;
+}
+
+// Move the verts by about this much.
+Manifold AddNoise(const Manifold& input, double noise, double frequency) {
+  const auto wave = [=](double x, double y, double z) {
+    return noise * std::sin(frequency * (x + 2 * y + 3 * z));
+  };
+  return input
+      .Warp([&](vec3& v) {
+        v +=
+            vec3(wave(v.x, v.y, v.z), wave(v.z, v.x, v.y), wave(v.y, v.z, v.x));
+      })
+      .Rotate(17, 31, 47);
 }
 
 vec3 RandomPoint(const Box& box, std::mt19937& gen) {
@@ -297,24 +293,21 @@ TEST(ConvexDecomposition, ToleranceThinWalls) {
 TEST(ConvexDecomposition, NoisyFaces) {
   ManifoldParamGuard guard;
   ManifoldParams().processOverlaps = true;
-  for (const double noise : {1e-12, 2e-12, 5e-12, 2e-11}) {
-    for (const double frequency : {200, 400}) {
-      const auto wave = [=](double x, double y, double z) {
-        return noise * std::sin(frequency * (x + 2 * y + 3 * z));
-      };
-      const Manifold input =
-          Manifold::Cube()
-              .WithPrecision(1e-12)
-              .Refine(5)
-              .Warp([&](vec3& v) {
-                v += vec3(wave(v.x, v.y, v.z), wave(v.z, v.x, v.y),
-                          wave(v.y, v.z, v.x));
-              })
-              .Rotate(17, 31, 47);
-      const std::vector<Manifold> pieces = input.ConvexDecomposition();
-      for (const Manifold& piece : pieces)
-        EXPECT_EQ(piece.Status(), Manifold::Error::NoError);
-      EXPECT_NEAR(TotalVolume(pieces), 1, 1e-9);
+  const Manifold sphere = Manifold::Sphere(1, {16});
+  const Manifold spheres = sphere + sphere.Translate({1, 0.3, 0.2});
+  for (const double precision : {1e-12, 1e-7}) {
+    const Manifold cube = Manifold::Cube().WithPrecision(precision).Refine(5);
+    for (const double noise : {1, 2, 5, 20}) {
+      for (const double frequency : {200, 400}) {
+        const std::vector<Manifold> pieces =
+            AddNoise(cube, noise * precision, frequency).ConvexDecomposition();
+        CheckPieces(pieces);
+        EXPECT_NEAR(TotalVolume(pieces), 1, 1e3 * precision);
+
+        CheckTolerance(AddNoise(spheres.WithPrecision(precision),
+                                noise * precision, frequency),
+                       0.01);
+      }
     }
   }
 }
@@ -330,7 +323,6 @@ TEST(ConvexDecomposition, DegenerateInput) {
     const Manifold input = ReadTestOBJ(name);
     const std::vector<Manifold> pieces = input.ConvexDecomposition();
     CheckPieces(pieces);
-    CheckConvex(pieces);
     EXPECT_NEAR(TotalVolume(pieces), input.Volume(), 1e-5 * input.Volume());
   }
 }
@@ -340,14 +332,13 @@ TEST(ConvexDecomposition, SelfIntersecting) {
   ManifoldParams().processOverlaps = true;
   const Manifold input = ReadTestOBJ("self_intersectA.obj");
   const std::vector<Manifold> pieces = input.ConvexDecomposition();
-  CheckConvex(pieces);
+  CheckPieces(pieces);
   EXPECT_NEAR(TotalVolume(pieces), input.Volume(), 1e-5 * input.Volume());
 
   // This one has regions that are filled up to three times.
   const Manifold crash = ReadTestOBJ("openscad-nonmanifold-crash.obj");
   const std::vector<Manifold> crashPieces = crash.ConvexDecomposition();
   CheckPieces(crashPieces);
-  CheckConvex(crashPieces);
   EXPECT_NEAR(TotalVolume(crashPieces), crash.Volume(), 0.05 * crash.Volume());
 }
 
@@ -359,7 +350,7 @@ TEST(ConvexDecomposition, DeepCuts) {
   const Manifold input = ReadTestOBJ("Generic_Twin_7081.1.t0_left.obj");
   const std::vector<Manifold> pieces = input.ConvexDecomposition();
   EXPECT_LE(pieces.size(), 16000);
-  CheckConvex(pieces);
+  CheckPieces(pieces);
   EXPECT_NEAR(TotalVolume(pieces), input.Volume(), 1e-5 * input.Volume());
 }
 #endif

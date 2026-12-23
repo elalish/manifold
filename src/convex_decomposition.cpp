@@ -735,19 +735,17 @@ std::vector<Manifold> Manifold::Impl::ConvexDecomposition(
               // a spike thinner than epsilon between nearly parallel planes. No
               // plane is used twice, so this must end.
               isChosen = FindConcavity(solid, epsilon_, result.cut);
-              // Otherwise the solid is its own hull, unless it is wrapped more
+              // Otherwise the solid is its own hull, but it can be wrapped more
               // than once, where the input overlaps itself.
               if (!isChosen) {
+                error = epsilon_;
                 auto mesh = meshOf(solid);
                 const vec3 center = Center(solid.verts);
                 const int winding = Manifold(mesh).WindingNumber({center})[0];
-                if (winding == 1) {
-                  hull = mesh;
-                  error = 0;
-                } else if (!hull || std::abs(winding * LocalVolume(*hull) -
-                                             solidVolume) >
-                                        epsilon_ * LocalArea(solid)) {
-                  // Without a hull either, try again with each half.
+                if (!hull ||
+                    std::abs(winding * LocalVolume(*hull) - solidVolume) >
+                        epsilon_ * LocalArea(solid)) {
+                  // Try again with each half.
                   const vec3 size = mesh->bBox_.Size();
                   vec3 normal(0.0);
                   normal[la::argmax(size)] = 1;
