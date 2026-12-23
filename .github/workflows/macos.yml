@@ -1,0 +1,55 @@
+name: macOS
+
+# macOS runners are scarce, so this runs after a merge instead of on every PR,
+# and outside CI so that a missing runner doesn't hold up a deploy.
+on:
+  push:
+    branches: [ master, 'v*-release' ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Finishes the current run, then builds only the newest waiting commit.
+concurrency:
+  group: macos-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build_mac:
+    name: MacOS (TBB, shared lib)
+    timeout-minutes: 30
+    runs-on: macos-latest
+    steps:
+    - uses: actions/checkout@v7
+    - uses: actions/setup-python@v7
+      with:
+        python-version: '3.x'
+    - name: Install dependencies
+      run: brew install googletest assimp cmake tbb
+    - uses: ./.github/actions/git-clone
+      with:
+        name: nanobind
+        url: https://github.com/wjakob/nanobind.git
+        tag: v2.12.0
+    - name: Build
+      run: |
+        cmake \
+          -DCMAKE_BUILD_TYPE=Release \
+          -DBUILD_SHARED_LIBS=ON \
+          -DMANIFOLD_STRICT=ON \
+          -DMANIFOLD_DEBUG=ON \
+          -DMANIFOLD_ASSERT=ON \
+          -DMANIFOLD_PYBIND=ON \
+          -DFETCHCONTENT_SOURCE_DIR_NANOBIND=nanobind \
+          -DASSIMP_ENABLE=ON \
+          -DMANIFOLD_PAR=ON \
+          . -B build
+        cmake --build build
+    - name: Test
+      run: build/test/manifold_test
+    - name: test cmake and pkg-config consumers
+      run: |
+        sudo cmake --install build
+        ./scripts/test-cmake.sh
+        LDFLAGS=-Wl,-rpath,/usr/local/lib ./scripts/test-pkgconfig.sh
