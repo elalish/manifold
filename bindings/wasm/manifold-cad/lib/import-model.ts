@@ -302,11 +302,16 @@ export async function readModel(
  */
 export async function fetchModel(
     uri: string, options: ImportOptions = {}): Promise<GLTFTransform.Document> {
-  const importer = getImporter(options.mimetype ?? uri);
+  // An explicit format or a known suffix takes precedence. Object URLs and
+  // download endpoints can carry their format in the response instead.
+  const identifier = options.mimetype ?? (supports(uri) ? uri : undefined);
+  const importer = identifier === undefined ? null : getImporter(identifier);
   const response = await fetchWithRetry(uri);
   const blob = await response.blob();
+  const mimetype = blob.type.split(';', 1)[0].trim();
+  const resolved = importer ?? getImporter(supports(mimetype) ? mimetype : uri);
   return importTransform(
-      await importer.fromArrayBuffer(await blob.arrayBuffer(), options));
+      await resolved.fromArrayBuffer(await blob.arrayBuffer(), options));
 }
 
 /**
@@ -316,10 +321,15 @@ export async function fetchModel(
  */
 export async function fromBlob(
     blob: Blob, options: ImportOptions = {}): Promise<GLTFTransform.Document> {
-  if (!blob.type && !options.mimetype) {
+  const mimetype = blob.type.split(';', 1)[0].trim();
+  const filename =
+      typeof File !== 'undefined' && blob instanceof File ? blob.name : '';
+  const identifier = options.mimetype ??
+      (supports(mimetype) ? mimetype : filename || mimetype);
+  if (!identifier) {
     throw new ImportError('Could not infer format of Blob');
   }
-  const importer = getImporter(options.mimetype ?? blob.type);
+  const importer = getImporter(identifier);
   return importTransform(
       await importer.fromArrayBuffer(await blob.arrayBuffer(), options));
 }
