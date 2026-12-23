@@ -33,6 +33,10 @@ const start = Date.now();
 while (Date.now() - start < 3000) {}
 export default Manifold.cube(1);
 `,
+  chatty: `import {Manifold} from 'manifold-3d/manifoldCAD';
+for (let i = 0; i < 10000; i++) console.log(\`line \${i}\`);
+export default Manifold.cube(1);
+`,
   'open=foo': `import {Manifold} from 'manifold-3d/manifoldCAD';
 export default Manifold.cube(3);
 `,
@@ -594,6 +598,16 @@ export default Manifold.cube([12, 8, 4]);
   check(
       (await consoleText(page)).includes('deliberate model error'),
       'the error message is missing');
+  // Thousands of lines all arrive, and do not block the page: it would take
+  // longer than run() waits.
+  await choose(page, 'chatty');
+  check(await run(page) === 'done', 'chatty did not run');
+  const lines = (await consoleText(page))
+                    .split(/\r?\n/)
+                    .filter(line => line.startsWith('line '));
+  check(
+      lines.length === 10000 && lines.every((line, i) => line === `line ${i}`),
+      `chatty wrote ${lines.length} lines, the last one is ${lines.at(-1)}`);
   await choose(page, 'slow');
   await page.waitForFunction(
       () => !document.querySelector('#compile').disabled, {timeout: 30000});
