@@ -1031,7 +1031,8 @@ export class Manifold {
    * necessarily the fewest possible.
    *
    * The surface should not cross itself by more than epsilon. The pieces are
-   * still convex if it does, but they can overlap or fill too much there.
+   * still convex if it does, but there they can overlap, fill too much or
+   * leave parts out.
    *
    * An exact decomposition of a curved concave surface needs about one piece
    * for each of its facets. A tolerance gives far fewer pieces, by letting each

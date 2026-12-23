@@ -740,7 +740,8 @@ impl Manifold {
     /// empty manifold gives an empty vector. The pieces have no properties.
     ///
     /// The surface should not cross itself by more than epsilon. The pieces are
-    /// still convex if it does, but they can overlap or fill too much there.
+    /// still convex if it does, but there they can overlap, fill too much or
+    /// leave parts out.
     #[must_use]
     pub fn convex_decomposition(&self, tolerance: f64) -> Vec<Self> {
         // SAFETY: self.ptr is valid (invariant), and the call returns a new handle.

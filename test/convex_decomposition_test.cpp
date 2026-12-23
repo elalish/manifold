@@ -189,6 +189,20 @@ TEST(ConvexDecomposition, Void) {
   EXPECT_LE(CheckExact(input).size(), 200);
 }
 
+// The spheres are cut where they meet. A void that ends within epsilon of that
+// plane is not cut, so it must stay with the part around it.
+TEST(ConvexDecomposition, VoidTouchingCut) {
+  const Manifold sphere = Manifold::Sphere(2, {32});
+  const Manifold both = sphere + sphere.Translate({2, 0, 0});
+  for (const double past : {-1.5, -0.5, 0.0, 0.5, 0.9, 1.5}) {
+    SCOPED_TRACE(past);
+    const Manifold hole = Manifold::Sphere(0.5, {4}).Translate(
+        {0.5 + past * both.GetEpsilon(), 0, 0});
+    CheckExact(both - hole);
+    CheckExact((both - hole).Rotate(12, 34, 56));
+  }
+}
+
 TEST(ConvexDecomposition, Torus) {
   EXPECT_LE(CheckExact(Torus(32, 64)).size(), 64);
 }

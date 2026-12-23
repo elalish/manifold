@@ -301,7 +301,7 @@ Solid Trim(const Solid& in, const std::vector<double>& height, vec3 normal,
 }
 
 // Append each connected component of the solid to the output.
-void Separate(Solid&& solid, std::vector<Solid>& out) {
+void Separate(Solid&& solid, double epsilon, std::vector<Solid>& out) {
   if (solid.tris.empty()) return;
   DisjointSets connected(solid.verts.size());
   for (const ivec3& tri : solid.tris) {
@@ -322,7 +322,9 @@ void Separate(Solid&& solid, std::vector<Solid>& out) {
     tris[c].push_back(tri);
     for (int i : {0, 1, 2}) box[c].Union(solid.verts[solid.tris[tri][i]]);
   }
-  // Keep a void with anything that might contain it, until a cut opens it.
+  // Keep a void with anything that might contain it, until a cut opens it. It
+  // can stick out by epsilon past a cut that the solid around it ends up to
+  // epsilon short of.
   std::vector<bool> isVoid(numComponent);
   for (int i = 0; i < numComponent; ++i) {
     isVoid[i] = LocalVolume(tris[i].size(), [&](size_t tri, int j) {
@@ -331,9 +333,10 @@ void Separate(Solid&& solid, std::vector<Solid>& out) {
   }
   DisjointSets grouped(numComponent);
   for (int i = 0; i < numComponent; ++i) {
-    if (!isVoid[i]) continue;
+    if (isVoid[i]) continue;
+    const Box padded(box[i].min - 2 * epsilon, box[i].max + 2 * epsilon);
     for (int j = 0; j < numComponent; ++j) {
-      if (!isVoid[j] && box[j].Contains(box[i])) grouped.unite(i, j);
+      if (isVoid[j] && padded.Contains(box[j])) grouped.unite(i, j);
     }
   }
   std::vector<int> group;
@@ -681,7 +684,7 @@ std::vector<Manifold> Manifold::Impl::ConvexDecomposition(
 
   std::vector<Piece> pieces;
   std::vector<Solid> solids;
-  Separate(std::move(input), solids);
+  Separate(std::move(input), epsilon_, solids);
   while (!solids.empty()) {
     if (IsCancelled(ctx)) return {PropagateStatus(Error::Cancelled)};
     // Each solid either becomes a piece, or is cut into more solids.
@@ -766,9 +769,11 @@ std::vector<Manifold> Manifold::Impl::ConvexDecomposition(
           std::vector<double> height(solid.verts.size());
           for (size_t v = 0; v < height.size(); ++v)
             height[v] = result.cut.Height(solid.verts[v]);
-          Separate(Trim(solid, height, normal, epsilon_), result.solids);
+          Separate(Trim(solid, height, normal, epsilon_), epsilon_,
+                   result.solids);
           for (double& h : height) h = -h;
-          Separate(Trim(solid, height, -normal, epsilon_), result.solids);
+          Separate(Trim(solid, height, -normal, epsilon_), epsilon_,
+                   result.solids);
         });
 
     solids.clear();
