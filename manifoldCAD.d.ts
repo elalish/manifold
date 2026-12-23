@@ -538,6 +538,14 @@ export declare interface ExecutionContext {
     levelSet(
     sdf: (point: Vec3) => number, bounds: Box, edgeLength: number,
     level?: number, tolerance?: number): Manifold;
+    /**
+     * Like {@link Manifold.levelSetBatch}, observed/cancellable via this
+     * context. Throws a ManifoldError with code 'Cancelled' on cancel.
+     */
+    levelSetBatch(
+    sdf: (points: Float64Array, values: Float64Array, count: number) => void,
+    bounds: Box, edgeLength: number, level?: number,
+    tolerance?: number): Manifold;
 
     // Memory
 
@@ -935,6 +943,9 @@ export declare class Manifold {
      * egg-crate shape closing off the manifold, which is due to the underlying
      * grid.
      *
+     * Prefer levelSetBatch() for performance: this makes one call from WASM into
+     * JS per point.
+     *
      * @param sdf The signed-distance function which returns the signed distance
      *     of
      * a given point in R^3. Positive values are inside, negative outside.
@@ -953,6 +964,26 @@ export declare class Manifold {
     static levelSet(
     sdf: (point: Vec3) => number, bounds: Box, edgeLength: number,
     level?: number, tolerance?: number): Manifold;
+
+    /**
+     * The same as levelSet(), but the sdf is evaluated on many points per call,
+     * which saves a call from WASM into JS per point. The result is the same as
+     * levelSet() with the equivalent per-point function.
+     *
+     * @param sdf Writes the signed distance of each point to values. points
+     *     holds count points as x, y, z triples, and values has count entries.
+     *     It is called with chunks of up to 65536 points, including for the
+     *     surface refinement a positive tolerance asks for.
+     * @param bounds See levelSet().
+     * @param edgeLength See levelSet().
+     * @param level See levelSet().
+     * @param tolerance See levelSet().
+     * @group Constructors
+     */
+    static levelSetBatch(
+    sdf: (points: Float64Array, values: Float64Array, count: number) => void,
+    bounds: Box, edgeLength: number, level?: number,
+    tolerance?: number): Manifold;
 
     // Transformations
 
