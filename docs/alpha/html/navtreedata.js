@@ -57,7 +57,7 @@ var NAVTREE =
 var NAVTREEINDEX =
 [
 "annotated.html",
-"index.html#autotoc_md3d-formats"
+"index.html"
 ];
 
 const SYNCONMSG = 'click to disable panel synchronization';

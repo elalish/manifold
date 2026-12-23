@@ -11,6 +11,7 @@ var classmanifold_1_1_manifold =
     [ "Cylinder", "classmanifold_1_1_manifold.html#a421d0654cd84b5e9247d016e312b530c", null ],
     [ "Sphere", "classmanifold_1_1_manifold.html#a3ac76da006069269f45a69faba4aea31", null ],
     [ "LevelSet", "classmanifold_1_1_manifold.html#a098fe7bfec8a178d3d2113ba33b09d26", null ],
+    [ "LevelSetBatch", "classmanifold_1_1_manifold.html#a5b47476dd209e6d5238eccb99ae57243", null ],
     [ "Slice", "classmanifold_1_1_manifold.html#ad03837de2290a269fa14e0773c9913fa", null ],
     [ "Project", "classmanifold_1_1_manifold.html#a328657b69e9bbaaee148572ca314677c", null ],
     [ "Extrude", "classmanifold_1_1_manifold.html#a37da082109050d748421069e22eff876", null ],

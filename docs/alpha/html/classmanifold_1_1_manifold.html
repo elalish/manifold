@@ -157,6 +157,7 @@ Constructors</h2></td></tr>
 <tr class="memitem:a421d0654cd84b5e9247d016e312b530c" id="r_a421d0654cd84b5e9247d016e312b530c"><td class="memItemLeft">static <a class="el" href="#ad5f60691d05e3402630122740cdf3a0b">Manifold</a>&#160;</td><td class="memItemRight"><a class="el" href="#a421d0654cd84b5e9247d016e312b530c">Cylinder</a> (double height, double radiusLow, double radiusHigh=-1.0, <a class="el" href="structmanifold_1_1_circular_quality.html">CircularQuality</a> quality={}, bool center=false)</td></tr>
 <tr class="memitem:a3ac76da006069269f45a69faba4aea31" id="r_a3ac76da006069269f45a69faba4aea31"><td class="memItemLeft">static <a class="el" href="#ad5f60691d05e3402630122740cdf3a0b">Manifold</a>&#160;</td><td class="memItemRight"><a class="el" href="#a3ac76da006069269f45a69faba4aea31">Sphere</a> (double radius, <a class="el" href="structmanifold_1_1_circular_quality.html">CircularQuality</a> quality={})</td></tr>
 <tr class="memitem:a098fe7bfec8a178d3d2113ba33b09d26" id="r_a098fe7bfec8a178d3d2113ba33b09d26"><td class="memItemLeft">static <a class="el" href="#ad5f60691d05e3402630122740cdf3a0b">Manifold</a>&#160;</td><td class="memItemRight"><a class="el" href="#a098fe7bfec8a178d3d2113ba33b09d26">LevelSet</a> (std::function&lt; double(vec3)&gt; sdf, <a class="el" href="structmanifold_1_1_box.html">Box</a> bounds, double edgeLength, double level=0, double tolerance=-1, bool canParallel=true)</td></tr>
+<tr class="memitem:a5b47476dd209e6d5238eccb99ae57243" id="r_a5b47476dd209e6d5238eccb99ae57243"><td class="memItemLeft">static <a class="el" href="#ad5f60691d05e3402630122740cdf3a0b">Manifold</a>&#160;</td><td class="memItemRight"><a class="el" href="#a5b47476dd209e6d5238eccb99ae57243">LevelSetBatch</a> (std::function&lt; void(<a class="el" href="classmanifold_1_1_vec_view.html">VecView</a>&lt; const vec3 &gt;, <a class="el" href="classmanifold_1_1_vec_view.html">VecView</a>&lt; double &gt;)&gt; sdf, <a class="el" href="structmanifold_1_1_box.html">Box</a> bounds, double edgeLength, double level=0, double tolerance=-1, bool canParallel=true)</td></tr>
 </table><table class="memberdecls">
 <tr class="heading"><td colspan="2"><h2 id="header-member-group" class="groupheader"><a id="member-group" name="member-group"></a>
 Polygons</h2></td></tr>
@@ -644,6 +645,68 @@ Testing Hooks</h2></td></tr>
     <tr><td class="paramname">level</td><td>Extract the surface at this value of your sdf; defaults to zero. You can inset your mesh by using a positive value, or outset it with a negative value. </td></tr>
     <tr><td class="paramname">tolerance</td><td>Ensure each vertex is within this distance of the true surface. Defaults to -1, which will return the interpolated crossing-point based on the two nearest grid points. Small positive values will require more sdf evaluations per output vertex. </td></tr>
     <tr><td class="paramname">canParallel</td><td>Parallel policies violate will crash language runtimes with runtime locks that expect to not be called back by unregistered threads. This allows bindings use LevelSet despite being compiled with MANIFOLD_PAR active. </td></tr>
+  </table>
+  </dd>
+</dl>
+
+</div>
+</div>
+<a id="a5b47476dd209e6d5238eccb99ae57243" name="a5b47476dd209e6d5238eccb99ae57243"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a5b47476dd209e6d5238eccb99ae57243">&#9670;&#160;</a></span>LevelSetBatch()</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname"><a class="el" href="#ad5f60691d05e3402630122740cdf3a0b">Manifold</a> LevelSetBatch </td>
+          <td>(</td>
+          <td class="paramtype">std::function&lt; void(<a class="el" href="classmanifold_1_1_vec_view.html">VecView</a>&lt; const vec3 &gt;, <a class="el" href="classmanifold_1_1_vec_view.html">VecView</a>&lt; double &gt;)&gt;</td>          <td class="paramname"><span class="paramname"><em>sdf</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype"><a class="el" href="structmanifold_1_1_box.html">Box</a></td>          <td class="paramname"><span class="paramname"><em>bounds</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">double</td>          <td class="paramname"><span class="paramname"><em>edgeLength</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">double</td>          <td class="paramname"><span class="paramname"><em>level</em></span><span class="paramdefsep"> = </span><span class="paramdefval">0</span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">double</td>          <td class="paramname"><span class="paramname"><em>tolerance</em></span><span class="paramdefsep"> = </span><span class="paramdefval">-1</span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">bool</td>          <td class="paramname"><span class="paramname"><em>canParallel</em></span><span class="paramdefsep"> = </span><span class="paramdefval">true</span>&#160;)</td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel static">static</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+<p>The same as <a class="el" href="#a098fe7bfec8a178d3d2113ba33b09d26">LevelSet()</a>, but the sdf is evaluated on many points per call. This is faster for bindings, where each call into the host language has a cost. The result is identical to <a class="el" href="#a098fe7bfec8a178d3d2113ba33b09d26">LevelSet()</a> with the equivalent per-point function.</p>
+<dl class="params"><dt>Parameters</dt><dd>
+  <table class="params">
+    <tr><td class="paramname">sdf</td><td>A function <span class="tt">void(<a class="el" href="classmanifold_1_1_vec_view.html">VecView</a>&lt;const vec3&gt; points,
+<a class="el" href="classmanifold_1_1_vec_view.html">VecView</a>&lt;double&gt; values)</span>, which writes the signed distance of each point to the matching entry of values. The grid is sampled in chunks of up to 65536 points, one call per chunk, and it is only ever called from the thread that called LevelSetBatch. With a positive tolerance, the surface refinement that follows runs all of its root searches in lockstep, so each of their steps is again one call per chunk. </td></tr>
+    <tr><td class="paramname">bounds</td><td>See <a class="el" href="#a098fe7bfec8a178d3d2113ba33b09d26">LevelSet()</a>. </td></tr>
+    <tr><td class="paramname">edgeLength</td><td>See <a class="el" href="#a098fe7bfec8a178d3d2113ba33b09d26">LevelSet()</a>. </td></tr>
+    <tr><td class="paramname">level</td><td>See <a class="el" href="#a098fe7bfec8a178d3d2113ba33b09d26">LevelSet()</a>. </td></tr>
+    <tr><td class="paramname">tolerance</td><td>See <a class="el" href="#a098fe7bfec8a178d3d2113ba33b09d26">LevelSet()</a>. </td></tr>
+    <tr><td class="paramname">canParallel</td><td>Whether the work between calls may use parallel threads. It never calls sdf from them. </td></tr>
   </table>
   </dd>
 </dl>

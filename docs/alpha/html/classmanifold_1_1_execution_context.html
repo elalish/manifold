@@ -116,6 +116,7 @@ bool&#160;</td><td class="memItemRight"><b>Cancelled</b> () const</td></tr>
 <tr class="memitem:abbd92b1d2694cd64385a6e79c13f3ff9" id="r_abbd92b1d2694cd64385a6e79c13f3ff9"><td class="memItemLeft"><a id="abbd92b1d2694cd64385a6e79c13f3ff9" name="abbd92b1d2694cd64385a6e79c13f3ff9"></a>
 <a class="el" href="classmanifold_1_1_manifold.html">Manifold</a>&#160;</td><td class="memItemRight"><b>FromMeshGL</b> (const MeshGL64 &amp;mesh)</td></tr>
 <tr class="memitem:a098fe7bfec8a178d3d2113ba33b09d26" id="r_a098fe7bfec8a178d3d2113ba33b09d26"><td class="memItemLeft"><a class="el" href="classmanifold_1_1_manifold.html">Manifold</a>&#160;</td><td class="memItemRight"><a class="el" href="#a098fe7bfec8a178d3d2113ba33b09d26">LevelSet</a> (std::function&lt; double(vec3)&gt; sdf, <a class="el" href="structmanifold_1_1_box.html">Box</a> bounds, double edgeLength, double level=0, double tolerance=-1, bool canParallel=true)</td></tr>
+<tr class="memitem:a5b47476dd209e6d5238eccb99ae57243" id="r_a5b47476dd209e6d5238eccb99ae57243"><td class="memItemLeft"><a class="el" href="classmanifold_1_1_manifold.html">Manifold</a>&#160;</td><td class="memItemRight"><a class="el" href="#a5b47476dd209e6d5238eccb99ae57243">LevelSetBatch</a> (std::function&lt; void(<a class="el" href="classmanifold_1_1_vec_view.html">VecView</a>&lt; const vec3 &gt;, <a class="el" href="classmanifold_1_1_vec_view.html">VecView</a>&lt; double &gt;)&gt; sdf, <a class="el" href="structmanifold_1_1_box.html">Box</a> bounds, double edgeLength, double level=0, double tolerance=-1, bool canParallel=true)</td></tr>
 </table><table class="memberdecls">
 <tr class="heading"><td colspan="2"><h2 id="header-pub-attribs" class="groupheader"><a id="pub-attribs" name="pub-attribs"></a>
 Public Attributes</h2></td></tr>
@@ -228,6 +229,48 @@ std::shared_ptr&lt; Impl &gt;&#160;</td><td class="memItemRight"><b>impl_</b></t
       </table>
 </div><div class="memdoc">
 <p>Eager ctx-aware <span class="tt"><a class="el" href="classmanifold_1_1_manifold.html#a098fe7bfec8a178d3d2113ba33b09d26">Manifold::LevelSet</a></span>. The voxel-sampling and mesh-extraction phases check cancel and credit <span class="tt"><a class="el" href="#aa480c2bfebb7c2cf5613eccc969dcd02">Progress()</a></span> between phases. A <a class="el" href="#a98fd5d588027adeb8d4545c78347cd26" title="Request cancellation. Can be called from any thread. Idempotent.">Cancel()</a> before or during the call yields a Cancelled result. </p>
+
+</div>
+</div>
+<a id="a5b47476dd209e6d5238eccb99ae57243" name="a5b47476dd209e6d5238eccb99ae57243"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a5b47476dd209e6d5238eccb99ae57243">&#9670;&#160;</a></span>LevelSetBatch()</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname"><a class="el" href="classmanifold_1_1_manifold.html">Manifold</a> LevelSetBatch </td>
+          <td>(</td>
+          <td class="paramtype">std::function&lt; void(<a class="el" href="classmanifold_1_1_vec_view.html">VecView</a>&lt; const vec3 &gt;, <a class="el" href="classmanifold_1_1_vec_view.html">VecView</a>&lt; double &gt;)&gt;</td>          <td class="paramname"><span class="paramname"><em>sdf</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype"><a class="el" href="structmanifold_1_1_box.html">Box</a></td>          <td class="paramname"><span class="paramname"><em>bounds</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">double</td>          <td class="paramname"><span class="paramname"><em>edgeLength</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">double</td>          <td class="paramname"><span class="paramname"><em>level</em></span><span class="paramdefsep"> = </span><span class="paramdefval">0</span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">double</td>          <td class="paramname"><span class="paramname"><em>tolerance</em></span><span class="paramdefsep"> = </span><span class="paramdefval">-1</span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">bool</td>          <td class="paramname"><span class="paramname"><em>canParallel</em></span><span class="paramdefsep"> = </span><span class="paramdefval">true</span>&#160;)</td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+<p>Eager ctx-aware <span class="tt"><a class="el" href="classmanifold_1_1_manifold.html#a5b47476dd209e6d5238eccb99ae57243">Manifold::LevelSetBatch</a></span>, the same as LevelSet above, and cancel is also checked between batch calls. </p>
 
 </div>
 </div>
