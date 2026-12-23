@@ -6,6 +6,7 @@ on:
   push:
     branches: [ master, 'v*-release' ]
   workflow_dispatch:
+  pull_request: # TEMPORARY, to test this workflow before the merge
 
 permissions:
   contents: read
