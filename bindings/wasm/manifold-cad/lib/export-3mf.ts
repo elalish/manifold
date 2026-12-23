@@ -47,6 +47,10 @@ interface Mesh3MF {
   vertices: Float32Array;
   indices: Uint32Array;
   name?: string;
+  // The glTF primitive each triangle came from, and those primitives'
+  // materials, to give triangles their colors.
+  triPrimitive?: Uint32Array;
+  materials?: Array<GLTFTransform.Material|null>;
 }
 
 /**
@@ -161,10 +165,12 @@ const plainMeshTriangles = (mesh: GLTFTransform.Mesh) => {
       GLTFTransform.Primitive.Mode;
   const vertices: number[] = [];
   const indices: number[] = [];
+  const triPrimitive: number[] = [];
+  const primitives = mesh.listPrimitives();
   // glTF splits vertices at hard edges, UV seams and between primitives.
   // Vertices at the same position are merged so the 3MF mesh is closed.
   const vertexByPosition = new Map<string, number>();
-  for (const primitive of mesh.listPrimitives()) {
+  for (const [primitiveIndex, primitive] of primitives.entries()) {
     const mode = primitive.getMode();
     const position = primitive.getAttribute('POSITION');
     if (!position) continue;
@@ -190,7 +196,10 @@ const plainMeshTriangles = (mesh: GLTFTransform.Mesh) => {
     };
     const add = (a: number, b: number, c: number) => {
       const [i, j, k] = [weld(a), weld(b), weld(c)];
-      if (i !== j && j !== k && k !== i) indices.push(i, j, k);
+      if (i !== j && j !== k && k !== i) {
+        indices.push(i, j, k);
+        triPrimitive.push(primitiveIndex);
+      }
     };
     if (mode === TRIANGLES) {
       for (let i = 0; i + 2 < tris.length; i += 3)
@@ -216,8 +225,124 @@ const plainMeshTriangles = (mesh: GLTFTransform.Mesh) => {
   }
   return {
     vertices: new Float32Array(vertices),
-    indices: new Uint32Array(indices)
+    indices: new Uint32Array(indices),
+    triPrimitive: new Uint32Array(triPrimitive),
+    materials: primitives.map(primitive => primitive.getMaterial())
   };
+};
+
+/**
+ * Expand a Manifold run index, in triangle vertex units, into the run of
+ * each triangle.  Runs map one to one onto glTF primitives.
+ */
+const runsToTriangles = (runIndex: ArrayLike<number>, numTri: number) => {
+  const triRun = new Uint32Array(numTri);
+  for (let run = 0; run + 1 < runIndex.length; ++run) {
+    triRun.fill(run, runIndex[run] / 3, runIndex[run + 1] / 3);
+  }
+  return triRun;
+};
+
+const toSRGB = (linear: number) => {
+  const c = Math.min(Math.max(linear, 0), 1);
+  return c <= 0.0031308 ? 12.92 * c : 1.055 * Math.pow(c, 1 / 2.4) - 0.055;
+};
+
+/**
+ * A material's base color as a 3MF color: sRGB, `#RRGGBB` or `#RRGGBBAA`.
+ * Triangles without a material get glTF's default, white.
+ */
+export const colorOf = (material: GLTFTransform.Material|null) => {
+  const [r, g, b, a] = material?.getBaseColorFactor() ?? [1, 1, 1, 1];
+  const hex = (value: number) =>
+      Math.round(value * 255).toString(16).padStart(2, '0').toUpperCase();
+  const rgb = `#${hex(toSRGB(r))}${hex(toSRGB(g))}${hex(toSRGB(b))}`;
+  return a < 1 ? rgb + hex(Math.min(Math.max(a, 0), 1)) : rgb;
+};
+
+const escapeXML = (text: string) => text.replace(
+    /[&<>"']/g,
+    c =>
+        ({'&': '&amp;',
+          '<': '&lt;',
+          '>': '&gt;',
+          '"': '&quot;',
+          '\'': '&apos;'}[c]!));
+
+/**
+ * Write mesh objects, with a `<basematerials>` group holding every color
+ * used.  Each object takes the color of most of its triangles, and the other
+ * triangles name their own.  Without any materials, nothing changes.
+ */
+const writeMeshes = (to3mf: To3MF) => {
+  const colored = to3mf.meshes.some(
+      mesh => mesh.materials?.some(material => material !== null));
+  const groupID = `${
+      Math.max(
+          0,
+          ...[...to3mf.meshes, ...to3mf.components].map(
+              object => Number(object.id))) +
+      1}`;
+  const colors = new Map<string, {index: number, name: string}>();
+  const colorIndex = (material: GLTFTransform.Material|null) => {
+    const color = colorOf(material);
+    if (!colors.has(color)) {
+      colors.set(
+          color, {index: colors.size, name: material?.getName() || color});
+    }
+    return colors.get(color)!.index;
+  };
+
+  const {precision} = to3mf;
+  const out: string[] = [];
+  for (const mesh of to3mf.meshes) {
+    const {id, vertices, indices, name, triPrimitive, materials} = mesh;
+    let triColors: number[]|null = null;
+    let objectColor = 0;
+    if (colored) {
+      const primitiveColors = (materials ?? [null]).map(colorIndex);
+      triColors = Array.from(
+          {length: indices.length / 3},
+          (_, tri) =>
+              primitiveColors[triPrimitive?.[tri] ?? 0] ?? primitiveColors[0]);
+      const counts = new Map<number, number>();
+      for (const color of triColors)
+        counts.set(color, (counts.get(color) ?? 0) + 1);
+      objectColor = [...counts].reduce(
+          (best, next) => next[1] > best[1] ? next : best)[0];
+    }
+
+    out.push(`  <object id="${id}" type="model"${
+        name ?
+            ` name="${escapeXML(name)}"` :
+            ''}${triColors ? ` pid="${groupID}" pindex="${objectColor}"` : ''}>
+   <mesh>
+    <vertices>
+`);
+    for (let i = 0; i < vertices.length; i += 3) {
+      out.push(`     <vertex x="${vertices[i].toPrecision(precision)}" y="${
+          vertices[i + 1].toPrecision(
+              precision)}" z="${vertices[i + 2].toPrecision(precision)}" />\n`);
+    }
+    out.push('    </vertices>\n    <triangles>\n');
+    for (let i = 0; i < indices.length; i += 3) {
+      const color = triColors?.[i / 3];
+      out.push(`     <triangle v1="${indices[i]}" v2="${indices[i + 1]}" v3="${
+          indices[i + 2]}"${
+          color !== undefined && color !== objectColor ?
+              ` pid="${groupID}" p1="${color}"` :
+              ''} />\n`);
+    }
+    out.push('    </triangles>\n   </mesh>\n  </object>\n');
+  }
+
+  if (!colored) return out.join('');
+  const group = [...colors].map(
+      ([color, {name}]) =>
+          `   <base name="${escapeXML(name)}" displaycolor="${color}" />\n`);
+  return `  <basematerials id="${groupID}">\n${
+             group.join('')}  </basematerials>\n` +
+      out.join('');
 };
 
 /**
@@ -283,7 +408,7 @@ export async function toArrayBuffer(
     // the original mesh.  This isn't a general GLTF feature; this is set
     // by the ManifoldCAD GLTF exporter.
     const {clonedFrom} = mesh.getExtras();
-    if (clonedFrom) {
+    if (clonedFrom && !object2globalID.has(mesh)) {
       return object2globalID.get(clonedFrom as GLTFTransform.Mesh)
     }
     return object2globalID.get(mesh);
@@ -306,10 +431,14 @@ export async function toArrayBuffer(
           mesh.listPrimitives()[0].getAttribute('POSITION')!;
 
       const objectID = setObjectID(mesh)
+      const triVerts = indices.getArray()! as Uint32Array;
       to3mf.meshes.push({
         vertices: positionAccessor.getArray()! as Float32Array,
-        indices: indices.getArray()! as Uint32Array,
-        id: objectID
+        indices: triVerts,
+        id: objectID,
+        triPrimitive: runsToTriangles(
+            manifoldPrimitive.getRunIndex(), triVerts.length / 3),
+        materials: mesh.listPrimitives().map(p => p.getMaterial())
       });
     }
 
@@ -325,6 +454,25 @@ export async function toArrayBuffer(
       if (triangles) {
         to3mf.meshes.push({...triangles, id: setObjectID(mesh)});
       }
+    }
+  }
+
+  // A mesh cloned with different materials shares its original's geometry,
+  // but needs its own object to carry its colors.
+  const meshByID = new Map(to3mf.meshes.map(mesh => [mesh.id, mesh]));
+  for (const mesh of doc.getRoot().listMeshes()) {
+    const {clonedFrom} = mesh.getExtras();
+    if (!clonedFrom || mesh.getExtension('EXT_mesh_manifold')) continue;
+    const original = meshByID.get(
+        object2globalID.get(clonedFrom as GLTFTransform.Mesh) ?? '');
+    if (!original?.materials) continue;
+    const materials = mesh.listPrimitives().map(p => p.getMaterial());
+    const sameColors = materials.length === original.materials.length &&
+        materials.every(
+            (material, i) =>
+                colorOf(material) === colorOf(original.materials![i]));
+    if (!sameColors) {
+      to3mf.meshes.push({...original, id: setObjectID(mesh), materials});
     }
   }
 
@@ -378,7 +526,11 @@ export async function toArrayBuffer(
   const fileForRelThumbnail = new FileForRelThumbnail();
   fileForRelThumbnail.add3dModel('3D/3dmodel.model')
 
-  const model = to3dmodel(to3mf as any);
+  // @jscadui/3mf-export doesn't write colors, so write the meshes here and
+  // let it write the components and build items.
+  const resources = '  <resources>\n';
+  const model = to3dmodel({...to3mf, meshes: []} as any)
+                    .replace(resources, resources + writeMeshes(to3mf));
   const files: Zippable = {};
   files['3D/3dmodel.model'] = strToU8(model);
   files[fileForContentTypes.name] = strToU8(fileForContentTypes.content);
