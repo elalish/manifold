@@ -57,4 +57,14 @@ program.name('manifold-cad')
       await exportModel.writeFile(outfile, doc);
     });
 
-program.parseAsync(process.argv);
+try {
+  await program.parseAsync(process.argv);
+} catch (error) {
+  // Errors from the script carry a stack that points into the user's own
+  // files, with line numbers corrected for the bundle. Show that, or just the
+  // message, instead of a stack through the CLI's own code.
+  console.error(
+      error?.manifoldStack ??
+      (error instanceof Error ? `${error.name}: ${error.message}` : error));
+  process.exitCode = 1;
+}
