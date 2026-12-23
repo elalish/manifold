@@ -438,11 +438,54 @@ export default Manifold.cube([12, 8, 4]);
   const savedCode = () => page.evaluate(
       name => localStorage.getItem('ManifoldCAD' + name), newName);
   check(await savedCode() === editedCode, 'the edit was not saved');
+  // The first tab then picks another runtime for the script.
+  const savedRuntime = async () => (await storedRuntimes(page))[newName];
+  const staleRuntime = await runtimeOf(staleTab);
+  const chosenRuntime = staleRuntime === 'alpha' ? '4' : 'alpha';
+  check(
+      await pick(page, chosenRuntime) === 'done',
+      'the edited script did not run after a runtime switch');
+  check(
+      await savedRuntime() === chosenRuntime,
+      'the newer runtime choice was not saved');
   await staleTab.goto('about:blank');
-  await staleTab.close();
   check(
       await savedCode() === editedCode,
       'an unedited second tab overwrote the saved edit when it closed');
+  check(
+      await savedRuntime() === chosenRuntime,
+      'an unedited second tab overwrote the runtime choice when it closed');
+  // An address naming the earlier runtime, like an old bookmark, opens the
+  // script there for that visit. Running it unchanged keeps the newer choice,
+  // but saving an edit saves the runtime the edit ran on.
+  await staleTab.bringToFront();
+  await open(
+      staleTab,
+      `${site}#v=${staleRuntime}&${encodeURIComponent(newName)}`);
+  await waitForEditor(staleTab);
+  check(
+      await current(staleTab) === newName &&
+          await runtimeOf(staleTab) === staleRuntime,
+      'an address naming a runtime did not open the script on it');
+  check(
+      await settle(staleTab, '') === 'done',
+      'the script did not run from an address naming a runtime');
+  check(
+      await savedRuntime() === chosenRuntime,
+      'running an unedited script from an old address changed its runtime');
+  const staleEdit = `${editedCode}// edited on ${staleRuntime}\n`;
+  await staleTab.evaluate(
+      code => window.monaco.editor.getEditors()[0].setValue(code), staleEdit);
+  check(await run(staleTab) === 'done', 'the edit did not run');
+  check(
+      await savedCode() === staleEdit &&
+          await savedRuntime() === staleRuntime,
+      'a saved edit did not keep the runtime it ran on');
+  await staleTab.close();
+  await page.bringToFront();
+  check(
+      await pick(page, staleRuntime) === 'done',
+      'the edited script did not run back on its initial runtime');
 
   // Start a run and edit the same script in one turn so the worker can't
   // finish before the edit.
