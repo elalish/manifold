@@ -56,6 +56,7 @@
 #pragma once
 #include <array>
 #include <deque>
+#include <limits>
 #include <vector>
 
 #include "shared.h"
@@ -88,23 +89,13 @@ class Plane {
  public:
   vec3 N;
 
-  // Signed distance (if normal is of length 1) to the plane from origin
+  // Signed distance to the plane from origin
   double D;
-
-  // Normal length squared
-  double sqrNLength;
-
-  bool isPointOnPositiveSide(const vec3& Q) const {
-    double d = la::dot(N, Q) + D;
-    if (d >= 0) return true;
-    return false;
-  }
 
   Plane() = default;
 
-  // Construct a plane using normal N and any point P on the plane
-  Plane(const vec3& N, const vec3& P)
-      : N(N), D(la::dot(-N, P)), sqrNLength(la::dot(N, N)) {}
+  // Construct a plane using unit normal N and any point P on the plane
+  Plane(const vec3& N, const vec3& P) : N(N), D(la::dot(-N, P)) {}
 };
 
 struct Ray {
@@ -116,13 +107,27 @@ struct Ray {
       : S(S), V(V), VInvLengthSquared(1 / (la::dot(V, V))) {}
 };
 
+// Finds the farthest of a set of points. If several of them are equally far
+// then it picks a corner of their hull, rather than one in the middle of an
+// edge or face, which would end up as an unneeded vertex.
+struct Farthest {
+  size_t index = 0;
+  double distance = -std::numeric_limits<double>::infinity();
+  double indexDistance = -std::numeric_limits<double>::infinity();
+  double along = 0;
+
+  void add(size_t i, const vec3& point, double newDistance, double tolerance);
+};
+
 class MeshBuilder {
  public:
   struct Face {
     int he;
     Plane P{};
-    double mostDistantPointDist = 0.0;
-    size_t mostDistantPoint = 0;
+    // Points farther than this from the plane are certain to be on that side of
+    // the face.
+    double margin = 0.0;
+    Farthest farthest;
     size_t visibilityCheckedOnIteration = 0;
     std::uint8_t isVisibleFaceOnCurrentIteration : 1;
     std::uint8_t inFaceStack : 1;
@@ -221,12 +226,10 @@ class QuickHull {
   };
 
   double m_epsilon, epsilonSquared, scale;
-  bool planar;
-  Vec<vec3> planarPointCloudTemp;
   VecView<const vec3> originalVertexData;
   MeshBuilder mesh;
-  std::array<size_t, 6> extremeValues;
-  size_t failedHorizonEdges = 0;
+  // Scales coordinates to less than 2^53.
+  double toGrid;
 
   // Temporary variables used during iteration process
   Vec<size_t> newFaceIndices;
@@ -238,26 +241,28 @@ class QuickHull {
   std::deque<int> faceList;
 
   // Create a half edge mesh representing the base tetrahedron from which the
-  // QuickHull iteration proceeds. extremeValues must be properly set up when
-  // this is called.
-  void setupInitialTetrahedron();
+  // QuickHull iteration proceeds. Returns false if the points are too flat.
+  bool setupInitialTetrahedron();
 
-  // Given a list of half edges, try to rearrange them so that they form a loop.
-  // Return true on success.
-  bool reorderHorizonEdges(VecView<size_t>& horizonEdges);
+  // Make a tetrahedron with outward facing sides from four points.
+  void setupTetrahedron(std::array<size_t, 4> v);
 
-  // True if the triangle joining this halfedge to point faces against normal.
-  bool foldsOver(int halfedge, const vec3& normal, const vec3& point) const;
+  // Given the half edges of a loop, put them in order.
+  void reorderHorizonEdges(VecView<size_t>& horizonEdges);
 
-  // Drop the horizon edges that border a face now found to be visible.
-  void removeFromHorizon(int faceIndex);
+  std::array<vec3, 3> getVerticesOfFace(const MeshBuilder::Face& f) const;
 
-  // Find indices of extreme values (max x, min x, max y, min y, max z, min z)
-  // for the given point cloud
-  std::array<size_t, 6> getExtremeValues();
+  // Set the plane of a face from its vertices.
+  void setPlane(MeshBuilder::Face& f);
 
-  // Compute scale of the vertex data.
-  double getScale(const std::array<size_t, 6>& extremeValuesInput);
+  // Positive if the point is above the face, negative if it is below, and zero
+  // if it is coplanar. This is exact after rounding the points to a grid about
+  // as fine as the precision of the largest coordinate. A rounded test would
+  // often be wrong for narrow faces, which can fold the hull.
+  int side(const MeshBuilder::Face& f, const vec3& point) const;
+
+  // The largest absolute value of any coordinate.
+  double getScale() const;
 
   // Each face contains a unique pointer to a vector of indices. However, many -
   // often most - faces do not have any points on the positive side of them
@@ -270,9 +275,10 @@ class QuickHull {
   inline std::unique_ptr<Vec<size_t>> getIndexVectorFromPool();
   inline void reclaimToIndexVectorPool(std::unique_ptr<Vec<size_t>>& ptr);
 
-  // Associates a point with a face if the point resides on the positive side of
-  // the plane. Returns true if the points was on the positive side.
-  inline bool addPointToFace(typename MeshBuilder::Face& f, size_t pointIndex);
+  // Assign a point to one of the faces that it is above, unless it is close
+  // enough to the hull to be ignored. The faces are those that replace the ones
+  // it was above before: if it is not above any of them, then it is inside.
+  void addPointToFaces(VecView<const size_t> faceIndices, size_t pointIndex);
 
   // This will create HalfedgeMesh from which we create the ConvexHull object
   // that buildMesh function returns

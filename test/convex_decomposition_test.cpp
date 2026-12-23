@@ -40,8 +40,7 @@ void CheckPieces(const std::vector<Manifold>& pieces) {
   }
 }
 
-// Unlike CheckPieces, this does not rely on Hull(), which can fail when many
-// verts are nearly coplanar.
+// Unlike CheckPieces, this does not rely on Hull().
 void CheckConvex(const std::vector<Manifold>& pieces) {
   for (const Manifold& piece : pieces) {
     const MeshGL64 mesh = piece.GetMeshGL64();
@@ -280,10 +279,10 @@ TEST(ConvexDecomposition, ToleranceThinWalls) {
 }
 
 // Input that is degenerate or overlaps itself must still give valid pieces.
-#ifndef MANIFOLD_DEBUG
-// Noise about the size of epsilon leaves slivers that Hull() fails on, which
-// must not matter. In debug builds its own assertions fail first.
+// Here, noise about the size of epsilon leaves slivers.
 TEST(ConvexDecomposition, NoisyFaces) {
+  ManifoldParamGuard guard;
+  ManifoldParams().processOverlaps = true;
   for (const double noise : {1e-12, 2e-12, 5e-12, 2e-11}) {
     for (const double frequency : {200, 400}) {
       const auto wave = [=](double x, double y, double z) {
@@ -305,7 +304,6 @@ TEST(ConvexDecomposition, NoisyFaces) {
     }
   }
 }
-#endif
 
 TEST(ConvexDecomposition, DegenerateInput) {
   ManifoldParamGuard guard;

@@ -590,21 +590,12 @@ std::vector<Manifold> Manifold::Impl::ConvexDecomposition(
   const bool exact = !(tolerance > epsilon_);
   if (exact) tolerance = epsilon_;
 
-  // Returns null if QuickHull fails. It gives nothing if the verts are too
-  // flat, and when many of them are nearly coplanar its surface can be folded,
-  // so part of it is inside out.
+  // Returns null if the verts are too flat.
   const auto hullOf = [this](const std::vector<vec3>& verts) {
     auto hull = std::make_shared<Impl>();
     hull->relPrecision_ = relPrecision_;
     hull->Hull(VecView<const vec3>(verts.data(), verts.size()));
-    if (hull->IsEmpty()) return std::shared_ptr<Impl>();
-    const vec3 center = Center(hull->vertPos_);
-    for (size_t tri = 0; tri < hull->NumTri(); ++tri) {
-      const vec3 pos = hull->vertPos_[hull->halfedge_.Start(3 * tri)];
-      if (la::dot(hull->faceNormal_[tri], center - pos) > epsilon_)
-        return std::shared_ptr<Impl>();
-    }
-    return hull;
+    return hull->IsEmpty() ? nullptr : hull;
   };
 
   const auto meshOf = [this](const Solid& solid) {
