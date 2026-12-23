@@ -253,16 +253,19 @@ jobs:
         grep "incompatible with MANIFOLD_PAR" /tmp/conflict-par.log
 
   build_libcxx_hardened:
-    name: Libc++ hardened (clang, EXTENSIVE, TBB:${{matrix.parallelization}})
+    name: ARM64 libc++ hardened (clang, EXTENSIVE, TBB:${{matrix.parallelization}})
     needs: changes
     if: needs.changes.outputs.core == 'true'
-    timeout-minutes: 20
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
         parallelization: [OFF, ON]
-    runs-on: ubuntu-latest
+    # ARM64, so its meshes feed determinism_check.
+    runs-on: ubuntu-26.04-arm
     env:
+      CC: clang
+      CXX: clang++
       # Match nixpkgs hardening profile (the trigger for #1735), plus
       # EXTENSIVE checks to catch latent preconditions beyond bounds.
       CXXFLAGS: "-D_LIBCPP_HARDENING_MODE=_LIBCPP_HARDENING_MODE_EXTENSIVE -stdlib=libc++"
@@ -282,10 +285,11 @@ jobs:
       run: |
         cmake \
           -DCMAKE_BUILD_TYPE=Release \
-          -DCMAKE_C_COMPILER=clang \
-          -DCMAKE_CXX_COMPILER=clang++ \
+          -DBUILD_SHARED_LIBS=${{matrix.parallelization}} \
           -DMANIFOLD_PAR=${{matrix.parallelization}} \
           -DMANIFOLD_STRICT=ON \
+          -DMANIFOLD_DEBUG=${{matrix.parallelization}} \
+          -DMANIFOLD_ASSERT=${{matrix.parallelization}} \
           -DMANIFOLD_TEST=ON \
           -DMANIFOLD_PYBIND=OFF \
           -DMANIFOLD_USE_BUILTIN_TBB=ON \
@@ -295,6 +299,18 @@ jobs:
         cmake --build build
     - name: Run manifold_test
       run: ./build/test/manifold_test
+    - name: Export determinism meshes
+      if: matrix.parallelization == 'OFF'
+      env:
+        MANIFOLD_OBJ_HEX_FLOAT: 1
+      run: |
+        bash ./scripts/export_determinism_meshes.sh build/test ./manifold_test meshes-arm
+    - name: Upload determinism meshes (ARM Linux)
+      if: matrix.parallelization == 'OFF'
+      uses: actions/upload-artifact@v7
+      with:
+        name: meshes-arm
+        path: meshes-arm/
     - name: Compile each public header without transitive includes
       # Newer libc++ releases drop compatibility includes (#2209), so check
       # that each public header includes what it uses.
@@ -305,6 +321,21 @@ jobs:
             clang++ -std=c++17 $CXXFLAGS -D_LIBCPP_REMOVE_TRANSITIVE_INCLUDES \
               -Iinclude -Ibuild/include -fsyntax-only -x c++ - || exit 1
         done
+    # Before the install, which would hide a missing include path.
+    - name: test cmake consumer subdir
+      if: matrix.parallelization == 'ON'
+      run: |
+        export TBB=$(pwd)/tbb
+        cd ..
+        ./manifold/scripts/test-cmake-subdir.sh
+    - name: test cmake consumer
+      run: |
+        sudo cmake --install build
+        ./scripts/test-cmake.sh
+    - name: test pkg-config consumer
+      if: matrix.parallelization == 'ON'
+      run: |
+        LDFLAGS=-Wl,-rpath,/usr/local/lib ./scripts/test-pkgconfig.sh
 
   build_gcc_codecov:
     name: code coverage
@@ -683,7 +714,7 @@ jobs:
 
   determinism_check:
     name: Cross-platform determinism check
-    needs: [changes, build, build_windows, build_mac]
+    needs: [changes, build, build_windows, build_libcxx_hardened]
     if: needs.changes.outputs.core == 'true'
     runs-on: ubuntu-latest
     steps:
@@ -693,11 +724,11 @@ jobs:
       with:
         name: meshes-linux
         path: meshes/linux
-    - name: Download macOS meshes
+    - name: Download ARM Linux meshes
       uses: actions/download-artifact@v8
       with:
-        name: meshes-mac
-        path: meshes/mac
+        name: meshes-arm
+        path: meshes/arm
     - name: Download Windows meshes
       uses: actions/download-artifact@v8
       with:
