@@ -46,6 +46,26 @@ suite('When executed, the CLI will', () => {
     expect(glb.toString('ascii', 0, 4)).toBe('glTF');
   });
 
+  test.each([
+    [
+      'a relative path without a leading ./',
+      'fixtures/importManifoldTopLevelAwait.mjs'
+    ],
+    [
+      'an absolute path',
+      path.resolve(
+          import.meta.dirname, 'fixtures/importManifoldTopLevelAwait.mjs')
+    ],
+  ])('Find a script using top-level await by %s', async (_, infile) => {
+    const outfile = path.join(resultPath, 'top-level-await-path.glb');
+    await fs.rm(outfile, {force: true});
+    await execFile(
+        process.execPath, ['../bin/manifold-cad', infile, outfile],
+        {cwd: import.meta.dirname});
+    const glb = await fs.readFile(outfile);
+    expect(glb.toString('ascii', 0, 4)).toBe('glTF');
+  });
+
   test('Fail to build a known-bad model', async () => {
     await expect(execCLI('unitSphereNoManifoldImport.mjs'))
         .rejects.toThrow('Manifold is not defined');
