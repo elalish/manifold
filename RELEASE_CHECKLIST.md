@@ -7,7 +7,6 @@
 1. CI on that PR waits for approval, since a workflow opened it. Select "Approve workflows to run" in the PR's merge box. PR CI doesn't build wheels, so also run the build_wheels workflow from the Actions tab on the PR's branch with publish unchecked. Once both pass, merge.
 1. Wait for CI on the merge commit to pass. The release's docs deploy uses that run's build and fails without it. If the run was cancelled because another PR merged right after, re-run it.
 1. On Github, draft a new release, make a new tag with the version number on the merge commit, add release notes, and publish.
-1. The rust_publish action waits for approval of its `crates-io` environment. Approve it under Actions once its package job passes. A branch without `rust-publish.yml`, such as v3's, publishes no Rust crates.
 1. Check the Actions and verify that Deploy documentation and the PyPI, npm and crates.io publishing actions ran successfully. The npm action publishes `manifold-3d` first, then `manifold-cad`; if it fails part way, re-run it, since versions already on npm are skipped.
 1. Verify the npm [manifold-3d](https://www.npmjs.com/package/manifold-3d?activeTab=code) package looks good - unpacked size should be under 1MB, with no dependencies.
 1. Verify the npm [manifold-cad](https://www.npmjs.com/package/manifold-cad?activeTab=code) package looks good - unpacked size should be around 2MB, and it should depend on exactly the `manifold-3d` version just released.

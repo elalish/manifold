@@ -349,7 +349,9 @@ function setupPaneSplitters() {
   if (!pageElement || !workbenchElement || !rightPaneElement) return;
 
   // Restore saved pane percentages on refresh when they are valid numbers.
-  const savedLeftPane = Number(window.localStorage.getItem(leftPaneStorageKey));
+  // With none saved, parseFloat(null) is NaN, where Number(null) would be 0.
+  const savedLeftPane =
+      parseFloat(window.localStorage.getItem(leftPaneStorageKey));
   if (Number.isFinite(savedLeftPane)) {
     const clampedLeftPanePercent = clampToRange(
         savedLeftPane, LEFT_PANE_MIN_PERCENT, LEFT_PANE_MAX_PERCENT);
@@ -357,7 +359,7 @@ function setupPaneSplitters() {
   }
 
   const savedViewerPane =
-      Number(window.localStorage.getItem(viewerPaneStorageKey));
+      parseFloat(window.localStorage.getItem(viewerPaneStorageKey));
   if (Number.isFinite(savedViewerPane)) {
     const clampedViewerPanePercent = clampToRange(
         savedViewerPane, VIEWER_PANE_MIN_PERCENT, VIEWER_PANE_MAX_PERCENT);
@@ -1702,14 +1704,31 @@ function updateOrientationGrid() {
 const consolePane = document.querySelector('#console');
 const consoleElement = document.querySelector('#console-log');
 
+// Lines for the console wait here for the next frame. Adding each one on its
+// own would lay out the whole log again for every line.
+let pendingLines = '';
+
+function addLine(line) {
+  if (!pendingLines) requestAnimationFrame(showPendingLines);
+  pendingLines += line + '\r\n';
+}
+
+function showPendingLines() {
+  if (!pendingLines) return;
+  consoleElement.append(pendingLines);
+  pendingLines = '';
+  consolePane.scrollTop = consolePane.scrollHeight;
+}
+
 const oldLog = console.log;
 console.log = function(message) {
-  consoleElement.textContent += message + '\r\n';
-  consolePane.scrollTop = consolePane.scrollHeight;
+  addLine(message);
+  showPendingLines();
   oldLog(message);
 };
 
 function clearConsole() {
+  pendingLines = '';
   consoleElement.textContent = '';
 }
 
@@ -1725,6 +1744,7 @@ function disableCancel() {
 
 function finishRun() {
   disableCancel();
+  showPendingLines();
   const log = consoleElement.textContent;
   // Remove "Running..."
   consoleElement.textContent = log.substring(log.indexOf('\n') + 1);
@@ -1835,11 +1855,11 @@ function onWorkerMessage(e) {
     // Show errors.  If the stack trace makes more sense, show that.
     const errorText = `${message.name}: ${message.message}`;
     if (message.stack && message.stack.startsWith(errorText)) {
-      consoleElement.textContent += message.stack + '\r\n';
+      addLine(message.stack);
     } else {
-      consoleElement.textContent += errorText + '\r\n';
+      addLine(errorText);
     }
-    consolePane.scrollTop = consolePane.scrollHeight;
+    showPendingLines();
     mv.showPoster();
     poster.textContent = 'Error';
     animationContainer.style.display = 'none';
@@ -1854,8 +1874,7 @@ function onWorkerMessage(e) {
     const logMessage = String(message.message ?? '');
     // Hide noisy per-module CDN fetch traces, keep other worker logs.
     if (!logMessage.startsWith('Fetching http')) {
-      consoleElement.textContent += logMessage + '\r\n';
-      consolePane.scrollTop = consolePane.scrollHeight;
+      addLine(logMessage);
     }
 
   } else if (message?.type === 'done') {

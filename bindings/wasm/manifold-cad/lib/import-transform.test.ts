@@ -21,7 +21,7 @@ import {afterEach, beforeAll, expect, suite, test} from 'vitest';
 
 import {toArrayBuffer} from './export-model.ts';
 import {type BaseGLTFNode, GLTFNode} from './gltf-node.ts';
-import {importManifold, importModel} from './import-model.ts';
+import {fromArrayBuffer, importManifold, importModel} from './import-model.ts';
 import {cleanup, GLTFNodesToGLTFDoc} from './scene-builder.ts';
 import * as wasm from './wasm.ts';
 
@@ -158,5 +158,23 @@ suite('Transforms on an imported multi-node model', () => {
     node.rotation = [0, 0, 90];
     expectBox(
         await exportedBounds([node]), [-100, -300, -100], [100, 300, 100]);
+  });
+});
+
+suite('fromArrayBuffer', () => {
+  test('supports legacy string argument', async () => {
+    const buffer = await makeGLB({size: [0.1, 0.1, 0.1]});
+
+    const doc = await fromArrayBuffer(buffer, glb.mimetype);
+
+    expect(doc).toBeInstanceOf(Document);
+  });
+
+  test('supports ImportOptions argument', async () => {
+    const buffer = await makeGLB({size: [0.1, 0.1, 0.1]});
+
+    const doc = await fromArrayBuffer(buffer, glb);
+
+    expect(doc).toBeInstanceOf(Document);
   });
 });

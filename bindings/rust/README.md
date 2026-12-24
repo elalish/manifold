@@ -297,7 +297,7 @@ The wasm32-unknown-unknown checks (the MSRV build, the zero-imports check, the t
 
 ### Publishing from this tree
 
-`.github/workflows/rust-publish.yml` publishes the four crates to crates.io when a release is published, after a maintainer approves the `crates-io` environment. It publishes `manifold3d-sys`, then `manifold-csg-sys`, then `manifold3d`, then `manifold-csg`, all at manifold's version. It refuses a pre-release version, and a tag that is not a full release or does not match the crates' version. A dispatch with `publish` checked needs `tag` set to such a release. A crate whose version is already on crates.io is skipped, so if a publish fails part way, re-run the failed run, and it publishes the rest. cargo waits for each crate to reach the index before publishing the crates that pin it, and fails if that wait times out. Re-run then too, after a minute.
+`.github/workflows/rust-publish.yml` publishes the four crates to crates.io when a release is published. It publishes `manifold3d-sys`, then `manifold-csg-sys`, then `manifold3d`, then `manifold-csg`, all at manifold's version. It refuses a pre-release version, and a tag that is not a full release or does not match the crates' version. A dispatch with `publish` checked needs `tag` set to such a release. A crate whose version is already on crates.io is skipped, so if a publish fails part way, re-run the failed run, and it publishes the rest. cargo waits for each crate to reach the index before publishing the crates that pin it, and fails if that wait times out. Re-run then too, after a minute.
 
 The skip trusts that whatever already holds a version came from this workflow. So zmerlynn/manifold-csg, where the crates came from, must not publish any version from 4.1.0 on.
 
@@ -315,10 +315,7 @@ In this checkout, a plain `cargo package -p manifold3d-sys` fails its verify bui
 
 The crates' version is set with the rest of manifold's, by `scripts/set_version.py` at the repo root, so on master it is a pre-release such as `4.1.0-alpha.0`. `check-publish-guard.py` checks that all four inherit it, that it matches `bindings/wasm/package.json`, that they pin each other with `=` through `[workspace.dependencies]`, and that none sets `publish`.
 
-One-time setup, by an owner of the repo and of the crates:
-
-- A `crates-io` environment in the repo settings, with required reviewers. Leave its deployment branches and tags unrestricted: a release runs on its tag, and a dispatch on the branch or tag it is run from.
-- On crates.io, for each of the four crates, a trusted publisher: owner `elalish`, repository `manifold`, workflow `rust-publish.yml`, environment `crates-io`.
+One-time setup, by an owner of the crates: on crates.io, for each of the four crates, add a trusted publisher with owner `elalish`, repository `manifold`, workflow `rust-publish.yml` and environment `crates-io`. Without it, the publish job fails when it asks crates.io for a token, and a re-run after adding it publishes. The `crates-io` environment needs no setup: GitHub creates it on the first run, with no protection rules, like `pypi`.
 
 ## License
 

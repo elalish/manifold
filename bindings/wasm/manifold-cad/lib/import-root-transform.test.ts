@@ -29,7 +29,7 @@ test.each([1, 2])(
         expected[column * 4 + 1] = -before[column * 4 + 2] * 1000;
         expected[column * 4 + 2] = before[column * 4 + 1] * 1000;
       }
-      await fromArrayBuffer(new ArrayBuffer(0), mimetype);
+      await fromArrayBuffer(new ArrayBuffer(0), {mimetype});
       const actual = child.getWorldMatrix();
       for (let i = 0; i < 16; ++i)
         expect(actual[i]).toBeCloseTo(expected[i], 7);

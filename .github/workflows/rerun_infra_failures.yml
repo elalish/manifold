@@ -1,11 +1,11 @@
-# Reruns a failed CI run when no job failed on its own, for example when a
+# Reruns a failed CI or macOS run when no job failed on its own, e.g. when a
 # hosted runner was never assigned. Any job that ran and failed blocks the
 # rerun, so real failures still need a manual look.
 name: Rerun infrastructure failures
 
 on:
   workflow_run:
-    workflows: [CI]
+    workflows: [CI, macOS]
     types: [completed]
 
 permissions:
