@@ -613,6 +613,18 @@ function syncCurrentEditVisibility(scriptName) {
 
 let resetCamera = true;
 
+// Trigger auto-typings resolution without changing the script
+// text or adding an undo history entry.
+function touchModel(model) {
+  for (let line = 1; line <= model.getLineCount(); line++) {
+    if (model.getLineLength(line) > 0) {
+      const range = new monaco.Range(line, 1, line, 2);
+      model.applyEdits([{range, text: model.getValueInRange(range)}]);
+      return;
+    }
+  }
+}
+
 function switchTo(scriptName) {
   if (editor) {
     currentFileElement.textContent = scriptName;
@@ -639,10 +651,15 @@ function switchTo(scriptName) {
         poster.textContent = 'Run to see this model';
       }
 
-      // Either editor.setValue() or model.setValue() will trigger
-      // onDidChangeModelContent.  This will cause some UI updates, but will
-      // also get monaco-editor-auto-typings to update types.
-      model.setValue(code);
+      // Only call model.setValue() when the code actually changes.
+      // This avoids unnecessary UI resets while still triggering
+      // onDidChangeModelContent so monaco-editor-auto-typings updates types.
+      if (model.getValue() !== code) {
+        model.setValue(code);
+      } else {
+        touchModel(model);
+      }
+
       unsavedEdits = false;
     } finally {
       switchingModel = null;
