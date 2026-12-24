@@ -1389,16 +1389,18 @@ void Manifold::Impl::DedupeEdges() {
                                 duplicatesLocal.end());
             }
           });
-      manifold::stable_sort(duplicates.begin(), duplicates.end());
-      duplicates.resize(
-          std::distance(duplicates.begin(),
-                        std::unique(duplicates.begin(), duplicates.end())));
     } else
 #endif
     {
       std::vector<bool> local(nbEdges, false);
       localLoop(0, nbEdges, local, duplicates);
     }
+
+    // Repairing one halfedge can resolve another, so use the same order
+    // whether the duplicates were collected serially or in parallel.
+    manifold::stable_sort(duplicates.begin(), duplicates.end());
+    duplicates.erase(std::unique(duplicates.begin(), duplicates.end()),
+                     duplicates.end());
 
     size_t numFlagged = 0;
     for (size_t i : duplicates) {
