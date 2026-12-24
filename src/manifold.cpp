@@ -471,7 +471,10 @@ double Manifold::GetPrecision() const {
 /**
  * Return a simplified copy of the manifold. The tolerance controls the local
  * error when collapsing edges, measured relative to nearby face planes.
- * Simplification tends to remove features thinner than the tolerance.
+ * Simplification tends to remove features thinner than the tolerance. If any
+ * edges are modified, existing halfedge tangents (e.g. from SmoothByNormals())
+ * are cleared because the stored Bezier vectors and quad markers no longer
+ * match the retriangulated edges.
  * @param tolerance Simplification tolerance, lower-bounded by the manifold's
  * epsilon. NaN is treated as 0.
  */
@@ -488,7 +491,10 @@ Manifold Manifold::Simplify(double tolerance) const {
 
 /**
  * Returns a copy of the manifold with all degenerate triangles removed, as well
- * as collapsing coplanar edges that are not important boundaries.
+ * as collapsing coplanar edges that are not important boundaries. If any edges
+ * are modified, existing halfedge tangents (e.g. from SmoothByNormals()) are
+ * cleared because the stored Bezier vectors and quad markers no longer match
+ * the updated topology.
  */
 Manifold Manifold::RemoveDegenerates() const {
   auto leafImpl = GetCsgLeafNode().GetImpl();
