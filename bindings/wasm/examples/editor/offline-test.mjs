@@ -81,6 +81,7 @@ function startServer() {
   let offline = false;
   let renamed = false;
   let held = null;
+  const waiting = [];
   const server = createServer(async (request, response) => {
     if (offline === 'stall') return;
     if (offline === 'drop') {
@@ -96,7 +97,9 @@ function startServer() {
     let name = url.pathname.slice(prefix.length);
     if (name === '' || name.endsWith('/')) name += 'index.html';
     requested.push(name);
-    if (held && name.endsWith(held)) return;
+    if (held && name.endsWith(held)) {
+      await new Promise(answer => waiting.push(answer));
+    }
     const file = resolve(dist, name);
     if (relative(dist, file).startsWith('..')) {
       response.writeHead(403);
@@ -141,6 +144,11 @@ function startServer() {
       // Never answer requests for this file, until called with null.
       hold: file => {
         held = file;
+      },
+      // Stop holding, and answer the requests held so far.
+      release: () => {
+        held = null;
+        waiting.splice(0).forEach(answer => answer());
       },
       stop: () => new Promise(resolveStop => {
         for (const socket of sockets) socket.destroy();
@@ -373,6 +381,30 @@ try {
         place('esbuild.wasm') < place(later),
         `a first visit loaded ${later} before esbuild.wasm`);
   }
+  // The first example comes bundled, so its model shows without esbuild.wasm.
+  // The next run needs that, so it comes before the files for editing.
+  const earlyContext = await browser.createBrowserContext();
+  const early = await newPage(earlyContext);
+  const askedBefore = server.requested.length;
+  server.hold('esbuild.wasm');
+  await open(early, site + '?no-sw');
+  await waitForEditor(early);
+  check(
+      await settle(early, '') === 'done',
+      'the first model waited for esbuild.wasm');
+  await new Promise(done => setTimeout(done, 500));
+  check(
+      !server.requested.slice(askedBefore)
+           .some(file => file.includes('ts.worker-')),
+      'the files for editing did not wait for esbuild.wasm');
+  await early.evaluate(
+      code => window.monaco.editor.getEditors()[0].setValue(code),
+      scripts.good);
+  const changed = run(early);
+  await early.waitForSelector('#compile.cancel', {timeout: 30000});
+  server.release();
+  check(await changed === 'done', 'a changed first example did not run');
+  await earlyContext.close();
   check(
       !(await consoleNotes(page)).includes('retired'),
       'the newest release says it will be retired');
@@ -404,6 +436,11 @@ try {
       '#versionDropdown button', items => items.map(i => i.dataset.version));
   const releases = versions.filter(version => version !== 'alpha');
   const newest = releases.at(-1);
+  const [firstExample] = JSON.parse(await readFile(
+      resolve(dist, `runtime/v${newest}/examples.json`), 'utf8'));
+  check(
+      firstExample.bundled.includes('_manifold_cad_top_level'),
+      'the first example is not bundled as a top-level script');
   check(
       versions.includes('3') && versions.at(-1) === 'alpha',
       `picker lists ${versions}`);

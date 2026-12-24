@@ -2,6 +2,7 @@
 import {execSync} from 'child_process'
 import {existsSync, readFileSync} from 'fs'
 import {resolve} from 'path'
+import {pathToFileURL} from 'url'
 import {defineConfig, normalizePath} from 'vite'
 import viteBundleAnalyzer from 'vite-bundle-analyzer';
 import {viteStaticCopy} from 'vite-plugin-static-copy'
@@ -75,6 +76,12 @@ for (const [major, [worker]] of Object.entries(runtimes)) {
   }
 }
 
+// A first visit runs the newest release's first example. It is bundled here, by
+// that release's own bundler, so its model does not wait for esbuild.wasm.
+const newest = Object.keys(runtimes).at(-1);
+const {bundleCode} =
+    await import(`${runtimes[newest][0].split('/')[0]}/lib/bundler.js`);
+
 export default defineConfig({
   define: {
     __MANIFOLD_VERSION__: JSON.stringify(version),
@@ -124,7 +131,7 @@ export default defineConfig({
               // Absolute, so with / for the plugin's glob on Windows too.
               src: normalizePath(resolve(dir, 'examples.json')),
               dest: version === 'alpha' ? './' : `./runtime/v${version}/`,
-              transform: (content, menu) => {
+              transform: async (content, menu) => {
                 const entries = JSON.parse(content);
                 if (!entries.length) {
                   throw new Error(`${menu} lists no examples.`);
@@ -142,13 +149,24 @@ export default defineConfig({
                 if (twice !== undefined) {
                   throw new Error(`${menu} lists '${twice}' twice.`);
                 }
-                return JSON.stringify(entries.map(({name, file}) => {
+                const menuEntries = entries.map(({name, file}) => {
                   const script = resolve(dir, file);
                   if (!existsSync(script)) {
                     throw new Error(`${menu} lists ${file}, which is missing.`);
                   }
                   return {name, source: readFileSync(script, 'utf8')};
-                }));
+                });
+                if (version === newest) {
+                  // The same code as the browser would make: without a folder,
+                  // so that the bundler takes this for the top-level script,
+                  // and without the path of the computer that builds it.
+                  const [first] = menuEntries;
+                  const bundled = await bundleCode(
+                      first.source, {filename: first.name, resolveDir: ''});
+                  first.bundled = bundled.replaceAll(
+                      pathToFileURL(first.name).href, `file://${first.name}`);
+                }
+                return JSON.stringify(menuEntries);
               },
             })),
       ],
