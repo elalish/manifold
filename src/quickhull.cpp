@@ -18,19 +18,61 @@
 #include "quickhull.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstddef>
 #include <limits>
 #include <unordered_map>
 
 #include "execution_impl.h"
 #include "impl.h"
+#include "tri_dist.h"
 
 namespace manifold {
 
 double defaultEps() { return 0.0000001; }
 
-// Cosine of the angle between face normals.
-constexpr double kNearlyParallel = 0.9;
+namespace {
+// More than any error of the distance to the plane of a face that is as wide as
+// the scale of the points, relative to that scale.
+constexpr double kRounding = 1e-13;
+
+// The sign of the determinant of three vectors, exactly. Their elements can be
+// up to 2^54. Numbers are lists of digits of 27 bits, lowest first, of which
+// only the highest can be negative. This keeps every sum of products of digits
+// below 2^58.
+int DeterminantSign(const std::array<std::array<int64_t, 3>, 3>& vectors) {
+  // MSVC gets this wrong with / and % instead of >> and &.
+  const auto carry = [](int64_t* digits, int num) {
+    for (int i = 0; i + 1 < num; ++i) {
+      digits[i + 1] += digits[i] >> 27;
+      digits[i] &= (int64_t{1} << 27) - 1;
+    }
+  };
+  int64_t v[3][3][2];
+  for (int i : {0, 1, 2}) {
+    for (int j : {0, 1, 2}) {
+      v[i][j][0] = vectors[i][j];
+      v[i][j][1] = 0;
+      carry(v[i][j], 2);
+    }
+  }
+  int64_t sum[5] = {};
+  for (int i : {0, 1, 2}) {
+    const int j = (i + 1) % 3;
+    const int k = (i + 2) % 3;
+    int64_t minor[4] = {};
+    for (int m : {0, 1})
+      for (int n : {0, 1})
+        minor[m + n] += v[1][j][m] * v[2][k][n] - v[1][k][m] * v[2][j][n];
+    carry(minor, 4);
+    for (int m : {0, 1, 2, 3})
+      for (int n : {0, 1}) sum[m + n] += minor[m] * v[0][i][n];
+  }
+  carry(sum, 5);
+  if (sum[4] < 0) return -1;
+  return std::any_of(sum, sum + 5, [](int64_t digit) { return digit > 0; });
+}
+}  // namespace
 
 inline double getSquaredDistanceBetweenPointAndRay(const vec3& p,
                                                    const Ray& r) {
@@ -43,24 +85,9 @@ inline double getSquaredDistanceBetweenPointAndRay(const vec3& p,
 inline double getSquaredDistance(const vec3& p1, const vec3& p2) {
   return la::dot(p1 - p2, p1 - p2);
 }
-// Note that the unit of distance returned is relative to plane's normal's
-// length (divide by N.getNormalized() if needed to get the "real" distance).
+
 inline double getSignedDistanceToPlane(const vec3& v, const Plane& p) {
   return la::dot(p.N, v) + p.D;
-}
-
-inline vec3 getTriangleNormal(const vec3& a, const vec3& b, const vec3& c) {
-  // We want to get (a-c).crossProduct(b-c) without constructing temp vectors
-  double x = a.x - c.x;
-  double y = a.y - c.y;
-  double z = a.z - c.z;
-  double rhsx = b.x - c.x;
-  double rhsy = b.y - c.y;
-  double rhsz = b.z - c.z;
-  double px = y * rhsz - z * rhsy;
-  double py = z * rhsx - x * rhsz;
-  double pz = x * rhsy - y * rhsx;
-  return la::normalize(vec3(px, py, pz));
 }
 
 size_t MeshBuilder::addFace() {
@@ -70,7 +97,7 @@ size_t MeshBuilder::addFace() {
     DEBUG_ASSERT(f.isDisabled(), logicErr, "f should be disabled");
     DEBUG_ASSERT(!f.pointsOnPositiveSide, logicErr,
                  "f should not be on the positive side");
-    f.mostDistantPointDist = 0;
+    f.farthest = {};
     disabledFaces.pop_back();
     return index;
   }
@@ -233,26 +260,20 @@ std::pair<SharedVec<Halfedge>, Vec<vec3>> QuickHull::buildMesh(double epsilon) {
     return {SharedVec<Halfedge>(), Vec<vec3>()};
   }
 
-  // Very first: find extreme values and use them to compute the scale of the
-  // point cloud.
-  extremeValues = getExtremeValues();
-  scale = getScale(extremeValues);
+  scale = getScale();
 
   // Epsilon we use depends on the scale
   m_epsilon = epsilon * scale;
   epsilonSquared = m_epsilon * m_epsilon;
+  int exponent;
+  std::frexp(scale, &exponent);
+  toGrid = std::ldexp(1.0, 53 - exponent);
 
-  // The planar case happens when all the points appear to lie on a two
-  // dimensional subspace of R^3.
-  planar = false;
-  createConvexHalfedgeMesh();
-
-  if (planar) {
-    // the extra point index was set to make the mesh has volume, we now set its
-    // coordinate back to make the coordinates correct
-    const int extraPointIndex = planarPointCloudTemp.size() - 1;
-    planarPointCloudTemp.back() = planarPointCloudTemp.front();
+  // Points that are all within epsilon of a plane have no hull.
+  if (!setupInitialTetrahedron()) {
+    return {SharedVec<Halfedge>(), Vec<vec3>()};
   }
+  createConvexHalfedgeMesh();
 
   // reorder halfedges
   const size_t numHalfedge = mesh.halfedges.size();
@@ -320,8 +341,6 @@ void QuickHull::createConvexHalfedgeMesh() {
   horizonEdgesData.clear();
   possiblyVisibleFaces.clear();
 
-  // Compute base tetrahedron
-  setupInitialTetrahedron();
   DEBUG_ASSERT(mesh.faces.size() == 4, logicErr, "not a tetrahedron");
 
   // Init face stack with those faces that have points assigned to them
@@ -336,7 +355,6 @@ void QuickHull::createConvexHalfedgeMesh() {
 
   // Process faces until the face list is empty.
   size_t iter = 0;
-  bool hasNearCoplanarFaces = false;
   while (!faceList.empty()) {
     iter++;
     if (iter == std::numeric_limits<size_t>::max()) {
@@ -362,12 +380,14 @@ void QuickHull::createConvexHalfedgeMesh() {
 
     // Pick the most distant point to this triangle plane as the point to which
     // we extrude
-    const vec3& activePoint = originalVertexData[tf.mostDistantPoint];
-    const size_t activePointIndex = tf.mostDistantPoint;
+    const vec3& activePoint = originalVertexData[tf.farthest.index];
+    const size_t activePointIndex = tf.farthest.index;
 
     // Find out the faces that have our active point on their positive side
     // (these are the "visible faces"). The face on top of the stack of course
     // is one of them. At the same time, we create a list of horizon edges.
+    // Since the test is exact, these always form a single loop and the hull
+    // stays convex.
     horizonEdgesData.clear();
     possiblyVisibleFaces.clear();
     visibleFaces.clear();
@@ -378,68 +398,30 @@ void QuickHull::createConvexHalfedgeMesh() {
       auto& pvf = mesh.faces[faceData.faceIndex];
       DEBUG_ASSERT(!pvf.isDisabled(), logicErr, "pvf should not be disabled");
 
-      const Plane& P = pvf.P;
-      const double d = la::dot(P.N, activePoint) + P.D;
-      const int entry = faceData.enteredFromHalfedge;
-      // Visible if the point is more than epsilon above the face. Otherwise it
-      // is normally kept, as replacing it can build a face from nearly
-      // collinear points. But if the point is on the inner side of the entry
-      // edge, the new triangle on that edge could fold back over the kept face
-      // and leave points far outside the hull. That makes the face visible if
-      // the point is above it at all, or if it is nearly parallel to the face
-      // across the edge: a convex hull rules this out below the plane, so the
-      // edge is slightly concave from earlier rounding.
-      const bool aboveTolerance =
-          d > 0 && d * d > epsilonSquared * P.sqrNLength;
-      hasNearCoplanarFaces |= d * d <= epsilonSquared * P.sqrNLength;
-      const auto isVisible = [&]() {
-        if (aboveTolerance) return true;
-        // A point within this face's tolerance can create a thin new face
-        // that puts the kept face's vertices far outside. Include the kept
-        // face in the horizon traversal before that error is amplified.
-        if (entry >= 0 && d > 0) {
-          const auto edge =
-              mesh.getVertexIndicesOfHalfEdge(mesh.halfedges[entry]);
-          const vec3 normal =
-              getTriangleNormal(originalVertexData[edge[0]],
-                                originalVertexData[edge[1]], activePoint);
-          for (const int vertex : mesh.getVertexIndicesOfFace(pvf)) {
-            if (la::dot(normal, originalVertexData[vertex] - activePoint) >
-                m_epsilon)
-              return true;
+      if (pvf.visibilityCheckedOnIteration == iter) {
+        if (pvf.isVisibleFaceOnCurrentIteration) continue;
+      } else {
+        pvf.visibilityCheckedOnIteration = iter;
+        pvf.isVisibleFaceOnCurrentIteration = side(pvf, activePoint) > 0;
+        if (pvf.isVisibleFaceOnCurrentIteration) {
+          pvf.horizonEdgesOnCurrentIteration = 0;
+          visibleFaces.push_back(faceData.faceIndex);
+          for (auto heIndex : mesh.getHalfEdgeIndicesOfFace(pvf)) {
+            if (mesh.halfedges[heIndex].pairedHalfedge !=
+                faceData.enteredFromHalfedge) {
+              possiblyVisibleFaces.push_back(
+                  {mesh.halfedgeToFace[mesh.halfedges[heIndex].pairedHalfedge],
+                   heIndex});
+            }
           }
+          continue;
         }
-        if (!foldsOver(entry, P.N, activePoint)) return false;
-        const vec3& entryNormal = mesh.faces[mesh.halfedgeToFace[entry]].P.N;
-        return d > 0 || la::dot(entryNormal, P.N) > kNearlyParallel;
-      };
-
-      const bool checked = pvf.visibilityCheckedOnIteration == iter;
-      if (checked && pvf.isVisibleFaceOnCurrentIteration) continue;
-      pvf.visibilityCheckedOnIteration = iter;
-      if (isVisible()) {
-        // The fold test depends on the entry edge, so this face may have been
-        // kept when reached from another edge, which is then on the horizon.
-        // Drop such edges, as they no longer border a kept face.
-        if (checked) removeFromHorizon(faceData.faceIndex);
-        pvf.isVisibleFaceOnCurrentIteration = 1;
-        pvf.horizonEdgesOnCurrentIteration = 0;
-        visibleFaces.push_back(faceData.faceIndex);
-        for (auto heIndex : mesh.getHalfEdgeIndicesOfFace(pvf)) {
-          if (mesh.halfedges[heIndex].pairedHalfedge != entry) {
-            possiblyVisibleFaces.push_back(
-                {mesh.halfedgeToFace[mesh.halfedges[heIndex].pairedHalfedge],
-                 heIndex});
-          }
-        }
-        continue;
+        DEBUG_ASSERT(faceData.faceIndex != topFaceIndex, logicErr,
+                     "face index invalid");
       }
-      DEBUG_ASSERT(faceData.faceIndex != topFaceIndex, logicErr,
-                   "face index invalid");
 
       // The face is not visible. Therefore, the halfedge we came from is part
       // of the horizon edge.
-      pvf.isVisibleFaceOnCurrentIteration = 0;
       horizonEdgesData.push_back(faceData.enteredFromHalfedge);
       // Store which half edge is the horizon edge. The other half edges of the
       // face will not be part of the final mesh so their data slots can by
@@ -454,30 +436,7 @@ void QuickHull::createConvexHalfedgeMesh() {
           .horizonEdgesOnCurrentIteration |= (1 << ind);
     }
     const size_t horizonEdgeCount = horizonEdgesData.size();
-
-    // Order horizon edges so that they form a loop. This may fail due to
-    // numerical instability in which case we give up trying to solve horizon
-    // edge for this point and accept a minor degeneration in the convex hull.
-    if (!reorderHorizonEdges(horizonEdgesData)) {
-      failedHorizonEdges++;
-      int change_flag = 0;
-      for (size_t index = 0; index < tf.pointsOnPositiveSide->size(); index++) {
-        if ((*tf.pointsOnPositiveSide)[index] == activePointIndex) {
-          change_flag = 1;
-        } else if (change_flag == 1) {
-          change_flag = 2;
-          (*tf.pointsOnPositiveSide)[index - 1] =
-              (*tf.pointsOnPositiveSide)[index];
-        }
-      }
-      if (change_flag == 1)
-        tf.pointsOnPositiveSide->resize(tf.pointsOnPositiveSide->size() - 1);
-
-      if (tf.pointsOnPositiveSide->size() == 0) {
-        reclaimToIndexVectorPool(tf.pointsOnPositiveSide);
-      }
-      continue;
-    }
+    reorderHorizonEdges(horizonEdgesData);
 
     // Except for the horizon edges, all half edges of the visible faces can be
     // marked as disabled. Their data slots will be reused. The faces will be
@@ -548,11 +507,8 @@ void QuickHull::createConvexHalfedgeMesh() {
       mesh.halfedges[BC].endVert = C;
 
       auto& newFace = mesh.faces[newFaceIndex];
-
-      const vec3 planeNormal = getTriangleNormal(
-          originalVertexData[A], originalVertexData[B], activePoint);
-      newFace.P = Plane(planeNormal, activePoint);
       newFace.he = AB;
+      setPlane(newFace);
 
       mesh.halfedges[CA].pairedHalfedge =
           newHalfedgeIndices[i > 0 ? i * 2 - 1 : 2 * horizonEdgeCount - 1];
@@ -569,29 +525,7 @@ void QuickHull::createConvexHalfedgeMesh() {
         if (point == activePointIndex) {
           continue;
         }
-        bool assigned = false;
-        for (size_t j = 0; j < horizonEdgeCount; j++) {
-          if (addPointToFace(mesh.faces[newFaceIndices[j]], point)) {
-            assigned = true;
-            break;
-          }
-        }
-        if (!assigned && hasNearCoplanarFaces) {
-          // Near-coplanar visibility decisions can leave a slightly nonconvex
-          // intermediate hull. A point rejected by all new faces can still
-          // lie outside a retained face, so keep it in that face's work list.
-          for (size_t faceIndex = 0; faceIndex < mesh.faces.size();
-               ++faceIndex) {
-            auto& face = mesh.faces[faceIndex];
-            if (face.isDisabled()) continue;
-            if (!addPointToFace(face, point)) continue;
-            if (!face.inFaceStack) {
-              faceList.push_back(faceIndex);
-              face.inFaceStack = 1;
-            }
-            break;
-          }
-        }
+        addPointToFaces(newFaceIndices, point);
       }
       // The points are no longer needed: we can move them to the vector pool
       // for reuse.
@@ -620,255 +554,145 @@ void QuickHull::createConvexHalfedgeMesh() {
  * Private helper functions
  */
 
-std::array<size_t, 6> QuickHull::getExtremeValues() {
-  std::array<size_t, 6> outIndices{0, 0, 0, 0, 0, 0};
-  double extremeVals[6] = {originalVertexData[0].x, originalVertexData[0].x,
-                           originalVertexData[0].y, originalVertexData[0].y,
-                           originalVertexData[0].z, originalVertexData[0].z};
-  const size_t vCount = originalVertexData.size();
-  for (size_t i = 1; i < vCount; i++) {
-    const vec3& pos = originalVertexData[i];
-    if (pos.x > extremeVals[0]) {
-      extremeVals[0] = pos.x;
-      outIndices[0] = i;
-    } else if (pos.x < extremeVals[1]) {
-      extremeVals[1] = pos.x;
-      outIndices[1] = i;
-    }
-    if (pos.y > extremeVals[2]) {
-      extremeVals[2] = pos.y;
-      outIndices[2] = i;
-    } else if (pos.y < extremeVals[3]) {
-      extremeVals[3] = pos.y;
-      outIndices[3] = i;
-    }
-    if (pos.z > extremeVals[4]) {
-      extremeVals[4] = pos.z;
-      outIndices[4] = i;
-    } else if (pos.z < extremeVals[5]) {
-      extremeVals[5] = pos.z;
-      outIndices[5] = i;
-    }
+void Farthest::add(size_t i, const vec3& point, double newDistance,
+                   double tolerance) {
+  if (newDistance < distance - tolerance) return;
+  distance = std::max(distance, newDistance);
+  const double newAlong = la::dot(vec3(0.36, 0.48, 0.8), point);
+  // The chosen point has to stay close to the farthest one, even if the
+  // distance grows by small steps.
+  if (indexDistance < distance - tolerance || newAlong > along) {
+    index = i;
+    indexDistance = newDistance;
+    along = newAlong;
   }
-  return outIndices;
 }
 
-bool QuickHull::reorderHorizonEdges(VecView<size_t>& horizonEdges) {
+void QuickHull::reorderHorizonEdges(VecView<size_t>& horizonEdges) {
   const size_t horizonEdgeCount = horizonEdges.size();
-  for (size_t i = 0; i + 1 < horizonEdgeCount; i++) {
-    const size_t endVertexCheck = mesh.halfedges[horizonEdges[i]].endVert;
-    bool foundNext = false;
-    for (size_t j = i + 1; j < horizonEdgeCount; j++) {
-      const size_t beginVertex =
-          mesh.halfedges[mesh.halfedges[horizonEdges[j]].pairedHalfedge]
-              .endVert;
-      if (beginVertex == endVertexCheck) {
-        std::swap(horizonEdges[i + 1], horizonEdges[j]);
-        foundNext = true;
-        break;
-      }
-    }
-    if (!foundNext) {
-      return false;
-    }
+  for (size_t i = 0; i < horizonEdgeCount; i++) {
+    const int endVertex = mesh.halfedges[horizonEdges[i]].endVert;
+    size_t j = i + 1;
+    while (j < horizonEdgeCount &&
+           mesh.getVertexIndicesOfHalfEdge(
+               mesh.halfedges[horizonEdges[j]])[0] != endVertex)
+      ++j;
+    DEBUG_ASSERT(j < horizonEdgeCount || i + 1 == horizonEdgeCount, logicErr,
+                 "horizon is not a loop");
+    if (j < horizonEdgeCount) std::swap(horizonEdges[i + 1], horizonEdges[j]);
   }
-  DEBUG_ASSERT(
-      mesh.halfedges[horizonEdges[horizonEdges.size() - 1]].endVert ==
-          mesh.halfedges[mesh.halfedges[horizonEdges[0]].pairedHalfedge]
-              .endVert,
-      logicErr, "invalid halfedge");
-  return true;
 }
 
-bool QuickHull::foldsOver(int halfedge, const vec3& normal,
-                          const vec3& point) const {
-  if (halfedge < 0) return false;
-  const auto v = mesh.getVertexIndicesOfHalfEdge(mesh.halfedges[halfedge]);
-  const vec3 a = originalVertexData[v[0]];
-  const vec3 b = originalVertexData[v[1]];
-  return la::dot(la::cross(b - a, point - a), normal) < 0;
+std::array<vec3, 3> QuickHull::getVerticesOfFace(
+    const MeshBuilder::Face& f) const {
+  const auto v = mesh.getVertexIndicesOfFace(f);
+  return {originalVertexData[v[0]], originalVertexData[v[1]],
+          originalVertexData[v[2]]};
 }
 
-void QuickHull::removeFromHorizon(int faceIndex) {
-  size_t kept = 0;
-  for (const size_t he : horizonEdgesData) {
-    if (mesh.halfedgeToFace[mesh.halfedges[he].pairedHalfedge] != faceIndex) {
-      horizonEdgesData[kept++] = he;
-      continue;
-    }
-    auto& owner = mesh.faces[mesh.halfedgeToFace[he]];
-    const auto edges = mesh.getHalfEdgeIndicesOfFace(owner);
-    for (int j = 0; j < 3; ++j) {
-      if (static_cast<size_t>(edges[j]) == he) {
-        owner.horizonEdgesOnCurrentIteration &= ~(1 << j);
-      }
-    }
+void QuickHull::setPlane(MeshBuilder::Face& f) {
+  const auto v = getVerticesOfFace(f);
+  const vec3 normal = la::cross(v[0] - v[2], v[1] - v[2]);
+  const double longest =
+      std::sqrt(std::max(getSquaredDistance(v[0], v[1]),
+                         std::max(getSquaredDistance(v[1], v[2]),
+                                  getSquaredDistance(v[2], v[0]))));
+  f.P = Plane(SafeNormalize(normal), v[2]);
+  // The normal is less precise for narrow faces.
+  const double width = la::length(normal) / longest;
+  f.margin = kRounding * scale * (1 + scale / width);
+}
+
+int QuickHull::side(const MeshBuilder::Face& f, const vec3& point) const {
+  const double distance = getSignedDistanceToPlane(point, f.P);
+  if (std::abs(distance) > f.margin) return distance > 0 ? 1 : -1;
+  // Rounded to integers, the differences between points are exact.
+  const auto round = [this](const vec3& v) {
+    std::array<int64_t, 3> out;
+    for (int i : {0, 1, 2}) out[i] = static_cast<int64_t>(v[i] * toGrid);
+    return out;
+  };
+  const auto origin = round(point);
+  std::array<std::array<int64_t, 3>, 3> vectors;
+  const auto v = getVerticesOfFace(f);
+  for (int i : {0, 1, 2}) {
+    vectors[i] = round(v[i]);
+    for (int j : {0, 1, 2}) vectors[i][j] -= origin[j];
   }
-  horizonEdgesData.resize(kept);
+  return -DeterminantSign(vectors);
 }
 
-double QuickHull::getScale(const std::array<size_t, 6>& extremeValuesInput) {
+double QuickHull::getScale() const {
   double s = 0;
-  for (size_t i = 0; i < 6; i++) {
-    const double* v =
-        (const double*)(&originalVertexData[extremeValuesInput[i]]);
-    v += i / 2;
-    auto a = std::abs(*v);
-    if (a > s) {
-      s = a;
-    }
-  }
+  for (const vec3& v : originalVertexData)
+    s = std::max(s, la::maxelem(la::abs(v)));
   return s;
 }
 
-void QuickHull::setupInitialTetrahedron() {
-  const size_t vertexCount = originalVertexData.size();
-
-  // If we have at most 4 points, just return a degenerate tetrahedron:
-  if (vertexCount <= 4) {
-    if (vertexCount < 4) {
-      planarPointCloudTemp = Vec<vec3>(originalVertexData);
-      while (planarPointCloudTemp.size() < 4)
-        planarPointCloudTemp.push_back(planarPointCloudTemp.back());
-      originalVertexData = planarPointCloudTemp;
-    }
-    size_t v[4] = {0, 1, 2, 3};
-    const vec3 N =
-        getTriangleNormal(originalVertexData[v[0]], originalVertexData[v[1]],
-                          originalVertexData[v[2]]);
-    const Plane trianglePlane(N, originalVertexData[v[0]]);
-    if (trianglePlane.isPointOnPositiveSide(originalVertexData[v[3]])) {
-      std::swap(v[0], v[1]);
-    }
-    return mesh.setup(v[0], v[1], v[2], v[3]);
-  }
-
-  // Find two most distant extreme points.
-  double maxD = epsilonSquared;
-  std::pair<size_t, size_t> selectedPoints;
-  for (size_t i = 0; i < 6; i++) {
-    for (size_t j = i + 1; j < 6; j++) {
-      // I found a function for squaredDistance but i can't seem to include it
-      // like this for some reason
-      const double d = getSquaredDistance(originalVertexData[extremeValues[i]],
-                                          originalVertexData[extremeValues[j]]);
+bool QuickHull::setupInitialTetrahedron() {
+  const size_t vCount = originalVertexData.size();
+  // The point farthest from any other is always a corner of the hull.
+  const auto farthestFrom = [&](size_t start) {
+    size_t farthest = start;
+    double maxD = epsilonSquared;
+    for (size_t i = 0; i < vCount; i++) {
+      const double d =
+          getSquaredDistance(originalVertexData[i], originalVertexData[start]);
       if (d > maxD) {
         maxD = d;
-        selectedPoints = {extremeValues[i], extremeValues[j]};
+        farthest = i;
       }
     }
-  }
-  if (maxD == epsilonSquared) {
-    // A degenerate case: the point cloud seems to consists of a single point
-    return mesh.setup(0, 1, 2, 3);
-  }
-  DEBUG_ASSERT(selectedPoints.first != selectedPoints.second, logicErr,
-               "degenerate selectedPoints");
+    return farthest;
+  };
+  const size_t first = farthestFrom(0);
+  const size_t second = farthestFrom(first);
+  // The point cloud seems to consist of a single point
+  if (first == second) return false;
 
-  // Find the most distant point to the line between the two chosen extreme
-  // points.
-  const Ray r(originalVertexData[selectedPoints.first],
-              (originalVertexData[selectedPoints.second] -
-               originalVertexData[selectedPoints.first]));
-  maxD = epsilonSquared;
-  size_t maxI = std::numeric_limits<size_t>::max();
-  const size_t vCount = originalVertexData.size();
+  // Find the most distant point to the line between the two chosen points.
+  const Ray r(originalVertexData[first],
+              originalVertexData[second] - originalVertexData[first]);
+  Farthest third;
   for (size_t i = 0; i < vCount; i++) {
-    const double distToRay =
-        getSquaredDistanceBetweenPointAndRay(originalVertexData[i], r);
-    if (distToRay > maxD) {
-      maxD = distToRay;
-      maxI = i;
-    }
+    const vec3& v = originalVertexData[i];
+    third.add(i, v, std::sqrt(getSquaredDistanceBetweenPointAndRay(v, r)),
+              m_epsilon / 2);
   }
-  if (maxD == epsilonSquared) {
-    // It appears that the point cloud belongs to a 1 dimensional subspace of
-    // R^3: convex hull has no volume => return a degenerate tetrahedron
-    // Pick two points other than selectedPoints.first and selectedPoints.second
-    size_t firstPoint = selectedPoints.first;
-    size_t secondPoint = selectedPoints.second;
-    size_t thirdPoint = 0;
-    while (thirdPoint == firstPoint || thirdPoint == secondPoint) thirdPoint++;
-    size_t fourthPoint = thirdPoint + 1;
-    while (fourthPoint == firstPoint || fourthPoint == secondPoint)
-      fourthPoint++;
-    return mesh.setup(firstPoint, secondPoint, thirdPoint, fourthPoint);
-  }
-
-  // These three points form the base triangle for our tetrahedron.
-  DEBUG_ASSERT(selectedPoints.first != maxI && selectedPoints.second != maxI,
-               logicErr, "degenerate selectedPoints");
-  std::array<size_t, 3> baseTriangle{selectedPoints.first,
-                                     selectedPoints.second, maxI};
-  const vec3 baseTriangleVertices[] = {originalVertexData[baseTriangle[0]],
-                                       originalVertexData[baseTriangle[1]],
-                                       originalVertexData[baseTriangle[2]]};
+  // The point cloud seems to belong to a line
+  if (!(third.distance > m_epsilon)) return false;
 
   // Next step is to find the 4th vertex of the tetrahedron. We naturally choose
   // the point farthest away from the triangle plane.
-  maxD = m_epsilon;
-  maxI = 0;
-  const vec3 N =
-      getTriangleNormal(baseTriangleVertices[0], baseTriangleVertices[1],
-                        baseTriangleVertices[2]);
-  Plane trianglePlane(N, baseTriangleVertices[0]);
+  setupTetrahedron({first, second, third.index, third.index});
+  const auto& f = mesh.faces[0];
+  Farthest fourth;
   for (size_t i = 0; i < vCount; i++) {
-    const double d = std::abs(
-        getSignedDistanceToPlane(originalVertexData[i], trianglePlane));
-    if (d > maxD) {
-      maxD = d;
-      maxI = i;
-    }
+    const vec3& v = originalVertexData[i];
+    if (side(f, v) != 0)
+      fourth.add(i, v, std::abs(getSignedDistanceToPlane(v, f.P)),
+                 m_epsilon / 2);
   }
-  if (maxD == m_epsilon) {
-    // All the points seem to lie on a 2D subspace of R^3. How to handle this?
-    // Well, let's add one extra point to the point cloud so that the convex
-    // hull will have volume.
-    planar = true;
-    const vec3 N1 =
-        getTriangleNormal(baseTriangleVertices[1], baseTriangleVertices[2],
-                          baseTriangleVertices[0]);
-    planarPointCloudTemp = Vec<vec3>(originalVertexData);
-    const vec3 extraPoint = N1 + originalVertexData[0];
-    planarPointCloudTemp.push_back(extraPoint);
-    maxI = planarPointCloudTemp.size() - 1;
-    originalVertexData = planarPointCloudTemp;
-  }
-
-  // Enforce CCW orientation (if user prefers clockwise orientation, swap two
-  // vertices in each triangle when final mesh is created)
-  const Plane triPlane(N, baseTriangleVertices[0]);
-  if (triPlane.isPointOnPositiveSide(originalVertexData[maxI])) {
-    std::swap(baseTriangle[0], baseTriangle[1]);
-  }
-
-  // Create a tetrahedron half edge mesh and compute planes defined by each
-  // triangle
-  mesh.setup(baseTriangle[0], baseTriangle[1], baseTriangle[2], maxI);
-  for (auto& f : mesh.faces) {
-    auto v = mesh.getVertexIndicesOfFace(f);
-    const vec3 N1 =
-        getTriangleNormal(originalVertexData[v[0]], originalVertexData[v[1]],
-                          originalVertexData[v[2]]);
-    const Plane plane(N1, originalVertexData[v[0]]);
-    f.P = plane;
-  }
+  // The point cloud seems to belong to a plane
+  if (!(fourth.distance > m_epsilon)) return false;
+  setupTetrahedron({first, second, third.index, fourth.index});
 
   // Finally we assign a face for each vertex outside the tetrahedron (vertices
   // inside the tetrahedron have no role anymore)
-  for (size_t i = 0; i < vCount; i++) {
-    // The simplex vertices are already on the hull. Rounding the normal of a
-    // thin face can put one of its own vertices above its plane; inserting it
-    // again would create triangles with repeated vertices.
-    if (i == baseTriangle[0] || i == baseTriangle[1] || i == baseTriangle[2] ||
-        i == maxI)
-      continue;
-    for (auto& face : mesh.faces) {
-      if (addPointToFace(face, i)) {
-        break;
-      }
-    }
-  }
+  newFaceIndices.clear();
+  for (size_t i = 0; i < 4; i++) newFaceIndices.push_back(i);
+  for (size_t i = 0; i < vCount; i++) addPointToFaces(newFaceIndices, i);
+  return true;
+}
+
+void QuickHull::setupTetrahedron(std::array<size_t, 4> v) {
+  mesh.setup(v[0], v[1], v[2], v[3]);
+  setPlane(mesh.faces[0]);
+  // Enforce CCW orientation (if user prefers clockwise orientation, swap two
+  // vertices in each triangle when final mesh is created)
+  if (side(mesh.faces[0], originalVertexData[v[3]]) > 0)
+    mesh.setup(v[1], v[0], v[2], v[3]);
+  for (auto& f : mesh.faces) setPlane(f);
 }
 
 std::unique_ptr<Vec<size_t>> QuickHull::getIndexVectorFromPool() {
@@ -889,22 +713,31 @@ void QuickHull::reclaimToIndexVectorPool(std::unique_ptr<Vec<size_t>>& ptr) {
   indexVectorPool.reclaim(ptr);
 }
 
-bool QuickHull::addPointToFace(typename MeshBuilder::Face& f,
-                               size_t pointIndex) {
-  const double D =
-      getSignedDistanceToPlane(originalVertexData[pointIndex], f.P);
-  if (D > 0 && D * D > epsilonSquared * f.P.sqrNLength) {
-    if (!f.pointsOnPositiveSide) {
-      f.pointsOnPositiveSide = getIndexVectorFromPool();
-    }
-    f.pointsOnPositiveSide->push_back(pointIndex);
-    if (D > f.mostDistantPointDist) {
-      f.mostDistantPointDist = D;
-      f.mostDistantPoint = pointIndex;
-    }
-    return true;
+void QuickHull::addPointToFaces(VecView<const size_t> faceIndices,
+                                size_t pointIndex) {
+  const vec3& point = originalVertexData[pointIndex];
+  MeshBuilder::Face* face = nullptr;
+  double distance = 0;
+  for (const size_t index : faceIndices) {
+    auto& f = mesh.faces[index];
+    const double d = getSignedDistanceToPlane(point, f.P);
+    if (d < -f.margin || side(f, point) <= 0) continue;
+    face = &f;
+    distance = d;
+    if (distance > m_epsilon) break;
+    // The point can still be far from the face itself, since nearly parallel
+    // faces have planes that stay close to each other far outside of the hull.
+    vec3 closest;
+    if (PointTriangleDistanceSquared(point, getVerticesOfFace(f), closest) <=
+        epsilonSquared)
+      return;
   }
-  return false;
+  // It is inside.
+  if (!face) return;
+  if (!face->pointsOnPositiveSide)
+    face->pointsOnPositiveSide = getIndexVectorFromPool();
+  face->pointsOnPositiveSide->push_back(pointIndex);
+  face->farthest.add(pointIndex, point, distance, m_epsilon / 2);
 }
 
 // Wrapper to call the QuickHull algorithm with the given vertex data to build
@@ -938,7 +771,9 @@ void Manifold::Impl::Hull(VecView<const vec3> vertPos,
   CalculateBBox();
   InitializeOriginal();
   SetFaceAndVertNormals();
-  RemoveDegenerates();
+  // Removing degenerates is not needed, since points close to the hull have
+  // been left out. It could also fold the hull if that is only a few epsilon
+  // thick.
   SortGeometry(ctx);
   // SortGeometry returns silently on cancel, leaving the Impl in a
   // partial state; catch that here so InitializeOriginal doesn't
