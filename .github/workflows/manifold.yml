@@ -33,15 +33,17 @@ jobs:
       pull-requests: read
 
   build_windows:
-    name: Windows (TBB:${{matrix.parallelization}}, SHARED:${{matrix.shared}})
+    name: Windows (TBB:${{matrix.parallelization}})
     needs: changes
     if: needs.changes.outputs.core == 'true'
     timeout-minutes: 30
     strategy:
       matrix:
         parallelization: [OFF, ON]
-        shared: [OFF, ON]
     runs-on: windows-2025
+    env:
+      # MSBuild compiles a project's files one at a time without this.
+      CL: -MP
     steps:
     - uses: actions/checkout@v7
     - uses: lukka/get-cmake@v4.5.1
@@ -67,44 +69,45 @@ jobs:
         tag: v1.17.0
     - uses: ilammy/msvc-dev-cmd@v1
 
-    - name: Build ${{matrix.parallelization}}
+    - name: Build the static and the shared library
       shell: bash
       run: |
-        cmake . \
-          -DCMAKE_BUILD_TYPE=Release \
-          -DBUILD_SHARED_LIBS=${{matrix.shared}} \
-          -DMANIFOLD_STRICT=ON \
-          -DMANIFOLD_USE_BUILTIN_TBB=ON \
-          -DMANIFOLD_DEBUG=ON \
-          -DMANIFOLD_ASSERT=ON \
-          -DMANIFOLD_PAR=${{matrix.parallelization}} \
-          -DFETCHCONTENT_SOURCE_DIR_TBB=tbb \
-          -DFETCHCONTENT_SOURCE_DIR_NANOBIND=nanobind \
-          -DFETCHCONTENT_SOURCE_DIR_GOOGLETEST=gtest \
-          -A x64 -B build
-        cmake --build build --target ALL_BUILD --config Release
+        for shared in OFF ON; do
+          cmake . \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DBUILD_SHARED_LIBS=$shared \
+            -DMANIFOLD_STRICT=ON \
+            -DMANIFOLD_USE_BUILTIN_TBB=ON \
+            -DMANIFOLD_DEBUG=ON \
+            -DMANIFOLD_ASSERT=ON \
+            -DMANIFOLD_PAR=${{matrix.parallelization}} \
+            -DFETCHCONTENT_SOURCE_DIR_TBB=tbb \
+            -DFETCHCONTENT_SOURCE_DIR_NANOBIND=nanobind \
+            -DFETCHCONTENT_SOURCE_DIR_GOOGLETEST=gtest \
+            -A x64 -B build-shared-$shared
+          cmake --build build-shared-$shared --target ALL_BUILD --config Release
+        done
     - name: Test dll location
-      if: matrix.shared == 'ON'
       shell: bash
       run: |
-        ls ./build/lib/Release
-        [ -f ./build/lib/Release/manifold.dll ]
-        [ -f ./build/lib/Release/manifoldc.dll ]
+        ls ./build-shared-ON/lib/Release
+        [ -f ./build-shared-ON/lib/Release/manifold.dll ]
+        [ -f ./build-shared-ON/lib/Release/manifoldc.dll ]
     - name: Test
       shell: bash
       run: |
-        cp ./build/lib/Release/* ./build/bin/Release
-        ./build/bin/Release/manifold_test.exe
+        for shared in OFF ON; do
+          cp ./build-shared-$shared/lib/Release/* ./build-shared-$shared/bin/Release
+          ./build-shared-$shared/bin/Release/manifold_test.exe
+        done
     - name: Export determinism meshes
-      if: matrix.parallelization == 'OFF' && matrix.shared == 'OFF'
+      if: matrix.parallelization == 'OFF'
       shell: bash
       env:
         MANIFOLD_OBJ_HEX_FLOAT: 1
-      run: |
-        cp ./build/lib/Release/* ./build/bin/Release
-        bash ./scripts/export_determinism_meshes.sh build/bin/Release ./manifold_test.exe meshes-windows
+      run: bash ./scripts/export_determinism_meshes.sh build-shared-OFF/bin/Release ./manifold_test.exe meshes-windows
     - name: Upload determinism meshes (Windows)
-      if: matrix.parallelization == 'OFF' && matrix.shared == 'OFF'
+      if: matrix.parallelization == 'OFF'
       uses: actions/upload-artifact@v7
       with:
         name: meshes-windows
