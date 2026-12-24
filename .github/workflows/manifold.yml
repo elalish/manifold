@@ -544,19 +544,16 @@ jobs:
       retention-days: 1
 
   build_mxe:
-    name: MXE (TBB:${{matrix.parallelization == 'ON'}})
+    name: MXE
     needs: changes
     if: needs.changes.outputs.core == 'true'
     timeout-minutes: 30
-    strategy:
-      matrix:
-        parallelization: [OFF, ON]
     runs-on: ubuntu-latest
     # Resolved from openscad/mxe-x86_64-gui:latest on 2026-09-07.
     container: openscad/mxe-x86_64-gui@sha256:2df7d1c09a50192a523b4f9ea1f6155228a90e405545149d5bb3b41907f61b55
     steps:
     - uses: actions/checkout@v7
-    - name: Build
+    - name: Build without and with TBB
       run: |
         export MXEDIR=/mxe
         export MXE_TARGETS=x86_64-w64-mingw32.static.posix
@@ -564,16 +561,18 @@ jobs:
         export MXETARGETDIR=$MXEDIR/usr/$MXE_TARGETS
         export PATH=/mxe/usr/bin:$PATH
         export CMAKE=$MXE_TARGETS-cmake
-        $CMAKE \
-          -DCMAKE_BUILD_TYPE=Release \
-          -DBUILD_SHARED_LIBS=OFF \
-          -DMANIFOLD_STRICT=ON \
-          -DMANIFOLD_PYBIND=OFF \
-          -DMANIFOLD_CBIND=ON \
-          -DMANIFOLD_DEBUG=ON \
-          -DMANIFOLD_PAR=${{matrix.parallelization}} \
-          . -B build
-        $CMAKE --build build
+        for par in OFF ON; do
+          $CMAKE \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DBUILD_SHARED_LIBS=OFF \
+            -DMANIFOLD_STRICT=ON \
+            -DMANIFOLD_PYBIND=OFF \
+            -DMANIFOLD_CBIND=ON \
+            -DMANIFOLD_DEBUG=ON \
+            -DMANIFOLD_PAR=$par \
+            . -B build-$par
+          $CMAKE --build build-$par
+        done
 
   build_nix:
     needs: changes
