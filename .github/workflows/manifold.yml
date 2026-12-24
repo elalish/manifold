@@ -575,12 +575,17 @@ jobs:
         done
 
   build_nix:
+    name: Nix (${{matrix.name}})
     needs: changes
     if: needs.changes.outputs.python == 'true' || needs.changes.outputs.wasm == 'true'
-    timeout-minutes: 30
+    timeout-minutes: 45
     strategy:
       matrix:
-        variant: [manifold-none, manifold-tbb, manifold-js, manifold-js-tbb, manifold3d]
+        include:
+          - name: native
+            packages: manifold-none manifold-tbb manifold3d
+          - name: js
+            packages: manifold-js manifold-js-tbb
     runs-on: ubuntu-latest
     steps:
     - uses: actions/checkout@v7
@@ -591,14 +596,18 @@ jobs:
     # carry over to the next attempt, but an interrupted one starts over.
     - name: Fetch build inputs
       run: |
-        for attempt in 1 2 3; do
-          if timeout --kill-after=30s 6m nix develop '.?submodules=1#${{matrix.variant}}' --command true; then
-            exit 0
-          fi
-          echo "Fetch attempt $attempt failed or stalled"
+        for package in ${{matrix.packages}}; do
+          for attempt in 1 2 3; do
+            timeout --kill-after=30s 6m nix develop ".?submodules=1#$package" --command true && continue 2
+            echo "Fetch attempt $attempt failed or stalled"
+          done
+          exit 1
         done
-        exit 1
-    - run: nix build -L '.?submodules=1#${{matrix.variant}}'
+    - name: Build
+      run: |
+        for package in ${{matrix.packages}}; do
+          nix build -L ".?submodules=1#$package"
+        done
 
   determinism_check:
     name: Cross-platform determinism check
