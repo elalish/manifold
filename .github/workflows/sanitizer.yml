@@ -38,6 +38,8 @@ jobs:
         packages: libgtest-dev cmake
         version: 1
     - name: Build (asan/ubsan)
+      env:
+        CMAKE_BUILD_PARALLEL_LEVEL: 4
       run: ./scripts/ci/sanitizer_build.sh
     - name: Upload sanitizer build artifacts
       uses: actions/upload-artifact@v7

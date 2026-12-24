@@ -17,6 +17,11 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/master' }}
 
+# `cmake --build` runs one compiler at a time by default. The runners have four
+# cores. Called workflows don't get this.
+env:
+  CMAKE_BUILD_PARALLEL_LEVEL: 4
+
 # Jobs other than changes and ci_passed need `changes` and run only for the
 # file groups that affect them. Every job but ci_passed must be in
 # ci_passed.needs, which `changes` checks.
@@ -429,8 +434,7 @@ jobs:
           -DFETCHCONTENT_SOURCE_DIR_TBB=tbb \
           -DFETCHCONTENT_SOURCE_DIR_GOOGLETEST=gtest \
           . -B build
-        cd build
-        emmake make
+        cmake --build build
     - name: Test WASM
       if: matrix.parallelization == 'OFF'
       run: |
