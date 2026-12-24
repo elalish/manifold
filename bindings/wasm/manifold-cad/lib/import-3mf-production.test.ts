@@ -99,7 +99,8 @@ function sample(mode: string) {
   } else if (mode === 'part-colors') {
     // Both parts reuse the mesh and palette IDs but define different colors.
     const colored = (dims: number[], color: string) =>
-        `<basematerials id="2"><base name="part" displaycolor="${color}"/></basematerials>` +
+        `<basematerials id="2"><base name="part" displaycolor="${
+            color}"/></basematerials>` +
         solid(1, dims, 'pid="2" pindex="0"');
     objects = colored(A, '#FF0000');
     add('B', colored(B, '#0000FF'));
@@ -154,6 +155,7 @@ test('looks up the material in the referenced model part', async () => {
   const doc = await fromArrayBuffer(await sample('part-colors').arrayBuffer());
   const [root] = doc.getRoot().listScenes()[0].listChildren();
   const colors = root.listChildren().map(
-      node => node.getMesh()!.listPrimitives()[0].getMaterial()!.getBaseColorFactor());
+      node => node.getMesh()!.listPrimitives()[0]
+                  .getMaterial()!.getBaseColorFactor());
   expect(colors).toEqual([[1, 0, 0, 1], [0, 0, 1, 1]]);
 });
