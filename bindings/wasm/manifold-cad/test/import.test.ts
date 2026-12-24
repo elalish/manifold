@@ -81,6 +81,21 @@ suite('From a string, the worker will', () => {
     await expect(ev()).rejects.toThrowError();
   });
 
+  test('Not look up a missing relative import on a CDN', async () => {
+    // A missing saved script must not load an npm package with its name.
+    const fetchSpy = vi.spyOn(globalThis, 'fetch');
+    const files = {
+      './main': `import {Manifold} from 'manifold-cad/manifoldCAD';
+          import {part} from './helper';
+          export default Manifold.cube(part(1));`,
+    };
+    const ev = async () => await worker.evaluate(
+        files['./main'], {filename: 'main', files, jsCDN: 'jsDelivr'});
+    await expect(ev()).rejects.toThrowError('Could not resolve "./helper"');
+    expect(fetchSpy).not.toHaveBeenCalled();
+    fetchSpy.mockRestore();
+  });
+
   test('Bundle npm imports from a CDN', async () => {
     const filename = resolve(import.meta.dirname, '../examples/voronoi.mjs');
     const code = await readFile(filename, 'utf-8');
