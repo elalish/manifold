@@ -635,6 +635,19 @@ function switchTo(scriptName) {
       // onDidChangeModelContent so monaco-editor-auto-typings updates types.
       if (model.getValue() !== code) {
         model.setValue(code);
+      } else {
+        touchModel(model);
+      }
+      // Trigger auto-typings resolution without changing the script
+      // text or adding an undo history entry.
+      function touchModel(model) {
+        for (let line = 1; line <= model.getLineCount(); line++) {
+          if (model.getLineLength(line) > 0) {
+            const range = new monaco.Range(line, 1, line, 2);
+            model.applyEdits([{range, text: model.getValueInRange(range)}]);
+            return;
+          }
+        }
       }
       unsavedEdits = false;
     } finally {
