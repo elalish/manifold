@@ -372,13 +372,13 @@ async function bundle(
       });
       return built.outputFiles![0].text;
     } catch (error) {
-      const errors = (error as esbuild.BuildFailure)?.errors;
-      if (!errors?.length ||
-          !errors.every(
-              ({text}) => text.startsWith(
-                  'Top-level await is currently not supported'))) {
-        throw error;
-      }
+      const failure = error as esbuild.BuildFailure;
+      if (!failure?.errors?.length) throw error;
+      // Top-level await only needs another format.  Report any other errors.
+      failure.errors = failure.errors.filter(
+          ({text}) =>
+              !text.startsWith('Top-level await is currently not supported'));
+      if (failure.errors.length) throw failure;
     }
 
     // esbuild requires ESM for top-level await. Export through the worker's
