@@ -527,10 +527,11 @@ export async function toArrayBuffer(
   fileForRelThumbnail.add3dModel('3D/3dmodel.model')
 
   // @jscadui/3mf-export doesn't write colors, so write the meshes here and
-  // let it write the components and build items.
+  // let it write the components and build items.  The replacement is a
+  // function so `$&` and the like in names are written as they are.
   const resources = '  <resources>\n';
   const model = to3dmodel({...to3mf, meshes: []} as any)
-                    .replace(resources, resources + writeMeshes(to3mf));
+                    .replace(resources, () => resources + writeMeshes(to3mf));
   const files: Zippable = {};
   files['3D/3dmodel.model'] = strToU8(model);
   files[fileForContentTypes.name] = strToU8(fileForContentTypes.content);

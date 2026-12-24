@@ -289,9 +289,9 @@ test.each([false, true])(
 
       const vertex = (i: number) =>
           [...corners[i], ...rgba[i].slice(0, 3).map((c) => c / 65535)];
-      // Without the extension each primitive gets its own copy of the vertices.
-      const expected = extension ? [0, 1, 2, 3] : [0, 1, 2, 3, 0, 1, 2, 3];
+      // The primitives share their vertex accessors, so they share vertices,
+      // with or without the extension.
       expect(result.mesh.numProp).toBe(6);
       expect(Array.from(result.mesh.vertProperties!))
-          .toEqual(expected.flatMap(vertex));
+          .toEqual([0, 1, 2, 3].flatMap(vertex));
     });

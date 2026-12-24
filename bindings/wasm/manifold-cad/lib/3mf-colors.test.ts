@@ -18,6 +18,7 @@ import {beforeAll, expect, suite, test} from 'vitest';
 
 import {colorOf, toArrayBuffer} from './export-3mf.ts';
 import {fromArrayBuffer} from './import-3mf.ts';
+import {importManifold} from './import-model.ts';
 import * as wasm from './wasm.ts';
 import * as worker from './worker.ts';
 
@@ -134,9 +135,12 @@ export default colors.map((baseColorFactor, i) => {
     const {xml} = await exportScript(`
 const node = new GLTFNode();
 node.manifold = Manifold.cube(10);
-node.material = {name: 'R&D <test> "1"', baseColorFactor: [1, 0, 0]};
+node.material = {name: 'R&D <test> "1" $& Silk', baseColorFactor: [1, 0, 0]};
 export default node;`);
-    expect(xml).toContain('name="R&amp;D &lt;test&gt; &quot;1&quot;"');
+    // \`$&\` would be replaced by the matched text in a replacement string.
+    expect(xml).toContain(
+        'name="R&amp;D &lt;test&gt; &quot;1&quot; $&amp; Silk"');
+    expect(xml.match(/<resources>/g)).toHaveLength(1);
   });
 });
 
@@ -206,6 +210,46 @@ suite('3MF import colors', () => {
           {triangles: 4, color: [1, 1, 1, 1]},
         ]);
       });
+
+  // Two closed cubes in one object that touch at a face without sharing
+  // vertices. Splitting triangles by color must not join them into one part.
+  test.each([
+    ['one color', () => 0],
+    ['alternating colors', (tri: number) => tri % 2],
+  ])('keeps touching parts apart with %s', async (_, color) => {
+    const cube = [
+      [0, 2, 1], [1, 2, 3], [4, 5, 6], [5, 7, 6], [0, 1, 4], [1, 5, 4],
+      [2, 6, 3], [3, 6, 7], [0, 4, 2], [2, 4, 6], [1, 3, 5], [3, 7, 5]
+    ];
+    let vertices = '';
+    let triangles = '';
+    for (const offset of [0, 1]) {
+      for (let i = 0; i < 8; ++i) {
+        vertices += `<vertex x="${10 * (offset + (i & 1))}" y="${
+            10 * ((i >> 1) & 1)}" z="${10 * (i >> 2)}"/>`;
+      }
+      cube.forEach(([a, b, c], i) => {
+        const v = 8 * offset;
+        triangles += `<triangle v1="${a + v}" v2="${b + v}" v3="${c + v}" p1="${
+            color(12 * offset + i)}"/>`;
+      });
+    }
+    const xml = `<?xml version="1.0" encoding="UTF-8"?>
+<model unit="millimeter" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02">
+  <resources>
+    <basematerials id="2"><base displaycolor="#FF0000"/><base displaycolor="#00FF00"/></basematerials>
+    <object id="1" pid="2" pindex="0"><mesh>
+      <vertices>${vertices}</vertices><triangles>${triangles}</triangles>
+    </mesh></object>
+  </resources>
+  <build><item objectid="1"/></build>
+</model>`;
+    const buffer = zipSync({'3D/3dmodel.model': strToU8(xml)}).buffer;
+    const model =
+        await importManifold(buffer as ArrayBuffer, {mimetype: 'model/3mf'});
+    expect(model.numVert()).toBe(16);
+    expect(model.decompose()).toHaveLength(2);
+  });
 
   test('round-trips the colors of an exported model', async () => {
     const {buffer, xml} = await exportScript(twoTone);

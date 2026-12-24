@@ -264,26 +264,44 @@ export function readMesh(
       }
       triangles.push({primitive, indices});
     }
-    vertProperties = new Float32Array(
-        numProp *
-        triangles.reduce(
-            (sum, {primitive}) =>
-                sum + primitive.getAttribute('POSITION')!.getCount(),
-            0));
+    // Primitives that use the same vertex accessors, like one mesh split by
+    // material, share their vertices: write them once, so the triangles stay
+    // connected instead of leaving seams to be merged by position.
+    const vertexBlocks = new Map<
+        GLTFTransform.Accessor,
+        Array<
+            {accessors: Array<GLTFTransform.Accessor|null>, start: number}>>();
+    let totalVert = 0;
+    const blockStart = triangles.map(({primitive}) => {
+      const accessors =
+          attributes.map(attribute => primitive.getAttribute(attribute));
+      const position = accessors[0]!;
+      const blocks = vertexBlocks.get(position) ?? [];
+      const shared = blocks.find(
+          block => block.accessors.every((a, i) => a === accessors[i]));
+      if (shared) return {start: shared.start, write: false};
+      const start = totalVert;
+      totalVert += position.getCount();
+      blocks.push({accessors, start});
+      vertexBlocks.set(position, blocks);
+      return {start, write: true};
+    });
+    vertProperties = new Float32Array(numProp * totalVert);
     triVerts = new Uint32Array(
         triangles.reduce((sum, {indices}) => sum + indices.length, 0));
-    let numVert = 0;
     let numTriVert = 0;
 
-    for (const {primitive, indices} of triangles) {
-      const endVert = numVert + primitive.getAttribute('POSITION')!.getCount();
-      writePrimitive(
-          vertProperties.subarray(numProp * numVert, numProp * endVert),
-          primitive, numProp, attributes);
+    for (const [index, {primitive, indices}] of triangles.entries()) {
+      const {start, write} = blockStart[index];
+      if (write) {
+        const end = start + primitive.getAttribute('POSITION')!.getCount();
+        writePrimitive(
+            vertProperties.subarray(numProp * start, numProp * end), primitive,
+            numProp, attributes);
+      }
       // Offset in number space, not in the source Uint8/Uint16Array: the
       // combined mesh may need wider indices than any individual primitive.
-      for (const i of indices) triVerts[numTriVert++] = i + numVert;
-      numVert = endVert;
+      for (const i of indices) triVerts[numTriVert++] = i + start;
       runIndexArray.push(numTriVert);
 
       const attributesIn = primitive.listSemantics() as Attribute[];
