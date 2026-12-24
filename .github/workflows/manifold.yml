@@ -95,10 +95,15 @@ jobs:
         [ -f ./build-shared-ON/lib/Release/manifoldc.dll ]
     - name: Test
       shell: bash
+      env:
+        # Without TBB a test uses one core, so run four processes. The 16 shards
+        # keep the few slow tests from landing in the same one.
+        GTEST_TOTAL_SHARDS: ${{ matrix.parallelization == 'OFF' && 16 || 1 }}
       run: |
         for shared in OFF ON; do
           cp ./build-shared-$shared/lib/Release/* ./build-shared-$shared/bin/Release
-          ./build-shared-$shared/bin/Release/manifold_test.exe
+          seq 0 $((GTEST_TOTAL_SHARDS - 1)) | xargs -P 4 -I{} \
+            env GTEST_SHARD_INDEX={} ./build-shared-$shared/bin/Release/manifold_test.exe
         done
     - name: Export determinism meshes
       if: matrix.parallelization == 'OFF'
