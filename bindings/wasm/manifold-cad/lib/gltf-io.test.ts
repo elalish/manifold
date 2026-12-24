@@ -292,6 +292,7 @@ test.each([false, true])(
       // The primitives share their vertex accessors, so they share vertices,
       // with or without the extension.
       expect(result.mesh.numProp).toBe(6);
-      expect(Array.from(result.mesh.vertProperties!))
-          .toEqual([0, 1, 2, 3].flatMap(vertex));
+      expect(Array.from(result.mesh.vertProperties!)).toEqual([
+        0, 1, 2, 3
+      ].flatMap(vertex));
     });
