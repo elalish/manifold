@@ -541,7 +541,6 @@ jobs:
     uses: ./.github/workflows/sanitizer.yml
     with:
       subset: core
-      retention-days: 1
 
   build_mxe:
     name: MXE
