@@ -244,17 +244,13 @@ export class CrossSection {
    * Inflate the contours in CrossSection by the specified delta, handling
    * corners according to the given JoinType.
    *
-   * @param delta Positive deltas will cause the expansion of outlining contours
-   * to expand, and retraction of inner (hole) contours. Negative deltas will
-   * have the opposite effect.
-   * @param joinType The join type specifying the treatment of contour joins
-   * (corners). Defaults to Round
-   * @param miterLimit The maximum distance in multiples of delta that vertices
-   * can be offset from their original positions with before squaring is
-   * applied, **when the join type is Miter** (default is 2, which is the
-   * minimum allowed). See the [Clipper2
-   * MiterLimit](http://www.angusj.com/clipper2/Docs/Units/Clipper.Offset/Classes/ClipperOffset/Properties/MiterLimit.htm)
-   * page for a visual example.
+   * @param delta How far to move the boundary. Positive values grow the
+   * shape: outer contours move out and holes shrink. Negative values shrink it.
+   * @param joinType How to close the gap at corners where the offset edges pull
+   * apart. Defaults to Round.
+   * @param miterLimit For Miter joins, how far a miter point may be from its
+   * corner vertex, as a multiple of |delta|, before Square is used instead.
+   * Values below 2 or not finite are treated as 2, the default.
    * @param quality Number of segments per 360 degrees of
    * <B>JoinType::Round</B> corners (roughly, the number of vertices that
    * will be added to each contour), see {@link CircularQuality}.
@@ -265,16 +261,14 @@ export class CrossSection {
       quality?: CircularQuality): CrossSection;
 
   /**
-   * Remove vertices from the contours in this CrossSection that are less than
-   * the specified distance tolerance from an imaginary line that passes through
-   * its two adjacent vertices. Near duplicate vertices and collinear points
-   * will be removed at lower tolerances, with elimination of line segments
-   * becoming increasingly aggressive with larger tolerances.
+   * Removes each vertex that lies within the tolerance of the straight line
+   * through its two neighbors, smallest deviation first, and drops contours
+   * thin enough to vanish at that tolerance. The result is then cleaned up so
+   * it has no overlaps or self-intersections, which can add vertices where
+   * contours cross.
    *
-   * It is recommended to apply this function following Offset, in order to
-   * clean up any spurious tiny line segments introduced that do not improve
-   * quality in any meaningful way. This is particularly important if further
-   * offseting operations are to be performed, which would compound the issue.
+   * Offset keeps a copy of every input vertex, even collinear ones, so this is
+   * useful after it, especially before offsetting again.
    *
    * @param tolerance minimum distance vertices must diverge from the
    *     hypothetical outline without them in order to be included in the
@@ -630,6 +624,9 @@ export class Manifold {
    * egg-crate shape closing off the manifold, which is due to the underlying
    * grid.
    *
+   * Prefer levelSetBatch() for performance: this makes one call from WASM into
+   * JS per point.
+   *
    * @param sdf The signed-distance function which returns the signed distance
    *     of
    * a given point in R^3. Positive values are inside, negative outside.
@@ -648,6 +645,26 @@ export class Manifold {
   static levelSet(
       sdf: (point: Vec3) => number, bounds: Box, edgeLength: number,
       level?: number, tolerance?: number): Manifold;
+
+  /**
+   * The same as levelSet(), but the sdf is evaluated on many points per call,
+   * which saves a call from WASM into JS per point. The result is the same as
+   * levelSet() with the equivalent per-point function.
+   *
+   * @param sdf Writes the signed distance of each point to values. points
+   *     holds count points as x, y, z triples, and values has count entries.
+   *     It is called with chunks of up to 65536 points, including for the
+   *     surface refinement a positive tolerance asks for.
+   * @param bounds See levelSet().
+   * @param edgeLength See levelSet().
+   * @param level See levelSet().
+   * @param tolerance See levelSet().
+   * @group Constructors
+   */
+  static levelSetBatch(
+      sdf: (points: Float64Array, values: Float64Array, count: number) => void,
+      bounds: Box, edgeLength: number, level?: number,
+      tolerance?: number): Manifold;
 
   // Transformations
 
@@ -1126,6 +1143,14 @@ export class Manifold {
    * @group Spatial Queries
    */
   rayCast(origin: Vec3, endpoint: Vec3): RayHit[];
+
+  /**
+   * Returns the closest surface point for each query point, in input order.
+   * The distance is infinite for an empty manifold or a non-finite point.
+   *
+   * @group Spatial Queries
+   */
+  nearestPoint(points: Vec3[]): RayHit[];
 
   /**
    * Returns the winding number of this manifold around each of the given

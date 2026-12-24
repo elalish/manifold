@@ -117,4 +117,11 @@ TEST(Math, RotationQuatNearPiAndFloat) {
   const vec<float, 4> qf = rotation_quat(uf, vf);
   EXPECT_NEAR(length(qf), 1.0f, 1e-6f);
   EXPECT_NEAR(dot(qrot(qf, uf), vf), 1.0f, 1e-6f);
+
+  const vec<double, 4> qZeroDest = rotation_quat(vec<double, 3>{1.0, 0.0, 0.0},
+                                                 vec<double, 3>{0.0, 0.0, 0.0});
+  EXPECT_EQ(qZeroDest, (vec<double, 4>{0.0, 0.0, 0.0, 1.0}));
+  const vec<double, 4> qZeroOrig = rotation_quat(vec<double, 3>{0.0, 0.0, 0.0},
+                                                 vec<double, 3>{0.0, 1.0, 0.0});
+  EXPECT_EQ(qZeroOrig, (vec<double, 4>{0.0, 0.0, 0.0, 1.0}));
 }

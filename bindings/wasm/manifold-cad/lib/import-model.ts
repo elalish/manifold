@@ -201,8 +201,9 @@ export async function importModel(
   const targetNode = new VisualizationGLTFNode();
   targetNode.document = sourceDoc
   if (sourceNodes.length == 1) {
+    // Only take the name: the file's own node holds the conversion to mm and +Z
+    // up, which a transform set on the model must not replace.
     const [sourceNode] = sourceNodes;
-    targetNode.node = sourceNode;
     targetNode.name = sourceNode.getName() || getSourceFilename(source);
   }
   else {
@@ -254,7 +255,7 @@ export async function readModel(
     return await fromBlob(source, options);
   }
   if (source instanceof ArrayBuffer) {
-    return await fromArrayBuffer(source, options.mimetype!);
+    return await fromArrayBuffer(source, options);
   }
 
   let path: string|null = null;
@@ -301,11 +302,23 @@ export async function readModel(
  */
 export async function fetchModel(
     uri: string, options: ImportOptions = {}): Promise<GLTFTransform.Document> {
-  const importer = getImporter(options.mimetype ?? uri);
+  // An explicit format or a known suffix takes precedence. Object URLs and
+  // download endpoints can carry their format in the response instead.
+  const identifier = options.mimetype ?? (supports(uri) ? uri : undefined);
+  const importer = identifier === undefined ? null : getImporter(identifier);
   const response = await fetchWithRetry(uri);
-  const blob = await response.blob();
+  const mimetype = (response.headers.get('Content-Type') ?? '')
+                       .split(';', 1)[0]
+                       .trim()
+                       .toLowerCase();
+  if (!importer && !supports(mimetype)) {
+    // Unsupported either way, so don't download the body. The error below is
+    // the one to report, whatever happens to the cancellation.
+    response.body?.cancel().catch(() => {});
+  }
+  const resolved = importer ?? getImporter(supports(mimetype) ? mimetype : uri);
   return importTransform(
-      await importer.fromArrayBuffer(await blob.arrayBuffer(), options));
+      await resolved.fromArrayBuffer(await response.arrayBuffer(), options));
 }
 
 /**
@@ -315,10 +328,15 @@ export async function fetchModel(
  */
 export async function fromBlob(
     blob: Blob, options: ImportOptions = {}): Promise<GLTFTransform.Document> {
-  if (!blob.type && !options.mimetype) {
+  const mimetype = blob.type.split(';', 1)[0].trim();
+  const filename =
+      typeof File !== 'undefined' && blob instanceof File ? blob.name : '';
+  const identifier = options.mimetype ??
+      (supports(mimetype) ? mimetype : filename || mimetype);
+  if (!identifier) {
     throw new ImportError('Could not infer format of Blob');
   }
-  const importer = getImporter(options.mimetype ?? blob.type);
+  const importer = getImporter(identifier);
   return importTransform(
       await importer.fromArrayBuffer(await blob.arrayBuffer(), options));
 }
@@ -329,14 +347,18 @@ export async function fromBlob(
  * @group Low Level Functions
  */
 export async function fromArrayBuffer(
-    // FIXME consistency
-    buffer: ArrayBuffer, identifier: string): Promise<GLTFTransform.Document> {
-  if (!identifier) {
+    buffer: ArrayBuffer,
+    options: ImportOptions|string = {}): Promise<GLTFTransform.Document> {
+  const importOptions =
+      typeof options === 'string' ? {mimetype: options} : options;
+
+  if (!importOptions.mimetype) {
     throw new ImportError(
         'Must specify a mime type when reading an ArrayBuffer');
   }
-  const importer = getImporter(identifier);
-  return importTransform(await importer.fromArrayBuffer(buffer));
+
+  const importer = getImporter(importOptions.mimetype);
+  return importTransform(await importer.fromArrayBuffer(buffer, importOptions));
 }
 
 /**

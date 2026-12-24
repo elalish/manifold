@@ -150,7 +150,7 @@ int main(int argc, char** argv) {
   //  - expensive sphere: identical surface to the cheap sphere, but each sdf
   //    call carries a vanishing transcendental sum (no sleep - that would
   //    distort parallel timing), so sampling should dominate.
-  // The tolerance axis (off vs a small positive value) toggles FindSurface
+  // The tolerance axis (off vs a small positive value) toggles the
   // root-finding in NearSurface/ComputeVerts, the other lever on SDF cost.
   auto sphereSdf = [](vec3 p) { return 1.0 - la::length(p); };
   auto gyroidSdf = [](vec3 p) {

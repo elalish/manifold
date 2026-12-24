@@ -16,8 +16,10 @@
 #include <algorithm>
 #include <limits>
 #include <map>
+#include <numeric>
 
 #include "collider.h"
+#include "disjoint_sets.h"
 #include "execution_impl.h"
 #include "manifold/common.h"
 #include "manifold/manifold.h"
@@ -82,9 +84,13 @@ struct Manifold::Impl {
   // sdf.cpp. Populates an empty Impl with the level set of `sdf`. `ctx`
   // (when non-null) checks cancel and credits Progress() between the five
   // phases counted by kPhasesPerLevelSet.
+  // `batchSdf`, when set, samples the voxel grid in chunks instead of calling
+  // `sdf` once per grid point; `sdf` is still used for surface refinement.
   void CreateLevelSet(std::function<double(vec3)> sdf, Box bounds,
                       double edgeLength, double level, double tolerance,
-                      bool canParallel, ExecutionContext::Impl* ctx = nullptr);
+                      bool canParallel, ExecutionContext::Impl* ctx = nullptr,
+                      std::function<void(VecView<const vec3>, VecView<double>)>
+                          batchSdf = nullptr);
 
   template <typename F>
   inline void ForVert(int halfedge, F func) const;
@@ -162,6 +168,7 @@ struct Manifold::Impl {
   bool HasSimpleProps() const;
   bool IsConvex() const;
   bool IsVug() const;
+  std::vector<RayHit> NearestPoint(VecView<const vec3> points) const;
   double MinGap(const Impl& other, double searchLength) const;
 
   // boolean3.cpp
@@ -299,6 +306,31 @@ void Manifold::Impl::ForVert(
 }
 
 template <typename Precision, typename I>
+bool GetMergeMap(const MeshGLP<Precision, I>& mesh, std::vector<int>& merge) {
+  const auto numVert = mesh.NumVert();
+  const auto& from = mesh.mergeFromVert;
+  const auto& to = mesh.mergeToVert;
+  merge.resize(numVert);
+  std::iota(merge.begin(), merge.end(), 0);
+  for (size_t i = 0; i < from.size(); ++i) {
+    if (from[i] >= numVert || to[i] >= numVert) return false;
+    merge[from[i]] = to[i];
+  }
+
+  // GetMeshGL already points each copy directly at its shared vertex.
+  // Only build disjoint sets if a pair still maps to two different vertices.
+  if (std::equal(from.begin(), from.end(), to.begin(),
+                 [&](I a, I b) { return merge[a] == merge[b]; })) {
+    return true;
+  }
+
+  DisjointSets uf(numVert);
+  for (size_t i = 0; i < from.size(); ++i) uf.unite(from[i], to[i]);
+  for (size_t v = 0; v < numVert; ++v) merge[v] = static_cast<int>(uf.find(v));
+  return true;
+}
+
+template <typename Precision, typename I>
 Manifold::Impl::Impl(const MeshGLP<Precision, I>& meshGL,
                      ExecutionContext::Impl* ctx)
     : relPrecision_(std::is_same<Precision, float>::value
@@ -393,18 +425,9 @@ Manifold::Impl::Impl(const MeshGLP<Precision, I>& meshGL,
   }
 
   std::vector<int> prop2vert;
-  if (!meshGL.mergeFromVert.empty()) {
-    prop2vert.resize(numVert);
-    std::iota(prop2vert.begin(), prop2vert.end(), 0);
-    for (size_t i = 0; i < meshGL.mergeFromVert.size(); ++i) {
-      const auto from = meshGL.mergeFromVert[i];
-      const auto to = meshGL.mergeToVert[i];
-      if (from >= numVert || to >= numVert) {
-        MakeEmpty(Error::MergeIndexOutOfBounds);
-        return;
-      }
-      prop2vert[from] = to;
-    }
+  if (!meshGL.mergeFromVert.empty() && !GetMergeMap(meshGL, prop2vert)) {
+    MakeEmpty(Error::MergeIndexOutOfBounds);
+    return;
   }
 
   const auto numProp = meshGL.numProp - 3;

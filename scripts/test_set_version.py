@@ -3,6 +3,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tomllib
 from pathlib import Path
 
 import pytest
@@ -13,24 +14,48 @@ SCRIPT = ROOT / "scripts" / "set_version.py"
 
 @pytest.fixture
 def repo(tmp_path):
-    """A copy of every file set_version.py edits."""
-    files = [
-        "CMakeLists.txt",
-        "pyproject.toml",
-        "flake.nix",
-        "bindings/wasm/package.json",
-        "bindings/wasm/manifold-cad/package.json",
-        "bindings/wasm/package-lock.json",
-        "scripts/test-cmake.sh",
-        "scripts/test-pkgconfig.sh",
-    ] + [
-        p.relative_to(ROOT).as_posix()
-        for p in ROOT.glob("bindings/wasm/examples/*/package-lock.json")
-    ]
+    """A copy of every file set_version.py edits, and the Rust publish guard."""
+    files = (
+        [
+            "CMakeLists.txt",
+            "pyproject.toml",
+            "flake.nix",
+            "bindings/wasm/package.json",
+            "bindings/wasm/manifold-cad/package.json",
+            "bindings/wasm/package-lock.json",
+            "scripts/test-cmake.sh",
+            "scripts/test-pkgconfig.sh",
+            "bindings/rust/Cargo.toml",
+            "bindings/rust/Cargo.lock",
+            "bindings/rust/scripts/check-publish-guard.py",
+            "bindings/rust/scripts/test-publish-guard.py",
+        ]
+        + [
+            p.relative_to(ROOT).as_posix()
+            for p in ROOT.glob("bindings/rust/crates/*/Cargo.toml")
+        ]
+        + [
+            p.relative_to(ROOT).as_posix()
+            for p in ROOT.glob("bindings/wasm/examples/*/package-lock.json")
+        ]
+    )
     for f in files:
         (tmp_path / f).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy(ROOT / f, tmp_path / f)
+    # Version lines that are not the crates', which set_version.py must
+    # leave alone.
+    with open(tmp_path / "bindings/rust/Cargo.toml", "a") as f:
+        f.write(DECOYS)
     return tmp_path
+
+
+DECOYS = """
+[workspace.dependencies.decoy-table]
+version = "9.8.7"
+
+[workspace.dependencies.decoy-pin]
+version = "=9.8.6"
+"""
 
 
 def run(root, version):
@@ -62,7 +87,28 @@ def read_versions(root):
         "nix": re.search(
             r'manifold-version = "(.*)"', (root / "flake.nix").read_text()
         )[1],
+        "rust": rust_versions(root),
     }
+
+
+def rust_versions(root):
+    """The Rust workspace's version, if every place that carries it agrees.
+
+    The workspace version, the pins on the crates in [workspace.dependencies]
+    and the Cargo.lock entry of every workspace member, which are the entries
+    with no source. A disagreement shows up as a set.
+    """
+    rust = root / "bindings/rust"
+    manifest = tomllib.loads((rust / "Cargo.toml").read_text())["workspace"]
+    found = {manifest["package"]["version"]}
+    found |= {
+        dep["version"].removeprefix("=")
+        for dep in manifest["dependencies"].values()
+        if "path" in dep
+    }
+    lock = tomllib.loads((rust / "Cargo.lock").read_text())
+    found |= {p["version"] for p in lock["package"] if "source" not in p}
+    return found.pop() if len(found) == 1 else found
 
 
 @pytest.mark.parametrize(
@@ -90,8 +136,62 @@ def test_every_ecosystem_gets_its_form(repo, version, python):
             "pin": version,
             "python": python,
             "nix": version,
+            "rust": version,
         }
         assert run(repo, version).stdout.startswith("Already at")
+        assert (repo / "bindings/rust/Cargo.toml").read_text().endswith(DECOYS)
+
+
+def reorder_package(text):
+    # version after another key in [workspace.package].
+    return re.sub(
+        r'(\[workspace\.package\]\n)(version = "[^"]+"\n)(.*\n)', r"\1\3\2", text
+    )
+
+
+def reorder_pins(text):
+    # version before path in each pin's inline table.
+    return re.sub(r'\{ (path = "[^"]+"), (version = "[^"]+")', r"{ \2, \1", text)
+
+
+def crlf(text):
+    return text.replace("\n", "\r\n")
+
+
+@pytest.mark.parametrize("reformat", [reorder_package, reorder_pins, crlf])
+def test_rust_manifest_format_does_not_matter(repo, reformat):
+    manifest = repo / "bindings/rust/Cargo.toml"
+    # read_text() gives LF line endings whatever the checkout has.
+    original = manifest.read_text()
+    changed = reformat(original)
+    assert changed != original
+    manifest.write_bytes(changed.encode())
+    result = run(repo, "4.1.0")
+    assert result.returncode == 0, result.stderr
+    assert read_versions(repo)["rust"] == "4.1.0"
+
+
+def test_rust_lockfile_line_endings_do_not_matter(repo):
+    # A Windows checkout can give Cargo.lock CRLF line endings.
+    lock = repo / "bindings/rust/Cargo.lock"
+    lock.write_bytes(crlf(lock.read_text()).encode())
+    result = run(repo, "4.1.0")
+    assert result.returncode == 0, result.stderr
+    assert read_versions(repo)["rust"] == "4.1.0"
+    assert b"\n" not in lock.read_bytes().replace(b"\r\n", b"")
+
+
+def test_rust_carrier_that_stops_matching_fails(repo):
+    # One crate's lock entry in a form the edit does not expect: the bump
+    # must fail rather than leave that entry behind.
+    lock = repo / "bindings/rust/Cargo.lock"
+    text = lock.read_text()
+    lock.write_text(
+        text.replace('name = "manifold-csg"\n', 'name = "manifold-csg"\n\n', 1)
+    )
+    result = run(repo, "4.1.0")
+    assert result.returncode != 0
+    assert "Cargo.lock: no match" in result.stderr, result.stderr
 
 
 @pytest.mark.parametrize(
@@ -150,6 +250,19 @@ def test_every_carrier_follows(repo, version):
     assert f"MANIFOLD_VERSION_NUMBER({packed})" in cmake
     pc = (repo / "scripts/test-pkgconfig.sh").read_text()
     assert f"MANIFOLD_VERSION_NUMBER({packed})" in pc
+
+
+@pytest.mark.parametrize("version", ["4.1.0", "4.2.0-alpha.0", "0.0.1"])
+def test_rust_publish_guard_follows(repo, version):
+    # rust.yml runs the guard and its test on the release PR this opens.
+    assert run(repo, version).returncode == 0
+    for script in ["check-publish-guard.py", "test-publish-guard.py"]:
+        result = subprocess.run(
+            [sys.executable, repo / "bindings/rust/scripts" / script],
+            capture_output=True,
+            text=True,
+        )
+        assert result.returncode == 0, script + result.stdout + result.stderr
 
 
 def test_repo_versions_agree(repo):

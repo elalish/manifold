@@ -209,6 +209,46 @@ std::vector<T> toVector(const T* arr, size_t size) {
 
 using namespace manifold_docstrings;
 
+Box ToBox(const std::vector<double>& bounds) {
+  // Same format as Manifold.bounding_box
+  if (bounds.size() != 6)
+    throw std::runtime_error("bounds must have 6 elements");
+  // Box's two-point constructor would sort the corners.
+  Box box;
+  box.min = vec3(bounds[0], bounds[1], bounds[2]);
+  box.max = vec3(bounds[3], bounds[4], bounds[5]);
+  return box;
+}
+
+// Wraps sdf, a function from an (N, 3) array of points to their N values, as
+// the batch function of LevelSetBatch. LevelSetBatch calls it only from the
+// calling thread, so it is safe to call into Python.
+std::function<void(VecView<const vec3>, VecView<double>)> BatchSdf(
+    const nb::callable& sdf) {
+  return [&sdf](VecView<const vec3> points, VecView<double> values) {
+    using Points = nb::ndarray<nb::numpy, const double, nb::shape<-1, 3>>;
+    // A copy, so sdf may keep the array after it returns.
+    const nb::object array =
+        nb::cast(Points(&points.data()->x, {points.size(), 3}, nb::handle()),
+                 nb::rv_policy::copy);
+    const nb::object result = sdf(array);
+    nb::ndarray<double, nb::shape<-1>, nb::c_contig> resultArray;
+    std::vector<double> resultList;
+    // An array, or else any sequence of numbers such as a list.
+    bool valid = nb::try_cast(result, resultArray);
+    if (valid) {
+      resultList.assign(resultArray.data(),
+                        resultArray.data() + resultArray.shape(0));
+    } else {
+      valid = nb::try_cast(result, resultList);
+    }
+    if (!valid || resultList.size() != values.size())
+      throw std::runtime_error("sdf must return an array of " +
+                               std::to_string(values.size()) + " values");
+    std::copy(resultList.begin(), resultList.end(), values.data());
+  };
+}
+
 // Releases the GIL while the C++ call runs. Used on the calls that observe an
 // ExecutionContext, so another Python thread can cancel them.
 using release_gil = nb::call_guard<nb::gil_scoped_release>;
@@ -458,6 +498,12 @@ NB_MODULE(manifold3d, m) {
           nb::arg("origin"), nb::arg("endpoint"),
           "Cast a ray segment, returning all hits sorted by distance.")
       .def(
+          "nearest_point",
+          [](const Manifold& self, const std::vector<vec3>& points) {
+            return Check(self).NearestPoint(points);
+          },
+          nb::arg("points"), manifold__nearest_point__points)
+      .def(
           "winding_number",
           [](const Manifold& self, const std::vector<vec3>& points) {
             return Check(self).WindingNumber(points);
@@ -675,23 +721,26 @@ NB_MODULE(manifold3d, m) {
           [](const std::function<double(double, double, double)>& f,
              std::vector<double> bounds, double edgeLength, double level = 0.0,
              double tolerance = -1) {
-            // Same format as Manifold.bounding_box
-            if (bounds.size() != 6)
-              throw std::runtime_error("bounds must have 6 elements");
-            // Box's two-point constructor would sort the corners.
-            Box bound;
-            bound.min = vec3(bounds[0], bounds[1], bounds[2]);
-            bound.max = vec3(bounds[3], bounds[4], bounds[5]);
-
             std::function<double(vec3)> cppToPython = [&f](vec3 v) {
               return f(v.x, v.y, v.z);
             };
-            return Check(Manifold::LevelSet(cppToPython, bound, edgeLength,
-                                            level, tolerance, false));
+            return Check(Manifold::LevelSet(cppToPython, ToBox(bounds),
+                                            edgeLength, level, tolerance,
+                                            false));
           },
           nb::arg("sdf"), nb::arg("bounds"), nb::arg("edge_length"),
           nb::arg("level") = 0.0, nb::arg("tolerance") = -1,
           manifold__level_set__sdf__bounds__edge_length__level__tolerance__can_parallel)
+      .def_static(
+          "level_set_batch",
+          [](const nb::callable& sdf, std::vector<double> bounds,
+             double edgeLength, double level, double tolerance) {
+            return Check(Manifold::LevelSetBatch(BatchSdf(sdf), ToBox(bounds),
+                                                 edgeLength, level, tolerance));
+          },
+          nb::arg("sdf"), nb::arg("bounds"), nb::arg("edge_length"),
+          nb::arg("level") = 0.0, nb::arg("tolerance") = -1,
+          manifold__level_set_batch__sdf__bounds__edge_length__level__tolerance__can_parallel)
       .def_static(
           "cylinder",
           [](double height, double radiusLow, double radiusHigh,
@@ -1100,22 +1149,28 @@ NB_MODULE(manifold3d, m) {
              const std::function<double(double, double, double)>& f,
              std::vector<double> bounds, double edgeLength, double level,
              double tolerance) {
-            if (bounds.size() != 6)
-              throw std::runtime_error("bounds must have 6 elements");
-            // Box's two-point constructor would sort the corners.
-            Box bound;
-            bound.min = vec3(bounds[0], bounds[1], bounds[2]);
-            bound.max = vec3(bounds[3], bounds[4], bounds[5]);
             std::function<double(vec3)> cppToPython = [&f](vec3 v) {
               return f(v.x, v.y, v.z);
             };
-            return Check(ctx.LevelSet(cppToPython, bound, edgeLength, level,
-                                      tolerance, false));
+            return Check(ctx.LevelSet(cppToPython, ToBox(bounds), edgeLength,
+                                      level, tolerance, false));
           },
           nb::arg("sdf"), nb::arg("bounds"), nb::arg("edge_length"),
           nb::arg("level") = 0.0, nb::arg("tolerance") = -1,
           "Like Manifold.level_set, run under this context so the level-set "
-          "evaluation reports progress and observes cancellation.");
+          "evaluation reports progress and observes cancellation.")
+      .def(
+          "level_set_batch",
+          [](ExecutionContext& ctx, const nb::callable& sdf,
+             std::vector<double> bounds, double edgeLength, double level,
+             double tolerance) {
+            return Check(ctx.LevelSetBatch(BatchSdf(sdf), ToBox(bounds),
+                                           edgeLength, level, tolerance));
+          },
+          nb::arg("sdf"), nb::arg("bounds"), nb::arg("edge_length"),
+          nb::arg("level") = 0.0, nb::arg("tolerance") = -1,
+          "Like Manifold.level_set_batch, run under this context so the "
+          "level-set evaluation reports progress and observes cancellation.");
 
   nb::enum_<Manifold::Error> error(m, "Error");
   for (int i = 0; i <= static_cast<int>(Manifold::Error::Cancelled); ++i) {
@@ -1127,33 +1182,23 @@ NB_MODULE(manifold3d, m) {
       "A short English description of the error, the same text every "
       "binding uses.");
 
-  nb::enum_<CrossSection::JoinType>(m, "JoinType")
+  nb::enum_<CrossSection::JoinType>(
+      m, "JoinType",
+      "How CrossSection.offset closes the gap where two neighboring offset "
+      "edges pull apart at a corner.")
       .value("Square", CrossSection::JoinType::Square,
-             "Squaring is applied uniformly at all joins where the internal "
-             "join angle is less that 90 degrees. The squared edge will be at "
-             "exactly the offset distance from the join vertex.")
+             "Closes the gap with a straight edge whose midpoint is the offset "
+             "distance from the corner vertex.")
       .value("Round", CrossSection::JoinType::Round,
-             "Rounding is applied to all joins that have convex external "
-             "angles, and it maintains the exact offset distance from the join "
-             "vertex.")
-      .value(
-          "Miter", CrossSection::JoinType::Miter,
-          "There's a necessary limit to mitered joins (to avoid narrow "
-          "angled joins producing excessively long and narrow "
-          "[spikes](http://www.angusj.com/clipper2/Docs/Units/Clipper.Offset/"
-          "Classes/ClipperOffset/Properties/MiterLimit.htm)). So where "
-          "mitered joins would exceed a given maximum miter distance "
-          "(relative to the offset distance), these are 'squared' instead.")
+             "Closes the gap with an arc around the corner vertex, at the "
+             "offset distance.")
+      .value("Miter", CrossSection::JoinType::Miter,
+             "Extends both offset edges until they meet. If that point is "
+             "farther from the corner vertex than the miter limit times the "
+             "offset distance, the join uses Square instead.")
       .value("Bevel", CrossSection::JoinType::Bevel,
-             "Bevelled joins are similar to 'squared' joins except that "
-             "squaring won't occur at a fixed distance. While bevelled joins "
-             "may not be as pretty as squared joins, bevelling is much easier "
-             "(ie faster) than squaring. And perhaps this is why bevelling "
-             "rather than squaring is preferred in numerous graphics display "
-             "formats (including [SVG](https://developer.mozilla.org/en-US/"
-             "docs/Web/SVG/Attribute/stroke-linejoin) and [PDF]"
-             "(https://helpx.adobe.com/indesign/using/"
-             "applying-line-stroke-settings.html) document formats).");
+             "Connects the ends of the two offset edges with a straight "
+             "edge.");
 
   nb::enum_<OpType>(m, "OpType", "Operation types for batch_boolean")
       .value("Add", OpType::Add)

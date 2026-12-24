@@ -1,0 +1,124 @@
+#!/usr/bin/env python3
+"""Prove check-publish-guard.py catches what it is meant to, by mutation.
+
+Copies the guard and every manifest into a temp tree, beside a minimal
+bindings/wasm/package.json at the workspace version, applies one change at
+a time, and requires the guard to fail with a message naming the problem.
+The unchanged copy must pass first, so a mutation cannot "fail" because the
+tree was already broken.
+
+    python3 scripts/test-publish-guard.py
+"""
+
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import tomllib
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+# The version scripts/set_version.py last set, and another one.
+with open(ROOT / "Cargo.toml", "rb") as f:
+    V = tomllib.load(f)["workspace"]["package"]["version"]
+OTHER = "0.0.1" if V != "0.0.1" else "0.0.2"
+
+
+def copy_tree(dst):
+    rust = dst / "rust"
+    (rust / "scripts").mkdir(parents=True)
+    shutil.copy(ROOT / "scripts/check-publish-guard.py", rust / "scripts")
+    shutil.copy(ROOT / "Cargo.toml", rust)
+    for manifest in ROOT.glob("crates/*/Cargo.toml"):
+        (rust / manifest.parent.relative_to(ROOT)).mkdir(parents=True)
+        shutil.copy(manifest, rust / manifest.relative_to(ROOT))
+    (dst / "wasm").mkdir()
+    (dst / "wasm/package.json").write_text(f'{{"version": "{V}"}}\n')
+
+
+def run(tree):
+    r = subprocess.run([sys.executable, tree / "rust/scripts/check-publish-guard.py"],
+                       capture_output=True, text=True)
+    return r.returncode, r.stdout + r.stderr
+
+
+def edit(path, pattern, repl):
+    s = path.read_text()
+    t, n = re.subn(pattern, repl, s, count=1, flags=re.M)
+    if n != 1:
+        raise SystemExit(f"test-publish-guard: pattern {pattern!r} not found in {path}")
+    path.write_text(t)
+
+
+def crate(name, pattern, repl):
+    return lambda t: edit(t / "rust/crates" / name / "Cargo.toml", pattern, repl)
+
+
+def workspace(pattern, repl):
+    return lambda t: edit(t / "rust/Cargo.toml", pattern, repl)
+
+
+def append(name, text):
+    def f(t):
+        path = t / "rust/crates" / name / "Cargo.toml"
+        path.write_text(path.read_text() + text)
+    return f
+
+
+def dep_line(name, dep, line):
+    # Replace name's `dep.workspace = true` line with another form.
+    return crate(name, rf"^{re.escape(dep)}\.workspace = true$", line)
+
+
+def main():
+    path_sys = 'path = "../manifold3d-sys"'
+    cases = [
+        # (name, mutation, expected message)
+        ("publish = false", crate("manifold3d-sys", r"^(version\.workspace = true)$", r"\1\npublish = false"), "must not set `publish`"),
+        ("a crate's own version", crate("manifold-csg-sys", r"^version\.workspace = true$", f'version = "{V}"'), "version.workspace"),
+        ("crate left out of the workspace", workspace(r'^    "crates/manifold-csg",\n', ""), "workspace members"),
+        ("workspace off manifold's version", workspace(r'^version = "[^"]+"', f'version = "{OTHER}"'), "not manifold's"),
+        ("pin not exact", workspace(r'(manifold3d-sys = \{.*version = ")=', r"\1"), "expected '="),
+        ("pin to another version", workspace(r'(manifold3d = \{.*version = "=)[^"]+', rf"\g<1>{OTHER}"), "expected '="),
+        ("pin written out in the crate", dep_line("manifold-csg-sys", "manifold3d-sys", f'manifold3d-sys = {{ {path_sys}, version = "={V}" }}'), "from the workspace"),
+        ("bare string pin", dep_line("manifold-csg-sys", "manifold3d-sys", f'manifold3d-sys = "{V}"'), "expected '="),
+        ("facade with no dependency", dep_line("manifold-csg-sys", "manifold3d-sys", ""), "0 times"),
+        ("safe crate on the sys facade, via alias", dep_line("manifold3d", "manifold3d-sys", f'manifold3d-sys = {{ package = "manifold-csg-sys", path = "../manifold-csg-sys", version = "={V}" }}'), "must not depend on manifold-csg-sys"),
+        ("pinned twice, via alias", dep_line("manifold-csg-sys", "manifold3d-sys", f'manifold3d-sys.workspace = true\nalias = {{ package = "manifold3d-sys", {path_sys}, version = "={V}" }}'), "2 times"),
+        ("sys depends on safe", append("manifold3d-sys", f'\n[dev-dependencies]\nmanifold3d = {{ path = "../manifold3d", version = "={V}" }}\n'), "must not depend on manifold3d"),
+        ("extra edge in a target table", append("manifold-csg", f"\n[target.'cfg(unix)'.dependencies]\nmanifold3d-sys.workspace = true\n"), "must not depend on manifold3d-sys"),
+        ("links on a facade", crate("manifold-csg-sys", r"^(version\.workspace = true)$", r'\1\nlinks = "manifold"'), "may have `links`"),
+        ("links removed from sys", crate("manifold3d-sys", r'^links = "manifold"\n', ""), "may have `links`"),
+    ]
+
+    with tempfile.TemporaryDirectory() as tmp:
+        base = Path(tmp) / "base"
+        copy_tree(base)
+        code, out = run(base)
+        if code != 0:
+            print(out)
+            raise SystemExit("test-publish-guard: the unmodified tree must pass")
+
+        failed = 0
+        for i, (name, mutate, message) in enumerate(cases):
+            tree = Path(tmp) / f"case{i}"
+            shutil.copytree(base, tree)
+            mutate(tree)
+            code, out = run(tree)
+            # A crash exits non-zero too, and its traceback can quote the
+            # expected text, so only a reported problem counts.
+            good = code == 1 and "Traceback" not in out and any(
+                line.startswith("::error::") and message in line for line in out.splitlines()
+            )
+            print(f"test-publish-guard: {'ok' if good else 'FAILED'}: {name}")
+            if not good:
+                print(out)
+                failed += 1
+        if failed:
+            raise SystemExit(f"test-publish-guard: {failed} case(s) failed")
+        print(f"test-publish-guard: all {len(cases)} cases behaved")
+
+
+if __name__ == "__main__":
+    main()

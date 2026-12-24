@@ -14,6 +14,8 @@
 
 #include <algorithm>
 #include <array>
+#include <memory>
+#include <mutex>
 #include <numeric>
 
 #include "gtest/gtest.h"
@@ -409,7 +411,7 @@ TEST(SDF, Blobs) {
 TEST(SDF, ResizeZeroMovedVerts) {
   // Keep a negative margin inside the box so no positive voxel touches the
   // clamped 0.0 boundary shell, and use equal +/-1.0 magnitudes inside so
-  // gridVerts fills and resizes while index[0] is still 0 (|val| <= kD * |d|).
+  // gridVerts fills while index[0] is still 0 (|val| <= kD * |d|).
   Manifold checker = Manifold::LevelSet(
       [](vec3 p) {
         if (p.x <= 2.0 || p.y <= 2.0 || p.z <= 2.0 || p.x >= 30.0 ||
@@ -425,4 +427,150 @@ TEST(SDF, ResizeZeroMovedVerts) {
       {vec3(0.0), vec3(32.0)}, 1.0);
   EXPECT_EQ(checker.Status(), Manifold::Error::NoError);
   EXPECT_GT(checker.NumTri(), 0);
+}
+
+namespace {
+// Wraps a per-point sdf as a batch sdf and records how it was called.
+template <typename F>
+struct BatchOf {
+  F sdf;
+  std::shared_ptr<std::vector<size_t>> callSizes =
+      std::make_shared<std::vector<size_t>>();
+  std::shared_ptr<Box> sampled = std::make_shared<Box>();
+  // LevelSetBatch never calls it from two threads at once; the lock only
+  // checks that.
+  std::shared_ptr<std::mutex> mutex = std::make_shared<std::mutex>();
+
+  void operator()(VecView<const vec3> points, VecView<double> values) const {
+    std::unique_lock<std::mutex> lock(*mutex, std::try_to_lock);
+    EXPECT_TRUE(lock.owns_lock());
+    if (!lock.owns_lock()) lock.lock();
+    EXPECT_EQ(points.size(), values.size());
+    callSizes->push_back(points.size());
+    for (size_t i = 0; i < points.size(); ++i) {
+      sampled->Union(points[i]);
+      values[i] = sdf(points[i]);
+    }
+  }
+};
+
+template <typename F>
+BatchOf<F> MakeBatch(F sdf) {
+  return BatchOf<F>{sdf};
+}
+
+void ExpectSameMesh(const Manifold& a, const Manifold& b) {
+  ASSERT_EQ(a.Status(), Manifold::Error::NoError);
+  ASSERT_EQ(b.Status(), Manifold::Error::NoError);
+  const MeshGL meshA = a.GetMeshGL();
+  const MeshGL meshB = b.GetMeshGL();
+  EXPECT_EQ(meshA.vertProperties, meshB.vertProperties);
+  EXPECT_EQ(meshA.triVerts, meshB.triVerts);
+}
+}  // namespace
+
+// LevelSetBatch gives exactly the LevelSet result for the same function.
+TEST(SDF, BatchMatchesLevelSet) {
+  const auto gyroid = [](vec3 p) {
+    return la::sin(p.x) * la::cos(p.y) + la::sin(p.y) * la::cos(p.z) +
+           la::sin(p.z) * la::cos(p.x);
+  };
+  const Box bounds = {vec3(-10), vec3(10)};
+  for (double level : {0.0, 0.3}) {
+    for (double tolerance : {-1.0, 0.001}) {
+      for (bool canParallel : {true, false}) {
+        auto batch = MakeBatch(gyroid);
+        const Manifold batched = Manifold::LevelSetBatch(
+            batch, bounds, 0.5, level, tolerance, canParallel);
+        ExpectSameMesh(batched, Manifold::LevelSet(gyroid, bounds, 0.5, level,
+                                                   tolerance, canParallel));
+        EXPECT_GT(batch.callSizes->size(), 1);
+      }
+    }
+  }
+}
+
+// The grid is sampled in chunks, at the same points LevelSet samples.
+TEST(SDF, BatchChunks) {
+  const auto sphere = [](vec3 p) { return 1 - la::length(p); };
+  const Box bounds = {vec3(-1.5), vec3(1.5)};
+  auto batch = MakeBatch(sphere);
+  const Manifold batched =
+      Manifold::LevelSetBatch(batch, bounds, 0.05, 0, -1, false);
+
+  size_t pointCalls = 0;
+  Box pointSampled;
+  const Manifold single = Manifold::LevelSet(
+      [&](vec3 p) {
+        ++pointCalls;
+        pointSampled.Union(p);
+        return sphere(p);
+      },
+      bounds, 0.05, 0, -1, false);
+  ExpectSameMesh(batched, single);
+  EXPECT_NEAR(batched.Volume(), 4.0 / 3.0 * kPi, 0.05);
+
+  // With the default tolerance the grid is the only thing sampled.
+  const std::vector<size_t>& sizes = *batch.callSizes;
+  ASSERT_GT(sizes.size(), 1);
+  for (size_t size : sizes) EXPECT_LE(size, 1 << 16);
+  EXPECT_EQ(std::accumulate(sizes.begin(), sizes.end(), size_t(0)), pointCalls);
+  EXPECT_EQ(batch.sampled->min, pointSampled.min);
+  EXPECT_EQ(batch.sampled->max, pointSampled.max);
+}
+
+// Refinement runs its root searches in lockstep, so a positive tolerance adds
+// a few calls per search step rather than one call per point.
+TEST(SDF, BatchRefinement) {
+  const auto gyroid = [](vec3 p) {
+    return la::sin(p.x) * la::cos(p.y) + la::sin(p.y) * la::cos(p.z) +
+           la::sin(p.z) * la::cos(p.x);
+  };
+  const Box bounds = {vec3(-10), vec3(10)};
+  auto coarse = MakeBatch(gyroid);
+  Manifold::LevelSetBatch(coarse, bounds, 0.5, 0, -1);
+  auto fine = MakeBatch(gyroid);
+  const Manifold refined = Manifold::LevelSetBatch(fine, bounds, 0.5, 0, 1e-6);
+  ExpectSameMesh(refined, Manifold::LevelSet(gyroid, bounds, 0.5, 0, 1e-6));
+
+  const std::vector<size_t>& gridSizes = *coarse.callSizes;
+  const std::vector<size_t>& sizes = *fine.callSizes;
+  ASSERT_GT(sizes.size(), gridSizes.size());
+  // The grid is sampled the same way either way.
+  EXPECT_TRUE(std::equal(gridSizes.begin(), gridSizes.end(), sizes.begin()));
+  const size_t refineCalls = sizes.size() - gridSizes.size();
+  const size_t refinePoints =
+      std::accumulate(sizes.begin() + gridSizes.size(), sizes.end(), size_t(0));
+  for (size_t size : sizes) EXPECT_LE(size, 1 << 16);
+  // Two passes of searches, each of at most about 30 steps from an edge of
+  // length 0.5 * sqrt(3) down to 1e-6.
+  EXPECT_LE(refineCalls, 60);
+  EXPECT_GT(refinePoints, 100 * refineCalls);
+}
+
+// The level set of an sdf that only applies to the bounds closes on them.
+TEST(SDF, BatchBounds) {
+  const auto inside = [](vec3) { return 1.0; };
+  const Box bounds = {vec3(-1, -2, -3), vec3(1, 2, 3)};
+  auto batch = MakeBatch(inside);
+  const Manifold box = Manifold::LevelSetBatch(batch, bounds, 0.5);
+  ExpectSameMesh(box, Manifold::LevelSet(inside, bounds, 0.5));
+  EXPECT_NEAR(box.Volume(), 48, 1e-9);
+}
+
+TEST(SDF, BatchInvalidInput) {
+  auto batch = MakeBatch([](vec3 p) { return 1 - la::length(p); });
+  const Box box(vec3(-1), vec3(1));
+  for (double edgeLength : {0.0, -1.0, double(NAN)}) {
+    EXPECT_EQ(Manifold::LevelSetBatch(batch, box, edgeLength).Status(),
+              Manifold::Error::InvalidConstruction);
+  }
+  Box invertedBox = box;
+  std::swap(invertedBox.min, invertedBox.max);
+  EXPECT_EQ(Manifold::LevelSetBatch(batch, invertedBox, 0.5).Status(),
+            Manifold::Error::InvalidConstruction);
+  const Manifold empty = Manifold::LevelSetBatch(batch, Box(), 0.5);
+  EXPECT_EQ(empty.Status(), Manifold::Error::NoError);
+  EXPECT_TRUE(empty.IsEmpty());
+  EXPECT_TRUE(batch.callSizes->empty());
 }

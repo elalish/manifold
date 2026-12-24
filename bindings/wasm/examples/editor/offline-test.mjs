@@ -33,6 +33,10 @@ const start = Date.now();
 while (Date.now() - start < 3000) {}
 export default Manifold.cube(1);
 `,
+  chatty: `import {Manifold} from 'manifold-3d/manifoldCAD';
+for (let i = 0; i < 10000; i++) console.log(\`line \${i}\`);
+export default Manifold.cube(1);
+`,
   'open=foo': `import {Manifold} from 'manifold-3d/manifoldCAD';
 export default Manifold.cube(3);
 `,
@@ -72,8 +76,11 @@ const firstExampleOf = version =>
 // such as `First v3` or `First alpha`.
 function startServer() {
   const sockets = new Set();
+  // The files asked for, in order.
+  const requested = [];
   let offline = false;
   let renamed = false;
+  let held = null;
   const server = createServer(async (request, response) => {
     if (offline === 'stall') return;
     if (offline === 'drop') {
@@ -88,6 +95,8 @@ function startServer() {
     }
     let name = url.pathname.slice(prefix.length);
     if (name === '' || name.endsWith('/')) name += 'index.html';
+    requested.push(name);
+    if (held && name.endsWith(held)) return;
     const file = resolve(dist, name);
     if (relative(dist, file).startsWith('..')) {
       response.writeHead(403);
@@ -122,11 +131,16 @@ function startServer() {
   return new Promise(resolveServer => server.listen(0, '127.0.0.1', () => {
     resolveServer({
       origin: `http://${host}:${server.address().port}`,
+      requested,
       setOffline: mode => {
         offline = mode;
       },
       renameMenus: on => {
         renamed = on;
+      },
+      // Never answer requests for this file, until called with null.
+      hold: file => {
+        held = file;
       },
       stop: () => new Promise(resolveStop => {
         for (const socket of sockets) socket.destroy();
@@ -244,11 +258,24 @@ async function open(page, url) {
   await page.goto(url, {waitUntil: 'domcontentloaded', timeout: 30000});
 }
 
+// Click Save 3MF, and wait for the 3MF it asks for, if any. Says what it
+// saved.
+const saveThreeMF = page => page.evaluate(async () => {
+  const button = document.querySelector('#threemf');
+  const before = window.downloads.length;
+  button.click();
+  const end = Date.now() + 30000;
+  while (button.textContent !== 'Save 3MF' && Date.now() < end) {
+    await new Promise(done => setTimeout(done, 50));
+  }
+  return window.downloads.slice(before);
+});
+
 // The first bytes of the current GLB and 3MF exports.
 async function exportMagic(page) {
   await page.waitForFunction(
       () => !document.querySelector('#threemf').disabled, {timeout: 30000});
-  await page.$eval('#threemf', button => button.click());
+  await saveThreeMF(page);
   return page.evaluate(async () => {
     const magic = async url => String.fromCharCode(
         ...new Uint8Array(await (await fetch(url)).arrayBuffer()).slice(0, 4));
@@ -294,15 +321,32 @@ async function newPage(context) {
   return page;
 }
 
-// Open the site in a new profile. The editor reloads itself once to come
-// under its service worker.
+// Open the site in a new profile, and wait until the service worker has taken
+// over and stored every file loaded before it did.
 async function firstVisit(page) {
   await page.goto(site, {waitUntil: 'domcontentloaded', timeout: 30000});
-  await page.waitForFunction(
-      () => navigator.serviceWorker.controller &&
-          !sessionStorage.getItem('manifoldcad-sw-controller-refresh'),
-      {timeout: 30000});
   await waitForEditor(page);
+  await page.waitForFunction(async site => {
+    if (!navigator.serviceWorker.controller) return false;
+    const stored = new Set();
+    for (const key of await caches.keys()) {
+      for (const {url} of await (await caches.open(key)).keys()) {
+        stored.add(url);
+      }
+    }
+    const loaded = performance.getEntriesByType('resource')
+                       .map(({name}) => name)
+                       .filter(name => name.startsWith(site));
+    // The runtime's worker loads these, so the page may have no entry yet.
+    const wasm = ['manifold.wasm', 'esbuild.wasm'];
+    return loaded.every(name => stored.has(name)) &&
+        wasm.every(name => [...stored].some(url => url.endsWith(name)));
+  }, {timeout: 30000, polling: 100}, site);
+  check(
+      await page.evaluate(
+          () => performance.getEntriesByType('navigation')[0].type) ===
+          'navigate',
+      'a first visit reloaded itself');
 }
 
 const server = await startServer();
@@ -322,9 +366,27 @@ const browser = await puppeteer.launch({
 try {
   const page = await newPage(browser.defaultBrowserContext());
   await firstVisit(page);
+  // The files the first model needs come before the ones it does not.
+  const place = name => server.requested.findIndex(file => file.includes(name));
+  for (const later of ['ts.worker-', 'editor.all.js', 'service-worker.js']) {
+    check(
+        place('esbuild.wasm') < place(later),
+        `a first visit loaded ${later} before esbuild.wasm`);
+  }
   check(
       !(await consoleNotes(page)).includes('retired'),
       'the newest release says it will be retired');
+
+  // Until someone drags a divider, the panes have the sizes from the CSS.
+  const paneSizes = () => page.$eval('.page', element => {
+    const style = getComputedStyle(element);
+    return ['--left-pane', '--viewer-pane']
+        .map(name => style.getPropertyValue(name).trim())
+        .join();
+  });
+  check(
+      await paneSizes() === '50%,75%',
+      `the panes of a first visit are ${await paneSizes()}`);
 
   const cdp = await page.createCDPSession();
   const manifest = await cdp.send('Page.getAppManifest');
@@ -372,10 +434,17 @@ try {
       await runtimeOf(page) === newest && await current(page) === 'Intro',
       `first visit opened ${await current(page)} on ${await runtimeOf(page)}`);
   check(await settle(page, '') === 'done', 'Intro did not run');
+  await page.evaluate(() => {
+    localStorage.setItem('leftPanePercent', 40.5);
+    localStorage.setItem('viewerPanePercent', 60);
+  });
   // The default is not remembered, even after a reload of the address that
   // names it, so a later release becomes the start.
   await page.reload({waitUntil: 'domcontentloaded', timeout: 15000});
   await waitForEditor(page);
+  check(
+      await paneSizes() === '40.5%,60%',
+      `the saved panes came back as ${await paneSizes()}`);
   check(await settle(page, '') === 'done', 'Intro did not run after a reload');
   check(
       await page.evaluate(
@@ -579,6 +648,16 @@ export default Manifold.cube([12, 8, 4]);
   check(
       (await consoleText(page)).includes('deliberate model error'),
       'the error message is missing');
+  // Thousands of lines all arrive, and do not block the page: it would take
+  // longer than run() waits.
+  await choose(page, 'chatty');
+  check(await run(page) === 'done', 'chatty did not run');
+  const lines = (await consoleText(page))
+                    .split(/\r?\n/)
+                    .filter(line => line.startsWith('line '));
+  check(
+      lines.length === 10000 && lines.every((line, i) => line === `line ${i}`),
+      `chatty wrote ${lines.length} lines, the last one is ${lines.at(-1)}`);
   await choose(page, 'slow');
   await page.waitForFunction(
       () => !document.querySelector('#compile').disabled, {timeout: 30000});
@@ -596,12 +675,14 @@ export default Manifold.cube([12, 8, 4]);
   check(await run(page) === 'done', 'nothing ran after cancel');
 
   // Only the script that made a model saves it, under its own name.
-  const saveBoth = () => page.evaluate(() => {
-    const before = window.downloads.length;
-    document.querySelector('#glb').click();
-    document.querySelector('#threemf').click();
-    return window.downloads.slice(before);
-  });
+  const saveBoth = async () => {
+    const glb = await page.evaluate(() => {
+      const before = window.downloads.length;
+      document.querySelector('#glb').click();
+      return window.downloads.slice(before);
+    });
+    return [...glb, ...await saveThreeMF(page)];
+  };
   await choose(page, 'Intro');
   const unrun = await saveBoth();
   check(
@@ -610,7 +691,44 @@ export default Manifold.cube([12, 8, 4]);
   check(await run(page) === 'done', 'Intro did not run');
   await page.waitForFunction(
       () => !document.querySelector('#threemf').disabled, {timeout: 30000});
+  // A run makes no 3MF. Save 3MF asks for one, once, shows that it is being
+  // made, and saves it when it comes.
+  const made3MF = async () =>
+      (await consoleText(page)).split('Exporting 3MF').length - 1;
+  check(await made3MF() === 0, 'Intro made a 3MF before Save 3MF asked');
+  const asking = await page.evaluate(() => {
+    const button = document.querySelector('#threemf');
+    const before = window.downloads.length;
+    button.click();
+    button.click();
+    return {
+      label: button.textContent,
+      disabled: button.disabled,
+      saved: window.downloads.length - before,
+    };
+  });
+  check(
+      asking.label === 'Exporting 3MF...' && asking.disabled &&
+          asking.saved === 0,
+      `Save 3MF while it is made: ${JSON.stringify(asking)}`);
+  await page.waitForFunction(
+      () => document.querySelector('#threemf').textContent === 'Save 3MF' &&
+          !document.querySelector('#threemf').disabled,
+      {timeout: 30000});
+  const asked = await page.evaluate(async () => {
+    const {name, href} = window.downloads.at(-1);
+    const bytes = new Uint8Array(await (await fetch(href)).arrayBuffer());
+    return {name, href, magic: String.fromCharCode(...bytes.slice(0, 2))};
+  });
+  check(
+      asked.name === 'Intro.3mf' && asked.magic === 'PK' &&
+          await made3MF() === 1,
+      `Save 3MF saved ${JSON.stringify(asked)}, made ${await made3MF()}`);
+  // Saving again takes the same file.
   const ran = await saveBoth();
+  check(
+      ran[1]?.href === asked.href && await made3MF() === 1,
+      `Save 3MF again made another: ${JSON.stringify(ran)}`);
   check(
       ran.map(({name}) => name).join() === 'Intro.glb,Intro.3mf' &&
           ran[0].href === await viewerSrc(page),
@@ -656,10 +774,10 @@ export default Manifold.cube([12, 8, 4]);
     }).observe(button, {attributes: true, attributeFilter: ['class']});
     button.click();
   });
-  // Intro's 3MF comes last: dropped, or taken for brief's.
+  // Intro's GLB comes after brief starts: dropped, or taken for brief's.
   await page.waitForFunction(
-      () => window.revoked?.length >= 2 ||
-          !document.querySelector('#threemf').disabled,
+      () => window.revoked?.length >= 1 ||
+          !document.querySelector('#glb').disabled,
       {timeout: 30000});
   const late = await saveBoth();
   check(
@@ -670,6 +788,169 @@ export default Manifold.cube([12, 8, 4]);
       () => document.querySelector('#console-log')
                 .textContent.includes('Run canceled'),
       {timeout: 10000});
+
+  // A model run again needs a new 3MF. One asked for and then left for
+  // another script is not saved.
+  await choose(page, 'legacy');
+  check(await run(page) === 'done', 'legacy did not run');
+  await page.waitForFunction(
+      () => !document.querySelector('#threemf').disabled, {timeout: 30000});
+  const legacy3MF = await saveThreeMF(page);
+  check(
+      legacy3MF.map(({name}) => name).join() === 'legacy.3mf',
+      `legacy saved ${JSON.stringify(legacy3MF)}`);
+  const edit = code => page.evaluate(code => {
+    window.monaco.editor.getEditors()[0].setValue(code);
+  }, code);
+  // A cancel takes the worker that holds the model, so nothing is left to
+  // save.
+  await edit(scripts.brief);
+  await page.click('#compile');
+  await page.waitForFunction(
+      () => document.querySelector('#compile').classList.contains('cancel'),
+      {timeout: 10000});
+  await page.click('#compile');
+  check(
+      await page.$eval(
+          '#save',
+          save => save.querySelector('#glb').disabled &&
+              save.querySelector('#threemf').disabled),
+      'legacy can be saved after its worker was stopped');
+  await edit(scripts.legacy);
+  check(await run(page) === 'done', 'legacy did not run again');
+  await page.waitForFunction(
+      () => !document.querySelector('#threemf').disabled, {timeout: 30000});
+  // The next 3MF asked for fails, as the worker would say.
+  const fail3MF = () => page.evaluate(() => {
+    const post = Worker.prototype.postMessage;
+    Worker.prototype.postMessage = function(message, ...rest) {
+      if (message?.type !== 'export' || message.extension !== '3mf') {
+        return post.call(this, message, ...rest);
+      }
+      Worker.prototype.postMessage = post;
+      setTimeout(() => this.onmessage({
+        target: this,
+        data: {type: 'error', name: 'Error', message: 'no 3MF today'},
+      }));
+    };
+  });
+  // A 3MF that fails after a run starts is the 3MF's failure, not the run's.
+  await fail3MF();
+  const beforeRun = await viewerSrc(page);
+  await page.evaluate(code => {
+    document.querySelector('#threemf').click();
+    window.monaco.editor.getEditors()[0].setValue(code);
+    document.querySelector('#compile').click();
+  }, scripts.legacy + '\n');
+  check(
+      await settle(page, beforeRun) === 'done' &&
+          (await consoleText(page))
+              .includes('Save 3MF failed: Error: no 3MF today'),
+      'a 3MF that failed during a run stopped the run');
+  await page.waitForFunction(
+      () => !document.querySelector('#threemf').disabled, {timeout: 30000});
+  const left = await page.evaluate(async () => {
+    const glb = document.querySelector('#viewer').src;
+    const before = window.downloads.length;
+    window.revoked = [];
+    const button = document.querySelector('#threemf');
+    button.click();
+    const label = button.textContent;
+    [...document.querySelectorAll('#fileDropdown button.item')]
+        .find(item => item.textContent.trim() === 'Intro')
+        .click();
+    // Leaving revokes the GLB, and the 3MF when it comes.
+    const end = Date.now() + 30000;
+    while (!window.revoked.some(url => url !== glb) && Date.now() < end) {
+      await new Promise(done => setTimeout(done, 50));
+    }
+    return {
+      label,
+      revoked: window.revoked.length,
+      saved: window.downloads.slice(before),
+      after: button.textContent,
+    };
+  });
+  check(
+      left.label === 'Exporting 3MF...' && left.revoked === 2 &&
+          left.saved.length === 0 && left.after === 'Save 3MF',
+      `a 3MF asked for and left: ${JSON.stringify(left)}`);
+
+  // A 3MF that fails is said so, and leaves the model to save or try again.
+  check(await run(page) === 'done', 'Intro did not run after legacy');
+  await page.waitForFunction(
+      () => !document.querySelector('#threemf').disabled, {timeout: 30000});
+  const model = await viewerSrc(page);
+  await fail3MF();
+  const failed = await saveThreeMF(page);
+  check(
+      failed.length === 0 &&
+          (await consoleText(page))
+              .includes('Save 3MF failed: Error: no 3MF today') &&
+          await viewerSrc(page) === model &&
+          await page.$eval('#poster', poster => poster.textContent) !==
+              'Error' &&
+          await page.$eval(
+              '#save',
+              save => !save.querySelector('#glb').disabled &&
+                  !save.querySelector('#threemf').disabled),
+      `after a failed 3MF: ${JSON.stringify(failed)}`);
+  const retried = await saveThreeMF(page);
+  check(
+      retried.map(({name}) => name).join() === 'Intro.3mf',
+      `Save 3MF after a failure saved ${JSON.stringify(retried)}`);
+
+  // Cancel before the first model loads, then with an animation in view.
+  await open(
+      page,
+      site + '#v=alpha&' + encodeURIComponent('preview<code>' + scripts.slow));
+  await waitForEditor(page);
+  await page.click('#compile.cancel');
+  check(
+      await page.$eval('#poster', poster => poster.textContent) ===
+          'Run canceled',
+      'the first run still looks in progress after cancel');
+
+  const showAnimation = async () => {
+    await edit(`import {GLTFNode, Manifold} from 'manifold-cad/manifoldCAD';
+const node = new GLTFNode();
+node.manifold = Manifold.cube([10, 6, 3], true);
+node.rotation = t => [0, 0, 360 * t];
+export default node;`);
+    check(await run(page) === 'done', 'the animation did not run');
+    await page.waitForSelector('#play.pause', {visible: true});
+    await page.click('#play');
+    await page.waitForSelector('#scrubber', {visible: true});
+  };
+  await showAnimation();
+  const animated = await viewerSrc(page);
+  await edit(scripts.slow);
+  await page.click('#compile');
+  await page.click('#compile.cancel');
+  check(
+      await viewerSrc(page) === animated &&
+          await page.$eval('#viewer', viewer => viewer.modelIsVisible) &&
+          await page.$eval('#scrubber', slider => slider.checkVisibility()) &&
+          await page.$eval('#glb', button => button.disabled),
+      'cancel should leave the animation visible but not saveable');
+
+  // Errors cover the model and its controls until another animation loads.
+  const errors = [
+    ['', 'No output as no model was exported'],
+    [scripts.bad, 'deliberate model error'],
+  ];
+  for (const [code, message] of errors) {
+    await edit(code);
+    check(
+        await run(page) === 'error' &&
+            (await consoleText(page)).includes(message),
+        `expected ${message}`);
+    check(
+        !await page.$eval('#viewer', viewer => viewer.modelIsVisible) &&
+            !await page.$eval('#animation', bar => bar.checkVisibility()),
+        `model or animation controls still visible after ${message}`);
+    await showAnimation();
+  }
 
   // A v= link runs on its runtime in place, and is saved with it.
   await open(
@@ -942,6 +1223,41 @@ export default Manifold.cube([12, 8, 4]);
   server.setOffline(false);
   await firstContext.close();
   server.renameMenus(false);
+
+  // A reload while a run still loads its files is not the script's fault, so
+  // the script runs again.
+  const slowContext = await browser.createBrowserContext();
+  const slowVisitor = await newPage(slowContext);
+  server.hold('esbuild.wasm');
+  await open(
+      slowVisitor,
+      site + '?no-sw#v=alpha&' +
+          encodeURIComponent('waits<code>' + scripts.good));
+  await slowVisitor.waitForSelector('#compile.cancel', {timeout: 30000});
+  server.hold(null);
+  await slowVisitor.reload({waitUntil: 'domcontentloaded', timeout: 15000});
+  await waitForEditor(slowVisitor);
+  const poster = () =>
+      slowVisitor.$eval('#poster', poster => poster.textContent.trim());
+  check(
+      await poster() !== 'Auto-run disabled' &&
+          await settle(slowVisitor, '') === 'done',
+      `a reload while loading left "${await poster()}"`);
+  // A script that already started and hangs does not run again.
+  await open(
+      slowVisitor,
+      site + '?no-sw#v=alpha&' +
+          encodeURIComponent('hangs<code>' + scripts.slow));
+  await slowVisitor.waitForFunction(
+      () => document.querySelector('#console-log')
+                .textContent.includes('Bundling code took'),
+      {timeout: 30000});
+  await slowVisitor.reload({waitUntil: 'domcontentloaded', timeout: 15000});
+  await waitForEditor(slowVisitor);
+  check(
+      await poster() === 'Auto-run disabled',
+      `a reload of a script that hangs left "${await poster()}"`);
+  await slowContext.close();
 
   // Offline, a runtime never used says so and the editor stays put.
   const context = await browser.createBrowserContext();

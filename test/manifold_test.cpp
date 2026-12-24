@@ -961,6 +961,35 @@ TEST(Manifold, TransformMixedNormalsPerMeshID) {
   EXPECT_EQ(bad, 0);
 }
 
+TEST(Manifold, AsOriginalDisjointUnion) {
+  // Compose offsets the second mesh by the current ID counter. Pick the
+  // first original ID so the two would collide if used as mesh IDs.
+  const uint32_t colorID = Manifold::ReserveIDs(0) + 1;
+  const Manifold colors =
+      WithPositionColors(Manifold::Cube()).AsOriginal(colorID);
+  const Manifold normals =
+      Manifold::Cube().CalculateNormals().AsOriginal(1).Translate({5, 0, 0});
+
+  for (const Manifold& combined : {colors + normals, normals + colors}) {
+    const MeshGL mesh = combined.GetMeshGL();
+    ASSERT_EQ(mesh.runOriginalID, (std::vector<uint32_t>{1, colorID}));
+    ASSERT_EQ(mesh.runIndex, (std::vector<uint32_t>{0, 36, 72}));
+    EXPECT_TRUE(mesh.HasNormals(0));
+    EXPECT_FALSE(mesh.HasNormals(1));
+    EXPECT_EQ(mesh.GetRunTransform(0)[3].x, 5);
+    EXPECT_EQ(mesh.GetRunTransform(1)[3].x, 0);
+
+    // The unit cube's colors equal its positions. They must not be normalized.
+    ASSERT_EQ(mesh.numProp, 6u);
+    for (size_t i = mesh.runIndex[1]; i < mesh.runIndex[2]; ++i) {
+      const size_t v = mesh.triVerts[i];
+      for (int j : {0, 1, 2})
+        EXPECT_EQ(mesh.vertProperties[v * mesh.numProp + 3 + j],
+                  mesh.GetVertPos(v)[j]);
+    }
+  }
+}
+
 TEST(Manifold, AsOriginalMixedNormalsKept) {
   // AsOriginal of a mixed result keeps two runs under one ID, one with the
   // sphere's normals and one for the cube without. The sphere's normals still
@@ -3007,6 +3036,31 @@ TEST(Manifold, Merge) {
   merged = merged.Merge();
   EXPECT_EQ(merged.mergeFromVert.size(), 28);
   CheckCube(merged);
+}
+
+TEST(Manifold, ReversedMergePairs) {
+  MeshGL mesh = Manifold::Cube().CalculateNormals().GetMeshGL();
+  std::swap(mesh.mergeFromVert, mesh.mergeToVert);
+  CheckCube(mesh);
+
+  // The cube is already closed, so Merge() should leave the pairs alone.
+  const MeshGL merged = mesh.Merge();
+  EXPECT_EQ(merged.mergeFromVert, mesh.mergeFromVert);
+  EXPECT_EQ(merged.mergeToVert, mesh.mergeToVert);
+}
+
+TEST(Manifold, ChainedMergePairs) {
+  // Each face at the origin uses a different copy of that vertex.
+  MeshGL64 mesh;
+  mesh.vertProperties = {0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0};
+  mesh.triVerts = {0, 2, 1, 4, 1, 3, 5, 3, 2, 1, 2, 3};
+  mesh.mergeFromVert = {4, 5};
+  mesh.mergeToVert = {5, 0};
+
+  const Manifold tet(mesh);
+  ASSERT_EQ(tet.Status(), Manifold::Error::NoError);
+  EXPECT_EQ(tet.NumVert(), 4);
+  EXPECT_EQ(tet.NumTri(), 4);
 }
 
 TEST(Manifold, MergeTolerance) {

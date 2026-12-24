@@ -677,16 +677,14 @@ CrossSection CrossSection::WarpBatch(
 }
 
 /**
- * Remove vertices from the contours in this CrossSection that are less than
- * the specified distance tolerance from an imaginary line that passes through
- * its two adjacent vertices. Near duplicate vertices and collinear points
- * will be removed at lower tolerances, with elimination of line segments
- * becoming increasingly aggressive with larger tolerances.
+ * Removes each vertex that lies within the tolerance of the straight line
+ * through its two neighbors, smallest deviation first, and drops contours
+ * thin enough to vanish at that tolerance. The result is then cleaned up so
+ * it has no overlaps or self-intersections, which can add vertices where
+ * contours cross.
  *
- * It is recommended to apply this function following Offset, in order to
- * clean up any spurious tiny line segments introduced that do not improve
- * quality in any meaningful way. This is particularly important if further
- * offseting operations are to be performed, which would compound the issue.
+ * Offset keeps a copy of every input vertex, even collinear ones, so this is
+ * useful after it, especially before offsetting again.
  *
  * @param tolerance Default 0 uses the cross-section's own tolerance, which is
  * geometry-scale-derived and may be larger than a fixed epsilon for
@@ -731,17 +729,13 @@ CrossSection CrossSection::Simplify(double tolerance) const {
  * Inflate the contours in CrossSection by the specified delta, handling
  * corners according to the given JoinType.
  *
- * @param delta Positive deltas will cause the expansion of outlining contours
- * to expand, and retraction of inner (hole) contours. Negative deltas will
- * have the opposite effect.
- * @param join_type The join type specifying the treatment of contour joins
- * (corners). Defaults to Round.
- * @param miter_limit The maximum distance in multiples of delta that vertices
- * can be offset from their original positions with before squaring is
- * applied, <B>when the join type is Miter</B> (default is 2, which is the
- * minimum allowed). See the [Clipper2
- * MiterLimit](http://www.angusj.com/clipper2/Docs/Units/Clipper.Offset/Classes/ClipperOffset/Properties/MiterLimit.htm)
- * page for a visual example.
+ * @param delta How far to move the boundary. Positive values grow the
+ * shape: outer contours move out and holes shrink. Negative values shrink it.
+ * @param join_type How to close the gap at corners where the offset edges pull
+ * apart. Defaults to Round.
+ * @param miter_limit For Miter joins, how far a miter point may be from its
+ * corner vertex, as a multiple of |delta|, before Square is used instead.
+ * Values below 2 or not finite are treated as 2, the default.
  * @param quality Number of segments per 360 degrees of
  * <B>JoinType::Round</B> corners (roughly, the number of vertices that
  * will be added to each contour), see CircularQuality.

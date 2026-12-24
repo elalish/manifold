@@ -23,12 +23,12 @@
  * @category Core
  */
 
-import {Document, Extension, Material, Node, PropertyType} from '@gltf-transform/core';
+import {Document, Extension, Material, Node, type Property, PropertyType} from '@gltf-transform/core';
 import {copyToDocument, dedup, unpartition} from '@gltf-transform/functions';
 import type {CrossSection, Manifold, Vec2, Vec3} from 'manifold-3d';
 
 import {addAnimationToDoc, addMotion, cleanup as cleanupAnimation, cleanupAnimationInDoc, getMorph, morphEnd, morphStart, setMorph} from './animation.ts';
-import {cleanup as cleanupDebug, getDebugGLTFMesh, getMaterialByID} from './debug.ts'
+import {cleanup as cleanupDebug, getDebugGLTFMesh, getMaterialByID, isGhosting, realMaterials, recordRealMaterials} from './debug.ts'
 import {cleanup as cleanupExport, getPropertyResolver} from './export-model.ts';
 import type {Properties} from './gltf-io.ts';
 import {writeMesh} from './gltf-io.ts';
@@ -88,6 +88,75 @@ function applyTransformation(
   }
 }
 
+function hasAnimatedTransform(node: BaseGLTFNode) {
+  return typeof node.translation === 'function' ||
+      typeof node.rotation === 'function' || typeof node.scale === 'function';
+}
+
+/**
+ * Fold a detached static transform chain into its leaf when its local
+ * matrix can be decomposed without losing information.
+ */
+function bakeParentTransforms(node: Node) {
+  const matrix = node.getWorldMatrix();
+  const translation = node.getTranslation();
+  const rotation = node.getRotation();
+  const scale = node.getScale();
+
+  node.setMatrix(matrix);
+  const unitRotation = Math.abs(Math.hypot(...node.getRotation()) - 1) < 1e-10;
+  if (unitRotation &&
+      node.getMatrix().every(
+          (value, i) => Math.abs(value - matrix[i]) <=
+              1e-10 * Math.max(1, Math.abs(matrix[i])))) {
+    return true;
+  }
+
+  node.setTranslation(translation).setRotation(rotation).setScale(scale);
+  return false;
+}
+
+/**
+ * Attach an exported node without exporting any omitted ancestor's contents.
+ */
+function attachExportedNode(
+    doc: Document, source: BaseGLTFNode, node: Node, sceneRoot: Node,
+    nodes: Map<BaseGLTFNode, Node>) {
+  const omitted: BaseGLTFNode[] = [];
+  let parent = source.parent;
+  while (parent && !nodes.has(parent)) {
+    omitted.push(parent);
+    parent = parent.parent;
+  }
+  const target = parent ? nodes.get(parent)! : sceneRoot;
+  if (!omitted.length) {
+    target.addChild(node);
+    return;
+  }
+
+  // Build an isolated transform chain so getWorldMatrix() does not include
+  // the export wrapper's units or any already exported ancestors.
+  const pivots: Node[] = [];
+  for (const ancestor of omitted.reverse()) {
+    const pivot = doc.createNode();
+    applyTransformation(doc, ancestor, pivot);
+    pivots.at(-1)?.addChild(pivot);
+    pivots.push(pivot);
+  }
+  pivots.at(-1)!.addChild(node);
+
+  if (!hasAnimatedTransform(source) && !omitted.some(hasAnimatedTransform) &&
+      bakeParentTransforms(node)) {
+    target.addChild(node);
+    for (const pivot of pivots) pivot.dispose();
+  } else {
+    // A rotated non-uniform scale can produce shear, which glTF does not
+    // allow in a local matrix. Anonymous pivots also keep animation channels
+    // in their original coordinate frames without exposing ancestor meshes.
+    target.addChild(pivots[0]);
+  }
+}
+
 function writeManifold(
     doc: Document, node: Node, nodeDef: GLTFNode,
     backupMaterial: GLTFMaterial = {}) {
@@ -127,6 +196,7 @@ function writeManifold(
   // Core
   const mesh = writeMesh(doc, manifoldMesh, id2properties);
   node.setMesh(mesh);
+  recordRealMaterials(mesh, manifoldMesh, backupMaterial);
 
   // Animation Morph
   morphEnd(doc, manifoldMesh, mesh, inputPositions, morph);
@@ -215,7 +285,7 @@ function cloneNode(doc: Document, toNode: Node, fromNode: Node) {
  */
 function cloneNodeNewMaterial(
     doc: Document, toNode: Node, fromNode: Node, newMaterial: Material,
-    oldMaterial: Material) {
+    oldMaterial: Material, newDef?: GLTFMaterial, oldDef?: GLTFMaterial) {
   cloneNode(doc, toNode, fromNode);
   const oldMesh = fromNode.getMesh()!;
   const newMesh = doc.createMesh();
@@ -224,6 +294,12 @@ function cloneNodeNewMaterial(
     const newPrimitive = primitive.clone();
     if (primitive.getMaterial() === oldMaterial) {
       newPrimitive.setMaterial(newMaterial);
+    }
+    // Under only(), the clone stays ghosted, but its real material changes
+    // the same way.
+    const real = realMaterials.get(primitive);
+    if (real) {
+      realMaterials.set(newPrimitive, real === oldDef ? newDef! : real);
     }
     newMesh.addPrimitive(newPrimitive);
   });
@@ -291,7 +367,7 @@ function createNodeFromCache(
           const [oldMaterial, oldNode] = match;
           cloneNodeNewMaterial(
               doc, node, oldNode, getCachedMaterial(doc, material),
-              getCachedMaterial(doc, oldMaterial));
+              getCachedMaterial(doc, oldMaterial), material, oldMaterial);
         } else {
           writeManifold(doc, node, nodeDef as GLTFNode, material);
         }
@@ -307,7 +383,7 @@ function createNodeFromCache(
 }
 
 /**
- * Copy part of a glTF document (on nodeDef) into doc.
+ * Copy a glTF document (on nodeDef) into doc, under a new node.
  *
  * At the time of writing, `copyToDocument()` is flagged as experimental in
  * glTF-Transform. It has a few limitations.   These are not show-stoppers, but
@@ -326,10 +402,22 @@ function createNodeFromCache(
 function copyNodeToDocument(
     doc: Document, nodeDef: VisualizationGLTFNode): Node {
   const sourceDoc = nodeDef.document!;
-  let targetNode: Node|null = null;
 
-  // Get a property resolver, to deduplicate what we can.
-  const resolve = getPropertyResolver(doc, sourceDoc);
+  // Get a property resolver, to deduplicate what we can.  Clones of an imported
+  // model share its document, so each needs its own nodes, and skins as they
+  // refer to nodes.  Everything else is shared.
+  const resolveShared = getPropertyResolver(doc, sourceDoc);
+  const copies = new Map<Property, Property>();
+  const resolve = (property: Property): Property => {
+    const isNode = property.propertyType === PropertyType.NODE;
+    if (!isNode && property.propertyType !== PropertyType.SKIN) {
+      return resolveShared(property);
+    }
+    if (!copies.has(property)) {
+      copies.set(property, isNode ? doc.createNode() : doc.createSkin());
+    }
+    return copies.get(property)!;
+  };
 
   // Ensure that any extensions applied to the
   // source document are carried through.
@@ -340,17 +428,11 @@ function copyNodeToDocument(
     if (sourceExtension.isRequired()) targetExtension.setRequired(true);
   }
 
-  if (nodeDef.node) {
-    const sourceNode = nodeDef.node!;
+  const targetNode = doc.createNode();
+  for (const sourceNode of sourceDoc.getRoot().listNodes()) {
     copyToDocument(doc, sourceDoc, [sourceNode], resolve);
-    targetNode = resolve(sourceNode) as Node;
-  } else {
-    targetNode = doc.createNode();
-    for (const sourceNode of sourceDoc.getRoot().listNodes()) {
-      copyToDocument(doc, sourceDoc, [sourceNode], resolve);
-      if (sourceNode.getParentNode()) continue;
-      targetNode.addChild(resolve(sourceNode) as Node);
-    }
+    if (sourceNode.getParentNode()) continue;
+    targetNode.addChild(resolve(sourceNode) as Node);
   }
   if (nodeDef.name) targetNode.setName(nodeDef.name);
   applyTransformation(doc, nodeDef, targetNode);
@@ -438,17 +520,10 @@ export async function GLTFNodesToGLTFDoc(nodes: Array<BaseGLTFNode>) {
     node2gltf.set(nodeDef, node!);
   }
 
-  // Step through each node and set its parent.
-  // Nodes without parents are added directly to the root.
+  // Keep the original transforms even when a selection omits an ancestor.
   const root = exportTransform(doc);
   for (const nodeDef of nodes) {
-    const gltfNode = node2gltf.get(nodeDef)!;
-    const {parent} = nodeDef;
-    if (parent) {
-      node2gltf.get(parent)!.addChild(gltfNode);
-    } else {
-      root.addChild(gltfNode);
-    }
+    attachExportedNode(doc, nodeDef, node2gltf.get(nodeDef)!, root, node2gltf);
   }
 
   log(`Total glTF nodes: ${nodes.length}`);
@@ -475,9 +550,13 @@ export async function GLTFNodesToGLTFDoc(nodes: Array<BaseGLTFNode>) {
   // `copyToDocument()` will try to use a PropertyResolver to deduplicate.
   // However, it's an experimental feature in general, and certain properties
   // (like textures) are not deduplicated yet.
+  // Under only(), copies of a part in other materials are all ghosted, so they
+  // look identical; keep their meshes apart so exports can use each copy's
+  // real material.
   await doc.transform(dedup({
     keepUniqueNames: true,
-    propertyTypes:
+    propertyTypes: isGhosting() ?
+        [PropertyType.TEXTURE, PropertyType.MATERIAL] :
         [PropertyType.TEXTURE, PropertyType.MATERIAL, PropertyType.MESH]
   }));
 

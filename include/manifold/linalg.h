@@ -2404,6 +2404,9 @@ constexpr T linalg::determinant(const mat<T, 4, 4>& a) {
 template <class T>
 linalg::vec<T, 4> linalg::rotation_quat(const vec<T, 3>& orig,
                                         const vec<T, 3>& dest) {
+  if (length2(orig) == T(0) || length2(dest) == T(0)) {
+    return {T(0), T(0), T(0), T(1)};
+  }
   const vec<T, 3> u = normalize(orig);
   const vec<T, 3> v = normalize(dest);
   vec<T, 4> q;

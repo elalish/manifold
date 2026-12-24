@@ -192,25 +192,32 @@ export function readMesh(
   const manifoldPrimitive =
       mesh.getExtension('EXT_mesh_manifold') as ManifoldPrimitive;
 
-  let vertPropArray = Array<number>();
-  let triVertArray = Array<number>();
+  // Each array is allocated once at its final size: growing them per primitive
+  // copied everything read so far, which was quadratic in the primitive count.
+  let vertProperties: Float32Array;
+  let triVerts: Uint32Array;
   const runIndexArray = [0];
   const mergeFromVertArray = Array<number>();
   const mergeToVertArray = Array<number>();
   const runFlagsArray = Array<number>();
   const runProperties = Array<Properties>();
   if (manifoldPrimitive != null) {
-    const numVert = primitives[0].getAttribute('POSITION')!.getCount();
     const foundAttribute = attributes.map((a) => attributeDefs[a].type == null);
-    vertPropArray = new Array<number>(numProp * numVert).fill(0);
+    const indexed = primitives.filter((primitive) => {
+      if (primitive.getIndices()) return true;
+      console.log('Skipping non-indexed primitive ', primitive.getName());
+      return false;
+    });
+    // The primitives share their vertices. Skipped ones may have others.
+    const numVert =
+        (indexed[0] ?? primitives[0]).getAttribute('POSITION')!.getCount();
+    vertProperties = new Float32Array(numProp * numVert);
+    triVerts = new Uint32Array(indexed.reduce(
+        (sum, p) => sum + p.getIndices()!.getArray()!.length, 0));
+    let numTriVert = 0;
 
-    for (const primitive of primitives) {
-      const indices = primitive.getIndices();
-      if (!indices) {
-        console.log('Skipping non-indexed primitive ', primitive.getName());
-        continue;
-      }
-
+    for (const primitive of indexed) {
+      const indices = primitive.getIndices()!.getArray()!;
       const attributesIn = primitive.listSemantics() as Attribute[];
 
       attributes.forEach((attributeOut, idx) => {
@@ -222,14 +229,15 @@ export function readMesh(
             foundAttribute[idx] = true;
             const accessor = primitive.getAttribute(attributeIn)!;
             writeProperties(
-                vertPropArray, accessor, numProp, attributeOffsets[idx],
+                vertProperties, accessor, numProp, attributeOffsets[idx],
                 attributeDefs[attributeOut].components);
           }
         }
       });
 
-      triVertArray = [...triVertArray, ...indices.getArray()!];
-      runIndexArray.push(triVertArray.length);
+      triVerts.set(indices, numTriVert);
+      numTriVert += indices.length;
+      runIndexArray.push(numTriVert);
       runFlagsArray.push(attributesIn.includes('NORMAL') ? 0x02 : 0x00);
       runProperties.push({
         material: primitive.getMaterial(),
@@ -240,26 +248,61 @@ export function readMesh(
     const mergeTo = manifoldPrimitive.getMergeValues()?.getArray() ?? [];
     const vert2merge = new Map<number, number>();
     for (const [i, idx] of mergeTriVert.entries()) {
-      vert2merge.set(triVertArray[idx], mergeTo[i]);
+      vert2merge.set(triVerts[idx], mergeTo[i]);
     }
     for (const [from, to] of vert2merge.entries()) {
       mergeFromVertArray.push(from);
       mergeToVertArray.push(to);
     }
   } else {
+    const triangles = [];
     for (const primitive of primitives) {
       const indices = triangleIndices(primitive);
       if (!indices) {
         console.log('Skipping non-triangular primitive ', primitive.getName());
         continue;
       }
-      const numVert = vertPropArray.length / numProp;
-      vertPropArray =
-          [...vertPropArray, ...readPrimitive(primitive, numProp, attributes)];
+      triangles.push({primitive, indices});
+    }
+    // Primitives that use the same vertex accessors, like one mesh split by
+    // material, share their vertices: write them once, so the triangles stay
+    // connected instead of leaving seams to be merged by position.
+    const vertexBlocks = new Map<
+        GLTFTransform.Accessor,
+        Array<
+            {accessors: Array<GLTFTransform.Accessor|null>, start: number}>>();
+    let totalVert = 0;
+    const blockStart = triangles.map(({primitive}) => {
+      const accessors =
+          attributes.map(attribute => primitive.getAttribute(attribute));
+      const position = accessors[0]!;
+      const blocks = vertexBlocks.get(position) ?? [];
+      const shared = blocks.find(
+          block => block.accessors.every((a, i) => a === accessors[i]));
+      if (shared) return {start: shared.start, write: false};
+      const start = totalVert;
+      totalVert += position.getCount();
+      blocks.push({accessors, start});
+      vertexBlocks.set(position, blocks);
+      return {start, write: true};
+    });
+    vertProperties = new Float32Array(numProp * totalVert);
+    triVerts = new Uint32Array(
+        triangles.reduce((sum, {indices}) => sum + indices.length, 0));
+    let numTriVert = 0;
+
+    for (const [index, {primitive, indices}] of triangles.entries()) {
+      const {start, write} = blockStart[index];
+      if (write) {
+        const end = start + primitive.getAttribute('POSITION')!.getCount();
+        writePrimitive(
+            vertProperties.subarray(numProp * start, numProp * end), primitive,
+            numProp, attributes);
+      }
       // Offset in number space, not in the source Uint8/Uint16Array: the
       // combined mesh may need wider indices than any individual primitive.
-      for (const i of indices) triVertArray.push(i + numVert);
-      runIndexArray.push(triVertArray.length);
+      for (const i of indices) triVerts[numTriVert++] = i + start;
+      runIndexArray.push(numTriVert);
 
       const attributesIn = primitive.listSemantics() as Attribute[];
       runFlagsArray.push(attributesIn.includes('NORMAL') ? 0x02 : 0x00);
@@ -269,8 +312,6 @@ export function readMesh(
       });
     }
   }
-  const vertProperties = new Float32Array(vertPropArray);
-  const triVerts = new Uint32Array(triVertArray);
   const runIndex = new Uint32Array(runIndexArray);
   const mergeFromVert = new Uint32Array(mergeFromVertArray);
   const mergeToVert = new Uint32Array(mergeToVertArray);
@@ -288,6 +329,13 @@ export function readMesh(
 
   return {mesh: meshOut, runProperties};
 }
+
+/**
+ * Cloned nodes share the meshes added by show() and only(). Track those
+ * meshes without adding metadata to the GLB or reserving a node name.
+ * @internal
+ */
+export const debugMeshes = new WeakSet<GLTFTransform.Mesh>();
 
 /**
  * Write a Manifold Mesh into a glTF Mesh object, using the EXT_mesh_manifold
@@ -563,14 +611,17 @@ export async function loadTexture(texture: GLTFTransform.Texture, uri: string) {
 }
 
 function writeProperties(
-    vertProperties: number[], accessor: GLTFTransform.Accessor, numProp: number,
-    offset: number, components: number) {
+    vertProperties: Float32Array, accessor: GLTFTransform.Accessor,
+    numProp: number, offset: number, components: number) {
   const array = accessor.getArray()!;
   const size = accessor.getElementSize();
   // An accessor can be wider than its channels here: glTF allows RGBA for
   // COLOR_0, which is RGB in attributeDefs. Stay inside those channels.
   const numComponents = Math.min(size, components);
   const numVert = accessor.getCount();
+  if (numVert > vertProperties.length / numProp) {
+    throw new Error('Attribute has more entries than POSITION.');
+  }
   const normalized = accessor.getNormalized();
   const componentType = accessor.getComponentType();
   for (let i = 0; i < numVert; ++i) {
@@ -583,11 +634,10 @@ function writeProperties(
   }
 }
 
-function readPrimitive(
-    primitive: GLTFTransform.Primitive, numProp: number,
-    attributes: Attribute[]) {
-  const numVert = primitive.getAttribute('POSITION')!.getCount();
-  const vertProperties = new Array<number>(numProp * numVert).fill(0);
+// Write a primitive's vertices into vertProperties, which holds only them.
+function writePrimitive(
+    vertProperties: Float32Array, primitive: GLTFTransform.Primitive,
+    numProp: number, attributes: Attribute[]) {
   let offset = 0;
   for (const attribute of attributes) {
     const size = attributeDefs[attribute].components;
@@ -601,7 +651,6 @@ function readPrimitive(
     }
     offset += size;
   }
-  return vertProperties;
 }
 
 let _io: GLTFTransform.PlatformIO|null = null;

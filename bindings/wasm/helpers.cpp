@@ -320,6 +320,25 @@ Manifold LevelSet(uintptr_t funcPtr, Box bounds, double edgeLength,
   return Manifold::LevelSet(f, bounds, edgeLength, level, tolerance, false);
 }
 
+std::function<void(manifold::VecView<const vec3>, manifold::VecView<double>)>
+BatchSdf(uintptr_t funcPtr) {
+  static_assert(sizeof(vec3) == 3 * sizeof(double),
+                "the JS callback reads points as packed doubles");
+  void (*f)(uintptr_t, uintptr_t, size_t) =
+      reinterpret_cast<void (*)(uintptr_t, uintptr_t, size_t)>(funcPtr);
+  return [f](manifold::VecView<const vec3> points,
+             manifold::VecView<double> values) {
+    f(reinterpret_cast<uintptr_t>(points.data()),
+      reinterpret_cast<uintptr_t>(values.data()), points.size());
+  };
+}
+
+Manifold LevelSetBatch(uintptr_t funcPtr, Box bounds, double edgeLength,
+                       double level, double tolerance) {
+  return Manifold::LevelSetBatch(BatchSdf(funcPtr), bounds, edgeLength, level,
+                                 tolerance, false);
+}
+
 // ctx-aware static factories: like the plain factories above, but run under an
 // ExecutionContext so progress / cancellation are observed (these ops have no
 // source Manifold to attach via withContext). Bound as ExecutionContext methods
@@ -334,6 +353,13 @@ Manifold ExecutionContextLevelSet(ExecutionContext& ctx, uintptr_t funcPtr,
                                   double tolerance) {
   double (*f)(const vec3&) = reinterpret_cast<double (*)(const vec3&)>(funcPtr);
   return ctx.LevelSet(f, bounds, edgeLength, level, tolerance, false);
+}
+
+Manifold ExecutionContextLevelSetBatch(ExecutionContext& ctx, uintptr_t funcPtr,
+                                       Box bounds, double edgeLength,
+                                       double level, double tolerance) {
+  return ctx.LevelSetBatch(BatchSdf(funcPtr), bounds, edgeLength, level,
+                           tolerance, false);
 }
 
 std::string Status(Manifold& manifold) { return ErrorName(manifold.Status()); }

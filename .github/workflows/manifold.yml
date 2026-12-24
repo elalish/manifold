@@ -9,14 +9,28 @@ on:
     branches: [ master, 'v*-release' ]
   pull_request:
     branches: [ master, 'v*-release' ]
+    # labeled starts a new run when the full-ci label is added, since a re-run
+    # replays the old event and doesn't see the label.
+    types: [ opened, synchronize, reopened, labeled ]
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/master' }}
 
+# Jobs other than changes and ci_passed need `changes` and run only for the
+# file groups that affect them. Every job but ci_passed must be in
+# ci_passed.needs, which `changes` checks.
 jobs:
+  changes:
+    uses: ./.github/workflows/changes.yml
+    permissions:
+      contents: read
+      pull-requests: read
+
   build_windows:
     name: Windows (TBB:${{matrix.parallelization}}, SHARED:${{matrix.shared}})
+    needs: changes
+    if: needs.changes.outputs.core == 'true'
     timeout-minutes: 30
     strategy:
       matrix:
@@ -92,6 +106,8 @@ jobs:
         path: meshes-windows/
   build:
     name: ${{matrix.name}}
+    needs: changes
+    if: needs.changes.outputs.python == 'true'
     timeout-minutes: 45
     strategy:
       matrix:
@@ -195,6 +211,8 @@ jobs:
 
   build_no_iostream:
     name: NO_IOSTREAM (clang)
+    needs: changes
+    if: needs.changes.outputs.core == 'true'
     timeout-minutes: 20
     runs-on: ubuntu-latest
     steps:
@@ -235,14 +253,19 @@ jobs:
         grep "incompatible with MANIFOLD_PAR" /tmp/conflict-par.log
 
   build_libcxx_hardened:
-    name: Libc++ hardened (clang, EXTENSIVE, TBB:${{matrix.parallelization}})
-    timeout-minutes: 20
+    name: ARM64 libc++ hardened (clang, EXTENSIVE, TBB:${{matrix.parallelization}})
+    needs: changes
+    if: needs.changes.outputs.core == 'true'
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
         parallelization: [OFF, ON]
-    runs-on: ubuntu-latest
+    # ARM64, so its meshes feed determinism_check.
+    runs-on: ubuntu-26.04-arm
     env:
+      CC: clang
+      CXX: clang++
       # Match nixpkgs hardening profile (the trigger for #1735), plus
       # EXTENSIVE checks to catch latent preconditions beyond bounds.
       CXXFLAGS: "-D_LIBCPP_HARDENING_MODE=_LIBCPP_HARDENING_MODE_EXTENSIVE -stdlib=libc++"
@@ -262,10 +285,11 @@ jobs:
       run: |
         cmake \
           -DCMAKE_BUILD_TYPE=Release \
-          -DCMAKE_C_COMPILER=clang \
-          -DCMAKE_CXX_COMPILER=clang++ \
+          -DBUILD_SHARED_LIBS=${{matrix.parallelization}} \
           -DMANIFOLD_PAR=${{matrix.parallelization}} \
           -DMANIFOLD_STRICT=ON \
+          -DMANIFOLD_DEBUG=${{matrix.parallelization}} \
+          -DMANIFOLD_ASSERT=${{matrix.parallelization}} \
           -DMANIFOLD_TEST=ON \
           -DMANIFOLD_PYBIND=OFF \
           -DMANIFOLD_USE_BUILTIN_TBB=ON \
@@ -275,6 +299,18 @@ jobs:
         cmake --build build
     - name: Run manifold_test
       run: ./build/test/manifold_test
+    - name: Export determinism meshes
+      if: matrix.parallelization == 'OFF'
+      env:
+        MANIFOLD_OBJ_HEX_FLOAT: 1
+      run: |
+        bash ./scripts/export_determinism_meshes.sh build/test ./manifold_test meshes-arm
+    - name: Upload determinism meshes (ARM Linux)
+      if: matrix.parallelization == 'OFF'
+      uses: actions/upload-artifact@v7
+      with:
+        name: meshes-arm
+        path: meshes-arm/
     - name: Compile each public header without transitive includes
       # Newer libc++ releases drop compatibility includes (#2209), so check
       # that each public header includes what it uses.
@@ -285,9 +321,26 @@ jobs:
             clang++ -std=c++17 $CXXFLAGS -D_LIBCPP_REMOVE_TRANSITIVE_INCLUDES \
               -Iinclude -Ibuild/include -fsyntax-only -x c++ - || exit 1
         done
+    # Before the install, which would hide a missing include path.
+    - name: test cmake consumer subdir
+      if: matrix.parallelization == 'ON'
+      run: |
+        export TBB=$(pwd)/tbb
+        cd ..
+        ./manifold/scripts/test-cmake-subdir.sh
+    - name: test cmake consumer
+      run: |
+        sudo cmake --install build
+        ./scripts/test-cmake.sh
+    - name: test pkg-config consumer
+      if: matrix.parallelization == 'ON'
+      run: |
+        LDFLAGS=-Wl,-rpath,/usr/local/lib ./scripts/test-pkgconfig.sh
 
   build_gcc_codecov:
     name: code coverage
+    needs: changes
+    if: needs.changes.outputs.core == 'true'
     timeout-minutes: 45
     strategy:
       matrix:
@@ -338,6 +391,8 @@ jobs:
 
   build_wasm:
     name: WASM (TBB:${{matrix.parallelization}}, DEBUG:${{matrix.debug}})
+    needs: changes
+    if: needs.changes.outputs.wasm == 'true'
     timeout-minutes: 30
     runs-on: ubuntu-22.04
     strategy:
@@ -447,23 +502,17 @@ jobs:
 
   build_fuzzer:
     name: fuzzer
+    needs: changes
+    if: needs.changes.outputs.core == 'true'
     timeout-minutes: 30
-    strategy:
-      matrix:
-        os: [ubuntu-24.04, macos-latest]
-    runs-on: ${{matrix.os}}
+    runs-on: ubuntu-24.04
     steps:
     - uses: actions/checkout@v7
     - name: Install apt packages
-      if: matrix.os == 'ubuntu-24.04'
       uses: awalsh128/cache-apt-pkgs-action@v2
       with:
         packages: libgtest-dev clang cmake
         version: 1
-    - name: Install brew packages
-      if: matrix.os == 'macos-latest'
-      run: |
-        brew install googletest cmake
     - uses: ./.github/actions/git-clone
       with:
         name: fuzztest
@@ -483,6 +532,8 @@ jobs:
         ASAN_OPTIONS=detect_container_overflow=0 cmake --build build
 
   sanitizer:
+    needs: changes
+    if: needs.changes.outputs.core == 'true'
     uses: ./.github/workflows/sanitizer.yml
     with:
       subset: core
@@ -490,6 +541,8 @@ jobs:
 
   build_mxe:
     name: MXE (TBB:${{matrix.parallelization == 'ON'}})
+    needs: changes
+    if: needs.changes.outputs.core == 'true'
     timeout-minutes: 30
     strategy:
       matrix:
@@ -518,110 +571,9 @@ jobs:
           . -B build
         $CMAKE --build build
 
-  build_mac:
-    name: MacOS (TBB:${{matrix.parallelization == 'ON'}}, shared lib:${{matrix.shared == 'ON'}}, ${{matrix.os}})
-    timeout-minutes: 30
-    strategy:
-      matrix:
-        parallelization: [OFF, ON]
-        shared: [OFF, ON]
-        # Homebrew no longer ships Intel macOS bottles, so brew builds from
-        # source there and the job times out. The wheels still cover Intel.
-        os: [macos-latest]
-    runs-on: ${{matrix.os}}
-    steps:
-    - uses: actions/checkout@v7
-    - uses: actions/setup-python@v7
-      with:
-        python-version: '3.x'
-        cache: 'pip'
-    - name: Install common dependencies
-      run: |
-        brew install googletest assimp cmake
-        pip install trimesh pytest
-    - name: Install TBB
-      if: matrix.parallelization == 'ON'
-      run: brew install tbb
-    - name: Build
-      run: |
-        cmake \
-          -DCMAKE_BUILD_TYPE=Release \
-          -DBUILD_SHARED_LIBS=${{matrix.shared}} \
-          -DMANIFOLD_STRICT=ON \
-          -DMANIFOLD_DEBUG=ON \
-          -DMANIFOLD_ASSERT=ON \
-          -DMANIFOLD_PYBIND=ON \
-          -DASSIMP_ENABLE=ON \
-          -DMANIFOLD_PAR=${{matrix.parallelization}} \
-          . -B build
-        cmake --build build
-    - name: Test
-      run: |
-        build/test/manifold_test
-    - name: Export determinism meshes
-      if: matrix.parallelization == 'OFF' && matrix.shared == 'OFF' && matrix.os == 'macos-latest'
-      env:
-        MANIFOLD_OBJ_HEX_FLOAT: 1
-      run: |
-        bash ./scripts/export_determinism_meshes.sh build/test ./manifold_test meshes-mac
-    - name: Upload determinism meshes (macOS)
-      if: matrix.parallelization == 'OFF' && matrix.shared == 'OFF' && matrix.os == 'macos-latest'
-      uses: actions/upload-artifact@v7
-      with:
-        name: meshes-mac
-        path: meshes-mac/
-    - name: test cmake consumer
-      run: |
-        sudo cmake --install build
-        ./scripts/test-cmake.sh
-    - name: test pkg-config consumer
-      if: matrix.shared == 'ON'
-      run: |
-        LDFLAGS=-Wl,-rpath,/usr/local/lib ./scripts/test-pkgconfig.sh
-
-  build_mac_builtin_tbb:
-    timeout-minutes: 30
-    runs-on: macos-latest
-    steps:
-    - uses: actions/checkout@v7
-    - uses: actions/setup-python@v7
-      with:
-        python-version: '3.x'
-        cache: 'pip'
-    - name: Install common dependencies
-      run: |
-        brew install googletest cmake
-        pip install trimesh pytest
-    - *clone-tbb
-    - name: test cmake consumer subdir
-      run: |
-        export TBB=$(pwd)/tbb
-        cd ..
-        ./manifold/scripts/test-cmake-subdir.sh
-    - name: Build
-      run: |
-        cmake \
-          -DCMAKE_BUILD_TYPE=Release \
-          -DBUILD_SHARED_LIBS=ON \
-          -DMANIFOLD_STRICT=ON \
-          -DMANIFOLD_USE_BUILTIN_TBB=ON \
-          -DMANIFOLD_DEBUG=ON \
-          -DMANIFOLD_ASSERT=ON \
-          -DMANIFOLD_PYBIND=OFF \
-          -DMANIFOLD_PAR=ON \
-          -DFETCHCONTENT_SOURCE_DIR_TBB=tbb \
-          . -B build
-        cmake --build build
-    - name: Test
-      run: |
-        ./build/test/manifold_test
-    - name: test cmake consumer
-      run: |
-        sudo cmake --install build
-        ./scripts/test-cmake.sh
-        LDFLAGS=-Wl,-rpath,/usr/local/lib ./scripts/test-pkgconfig.sh
-
   build_nix:
+    needs: changes
+    if: needs.changes.outputs.python == 'true' || needs.changes.outputs.wasm == 'true'
     timeout-minutes: 30
     strategy:
       matrix:
@@ -647,7 +599,8 @@ jobs:
 
   determinism_check:
     name: Cross-platform determinism check
-    needs: [build, build_windows, build_mac]
+    needs: [changes, build, build_windows, build_libcxx_hardened]
+    if: needs.changes.outputs.core == 'true'
     runs-on: ubuntu-latest
     steps:
     - uses: actions/checkout@v7
@@ -656,11 +609,11 @@ jobs:
       with:
         name: meshes-linux
         path: meshes/linux
-    - name: Download macOS meshes
+    - name: Download ARM Linux meshes
       uses: actions/download-artifact@v8
       with:
-        name: meshes-mac
-        path: meshes/mac
+        name: meshes-arm
+        path: meshes/arm
     - name: Download Windows meshes
       uses: actions/download-artifact@v8
       with:
@@ -672,9 +625,10 @@ jobs:
 
   benchmark_guard:
     name: perfTest base-vs-head guard
-    if: github.event_name == 'pull_request'
+    needs: changes
+    if: github.event_name == 'pull_request' && needs.changes.outputs.core == 'true'
     timeout-minutes: 45
-    runs-on: macos-15
+    runs-on: ubuntu-26.04-arm
     env:
       PERF_REPEATS: 3
       REGRESSION_WARN_PERCENT: 20
@@ -685,8 +639,11 @@ jobs:
     - uses: actions/checkout@v7
       with:
         fetch-depth: 0
-    - name: Install brew packages
-      run: brew install googletest cmake
+    - name: Install apt packages
+      uses: awalsh128/cache-apt-pkgs-action@v2
+      with:
+        packages: libgtest-dev cmake
+        version: 1
     - name: Benchmark base and head
       run: >
         python3 ./scripts/benchmark_pr_perf_guard.py
@@ -704,3 +661,51 @@ jobs:
         --memory-warn-abs-mb "${MEMORY_WARN_ABS_MB}"
         --markdown-out ./bench/summary.md
         --json-out ./bench/result.json
+
+  tsan:
+    needs: changes
+    if: needs.changes.outputs.core == 'true'
+    uses: ./.github/workflows/tsan.yml
+
+  check_format:
+    needs: changes
+    if: needs.changes.outputs.any == 'true'
+    uses: ./.github/workflows/check_format.yml
+
+  rust:
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
+    uses: ./.github/workflows/rust.yml
+
+  # The one required check. A skipped job reads as success, so this must run
+  # under always() and fail on cancelled(), never use !cancelled(). No
+  # checkout: under always() it can hang after a cancel.
+  ci_passed:
+    name: CI passed
+    if: always()
+    needs: [changes, build_windows, build, build_no_iostream, build_libcxx_hardened,
+            build_gcc_codecov, build_wasm, build_fuzzer, sanitizer, build_mxe,
+            build_nix, determinism_check, benchmark_guard, tsan, check_format, rust]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+    - if: >-
+        always() && (cancelled() ||
+        needs.changes.result != 'success' ||
+        needs.changes.outputs.any == '')
+      run: exit 1
+    # Only success and skipped pass. A job that never got a runner reads
+    # abandoned, which GitHub doesn't document. When core is on every job
+    # should run except benchmark_guard on pushes, so a skip there means a
+    # broken gate.
+    - env:
+        NEEDS: ${{ toJSON(needs) }}
+        CORE: ${{ needs.changes.outputs.core }}
+        EVENT: ${{ github.event_name }}
+      run: |
+        bad=$(jq -r --arg core "$CORE" --arg event "$EVENT" 'to_entries[]
+                     | select(.value.result != "success" and
+                              (.value.result != "skipped" or ($core == "true" and
+                               (.key != "benchmark_guard" or $event == "pull_request"))))
+                     | "\(.key): \(.value.result)"' <<< "$NEEDS")
+        [ -z "$bad" ] || { echo "::error::jobs that did not succeed:"; echo "$bad"; exit 1; }
