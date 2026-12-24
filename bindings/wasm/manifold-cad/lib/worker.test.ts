@@ -32,7 +32,7 @@ async function resolveExample(name: string) {
   return filepath.fullpath()
 }
 
-async function runExample(name: string, firstMeshOnly: boolean = true) {
+async function roundTripExample(name: string) {
   const filename = await resolveExample(name);
   const code = await fs.readFile(filename, 'utf-8');
   const doc = await evaluate(code, {jsCDN: 'jsDelivr', filename});
@@ -40,12 +40,15 @@ async function runExample(name: string, firstMeshOnly: boolean = true) {
   cleanup();
   assert.ok(glbURL);
 
-  // These tests are agains the first glTF node containing meshes in a given
-  // model.
   const node = await importModel(glbURL, {mimetype: 'model/gltf-binary'});
   const document = node.document!;
   URL.revokeObjectURL(glbURL);
 
+  return document;
+}
+
+async function runExample(name: string, firstMeshOnly: boolean = true) {
+  const document = await roundTripExample(name);
   const firstMesh =
       document.getRoot().listNodes().find(node => !!node.getMesh());
   const manifold =
@@ -107,6 +110,33 @@ suite('Examples', () => {
     expect(result?.genus).to.equal(0, 'Genus');
     expect(result?.volume).to.be.closeTo(37300, 100, 'Volume');
     expect(result?.surfaceArea).to.be.closeTo(8270, 10, 'Surface Area');
+  });
+
+  test('Refine Before Warping', async () => {
+    const document = await roundTripExample('Refine Before Warping');
+    const posts = document.getRoot()
+                      .listNodes()
+                      .filter(node => node.getMesh())
+                      .map(node => {
+                        const post = gltfDocToManifold(document, node);
+                        const {min, max} = post.boundingBox();
+                        return {
+                          x: min[0],
+                          width: max[0] - min[0],
+                          depth: max[1] - min[1],
+                          triangles: post.numTri()
+                        };
+                      })
+                      .sort((a, b) => a.x - b.x);
+    cleanup();
+
+    expect(posts.map(post => post.triangles)).toEqual([20, 1280, 1280]);
+    const [coarse, faceted, rounded] = posts;
+    expect(faceted.width - coarse.width).toBeCloseTo(16);
+    expect(rounded.width).toBeCloseTo(faceted.width);
+    // Linear refinement preserves the hexagon; smoothing rounds its sides.
+    expect(faceted.depth).toBeCloseTo(coarse.depth);
+    expect(rounded.depth).toBeGreaterThan(faceted.depth + 1);
   });
 
   test('Torus Knot', async () => {
