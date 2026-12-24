@@ -613,10 +613,17 @@ function saveCurrent() {
     const currentName = currentFileElement.textContent;
     if (!exampleFunctions.get(currentName)) {
       if (unsavedEdits) {
+        // The code was written on this runtime, so the two are saved together.
         setScript(currentName, editor.getValue());
         unsavedEdits = false;
+        setScriptRuntime(currentName, recordedRuntime(currentName));
+      } else if (
+          getScript(currentName) != null &&
+          window.localStorage.getItem(runtimePrefix + currentName) == null) {
+        // A script saved before runtimes were recorded keeps the one it opened
+        // on. An existing record stays, as another tab may have changed it.
+        setScriptRuntime(currentName, recordedRuntime(currentName));
       }
-      setScriptRuntime(currentName, recordedRuntime(currentName));
     }
   }
 };
@@ -1036,6 +1043,7 @@ async function setRuntime(version, name = null) {
   requestedVersion = null;
   // A rename in progress finishes first.
   if (currentFileElement.isContentEditable) currentFileElement.onblur();
+  const pickedRuntime = name == null;
   name ??= currentFileElement.textContent;
   try {
     saveCurrent();
@@ -1047,6 +1055,8 @@ async function setRuntime(version, name = null) {
     return;
   }
   useRuntime(loaded);
+  // A runtime picked for a saved script is its runtime from now on.
+  if (pickedRuntime && getScript(name) != null) setScriptRuntime(name, version);
   switchTo(
       exampleFunctions.has(name) || getScript(name) != null ?
           name :
