@@ -613,6 +613,18 @@ function syncCurrentEditVisibility(scriptName) {
 
 let resetCamera = true;
 
+// Trigger auto-typings resolution without changing the script
+// text or adding an undo history entry.
+function touchModel(model) {
+  for (let line = 1; line <= model.getLineCount(); line++) {
+    if (model.getLineLength(line) > 0) {
+      const range = new monaco.Range(line, 1, line, 2);
+      model.applyEdits([{range, text: model.getValueInRange(range)}]);
+      return;
+    }
+  }
+}
+
 function switchTo(scriptName) {
   if (editor) {
     currentFileElement.textContent = scriptName;
@@ -639,10 +651,15 @@ function switchTo(scriptName) {
         poster.textContent = 'Run to see this model';
       }
 
-      // Either editor.setValue() or model.setValue() will trigger
-      // onDidChangeModelContent.  This will cause some UI updates, but will
-      // also get monaco-editor-auto-typings to update types.
-      model.setValue(code);
+      // Only call model.setValue() when the code actually changes.
+      // This avoids unnecessary UI resets while still triggering
+      // onDidChangeModelContent so monaco-editor-auto-typings updates types.
+      if (model.getValue() !== code) {
+        model.setValue(code);
+      } else {
+        touchModel(model);
+      }
+
       unsavedEdits = false;
     } finally {
       switchingModel = null;
@@ -1743,6 +1760,7 @@ function disableCancel() {
 }
 
 function finishRun() {
+  runLoading = false;
   disableCancel();
   showPendingLines();
   const log = consoleElement.textContent;
@@ -1767,6 +1785,8 @@ let threeMFRequest = null;
 // The script the latest run was started for.
 let runName = null;
 let runCode = null;
+// Whether the latest run is still loading what it needs, such as esbuild.wasm.
+let runLoading = false;
 
 function clearOutput() {
   if (output.glbURL) URL.revokeObjectURL(output.glbURL);
@@ -1831,6 +1851,13 @@ function restartWorker() {
 
 function onWorkerMessage(e) {
   const message = e.data;
+
+  // A run's first message comes when its script is about to start. Only now can
+  // the script hang or crash the page, which must not start it again then.
+  if (runLoading) {
+    runLoading = false;
+    setScript('safe', 'false');
+  }
 
   // The worker makes a 3MF in one step, so its answer comes before that of
   // anything asked after it. If the 3MF fails, the model is still good.
@@ -1935,7 +1962,7 @@ function onWorkerMessage(e) {
 async function run() {
   ranOnThisPage = true;
   saveCurrent();
-  setScript('safe', 'false');
+  runLoading = true;
   enableCancel();
   updateThreeMFButton();
   clearConsole();

@@ -205,6 +205,11 @@ export const esbuildManifoldPlugin = (options: BundlerOptions = {}):
         return {errors: [{text: `Cannot find ${args.path}`}]};
       }
 
+      // A relative or absolute path names a script or file, never a package.
+      // Don't look it up on the CDN, where it could load an unrelated package
+      // with the same name.
+      if (/^\.{0,2}\//.test(args.path)) return null;
+
       // Built in resolver failed.  Are we fetching remote packages?
       if (options.fetchRemotePackages !== false && options.jsCDN) {
         return {

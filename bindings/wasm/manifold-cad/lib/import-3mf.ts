@@ -119,6 +119,20 @@ interface Triangle3MF {
   v1?: number|string;
   v2?: number|string;
   v3?: number|string;
+  pid?: number|string;
+  p1?: number|string;
+}
+
+interface Color3MF {
+  displaycolor?: string;
+  color?: string;
+  name?: string;
+}
+
+interface ColorGroup3MF {
+  id?: number|string;
+  base?: Color3MF|Array<Color3MF>;
+  color?: Color3MF|Array<Color3MF>;
 }
 
 interface Mesh3MF {
@@ -134,13 +148,19 @@ interface ComponentRef3MF {
 interface ObjectNode3MF {
   id?: number|string;
   name?: string;
+  pid?: number|string;
+  pindex?: number|string;
   mesh?: Mesh3MF;
   components?: {component?: ComponentRef3MF|Array<ComponentRef3MF>;};
 }
 
 interface Model3MF {
   unit?: string;
-  resources?: {object?: ObjectNode3MF|Array<ObjectNode3MF>;};
+  resources?: {
+    object?: ObjectNode3MF|Array<ObjectNode3MF>;
+    basematerials?: ColorGroup3MF | Array<ColorGroup3MF>;
+    colorgroup?: ColorGroup3MF | Array<ColorGroup3MF>;
+  };
   build?: {item?: ComponentRef3MF|Array<ComponentRef3MF>;};
 }
 
@@ -215,10 +235,73 @@ function parseTransform(value?: string): number[] {
   return m;
 }
 
+const toLinear = (srgb: number) =>
+    srgb <= 0.04045 ? srgb / 12.92 : Math.pow((srgb + 0.055) / 1.055, 2.4);
+
+/**
+ * Parse a 3MF color, `#RRGGBB` or `#RRGGBBAA` in sRGB, into a linear glTF
+ * base color factor.
+ */
+function parseColor(value?: string): [number, number, number, number]|null {
+  const match = /^#([0-9a-f]{6})([0-9a-f]{2})?$/i.exec(value?.trim() ?? '');
+  if (!match) return null;
+  const channel = (i: number) =>
+      parseInt(match[1].slice(2 * i, 2 * i + 2), 16) / 255;
+  const alpha = match[2] ? parseInt(match[2], 16) / 255 : 1;
+  return [
+    toLinear(channel(0)), toLinear(channel(1)), toLinear(channel(2)), alpha
+  ];
+}
+
+/**
+ * Colors by property group ID, from core `<basematerials>` and the
+ * materials extension's `<colorgroup>`.
+ */
+function parseColorGroups(model: Model3MF) {
+  const groups = new Map<string, Array<Color3MF>>();
+  for (const group of asArray(model.resources?.basematerials)) {
+    if (group.id != null) groups.set(group.id.toString(), asArray(group.base));
+  }
+  for (const group of asArray(model.resources?.colorgroup)) {
+    if (group.id != null) groups.set(group.id.toString(), asArray(group.color));
+  }
+  return groups;
+}
+
+/**
+ * Find or make the glTF material for a triangle's color.  Triangles with no
+ * color, or one that can't be read, use the default material.
+ */
+type MaterialFor = (pid?: number|string, index?: number|string) =>
+    GLTFTransform.Material;
+
+function makeMaterialFor(
+    doc: GLTFTransform.Document, groups: Map<string, Array<Color3MF>>,
+    defaultMaterial: GLTFTransform.Material): MaterialFor {
+  const materials = new Map<string, GLTFTransform.Material>();
+  return (pid, index) => {
+    const entry = pid != null && index != null ?
+        groups.get(pid.toString())?.[Number(index)] :
+        undefined;
+    const value = entry?.displaycolor ?? entry?.color;
+    const color = parseColor(value);
+    if (!color) return defaultMaterial;
+    const key = `${value!.toUpperCase()} ${entry!.name ?? ''}`;
+    if (!materials.has(key)) {
+      const material =
+          doc.createMaterial(entry!.name ?? '').setBaseColorFactor(color);
+      if (color[3] < 1) material.setAlphaMode('BLEND');
+      materials.set(key, material);
+    }
+    return materials.get(key)!;
+  };
+}
+
 function parseMesh(
-    mesh: Mesh3MF|undefined, doc: GLTFTransform.Document,
-    buf: GLTFTransform.Buffer,
-    defaultMaterial: GLTFTransform.Material): GLTFTransform.Mesh|null {
+    object: ObjectNode3MF, doc: GLTFTransform.Document,
+    buf: GLTFTransform.Buffer, materialFor: MaterialFor): GLTFTransform.Mesh|
+    null {
+  const {mesh} = object;
   if (!mesh) return null;
 
   // --- vertices ---
@@ -236,8 +319,8 @@ function parseMesh(
   }
   if (!positions.length) return null;
 
-  // --- triangles ---
-  const indices: number[] = [];
+  // --- triangles, grouped by material ---
+  const byMaterial = new Map<GLTFTransform.Material, number[]>();
   const vertexCount = positions.length / 3;
   for (const [triangleIndex, tri] of asArray(mesh.triangles?.triangle)
            .entries()) {
@@ -249,23 +332,31 @@ function parseMesh(
       throw new Error(`Invalid 3MF mesh: triangle ${
           triangleIndex} has an invalid vertex index`);
     }
-    indices.push(v1, v2, v3);
+    // A triangle's own color, or its object's.
+    const material = tri.p1 != null ?
+        materialFor(tri.pid ?? object.pid, tri.p1) :
+        materialFor(object.pid, object.pindex);
+    if (!byMaterial.has(material)) byMaterial.set(material, []);
+    byMaterial.get(material)!.push(v1, v2, v3);
   }
-  if (!indices.length) return null;
+  if (!byMaterial.size) return null;
 
   const posAcc = doc.createAccessor()
                      .setBuffer(buf)
                      .setType(GLTFTransform.Accessor.Type.VEC3)
                      .setArray(new Float32Array(positions));
-  const indAcc = doc.createAccessor()
-                     .setBuffer(buf)
-                     .setType(GLTFTransform.Accessor.Type.SCALAR)
-                     .setArray(new Uint32Array(indices));
-  const primitive = doc.createPrimitive()
-                        .setAttribute('POSITION', posAcc)
-                        .setIndices(indAcc)
-                        .setMaterial(defaultMaterial);
-  return doc.createMesh().addPrimitive(primitive);
+  const gltfMesh = doc.createMesh();
+  for (const [material, indices] of byMaterial) {
+    const indAcc = doc.createAccessor()
+                       .setBuffer(buf)
+                       .setType(GLTFTransform.Accessor.Type.SCALAR)
+                       .setArray(new Uint32Array(indices));
+    gltfMesh.addPrimitive(doc.createPrimitive()
+                              .setAttribute('POSITION', posAcc)
+                              .setIndices(indAcc)
+                              .setMaterial(material));
+  }
+  return gltfMesh;
 }
 
 // A production-extension attribute is identified by its namespace, not by
@@ -422,13 +513,15 @@ function makeDocument(
     if (parseUnitMeters(data.unit) !== unitToMeters)
       throw new Error('3MF model parts with different units are not supported');
     const objects = new Map<string, Object3MF>();
+    const materialFor =
+        makeMaterialFor(doc, parseColorGroups(data), defaultMaterial);
     for (const object of asArray(data.resources?.object)) {
       const id = object.id?.toString();
       if (!id) continue;
       const components = object.components;
       objects.set(id, {
         name: object.name,
-        mesh: parseMesh(object.mesh, doc, buf, defaultMaterial),
+        mesh: parseMesh(object, doc, buf, materialFor),
         children: components ? parseRefs(
                                    components.component,
                                    [components, object, data.resources!, data],

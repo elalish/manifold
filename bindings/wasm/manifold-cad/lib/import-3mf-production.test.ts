@@ -15,6 +15,7 @@
 import {strToU8, zipSync} from 'fflate';
 import {afterEach, expect, test} from 'vitest';
 
+import {fromArrayBuffer} from './import-3mf.ts';
 import {cleanup, importManifold} from './import-model.ts';
 import {getManifoldModule} from './wasm.ts';
 
@@ -33,9 +34,9 @@ function sample(mode: string) {
       `<model unit="${unit}" xml:lang="en-US" xmlns="${core}" xmlns:p="${
           prod}" requiredextensions="p"><resources>${
           objects}</resources><build ${uuid()}>${build}</build></model>`;
-  const solid = (id: number, dims: number[]) => {
+  const solid = (id: number, dims: number[], properties = '') => {
     const [x, y, z] = dims;
-    return `<object id="${id}" type="model" ${
+    return `<object id="${id}" type="model" ${properties} ${
         uuid()}><mesh><vertices><vertex x="0" y="0" z="0"/><vertex x="${
         x}" y="0" z="0"/><vertex x="0" y="${y}" z="0"/><vertex x="0" y="0" z="${
         z}"/></vertices><triangles><triangle v1="0" v2="2" v3="1"/><triangle v1="0" v2="1" v3="3"/><triangle v1="0" v2="3" v3="2"/><triangle v1="1" v2="2" v3="3"/></triangles></mesh></object>`;
@@ -95,6 +96,14 @@ function sample(mode: string) {
     objects = solid(1, D);
     add('B', solid(1, B) + comp(2, ref('component', 1, '', 5)));
     build = ref('item', 2, 'B', 10);
+  } else if (mode === 'part-colors') {
+    // Both parts reuse the mesh and palette IDs but define different colors.
+    const colored = (dims: number[], color: string) =>
+        `<basematerials id="2"><base name="part" displaycolor="${color}"/></basematerials>` +
+        solid(1, dims, 'pid="2" pindex="0"');
+    objects = colored(A, '#FF0000');
+    add('B', colored(B, '#0000FF'));
+    build = ref('item', 1) + ref('item', 1, 'B', 10);
   } else if (mode === 'mixed-units') {
     objects = solid(1, D);
     add('A', solid(1, A), 'centimeter');
@@ -117,6 +126,7 @@ test.each([
   {mode: 'nested', volume: 3, min: [15, 0, 0], max: [21, 3, 1]},
   {mode: 'alias', volume: 3, min: [10, 0, 0], max: [16, 3, 1]},
   {mode: 'other-namespace', volume: 4, min: [0, 0, 0], max: [2, 3, 4]},
+  {mode: 'part-colors', volume: 7, min: [0, 0, 0], max: [16, 3, 4]},
   {mode: 'instances', volume: 8, min: [0, 0, 0], max: [12, 3, 4]},
 ])('loads ordinary production package: $mode',
    async ({mode, volume, min, max}) => {
@@ -139,3 +149,11 @@ test(
       await expect(importManifold(sample('mixed-units')))
           .rejects.toThrow(/different units/);
     });
+
+test('looks up the material in the referenced model part', async () => {
+  const doc = await fromArrayBuffer(await sample('part-colors').arrayBuffer());
+  const [root] = doc.getRoot().listScenes()[0].listChildren();
+  const colors = root.listChildren().map(
+      node => node.getMesh()!.listPrimitives()[0].getMaterial()!.getBaseColorFactor());
+  expect(colors).toEqual([[1, 0, 0, 1], [0, 0, 1, 1]]);
+});
