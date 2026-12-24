@@ -349,7 +349,9 @@ function setupPaneSplitters() {
   if (!pageElement || !workbenchElement || !rightPaneElement) return;
 
   // Restore saved pane percentages on refresh when they are valid numbers.
-  const savedLeftPane = Number(window.localStorage.getItem(leftPaneStorageKey));
+  // With none saved, parseFloat(null) is NaN, where Number(null) would be 0.
+  const savedLeftPane =
+      parseFloat(window.localStorage.getItem(leftPaneStorageKey));
   if (Number.isFinite(savedLeftPane)) {
     const clampedLeftPanePercent = clampToRange(
         savedLeftPane, LEFT_PANE_MIN_PERCENT, LEFT_PANE_MAX_PERCENT);
@@ -357,7 +359,7 @@ function setupPaneSplitters() {
   }
 
   const savedViewerPane =
-      Number(window.localStorage.getItem(viewerPaneStorageKey));
+      parseFloat(window.localStorage.getItem(viewerPaneStorageKey));
   if (Number.isFinite(savedViewerPane)) {
     const clampedViewerPanePercent = clampToRange(
         savedViewerPane, VIEWER_PANE_MIN_PERCENT, VIEWER_PANE_MAX_PERCENT);
@@ -611,6 +613,18 @@ function syncCurrentEditVisibility(scriptName) {
 
 let resetCamera = true;
 
+// Trigger auto-typings resolution without changing the script
+// text or adding an undo history entry.
+function touchModel(model) {
+  for (let line = 1; line <= model.getLineCount(); line++) {
+    if (model.getLineLength(line) > 0) {
+      const range = new monaco.Range(line, 1, line, 2);
+      model.applyEdits([{range, text: model.getValueInRange(range)}]);
+      return;
+    }
+  }
+}
+
 function switchTo(scriptName) {
   if (editor) {
     currentFileElement.textContent = scriptName;
@@ -637,10 +651,15 @@ function switchTo(scriptName) {
         poster.textContent = 'Run to see this model';
       }
 
-      // Either editor.setValue() or model.setValue() will trigger
-      // onDidChangeModelContent.  This will cause some UI updates, but will
-      // also get monaco-editor-auto-typings to update types.
-      model.setValue(code);
+      // Only call model.setValue() when the code actually changes.
+      // This avoids unnecessary UI resets while still triggering
+      // onDidChangeModelContent so monaco-editor-auto-typings updates types.
+      if (model.getValue() !== code) {
+        model.setValue(code);
+      } else {
+        touchModel(model);
+      }
+
       unsavedEdits = false;
     } finally {
       switchingModel = null;
@@ -1702,14 +1721,31 @@ function updateOrientationGrid() {
 const consolePane = document.querySelector('#console');
 const consoleElement = document.querySelector('#console-log');
 
+// Lines for the console wait here for the next frame. Adding each one on its
+// own would lay out the whole log again for every line.
+let pendingLines = '';
+
+function addLine(line) {
+  if (!pendingLines) requestAnimationFrame(showPendingLines);
+  pendingLines += line + '\r\n';
+}
+
+function showPendingLines() {
+  if (!pendingLines) return;
+  consoleElement.append(pendingLines);
+  pendingLines = '';
+  consolePane.scrollTop = consolePane.scrollHeight;
+}
+
 const oldLog = console.log;
 console.log = function(message) {
-  consoleElement.textContent += message + '\r\n';
-  consolePane.scrollTop = consolePane.scrollHeight;
+  addLine(message);
+  showPendingLines();
   oldLog(message);
 };
 
 function clearConsole() {
+  pendingLines = '';
   consoleElement.textContent = '';
 }
 
@@ -1724,7 +1760,9 @@ function disableCancel() {
 }
 
 function finishRun() {
+  runLoading = false;
   disableCancel();
+  showPendingLines();
   const log = consoleElement.textContent;
   // Remove "Running..."
   consoleElement.textContent = log.substring(log.indexOf('\n') + 1);
@@ -1747,6 +1785,8 @@ let threeMFRequest = null;
 // The script the latest run was started for.
 let runName = null;
 let runCode = null;
+// Whether the latest run is still loading what it needs, such as esbuild.wasm.
+let runLoading = false;
 
 function clearOutput() {
   if (output.glbURL) URL.revokeObjectURL(output.glbURL);
@@ -1812,6 +1852,13 @@ function restartWorker() {
 function onWorkerMessage(e) {
   const message = e.data;
 
+  // A run's first message comes when its script is about to start. Only now can
+  // the script hang or crash the page, which must not start it again then.
+  if (runLoading) {
+    runLoading = false;
+    setScript('safe', 'false');
+  }
+
   // The worker makes a 3MF in one step, so its answer comes before that of
   // anything asked after it. If the 3MF fails, the model is still good.
   // This holds only while the 3MF exporter never really awaits (it uses
@@ -1835,11 +1882,11 @@ function onWorkerMessage(e) {
     // Show errors.  If the stack trace makes more sense, show that.
     const errorText = `${message.name}: ${message.message}`;
     if (message.stack && message.stack.startsWith(errorText)) {
-      consoleElement.textContent += message.stack + '\r\n';
+      addLine(message.stack);
     } else {
-      consoleElement.textContent += errorText + '\r\n';
+      addLine(errorText);
     }
-    consolePane.scrollTop = consolePane.scrollHeight;
+    showPendingLines();
     mv.showPoster();
     poster.textContent = 'Error';
     animationContainer.style.display = 'none';
@@ -1854,8 +1901,7 @@ function onWorkerMessage(e) {
     const logMessage = String(message.message ?? '');
     // Hide noisy per-module CDN fetch traces, keep other worker logs.
     if (!logMessage.startsWith('Fetching http')) {
-      consoleElement.textContent += logMessage + '\r\n';
-      consolePane.scrollTop = consolePane.scrollHeight;
+      addLine(logMessage);
     }
 
   } else if (message?.type === 'done') {
@@ -1916,7 +1962,7 @@ function onWorkerMessage(e) {
 async function run() {
   ranOnThisPage = true;
   saveCurrent();
-  setScript('safe', 'false');
+  runLoading = true;
   enableCancel();
   updateThreeMFButton();
   clearConsole();

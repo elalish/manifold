@@ -1,9 +1,8 @@
 # Publishes the four Rust crates in bindings/rust to crates.io. The package
 # job stages the workspace, with manifold and oneTBB bundled in
 # manifold3d-sys, and verifies it. The publish job publishes that staged
-# workspace, after an approval on the crates-io environment, with a token
-# from crates.io trusted publishing. See bindings/rust/README.md,
-# "Publishing from this tree".
+# workspace with a token from crates.io trusted publishing. See
+# bindings/rust/README.md, "Publishing from this tree".
 name: rust_publish
 
 on:
@@ -70,6 +69,8 @@ jobs:
     if: ${{ github.event_name == 'release' || inputs.publish }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    # Named in the crates.io trusted publishers. Like pypi, it has no
+    # protection rules: publishing a release is the approval.
     environment:
       name: crates-io
     permissions:

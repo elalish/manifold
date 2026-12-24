@@ -30,6 +30,7 @@ import {strToU8, zipSync} from 'fflate';
 import type {Mat4} from 'manifold-3d/manifold-global-types.d.ts';
 
 import type {ExportOptions} from './export-model.ts';
+import {debugMeshes} from './gltf-io.ts';
 import {ManifoldPrimitive} from './manifold-gltf.ts';
 
 const supportedFormat = {
@@ -422,6 +423,8 @@ export async function toArrayBuffer(
 
   // Get meshes in place first.
   for (const mesh of doc.getRoot().listMeshes()) {
+    if (debugMeshes.has(mesh)) continue;
+
     const manifoldPrimitive =
         mesh.getExtension('EXT_mesh_manifold') as ManifoldPrimitive;
     if (manifoldPrimitive) {

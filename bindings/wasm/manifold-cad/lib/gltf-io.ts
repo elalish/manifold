@@ -331,6 +331,13 @@ export function readMesh(
 }
 
 /**
+ * Cloned nodes share the meshes added by show() and only(). Track those
+ * meshes without adding metadata to the GLB or reserving a node name.
+ * @internal
+ */
+export const debugMeshes = new WeakSet<GLTFTransform.Mesh>();
+
+/**
  * Write a Manifold Mesh into a glTF Mesh object, using the EXT_mesh_manifold
  * extension to allow for lossless roundtrip of the manifold mesh through the
  * glTF file.

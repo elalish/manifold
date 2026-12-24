@@ -12,7 +12,7 @@ if [ -z "$FILES" ]; then
   FILES="${DETERMINISM_OBJ_FILES[*]}"
 fi
 
-for os in linux mac windows; do
+for os in linux arm windows; do
   if [ ! -d "$ROOT_DIR/$os" ]; then
     echo "Missing directory: $ROOT_DIR/$os"
     exit 1
@@ -27,7 +27,7 @@ failed=0
 for f in $FILES; do
   echo "--- $f ---"
   file_missing=0
-  for os in linux mac windows; do
+  for os in linux arm windows; do
     if [ ! -f "$ROOT_DIR/$os/$f" ]; then
       echo "Missing file: $ROOT_DIR/$os/$f"
       failed=1
@@ -38,21 +38,21 @@ for f in $FILES; do
     continue
   fi
 
-  for os in linux mac windows; do
+  for os in linux arm windows; do
     bash "$NORMALIZE_SCRIPT" "$ROOT_DIR/$os/$f" "$tmpdir/$os-$f"
   done
 
   linux_hash="$(sha256sum "$tmpdir/linux-$f" | awk '{print $1}')"
-  mac_hash="$(sha256sum "$tmpdir/mac-$f" | awk '{print $1}')"
+  arm_hash="$(sha256sum "$tmpdir/arm-$f" | awk '{print $1}')"
   win_hash="$(sha256sum "$tmpdir/windows-$f" | awk '{print $1}')"
   echo "linux:   $linux_hash"
-  echo "mac:     $mac_hash"
+  echo "arm:     $arm_hash"
   echo "windows: $win_hash"
 
-  if [ "$linux_hash" != "$mac_hash" ] || [ "$linux_hash" != "$win_hash" ]; then
+  if [ "$linux_hash" != "$arm_hash" ] || [ "$linux_hash" != "$win_hash" ]; then
     echo "MISMATCH in $f"
-    echo "linux vs mac diff:"
-    diff "$tmpdir/linux-$f" "$tmpdir/mac-$f" | sed -n "1,${DIFF_LINES}p" || true
+    echo "linux vs arm diff:"
+    diff "$tmpdir/linux-$f" "$tmpdir/arm-$f" | sed -n "1,${DIFF_LINES}p" || true
     echo "linux vs windows diff:"
     diff "$tmpdir/linux-$f" "$tmpdir/windows-$f" | sed -n "1,${DIFF_LINES}p" || true
     failed=1

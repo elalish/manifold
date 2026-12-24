@@ -74,6 +74,60 @@ suite('When executed, the CLI will', () => {
     });
   });
 
+  test('Report a runtime error at its place in the script', async () => {
+    const error = await execCLI('generateReferenceError.mjs').catch(e => e);
+    expect(error.code).toBe(1);
+    expect(error.stderr)
+        .toMatch(
+            /^ReferenceError: fail is not defined\n\s+at dostuff \(.*generateReferenceError\.mjs:5:7\)/);
+    // Not a stack through the CLI and the worker.
+    expect(error.stderr).not.toMatch(/worker\.js|commander|bin\/manifold-cad/);
+  });
+
+  test('Report a syntax error in an imported file once, at its line', async () => {
+    const error = await execCLI('syntaxErrorImport.mjs').catch(e => e);
+    expect(error.code).toBe(1);
+    expect(error.stderr.trim())
+        .toMatch(
+            /^BundlerError: Unexpected ";"\n\s+at .*syntaxErrorHelper\.mjs:3:21$/);
+  });
+
+  test.each([
+    [
+      'unitSphereNoManifoldImport.mjs', 'Import it by adding `import {Manifold}'
+    ],
+    ['glMatrixNoImport.mjs', 'Import it by adding `import * as glMatrix'],
+  ])('Keep the import hint for %s', async (infile, hint) => {
+    const error = await execCLI(infile).catch(e => e);
+    expect(error.code).toBe(1);
+    expect(error.stderr).toMatch(/^ReferenceError: /);
+    expect(error.stderr).toContain(hint);
+    expect(error.stderr).toMatch(new RegExp(`\\n\\s+at .*${infile}:1:16`));
+  });
+
+  test('Exit after an error even with a timer running', async () => {
+    const error = await execFile(
+                      process.execPath,
+                      [
+                        '../bin/manifold-cad', './fixtures/throwWithTimer.mjs',
+                        `${resultPath}/throwWithTimer.glb`
+                      ],
+                      {cwd: import.meta.dirname, timeout: 30000})
+                      .catch(e => e);
+    expect(error.killed).toBe(false);
+    expect(error.code).toBe(1);
+    expect(error.stderr).toMatch(/^Error: failed with a timer running/);
+  });
+
+  test('Report an unsupported output format without a stack', async () => {
+    const error = await execCLI('unitSphere.mjs', `${resultPath}/sphere.xyz`)
+                      .catch(e => e);
+    expect(error.code).toBe(1);
+    expect(error.stderr.trim())
+        .toMatch(/^Error: Unsupported format .*sphere\.xyz/);
+    expect(error.stderr).not.toMatch(/\n\s+at /);
+  });
+
   test.each(['manifoldErrorEager.mjs', 'manifoldErrorLazy.mjs'])(
       'Exit with an error when %s has a ManifoldError', async infile => {
         await expect(execCLI(infile)).rejects.toMatchObject({
