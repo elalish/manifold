@@ -398,14 +398,15 @@ jobs:
         verbose: true
 
   build_wasm:
-    name: WASM (TBB:${{matrix.parallelization}}, DEBUG:${{matrix.debug}})
+    name: WASM (DEBUG:${{matrix.debug}})
     needs: changes
     if: needs.changes.outputs.wasm == 'true'
     timeout-minutes: 30
     runs-on: ubuntu-22.04
     strategy:
+      # The two test different things, so let both finish.
+      fail-fast: false
       matrix:
-        parallelization: [OFF, ON]
         debug: [OFF, ON]
     steps:
     - uses: actions/checkout@v7
@@ -425,12 +426,12 @@ jobs:
         version: 5.0.2
     - *clone-tbb
     - *clone-gtest
-    - name: Build WASM ${{matrix.parallelization}}
+    - name: Build WASM
       run: |
         emcmake cmake \
           -DCMAKE_BUILD_TYPE=MinSizeRel \
           -DMANIFOLD_STRICT=ON \
-          -DMANIFOLD_PAR=${{matrix.parallelization}} \
+          -DMANIFOLD_PAR=OFF \
           -DMANIFOLD_USE_BUILTIN_TBB=ON \
           -DMANIFOLD_DEBUG=${{matrix.debug}} \
           -DMANIFOLD_ASSERT=${{matrix.debug}} \
@@ -439,19 +440,17 @@ jobs:
           . -B build
         cmake --build build
     - name: Test WASM
-      if: matrix.parallelization == 'OFF'
       run: |
         cd build/test
         node ./manifold_test.js
     - name: Run unit tests
-      if: matrix.parallelization == 'OFF'
       run: |
         cd bindings/wasm
         npm ci
         npm run build
         npm test
     - name: Isolated npm smoke test
-      if: matrix.parallelization == 'OFF'
+      if: matrix.debug == 'OFF'
       run: |
         set -ev -o pipefail
         cd bindings/wasm
@@ -468,31 +467,31 @@ jobs:
         # Negative case smoke test.
         npx manifold-cad ./unitSphereNoManifoldImport.mjs ./unitSphereNoManifoldImport.glb || echo "Negative smoke test failed as expected"
     - name: Build manifoldCAD editor
-      if: matrix.parallelization == 'OFF'
+      if: matrix.debug == 'OFF'
       run: |
         cd bindings/wasm
         npm run ci:editor
         npm run build:editor
     - name: Test manifoldCAD offline support
-      if: matrix.parallelization == 'OFF' && matrix.debug == 'OFF'
+      if: matrix.debug == 'OFF'
       run: |
         cd bindings/wasm/examples/editor
         npm run test:offline
     - name: Build WASM examples
-      if: matrix.parallelization == 'OFF'
+      if: matrix.debug == 'OFF'
       run: |
         cd bindings/wasm/examples
         npm run ci:examples
         npm run build:examples
     - name: Build WASM documentation and site
-      if: matrix.parallelization == 'OFF'
+      if: matrix.debug == 'OFF'
       run: |
         cd bindings/wasm
         npm run docs
         npm run public
     - name: Upload manifoldCAD editor, examples and documentation
       uses: actions/upload-artifact@v7
-      if: github.event_name == 'push' && matrix.parallelization == 'OFF' && matrix.debug == 'OFF'
+      if: github.event_name == 'push' && matrix.debug == 'OFF'
       with:
         name: wasmpublic
         path: bindings/wasm/public/
@@ -500,12 +499,28 @@ jobs:
         overwrite: true
     - name: Upload complete wasm build.
       uses: actions/upload-artifact@v7
-      if: github.event_name == 'push' && matrix.parallelization == 'OFF' && matrix.debug == 'OFF'
+      if: github.event_name == 'push' && matrix.debug == 'OFF'
       with:
         name: wasm
         path: bindings/wasm/
         retention-days: 90
         overwrite: true
+    # Built, but not tested. The release build with TBB is Nix's
+    # manifold-js-tbb.
+    - name: Build WASM with TBB
+      if: matrix.debug == 'ON'
+      run: |
+        emcmake cmake \
+          -DCMAKE_BUILD_TYPE=MinSizeRel \
+          -DMANIFOLD_STRICT=ON \
+          -DMANIFOLD_PAR=ON \
+          -DMANIFOLD_USE_BUILTIN_TBB=ON \
+          -DMANIFOLD_DEBUG=ON \
+          -DMANIFOLD_ASSERT=ON \
+          -DFETCHCONTENT_SOURCE_DIR_TBB=tbb \
+          -DFETCHCONTENT_SOURCE_DIR_GOOGLETEST=gtest \
+          . -B build-tbb
+        cmake --build build-tbb
 
   build_fuzzer:
     name: fuzzer
