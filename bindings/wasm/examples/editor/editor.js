@@ -107,13 +107,44 @@ if (unversionedLink ||
 }
 // Links name the site root, where this editor is.
 const siteRoot = new URL('./', window.location.href);
-// Whether a run started on this page, even if it has since ended.
-let ranOnThisPage = false;
+
+// Resolves when the first run has loaded its files. Files the first model does
+// not need wait for it, as they would only slow down the ones it does need.
+let endFirstLoad;
+const firstLoad = new Promise(resolve => {
+  endFirstLoad = resolve;
+});
+// The ones for editing wait no longer than until the user starts to edit.
+let startEditing;
+const editing = new Promise(resolve => {
+  startEditing = resolve;
+});
+firstLoad.then(startEditing);
+
+// The files the runtimes' workers load, which the page has no record of.
+const workerFiles = new Set([esbuildWasmUrl]);
+
+// What a first visit loads before the service worker takes over is not in its
+// cache. Fetch it again, now through the service worker. The browser still has
+// these files, so they are not downloaded twice.
+function cacheLoadedFiles() {
+  const fetched = new Set();
+  const fetchAgain = name => {
+    const {href} = new URL(name, window.location.href);
+    if (fetched.has(href) || !href.startsWith(siteRoot.href)) return;
+    fetched.add(href);
+    fetch(href).catch(() => {});
+  };
+  workerFiles.forEach(fetchAgain);
+  new PerformanceObserver(list => {
+    for (const {name, workerStart} of list.getEntries()) {
+      // A file with a workerStart came through the service worker.
+      if (!workerStart) fetchAgain(name);
+    }
+  }).observe({type: 'resource', buffered: true});
+}
 
 if (navigator.serviceWorker) {
-  // Read now: clients.claim() can give this page a controller while it
-  // registers, though what it loaded so far did not go through the cache.
-  const controlledAtStart = navigator.serviceWorker.controller != null;
   const params = new URLSearchParams(window.location.search);
   const disableServiceWorker = params.has('no-sw');
   const isLocalhost = window.location.hostname === 'localhost' ||
@@ -141,35 +172,26 @@ if (navigator.serviceWorker) {
     // redirect registration into /assets.
     const serviceWorkerUrl =
         new URL('./service-worker.js', window.location.href);
-    navigator.serviceWorker
-        .register(serviceWorkerUrl, {scope: './', updateViaCache: 'none'})
-        .then(async registration => {
-          await navigator.serviceWorker.ready;
-          if (!controlledAtStart) {
-            const key = 'manifoldcad-sw-controller-refresh';
-            if (!window.sessionStorage.getItem(key)) {
-              // One-time marker for this tab to avoid a reload loop.
-              window.sessionStorage.setItem(key, '1');
-              // The reload can cut a run short with an error it did not
-              // cause, so the reloaded page runs it again. The page keeps
-              // running until it unloads, so a run can still start.
-              window.addEventListener('pagehide', () => {
-                if (ranOnThisPage) {
-                  window.localStorage.setItem('ManifoldCADsafe', 'true');
-                }
-              }, {once: true});
-              window.location.reload();
-              return;
-            }
-          } else {
-            window.sessionStorage.removeItem(
-                'manifoldcad-sw-controller-refresh');
-          }
-          registration.update();
-        })
-        .catch(error => {
-          console.error('Service worker registration failed:', error);
-        });
+    const register = () =>
+        navigator.serviceWorker
+            .register(serviceWorkerUrl, {scope: './', updateViaCache: 'none'})
+            .then(async registration => {
+              await navigator.serviceWorker.ready;
+              registration.update();
+            })
+            .catch(error => {
+              console.error('Service worker registration failed:', error);
+            });
+    if (navigator.serviceWorker.controller) {
+      register();
+    } else {
+      // A first visit. Installing the service worker downloads the app shell.
+      // Another tab's can take over earlier, while this one is still loading.
+      navigator.serviceWorker.addEventListener(
+          'controllerchange', () => firstLoad.then(cacheLoadedFiles),
+          {once: true});
+      firstLoad.then(register);
+    }
   }
 }
 
@@ -843,6 +865,7 @@ function initializeRun(run = autoExecute) {
     runButton.click();
   } else {
     poster.textContent = 'Auto-run disabled';
+    endFirstLoad();
   }
 }
 
@@ -1066,8 +1089,9 @@ async function createEditor() {
     ensureMonacoEditingLoaded(),
   ]);
   self.MonacoEnvironment = {
-    getWorker: (_, label) => {
+    getWorker: async (_, label) => {
       if (label === 'typescript' || label === 'javascript') {
+        await editing;
         return new tsWorker();
       } else {
         return new editorWorker();
@@ -1171,21 +1195,17 @@ async function createEditor() {
     return autoTypingsPromise;
   };
 
-  let enhancementsStarted = false;
-  const startEnhancements = () => {
-    if (enhancementsStarted) return;
-    enhancementsStarted = true;
+  // Start fetching enhancements once the first run has its files, or on first
+  // interaction so suggestions are ready when the user begins typing.
+  editing.then(() => {
     // Start downloads in background; don't block editor interactivity.
     ensureMonacoContributionsLoaded().catch(error => {
       console.error('Failed to load Monaco contributions:', error);
     });
     ensureAutoTypings();
-  };
-  // Start fetching enhancements ASAP (non-blocking), and also on first
-  // interaction so suggestions are ready when the user begins typing.
-  setTimeout(startEnhancements, 0);
-  editor.onDidFocusEditorText(() => startEnhancements());
-  editor.onDidType(() => startEnhancements());
+  });
+  editor.onDidFocusEditorText(() => startEditing());
+  editor.onDidType(() => startEditing());
 
   // Without a saved current name, the first example.
   let currentName = exampleFunctions.keys().next().value;
@@ -1290,6 +1310,7 @@ createEditor().then(
     },
     error => {
       poster.textContent = `Could not load the editor: ${error.message}`;
+      endFirstLoad();
     });
 
 async function initializeAutoTypings(showTypeIndicator) {
@@ -1761,6 +1782,7 @@ function disableCancel() {
 
 function finishRun() {
   runLoading = false;
+  endFirstLoad();
   disableCancel();
   showPendingLines();
   const log = consoleElement.textContent;
@@ -1812,6 +1834,7 @@ function updateThreeMFButton() {
 // Start a runtime's worker. Resolves to it once it is ready, or rejects if it
 // fails to load.
 function startWorker(runtime) {
+  workerFiles.add(runtime.manifoldWasm);
   const worker = new Worker(runtime.worker, {type: 'module'});
   return new Promise((resolve, reject) => {
     const fail = message => {
@@ -1857,6 +1880,7 @@ function onWorkerMessage(e) {
   if (runLoading) {
     runLoading = false;
     setScript('safe', 'false');
+    endFirstLoad();
   }
 
   // The worker makes a 3MF in one step, so its answer comes before that of
@@ -1960,7 +1984,6 @@ function onWorkerMessage(e) {
 }
 
 async function run() {
-  ranOnThisPage = true;
   saveCurrent();
   runLoading = true;
   enableCancel();
