@@ -389,13 +389,30 @@ export async function readFile(filename: string, options: ImportOptions = {}) {
  * ManifoldCAD defines up as '+Z'.
  */
 function importTransform(doc: GLTFTransform.Document): GLTFTransform.Document {
-  for (const scene of doc.getRoot().listScenes()) {
-    const nodes =
-        scene.listChildren().filter(c => c instanceof GLTFTransform.Node);
-    const rotate = euler2quat([90, 0, 0]);
-    const scale = 1000;
+  const rotate = euler2quat([90, 0, 0]);
+  const scale = 1000;
+  const makeParent = () =>
+      doc.createNode().setScale([scale, scale, scale]).setRotation(rotate);
+  // A root may be shared by multiple glTF scenes. Give each shared root
+  // one conversion parent, also shared by those scenes, rather than scaling
+  // it repeatedly or reparenting it out of the other scenes.
+  const converted = new Set<GLTFTransform.Node>();
+  for (const node of doc.getRoot().listNodes()) {
+    const scenes = node.listParents().filter(
+        parent => parent instanceof GLTFTransform.Scene);
+    if (scenes.length < 2) continue;
+    const parent = makeParent().addChild(node);
+    for (const scene of scenes) scene.addChild(parent);
+    converted.add(parent);
+  }
 
-    if (nodes.length === 1) {
+  for (const scene of doc.getRoot().listScenes()) {
+    const roots =
+        scene.listChildren().filter(c => c instanceof GLTFTransform.Node);
+    const nodes = roots.filter(node => !converted.has(node));
+    if (roots.length && !nodes.length) continue;
+
+    if (roots.length === 1) {
       // If there's just one node, transform it in place.
       const [node] = nodes;
       const [x, y, z] = node.getTranslation();
@@ -404,12 +421,9 @@ function importTransform(doc: GLTFTransform.Document): GLTFTransform.Document {
       node.setRotation(multiplyQuat(rotate, node.getRotation()));
 
     } else {
-      // If there's more than one node, create a parent node and transform that.
-      const parent = doc.createNode();
+      // For the remaining roots, keep the scene's usual conversion parent.
+      const parent = makeParent();
       for (const node of nodes) parent.addChild(node);
-
-      parent.setScale([scale, scale, scale]);
-      parent.setRotation(rotate);
       scene.addChild(parent);
     }
   }
