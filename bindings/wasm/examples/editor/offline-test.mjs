@@ -76,6 +76,8 @@ const firstExampleOf = version =>
 // such as `First v3` or `First alpha`.
 function startServer() {
   const sockets = new Set();
+  // The files asked for, in order.
+  const requested = [];
   let offline = false;
   let renamed = false;
   let held = null;
@@ -93,6 +95,7 @@ function startServer() {
     }
     let name = url.pathname.slice(prefix.length);
     if (name === '' || name.endsWith('/')) name += 'index.html';
+    requested.push(name);
     if (held && name.endsWith(held)) return;
     const file = resolve(dist, name);
     if (relative(dist, file).startsWith('..')) {
@@ -128,6 +131,7 @@ function startServer() {
   return new Promise(resolveServer => server.listen(0, '127.0.0.1', () => {
     resolveServer({
       origin: `http://${host}:${server.address().port}`,
+      requested,
       setOffline: mode => {
         offline = mode;
       },
@@ -317,17 +321,32 @@ async function newPage(context) {
   return page;
 }
 
-// Open the site in a new profile. The editor reloads itself once to come
-// under its service worker. The first page can have a controller before it
-// reloads, so wait for the reloaded one.
+// Open the site in a new profile, and wait until the service worker has taken
+// over and stored every file loaded before it did.
 async function firstVisit(page) {
   await page.goto(site, {waitUntil: 'domcontentloaded', timeout: 30000});
-  await page.waitForFunction(
-      () => navigator.serviceWorker.controller &&
-          performance.getEntriesByType('navigation')[0]?.type === 'reload' &&
-          !sessionStorage.getItem('manifoldcad-sw-controller-refresh'),
-      {timeout: 30000});
   await waitForEditor(page);
+  await page.waitForFunction(async site => {
+    if (!navigator.serviceWorker.controller) return false;
+    const stored = new Set();
+    for (const key of await caches.keys()) {
+      for (const {url} of await (await caches.open(key)).keys()) {
+        stored.add(url);
+      }
+    }
+    const loaded = performance.getEntriesByType('resource')
+                       .map(({name}) => name)
+                       .filter(name => name.startsWith(site));
+    // The runtime's worker loads these, so the page may have no entry yet.
+    const wasm = ['manifold.wasm', 'esbuild.wasm'];
+    return loaded.every(name => stored.has(name)) &&
+        wasm.every(name => [...stored].some(url => url.endsWith(name)));
+  }, {timeout: 30000, polling: 100}, site);
+  check(
+      await page.evaluate(
+          () => performance.getEntriesByType('navigation')[0].type) ===
+          'navigate',
+      'a first visit reloaded itself');
 }
 
 const server = await startServer();
@@ -347,6 +366,13 @@ const browser = await puppeteer.launch({
 try {
   const page = await newPage(browser.defaultBrowserContext());
   await firstVisit(page);
+  // The files the first model needs come before the ones it does not.
+  const place = name => server.requested.findIndex(file => file.includes(name));
+  for (const later of ['ts.worker-', 'editor.all.js', 'service-worker.js']) {
+    check(
+        place('esbuild.wasm') < place(later),
+        `a first visit loaded ${later} before esbuild.wasm`);
+  }
   check(
       !(await consoleNotes(page)).includes('retired'),
       'the newest release says it will be retired');
