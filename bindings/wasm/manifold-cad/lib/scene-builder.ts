@@ -28,7 +28,7 @@ import {copyToDocument, dedup, unpartition} from '@gltf-transform/functions';
 import type {CrossSection, Manifold, Vec2, Vec3} from 'manifold-3d';
 
 import {addAnimationToDoc, addMotion, cleanup as cleanupAnimation, cleanupAnimationInDoc, getMorph, morphEnd, morphStart, setMorph} from './animation.ts';
-import {cleanup as cleanupDebug, getDebugGLTFMesh, getMaterialByID} from './debug.ts'
+import {cleanup as cleanupDebug, getDebugGLTFMesh, getMaterialByID, isGhosting, realMaterials, recordRealMaterials} from './debug.ts'
 import {cleanup as cleanupExport, getPropertyResolver} from './export-model.ts';
 import type {Properties} from './gltf-io.ts';
 import {writeMesh} from './gltf-io.ts';
@@ -196,6 +196,7 @@ function writeManifold(
   // Core
   const mesh = writeMesh(doc, manifoldMesh, id2properties);
   node.setMesh(mesh);
+  recordRealMaterials(mesh, manifoldMesh, backupMaterial);
 
   // Animation Morph
   morphEnd(doc, manifoldMesh, mesh, inputPositions, morph);
@@ -284,7 +285,7 @@ function cloneNode(doc: Document, toNode: Node, fromNode: Node) {
  */
 function cloneNodeNewMaterial(
     doc: Document, toNode: Node, fromNode: Node, newMaterial: Material,
-    oldMaterial: Material) {
+    oldMaterial: Material, newDef?: GLTFMaterial, oldDef?: GLTFMaterial) {
   cloneNode(doc, toNode, fromNode);
   const oldMesh = fromNode.getMesh()!;
   const newMesh = doc.createMesh();
@@ -293,6 +294,12 @@ function cloneNodeNewMaterial(
     const newPrimitive = primitive.clone();
     if (primitive.getMaterial() === oldMaterial) {
       newPrimitive.setMaterial(newMaterial);
+    }
+    // Under only(), the clone stays ghosted, but its real material changes
+    // the same way.
+    const real = realMaterials.get(primitive);
+    if (real) {
+      realMaterials.set(newPrimitive, real === oldDef ? newDef! : real);
     }
     newMesh.addPrimitive(newPrimitive);
   });
@@ -360,7 +367,7 @@ function createNodeFromCache(
           const [oldMaterial, oldNode] = match;
           cloneNodeNewMaterial(
               doc, node, oldNode, getCachedMaterial(doc, material),
-              getCachedMaterial(doc, oldMaterial));
+              getCachedMaterial(doc, oldMaterial), material, oldMaterial);
         } else {
           writeManifold(doc, node, nodeDef as GLTFNode, material);
         }
@@ -543,9 +550,13 @@ export async function GLTFNodesToGLTFDoc(nodes: Array<BaseGLTFNode>) {
   // `copyToDocument()` will try to use a PropertyResolver to deduplicate.
   // However, it's an experimental feature in general, and certain properties
   // (like textures) are not deduplicated yet.
+  // Under only(), copies of a part in other materials are all ghosted, so they
+  // look identical; keep their meshes apart so exports can use each copy's
+  // real material.
   await doc.transform(dedup({
     keepUniqueNames: true,
-    propertyTypes:
+    propertyTypes: isGhosting() ?
+        [PropertyType.TEXTURE, PropertyType.MATERIAL] :
         [PropertyType.TEXTURE, PropertyType.MATERIAL, PropertyType.MESH]
   }));
 
