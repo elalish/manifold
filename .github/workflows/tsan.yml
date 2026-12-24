@@ -10,6 +10,11 @@ name: TSAN
 # group and cancel CI.
 on:
   workflow_call:
+    inputs:
+      skip-slow:
+        description: Skip three slow tests, to save time on PRs.
+        type: boolean
+        default: false
   workflow_dispatch:
 
 jobs:
@@ -76,6 +81,14 @@ jobs:
         env:
           LD_LIBRARY_PATH: ${{ env.TBB_PREFIX }}/lib
           TSAN_OPTIONS: halt_on_error=1 report_thread_leaks=0
+          # These take over a third of the CPU time. The other tests run the
+          # same loops in parallel, but only CondensedMatter64 runs two big
+          # booleans at once. Keep Samples.Sponge4, though it's slow. Without
+          # these three, only it runs some of the loops in parallel.
+          GTEST_FILTER: >-
+            ${{ inputs.skip-slow &&
+                '-Samples.CondensedMatter64:BooleanComplex.GenericTwinBooleanTest7081:Hull.MengerSponge'
+                || '*' }}
           # Many shards, to keep the slow tests from landing in the same one.
           GTEST_TOTAL_SHARDS: 16
         # A fourth process is no faster and needs more memory.
