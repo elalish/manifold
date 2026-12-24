@@ -601,20 +601,18 @@ void Manifold::Impl::CreateLevelSet(std::function<double(vec3)> sdf, Box bounds,
         MakeEmpty(Error::Cancelled);
         return;
       }
-      const size_t minNextSize = gridVerts.Size() * 2;
       if (index[0] <= 0) {
-        tableSize = minNextSize;
+        tableSize *= 2;
       } else {
         const vec3 lastVert = vertPos[index[0] - 1];
-        const ivec3 lastGrid =
-            la::clamp(ivec3((lastVert - origin) / spacing), ivec3(0), gridSize);
-        const uint64_t lastIndex = EncodeIndex(ivec4(lastGrid, 1), gridPow);
-        const double ratio =
-            lastIndex > 0 ? static_cast<double>(maxIndex) / lastIndex : 2.0;
-        tableSize = (ratio > 1000.0 || !(ratio > 1.0))
-                        ? minNextSize
-                        : std::max(minNextSize, static_cast<size_t>(std::ceil(
-                                                    gridVerts.Size() * ratio)));
+        const uint64_t lastIndex = EncodeIndex(
+            ivec4(ivec3((lastVert - origin) / spacing), 1), gridPow);
+        const double ratio = static_cast<double>(maxIndex) / lastIndex;
+
+        if (ratio > 1000)  // do not trust the ratio if it is too large
+          tableSize *= 2;
+        else
+          tableSize *= ratio;
       }
       gridVerts = HashTable<GridVert>(tableSize);
       vertPos = Vec<vec3>(gridVerts.Size() * 7);

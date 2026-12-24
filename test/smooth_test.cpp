@@ -14,6 +14,10 @@
 
 #include <algorithm>
 #include <cmath>
+#ifndef MANIFOLD_NO_FILESYSTEM
+#include <filesystem>
+#include <fstream>
+#endif
 #include <limits>
 
 #include "gtest/gtest.h"
@@ -1001,6 +1005,40 @@ TEST(Smooth, TangentBoundsAndRemoveDegeneratesPreservation) {
             4 * fromLong.GetMeshGL64().triVerts.size());
   EXPECT_GT(fromLong.Refine(4).NumTri(), fromLong.NumTri());
 
+  // Prepending a degenerate triangle that Impl(MeshGL) drops must also drop its
+  // tangents rather than shifting them onto surviving faces.
+  MeshGL64 withDegenerateTri = smoothTet.GetMeshGL64();
+  withDegenerateTri.triVerts.insert(withDegenerateTri.triVerts.begin(),
+                                    {0, 0, 1});
+  withDegenerateTri.halfedgeTangent.insert(
+      withDegenerateTri.halfedgeTangent.begin(), 12, 100.0);
+  if (!withDegenerateTri.runIndex.empty()) {
+    withDegenerateTri.runIndex.back() = withDegenerateTri.triVerts.size();
+  }
+  const Manifold fromDegenerate(withDegenerateTri);
+  ASSERT_EQ(fromDegenerate.Status(), Manifold::Error::NoError);
+  EXPECT_NEAR(fromDegenerate.Refine(4).Volume(), smoothTet.Refine(4).Volume(),
+              1e-9);
+
+#ifndef MANIFOLD_NO_FILESYSTEM
+  // Duplicate edges repaired by DedupeEdges() inside CleanupTopology() grow
+  // halfedge_.size(); stale input tangents must be cleared rather than read
+  // past bounds during SortGeometry().
+#ifdef __EMSCRIPTEN__
+  const std::string dupPath = "/models/dedupe_stale_duplicate.obj";
+#else
+  const auto dupPath = std::filesystem::path(__FILE__).parent_path() /
+                       "models" / "dedupe_stale_duplicate.obj";
+#endif
+  std::ifstream dupFile(dupPath);
+  ASSERT_TRUE(dupFile.is_open());
+  MeshGL64 dupEdgeGL = ReadOBJ(dupFile);
+  dupEdgeGL.halfedgeTangent.assign(4 * dupEdgeGL.triVerts.size(), 0.25);
+  const Manifold fromDupEdge(dupEdgeGL);
+  ASSERT_EQ(fromDupEdge.Status(), Manifold::Error::NoError);
+  EXPECT_TRUE(fromDupEdge.GetMeshGL64().halfedgeTangent.empty());
+#endif
+
   ASSERT_FALSE(smoothTet.GetMeshGL64().halfedgeTangent.empty());
 
   // When nothing collapses, RemoveDegenerates and Simplify must retain
@@ -1016,12 +1054,15 @@ TEST(Smooth, TangentBoundsAndRemoveDegeneratesPreservation) {
   EXPECT_EQ(uncollapsedSimplify.GetMeshGL64().halfedgeTangent.size(),
             4 * uncollapsedSimplify.GetMeshGL64().triVerts.size());
 
-  // When edges actually collapse under Simplify, stale tangents are cleared
-  // rather than misindexing surviving faces.
-  const Manifold refinedSmooth = smoothTet.Refine(4);
-  const Manifold collapsed = refinedSmooth.Simplify(0.5);
+  // When edges actually collapse on a mesh that still carries halfedgeTangent_,
+  // Simplify must clear stale tangents rather than leaving pre-collapse vectors
+  // on the decimated mesh.
+  const Manifold smoothSphere =
+      Manifold::Sphere(1.0, {16}).CalculateNormals(180).SmoothByNormals();
+  ASSERT_FALSE(smoothSphere.GetMeshGL64().halfedgeTangent.empty());
+  const Manifold collapsed = smoothSphere.Simplify(0.2);
   ASSERT_EQ(collapsed.Status(), Manifold::Error::NoError);
-  ASSERT_LT(collapsed.NumTri(), refinedSmooth.NumTri());
+  ASSERT_LT(collapsed.NumTri(), smoothSphere.NumTri());
   EXPECT_TRUE(collapsed.GetMeshGL64().halfedgeTangent.empty());
 }
 
@@ -1033,14 +1074,17 @@ TEST(Smooth, RefineToToleranceZeroEdgeAndNonPositiveTolerance) {
   EXPECT_NE(nanTol.Status(), Manifold::Error::NoError);
   EXPECT_EQ(nanTol.NumTri(), 0);
 
-  // Coincident vertices with distinct indices create a zero-length edge while
-  // keeping non-empty halfedgeTangent_; SafeNormalize avoids 0/0 -> INT_MAX.
-  MeshGL64 zeroEdgeMesh = smoothTet.GetMeshGL64();
-  zeroEdgeMesh.vertProperties[3] = zeroEdgeMesh.vertProperties[0];
-  zeroEdgeMesh.vertProperties[4] = zeroEdgeMesh.vertProperties[1];
-  zeroEdgeMesh.vertProperties[5] = zeroEdgeMesh.vertProperties[2];
-  const Manifold zeroEdge(zeroEdgeMesh);
-  ASSERT_EQ(zeroEdge.Status(), Manifold::Error::NoError);
-  const Manifold refined = zeroEdge.RefineToTolerance(0.05);
+  // Singular Scale collapses vertical edges to zero length while Transform
+  // retains non-zero horizontal halfedgeTangent_ vectors; without SafeNormalize
+  // and the ToDivisions guard, 0/0 -> NaN -> INT_MAX divisions fails with
+  // Error::ResultTooLarge.
+  const Manifold flatSmooth = Manifold::Cube({1.0, 1.0, 1.0})
+                                  .CalculateNormals(180)
+                                  .SmoothByNormals()
+                                  .Scale({1.0, 1.0, 0.0});
+  ASSERT_EQ(flatSmooth.Status(), Manifold::Error::NoError);
+  ASSERT_FALSE(flatSmooth.GetMeshGL64().halfedgeTangent.empty());
+  const Manifold refined = flatSmooth.RefineToTolerance(0.05);
   EXPECT_EQ(refined.Status(), Manifold::Error::NoError);
+  EXPECT_GT(refined.NumTri(), flatSmooth.NumTri());
 }

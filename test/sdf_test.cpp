@@ -407,17 +407,22 @@ TEST(SDF, Blobs) {
 }
 
 TEST(SDF, ResizeZeroMovedVerts) {
-  // Alternating equal-magnitude signs fill gridVerts before any NearSurface
-  // voxel satisfies |val| > kD * |distance| (so index[0] == 0 on resize).
+  // Keep a negative margin inside the box so no positive voxel touches the
+  // clamped 0.0 boundary shell, and use equal +/-1.0 magnitudes inside so
+  // gridVerts fills and resizes while index[0] is still 0 (|val| <= kD * |d|).
   Manifold checker = Manifold::LevelSet(
       [](vec3 p) {
+        if (p.x <= 2.0 || p.y <= 2.0 || p.z <= 2.0 || p.x >= 30.0 ||
+            p.y >= 30.0 || p.z >= 30.0) {
+          return -1.0;
+        }
         const int parity = (static_cast<int>(std::floor(p.x)) +
                             static_cast<int>(std::floor(p.y)) +
                             static_cast<int>(std::floor(p.z))) &
                            1;
         return parity ? 1.0 : -1.0;
       },
-      {vec3(0.0), vec3(16.0)}, 1.0);
+      {vec3(0.0), vec3(32.0)}, 1.0);
   EXPECT_EQ(checker.Status(), Manifold::Error::NoError);
   EXPECT_GT(checker.NumTri(), 0);
 }
