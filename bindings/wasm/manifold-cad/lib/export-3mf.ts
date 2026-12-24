@@ -29,9 +29,11 @@ import type {Zippable} from 'fflate';
 import {strToU8, zipSync} from 'fflate';
 import type {Mat4} from 'manifold-3d/manifold-global-types.d.ts';
 
+import {realMaterials} from './debug.ts';
 import type {ExportOptions} from './export-model.ts';
 import {debugMeshes} from './gltf-io.ts';
 import {ManifoldPrimitive} from './manifold-gltf.ts';
+import {baseColorOf} from './material.ts';
 
 const supportedFormat = {
   extension: '3mf',
@@ -43,15 +45,21 @@ const supportedFormat = {
  */
 export const exportFormats = [supportedFormat];
 
+// A 3MF color and the name of the material it came from.
+interface Color3MF {
+  color: string;
+  name: string;
+}
+
 interface Mesh3MF {
   id: string;
   vertices: Float32Array;
   indices: Uint32Array;
   name?: string;
   // The glTF primitive each triangle came from, and those primitives'
-  // materials, to give triangles their colors.
+  // colors.
   triPrimitive?: Uint32Array;
-  materials?: Array<GLTFTransform.Material|null>;
+  colors?: Array<Color3MF|null>;
 }
 
 /**
@@ -228,7 +236,7 @@ const plainMeshTriangles = (mesh: GLTFTransform.Mesh) => {
     vertices: new Float32Array(vertices),
     indices: new Uint32Array(indices),
     triPrimitive: new Uint32Array(triPrimitive),
-    materials: primitives.map(primitive => primitive.getMaterial())
+    colors: primitives.map(primitiveColor)
   };
 };
 
@@ -253,12 +261,29 @@ const toSRGB = (linear: number) => {
  * A material's base color as a 3MF color: sRGB, `#RRGGBB` or `#RRGGBBAA`.
  * Triangles without a material get glTF's default, white.
  */
-export const colorOf = (material: GLTFTransform.Material|null) => {
-  const [r, g, b, a] = material?.getBaseColorFactor() ?? [1, 1, 1, 1];
+const toColor = ([r, g, b, a]: readonly number[]) => {
   const hex = (value: number) =>
       Math.round(value * 255).toString(16).padStart(2, '0').toUpperCase();
   const rgb = `#${hex(toSRGB(r))}${hex(toSRGB(g))}${hex(toSRGB(b))}`;
   return a < 1 ? rgb + hex(Math.min(Math.max(a, 0), 1)) : rgb;
+};
+
+/**
+ * A material's base color as a 3MF color: sRGB, `#RRGGBB` or `#RRGGBBAA`.
+ * Triangles without a material get glTF's default, white.
+ */
+export const colorOf = (material: GLTFTransform.Material|null) =>
+    toColor(material?.getBaseColorFactor() ?? [1, 1, 1, 1]);
+
+/**
+ * A primitive's color for printing.  While `only()` is on, the preview shows
+ * most parts in a translucent ghost material; use their real material.
+ */
+const primitiveColor = (primitive: GLTFTransform.Primitive): Color3MF|null => {
+  const real = realMaterials.get(primitive);
+  if (real) return {color: toColor(baseColorOf(real)), name: real.name ?? ''};
+  const material = primitive.getMaterial();
+  return material && {color: colorOf(material), name: material.getName()};
 };
 
 const escapeXML = (text: string) => text.replace(
@@ -276,8 +301,8 @@ const escapeXML = (text: string) => text.replace(
  * triangles name their own.  Without any materials, nothing changes.
  */
 const writeMeshes = (to3mf: To3MF) => {
-  const colored = to3mf.meshes.some(
-      mesh => mesh.materials?.some(material => material !== null));
+  const colored =
+      to3mf.meshes.some(mesh => mesh.colors?.some(color => color !== null));
   const groupID = `${
       Math.max(
           0,
@@ -285,11 +310,10 @@ const writeMeshes = (to3mf: To3MF) => {
               object => Number(object.id))) +
       1}`;
   const colors = new Map<string, {index: number, name: string}>();
-  const colorIndex = (material: GLTFTransform.Material|null) => {
-    const color = colorOf(material);
+  const colorIndex = (entry: Color3MF|null) => {
+    const color = entry?.color ?? '#FFFFFF';
     if (!colors.has(color)) {
-      colors.set(
-          color, {index: colors.size, name: material?.getName() || color});
+      colors.set(color, {index: colors.size, name: entry?.name || color});
     }
     return colors.get(color)!.index;
   };
@@ -297,11 +321,11 @@ const writeMeshes = (to3mf: To3MF) => {
   const {precision} = to3mf;
   const out: string[] = [];
   for (const mesh of to3mf.meshes) {
-    const {id, vertices, indices, name, triPrimitive, materials} = mesh;
+    const {id, vertices, indices, name, triPrimitive} = mesh;
     let triColors: number[]|null = null;
     let objectColor = 0;
     if (colored) {
-      const primitiveColors = (materials ?? [null]).map(colorIndex);
+      const primitiveColors = (mesh.colors ?? [null]).map(colorIndex);
       triColors = Array.from(
           {length: indices.length / 3},
           (_, tri) =>
@@ -441,7 +465,7 @@ export async function toArrayBuffer(
         id: objectID,
         triPrimitive: runsToTriangles(
             manifoldPrimitive.getRunIndex(), triVerts.length / 3),
-        materials: mesh.listPrimitives().map(p => p.getMaterial())
+        colors: mesh.listPrimitives().map(primitiveColor)
       });
     }
 
@@ -468,14 +492,12 @@ export async function toArrayBuffer(
     if (!clonedFrom || mesh.getExtension('EXT_mesh_manifold')) continue;
     const original = meshByID.get(
         object2globalID.get(clonedFrom as GLTFTransform.Mesh) ?? '');
-    if (!original?.materials) continue;
-    const materials = mesh.listPrimitives().map(p => p.getMaterial());
-    const sameColors = materials.length === original.materials.length &&
-        materials.every(
-            (material, i) =>
-                colorOf(material) === colorOf(original.materials![i]));
+    if (!original?.colors) continue;
+    const colors = mesh.listPrimitives().map(primitiveColor);
+    const sameColors = colors.length === original.colors.length &&
+        colors.every((c, i) => c?.color === original.colors![i]?.color);
     if (!sameColors) {
-      to3mf.meshes.push({...original, id: setObjectID(mesh), materials});
+      to3mf.meshes.push({...original, id: setObjectID(mesh), colors});
     }
   }
 

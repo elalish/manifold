@@ -27,7 +27,7 @@ beforeAll(async () => {
 });
 
 const exportScript = async (body: string) => {
-  const script = `import {Manifold, GLTFNode, setMaterial} from ` +
+  const script = `import {Manifold, GLTFNode, setMaterial, only} from ` +
       `'manifold-3d/manifoldCAD';\n${body}`;
   const buffer = await toArrayBuffer(await worker.evaluate(script));
   return {
@@ -129,6 +129,35 @@ export default colors.map((baseColorFactor, i) => {
     const references =
         [...xml.matchAll(/<component objectid="(\d+)"/g)].map(([, id]) => id);
     expect(references.filter(id => id === orange)).toHaveLength(2);
+  });
+
+  test('keeps real colors while only() ghosts the preview', async () => {
+    const script = `
+const shape = Manifold.cube(10).subtract(
+    only(Manifold.cylinder(12, 2, 2, 16).translate([5, 5, -1])));
+const colors = [[1, 0, 0], [0, 0, 1], [1, 0, 0]];
+export default colors.map((baseColorFactor, i) => {
+  const node = new GLTFNode();
+  node.manifold = shape;
+  node.material = {baseColorFactor};
+  node.translation = [15 * i, 0, 0];
+  return node;
+});`;
+    const {xml} = await exportScript(script);
+    expect(xml).not.toContain('#BCBCBC');
+    // The blue copy of the shape is a clone of the red one.
+    expect([...triangleColors(xml).values()]
+               .map(counts => [...counts.keys()])
+               .sort())
+        .toEqual([['#0000FF'], ['#FF0000']]);
+
+    // The preview itself is still ghosted.
+    const doc = await worker.evaluate(
+        `import {Manifold, GLTFNode, setMaterial, only} from ` +
+        `'manifold-3d/manifoldCAD';\n${script}`);
+    const ghosted =
+        doc.getRoot().listMaterials().filter(m => colorOf(m) === '#BCBCBC40');
+    expect(ghosted.length).toBeGreaterThan(0);
   });
 
   test('escapes material names', async () => {
