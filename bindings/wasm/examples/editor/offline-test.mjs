@@ -74,6 +74,7 @@ function startServer() {
   const sockets = new Set();
   let offline = false;
   let renamed = false;
+  let held = null;
   const server = createServer(async (request, response) => {
     if (offline === 'stall') return;
     if (offline === 'drop') {
@@ -88,6 +89,7 @@ function startServer() {
     }
     let name = url.pathname.slice(prefix.length);
     if (name === '' || name.endsWith('/')) name += 'index.html';
+    if (held && name.endsWith(held)) return;
     const file = resolve(dist, name);
     if (relative(dist, file).startsWith('..')) {
       response.writeHead(403);
@@ -127,6 +129,10 @@ function startServer() {
       },
       renameMenus: on => {
         renamed = on;
+      },
+      // Never answer requests for this file, until called with null.
+      hold: file => {
+        held = file;
       },
       stop: () => new Promise(resolveStop => {
         for (const socket of sockets) socket.destroy();
@@ -1159,6 +1165,41 @@ export default node;`);
   server.setOffline(false);
   await firstContext.close();
   server.renameMenus(false);
+
+  // A reload while a run still loads its files is not the script's fault, so
+  // the script runs again.
+  const slowContext = await browser.createBrowserContext();
+  const slowVisitor = await newPage(slowContext);
+  server.hold('esbuild.wasm');
+  await open(
+      slowVisitor,
+      site + '?no-sw#v=alpha&' +
+          encodeURIComponent('waits<code>' + scripts.good));
+  await slowVisitor.waitForSelector('#compile.cancel', {timeout: 30000});
+  server.hold(null);
+  await slowVisitor.reload({waitUntil: 'domcontentloaded', timeout: 15000});
+  await waitForEditor(slowVisitor);
+  const poster = () =>
+      slowVisitor.$eval('#poster', poster => poster.textContent.trim());
+  check(
+      await poster() !== 'Auto-run disabled' &&
+          await settle(slowVisitor, '') === 'done',
+      `a reload while loading left "${await poster()}"`);
+  // A script that already started and hangs does not run again.
+  await open(
+      slowVisitor,
+      site + '?no-sw#v=alpha&' +
+          encodeURIComponent('hangs<code>' + scripts.slow));
+  await slowVisitor.waitForFunction(
+      () => document.querySelector('#console-log')
+                .textContent.includes('Bundling code took'),
+      {timeout: 30000});
+  await slowVisitor.reload({waitUntil: 'domcontentloaded', timeout: 15000});
+  await waitForEditor(slowVisitor);
+  check(
+      await poster() === 'Auto-run disabled',
+      `a reload of a script that hangs left "${await poster()}"`);
+  await slowContext.close();
 
   // Offline, a runtime never used says so and the editor stays put.
   const context = await browser.createBrowserContext();
