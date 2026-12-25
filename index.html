@@ -104,4 +104,14 @@
     </div>
   </div>
 </body>
+<script>
+  // A first visit opens the first example. The build makes its model, so it can
+  // show while everything else still loads. The first run replaces it.
+  if (!location.hash && !localStorage.getItem('ManifoldCADcurrentName')) {
+    document.head.insertAdjacentHTML(
+        'beforeend',
+        '<link rel="preload" as="fetch" crossorigin href="first-model.glb">');
+    document.querySelector('#viewer').setAttribute('src', 'first-model.glb');
+  }
+</script>
 </html>
