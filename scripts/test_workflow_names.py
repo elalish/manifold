@@ -15,12 +15,13 @@ def load_triggers():
     """The triggers of each workflow, by workflow name."""
     triggers = {}
     for path in [*WORKFLOWS.glob("*.yml"), *WORKFLOWS.glob("*.yaml")]:
-        workflow = yaml.safe_load(path.read_text(encoding="utf-8"))
-        # YAML 1.1 reads the key `on` as true.
-        on = workflow[True]
+        # BaseLoader keeps everything as text. safe_load reads the key `on` as true.
+        workflow = yaml.load(path.read_text(encoding="utf-8"), yaml.BaseLoader)
+        on = workflow["on"]
         if isinstance(on, str):
             on = [on]
         name = workflow.get("name", f".github/workflows/{path.name}")
+        assert name not in triggers, f"two workflows are named {name!r}"
         triggers[name] = on if isinstance(on, dict) else dict.fromkeys(on)
     return triggers
 
@@ -42,4 +43,7 @@ def test_master_failures_are_reported():
     }
     listed = set(triggers[REPORTER]["workflow_run"]["workflows"])
     missing = on_their_own - listed - NOT_REPORTED
-    assert not missing, "add these to report_master_failures.yml or NOT_REPORTED"
+    assert not missing, (
+        "these run on their own, so add them to report_master_failures.yml "
+        "or to NOT_REPORTED in this test"
+    )
