@@ -1,8 +1,5 @@
 [package]
 name = "manifold-csg-sys"
-# Until the crates.io release workflow lands. See the README, "Publishing
-# from this tree".
-publish = false
 description = "Raw FFI bindings to the manifold3d C API (facade crate - re-exports manifold3d-sys)"
 version.workspace = true
 edition.workspace = true

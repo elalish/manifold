@@ -27,6 +27,26 @@ import {unzipSync} from 'fflate';
 
 import {euler2quat} from './math.ts';
 
+const modelRelationship =
+    'http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel';
+const productionNS =
+    'http://schemas.microsoft.com/3dmanufacturing/production/2015/06';
+
+interface Relationship {
+  Type?: string;
+  Target?: string;
+  TargetMode?: string;
+}
+
+function modelRelationships(data?: Uint8Array): Relationship[] {
+  if (!data) return [];
+  const parser = new XMLParser(
+      {ignoreAttributes: false, attributeNamePrefix: '', removeNSPrefix: true});
+  return asArray<Relationship>(parser.parse(new TextDecoder().decode(data))
+                                   .Relationships?.Relationship)
+      .filter(rel => rel.Type === modelRelationship);
+}
+
 export const importFormats = [{extension: '3mf', mimetype: 'model/3mf'}];
 
 /**
@@ -41,40 +61,50 @@ export async function fromArrayBuffer(buffer: ArrayBuffer):
     Promise<GLTFTransform.Document> {
   const files = unzipSync(new Uint8Array(buffer));
   let modelPath = '3D/3dmodel.model';
-  const relsData = files['_rels/.rels'];
-  if (relsData) {
-    const parser = new XMLParser({
-      ignoreAttributes: false,
-      attributeNamePrefix: '',
-      removeNSPrefix: true,
-    });
-    const rels = parser.parse(new TextDecoder().decode(relsData));
-    const startPart =
-        asArray<{Type?: string; Target?: string; TargetMode?: string;}>(
-            rels.Relationships?.Relationship)
-            .find(
-                rel => rel.Type ===
-                    'http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel');
-    if (startPart) {
-      if (!startPart.Target)
-        throw new Error('Invalid 3MF file: StartPart has no target');
-      const base = 'https://3mf.invalid/';
-      const target = new URL(startPart.Target, base);
-      if (startPart.TargetMode === 'External' ||
-          target.origin !== new URL(base).origin)
-        throw new Error('External 3MF model relationships are not supported');
-      modelPath = target.pathname.slice(1);
-      if (!files[modelPath]) modelPath = decodeURIComponent(modelPath);
+  // Package references name ZIP members, never files or network resources.
+  const base = new URL('https://3mf.invalid/');
+  const member = (name: string, relativeTo = base) => {
+    const target = new URL(name, relativeTo);
+    if (target.origin !== base.origin)
+      throw new Error('External 3MF model relationships are not supported');
+    const key = target.pathname.slice(1);
+    return files[key] ? key : decodeURIComponent(key);
+  };
+  const start = modelRelationships(files['_rels/.rels'])[0];
+  if (start) {
+    if (!start.Target)
+      throw new Error('Invalid 3MF file: StartPart has no target');
+    if (start.TargetMode === 'External')
+      throw new Error('External 3MF model relationships are not supported');
+    modelPath = member(start.Target);
+  }
+  const readModelPart = (path: string) => {
+    if (!files[path]) throw new Error(`Invalid 3MF file: missing ${path}`);
+    return parseModelXML(new TextDecoder().decode(files[path]));
+  };
+  let linked: Set<string>|undefined;
+  const resolvePart = (path: string) => {
+    if (!path.startsWith('/') || path.startsWith('//'))
+      throw new Error('Expected an absolute 3MF package part name');
+    if (!linked) {
+      const slash = modelPath.lastIndexOf('/') + 1;
+      const rels = modelPath.slice(0, slash) + '_rels/' +
+          modelPath.slice(slash) + '.rels';
+      linked = new Set(
+          modelRelationships(files[rels])
+              .filter(rel => rel.Target && rel.TargetMode !== 'External')
+              .map(rel => member(rel.Target!, new URL(modelPath, base))));
     }
-  }
-  const modelData = files[modelPath];
-  if (!modelData) {
-    throw new Error(`Invalid 3MF file: missing ${modelPath}`);
-  }
-  return parse3mfXml(new TextDecoder().decode(modelData));
+    const target = member(path);
+    if (!linked.has(target))
+      throw new Error(`No 3MF model relationship for ${path}`);
+    return target;
+  };
+  return makeDocument(modelPath, readModelPart, resolvePart);
 }
 
 interface ObjectRef3MF {
+  part: string;
   objectID: string;
   transform: number[];
 }
@@ -89,6 +119,20 @@ interface Triangle3MF {
   v1?: number|string;
   v2?: number|string;
   v3?: number|string;
+  pid?: number|string;
+  p1?: number|string;
+}
+
+interface Color3MF {
+  displaycolor?: string;
+  color?: string;
+  name?: string;
+}
+
+interface ColorGroup3MF {
+  id?: number|string;
+  base?: Color3MF|Array<Color3MF>;
+  color?: Color3MF|Array<Color3MF>;
 }
 
 interface Mesh3MF {
@@ -104,18 +148,23 @@ interface ComponentRef3MF {
 interface ObjectNode3MF {
   id?: number|string;
   name?: string;
+  pid?: number|string;
+  pindex?: number|string;
   mesh?: Mesh3MF;
   components?: {component?: ComponentRef3MF|Array<ComponentRef3MF>;};
 }
 
 interface Model3MF {
   unit?: string;
-  resources?: {object?: ObjectNode3MF|Array<ObjectNode3MF>;};
+  resources?: {
+    object?: ObjectNode3MF|Array<ObjectNode3MF>;
+    basematerials?: ColorGroup3MF | Array<ColorGroup3MF>;
+    colorgroup?: ColorGroup3MF | Array<ColorGroup3MF>;
+  };
   build?: {item?: ComponentRef3MF|Array<ComponentRef3MF>;};
 }
 
 interface Object3MF {
-  id: string;
   mesh: GLTFTransform.Mesh|null;
   children: Array<ObjectRef3MF>;
   name?: string;
@@ -186,10 +235,73 @@ function parseTransform(value?: string): number[] {
   return m;
 }
 
+const toLinear = (srgb: number) =>
+    srgb <= 0.04045 ? srgb / 12.92 : Math.pow((srgb + 0.055) / 1.055, 2.4);
+
+/**
+ * Parse a 3MF color, `#RRGGBB` or `#RRGGBBAA` in sRGB, into a linear glTF
+ * base color factor.
+ */
+function parseColor(value?: string): [number, number, number, number]|null {
+  const match = /^#([0-9a-f]{6})([0-9a-f]{2})?$/i.exec(value?.trim() ?? '');
+  if (!match) return null;
+  const channel = (i: number) =>
+      parseInt(match[1].slice(2 * i, 2 * i + 2), 16) / 255;
+  const alpha = match[2] ? parseInt(match[2], 16) / 255 : 1;
+  return [
+    toLinear(channel(0)), toLinear(channel(1)), toLinear(channel(2)), alpha
+  ];
+}
+
+/**
+ * Colors by property group ID, from core `<basematerials>` and the
+ * materials extension's `<colorgroup>`.
+ */
+function parseColorGroups(model: Model3MF) {
+  const groups = new Map<string, Array<Color3MF>>();
+  for (const group of asArray(model.resources?.basematerials)) {
+    if (group.id != null) groups.set(group.id.toString(), asArray(group.base));
+  }
+  for (const group of asArray(model.resources?.colorgroup)) {
+    if (group.id != null) groups.set(group.id.toString(), asArray(group.color));
+  }
+  return groups;
+}
+
+/**
+ * Find or make the glTF material for a triangle's color.  Triangles with no
+ * color, or one that can't be read, use the default material.
+ */
+type MaterialFor = (pid?: number|string, index?: number|string) =>
+    GLTFTransform.Material;
+
+function makeMaterialFor(
+    doc: GLTFTransform.Document, groups: Map<string, Array<Color3MF>>,
+    defaultMaterial: GLTFTransform.Material): MaterialFor {
+  const materials = new Map<string, GLTFTransform.Material>();
+  return (pid, index) => {
+    const entry = pid != null && index != null ?
+        groups.get(pid.toString())?.[Number(index)] :
+        undefined;
+    const value = entry?.displaycolor ?? entry?.color;
+    const color = parseColor(value);
+    if (!color) return defaultMaterial;
+    const key = `${value!.toUpperCase()} ${entry!.name ?? ''}`;
+    if (!materials.has(key)) {
+      const material =
+          doc.createMaterial(entry!.name ?? '').setBaseColorFactor(color);
+      if (color[3] < 1) material.setAlphaMode('BLEND');
+      materials.set(key, material);
+    }
+    return materials.get(key)!;
+  };
+}
+
 function parseMesh(
-    mesh: Mesh3MF|undefined, doc: GLTFTransform.Document,
-    buf: GLTFTransform.Buffer,
-    defaultMaterial: GLTFTransform.Material): GLTFTransform.Mesh|null {
+    object: ObjectNode3MF, doc: GLTFTransform.Document,
+    buf: GLTFTransform.Buffer, materialFor: MaterialFor): GLTFTransform.Mesh|
+    null {
+  const {mesh} = object;
   if (!mesh) return null;
 
   // --- vertices ---
@@ -207,8 +319,8 @@ function parseMesh(
   }
   if (!positions.length) return null;
 
-  // --- triangles ---
-  const indices: number[] = [];
+  // --- triangles, grouped by material ---
+  const byMaterial = new Map<GLTFTransform.Material, number[]>();
   const vertexCount = positions.length / 3;
   for (const [triangleIndex, tri] of asArray(mesh.triangles?.triangle)
            .entries()) {
@@ -220,43 +332,65 @@ function parseMesh(
       throw new Error(`Invalid 3MF mesh: triangle ${
           triangleIndex} has an invalid vertex index`);
     }
-    indices.push(v1, v2, v3);
+    // A triangle's own color, or its object's.
+    const material = tri.p1 != null ?
+        materialFor(tri.pid ?? object.pid, tri.p1) :
+        materialFor(object.pid, object.pindex);
+    if (!byMaterial.has(material)) byMaterial.set(material, []);
+    byMaterial.get(material)!.push(v1, v2, v3);
   }
-  if (!indices.length) return null;
+  if (!byMaterial.size) return null;
 
   const posAcc = doc.createAccessor()
                      .setBuffer(buf)
                      .setType(GLTFTransform.Accessor.Type.VEC3)
                      .setArray(new Float32Array(positions));
-  const indAcc = doc.createAccessor()
-                     .setBuffer(buf)
-                     .setType(GLTFTransform.Accessor.Type.SCALAR)
-                     .setArray(new Uint32Array(indices));
-  const primitive = doc.createPrimitive()
-                        .setAttribute('POSITION', posAcc)
-                        .setIndices(indAcc)
-                        .setMaterial(defaultMaterial);
-  return doc.createMesh().addPrimitive(primitive);
+  const gltfMesh = doc.createMesh();
+  for (const [material, indices] of byMaterial) {
+    const indAcc = doc.createAccessor()
+                       .setBuffer(buf)
+                       .setType(GLTFTransform.Accessor.Type.SCALAR)
+                       .setArray(new Uint32Array(indices));
+    gltfMesh.addPrimitive(doc.createPrimitive()
+                              .setAttribute('POSITION', posAcc)
+                              .setIndices(indAcc)
+                              .setMaterial(material));
+  }
+  return gltfMesh;
 }
 
-function parseComponentRefs(object: ObjectNode3MF): Array<ObjectRef3MF> {
-  const refs: Array<ObjectRef3MF> = [];
-  for (const component of asArray(object.components?.component)) {
-    const objectID = component.objectid?.toString();
-    if (!objectID) continue;
-    refs.push({objectID, transform: parseTransform(component.transform)});
+// A production-extension attribute is identified by its namespace, not by
+// spelling its prefix "p". An unrelated extension's path must not redirect a
+// core reference. Only the short ancestor chain for each reference is visited.
+function productionPath(ref: ComponentRef3MF, ancestors: object[]): string|
+    undefined {
+  for (const [name, value] of Object.entries(ref)) {
+    if (!name.endsWith(':path')) continue;
+    const decl = 'xmlns:' + name.slice(0, -5);
+    const scope = [ref, ...ancestors].find(el => Object.hasOwn(el, decl));
+    if (scope && Reflect.get(scope, decl) === productionNS) return value;
   }
-  return refs;
+  return undefined;
 }
 
-function parseBuildRefs(model: Model3MF): Array<ObjectRef3MF> {
-  const refs: Array<ObjectRef3MF> = [];
-  for (const item of asArray(model.build?.item)) {
-    const objectID = item.objectid?.toString();
+function parseRefs(
+    refs: ComponentRef3MF|ComponentRef3MF[]|undefined, ancestors: object[],
+    part: string, root: string,
+    resolvePart: (path: string) => string): ObjectRef3MF[] {
+  const result: ObjectRef3MF[] = [];
+  for (const ref of asArray(refs)) {
+    const objectID = ref.objectid?.toString();
     if (!objectID) continue;
-    refs.push({objectID, transform: parseTransform(item.transform)});
+    const path = productionPath(ref, ancestors);
+    if (path !== undefined && part !== root)
+      throw new Error('Only the root 3MF model can reference other parts');
+    result.push({
+      objectID,
+      part: path === undefined ? part : resolvePart(path),
+      transform: parseTransform(ref.transform)
+    });
   }
-  return refs;
+  return result;
 }
 
 function matchesTransform(node: GLTFTransform.Node, matrix: number[]): boolean {
@@ -294,13 +428,14 @@ function multiplyTransforms(parent: number[], child: number[]): number[] {
 }
 
 function instantiateObjectNode(
-    doc: GLTFTransform.Document, objects: Map<string, Object3MF>,
-    ref: ObjectRef3MF, visiting: Set<string>): GLTFTransform.Node|null {
-  const object = objects.get(ref.objectID);
+    doc: GLTFTransform.Document,
+    resolve: (ref: ObjectRef3MF) => Object3MF | undefined, ref: ObjectRef3MF,
+    visiting: Set<Object3MF>): GLTFTransform.Node|null {
+  const object = resolve(ref);
   if (!object) return null;
-  if (visiting.has(object.id)) return null;
+  if (visiting.has(object)) return null;
 
-  visiting.add(object.id);
+  visiting.add(object);
   const node = doc.createNode(object.name);
   node.setMatrix(ref.transform as GLTFTransform.mat4);
   // glTF nodes store TRS, which cannot represent every 3MF affine matrix.
@@ -321,18 +456,20 @@ function instantiateObjectNode(
     } :
                                   childRef;
     const childNode =
-        instantiateObjectNode(doc, objects, transformedRef, visiting);
+        instantiateObjectNode(doc, resolve, transformedRef, visiting);
     if (childNode) node.addChild(childNode);
   }
-  visiting.delete(object.id);
+  visiting.delete(object);
   return node;
 }
 
-function parse3mfXml(xml: string): GLTFTransform.Document {
+function parseModelXML(xml: string): Model3MF {
   const parser = new XMLParser({
     ignoreAttributes: false,
     attributeNamePrefix: '',
-    removeNSPrefix: true,
+    // Keep namespace declarations and qualified extension attributes; core
+    // element names may themselves use a prefix.
+    transformTagName: name => name.slice(name.indexOf(':') + 1),
     trimValues: true,
     parseTagValue: false,
     parseAttributeValue: false
@@ -343,6 +480,13 @@ function parse3mfXml(xml: string): GLTFTransform.Document {
     throw new Error('Invalid 3MF file: missing <model> root');
   }
 
+  return model;
+}
+
+function makeDocument(
+    root: string, readPart: (path: string) => Model3MF,
+    resolvePart: (path: string) => string): GLTFTransform.Document {
+  const model = readPart(root);
   const doc = new GLTFTransform.Document();
   const buf = doc.createBuffer();
   // A default material is required so that gltfDocToManifold can process
@@ -350,7 +494,7 @@ function parse3mfXml(xml: string): GLTFTransform.Document {
   const defaultMaterial = doc.createMaterial();
   const scene = doc.createScene();
   const unitToMeters = parseUnitMeters(model.unit);
-  const objects = new Map<string, Object3MF>();
+  const partObjects = new Map<string, Map<string, Object3MF>>();
 
   // Keep vertex data untouched and normalize once at the root:
   // 3MF (unit/+Z-up) -> glTF (m/+Y-up).
@@ -359,29 +503,49 @@ function parse3mfXml(xml: string): GLTFTransform.Document {
   rootTransform.setScale([unitToMeters, unitToMeters, unitToMeters]);
   scene.addChild(rootTransform);
 
-  // Parse all resource objects first (mesh objects and component objects).
-  for (const object of asArray(model.resources?.object)) {
-    const id = object.id?.toString();
-    if (!id) continue;
-
-    objects.set(id, {
-      id,
-      name: object.name,
-      mesh: parseMesh(object.mesh, doc, buf, defaultMaterial),
-      children: parseComponentRefs(object)
-    });
-  }
-
-  // Build roots from the <build> list and instantiate object hierarchies.
-  const buildRefs = parseBuildRefs(model);
+  // Resource IDs are local to one part. Parse a referenced part at most once,
+  // and use only the root's build list, never the build lists of child parts.
+  const objectsFor = (part: string) => {
+    const cached = partObjects.get(part);
+    if (cached) return cached;
+    const data = part === root ? model : readPart(part);
+    // Do not silently change physical size when parts declare unlike units.
+    if (parseUnitMeters(data.unit) !== unitToMeters)
+      throw new Error('3MF model parts with different units are not supported');
+    const objects = new Map<string, Object3MF>();
+    const materialFor =
+        makeMaterialFor(doc, parseColorGroups(data), defaultMaterial);
+    for (const object of asArray(data.resources?.object)) {
+      const id = object.id?.toString();
+      if (!id) continue;
+      const components = object.components;
+      objects.set(id, {
+        name: object.name,
+        mesh: parseMesh(object, doc, buf, materialFor),
+        children: components ? parseRefs(
+                                   components.component,
+                                   [components, object, data.resources!, data],
+                                   part, root, resolvePart) :
+                               []
+      });
+    }
+    partObjects.set(part, objects);
+    return objects;
+  };
+  objectsFor(root);
+  const resolve = (ref: ObjectRef3MF) => objectsFor(ref.part).get(ref.objectID);
+  const buildRefs = model.build ?
+      parseRefs(
+          model.build.item, [model.build, model], root, root, resolvePart) :
+      [];
   for (const ref of buildRefs) {
-    const node = instantiateObjectNode(doc, objects, ref, new Set());
+    const node = instantiateObjectNode(doc, resolve, ref, new Set());
     if (node) rootTransform.addChild(node);
   }
 
   // Fallback for malformed 3MF files missing <build>: show all mesh objects.
   if (!buildRefs.length) {
-    for (const object of objects.values()) {
+    for (const object of objectsFor(root).values()) {
       if (!object.mesh) continue;
       rootTransform.addChild(doc.createNode(object.name).setMesh(object.mesh));
     }

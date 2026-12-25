@@ -259,7 +259,24 @@ export async function evaluate(
     if (typeof result === 'function') {
       result = await result();
     }
-  } catch (error: any) {
+  } catch (thrown: any) {
+    // A script can throw any value, not only an Error.  Check for a message
+    // rather than instanceof, which fails for an Error from another realm.
+    let error = thrown;
+    if (typeof thrown?.message !== 'string') {
+      let text: string|undefined;
+      try {
+        if (typeof thrown === 'object' && thrown !== null) {
+          text = JSON.stringify(thrown);
+        }
+        text ??= String(thrown);
+      } catch {
+        text = Object.prototype.toString.call(thrown);
+      }
+      error = new Error(text);
+      // The value has no stack of its own.  Keep the worker's frames out.
+      error.stack = error.toString();
+    }
     // "According to step 12 of
     // https://tc39.es/ecma262/#sec-createdynamicfunction, the Function
     // constructor always prefixes the source with additional 2 lines."

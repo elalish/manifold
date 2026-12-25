@@ -3038,6 +3038,31 @@ TEST(Manifold, Merge) {
   CheckCube(merged);
 }
 
+TEST(Manifold, ReversedMergePairs) {
+  MeshGL mesh = Manifold::Cube().CalculateNormals().GetMeshGL();
+  std::swap(mesh.mergeFromVert, mesh.mergeToVert);
+  CheckCube(mesh);
+
+  // The cube is already closed, so Merge() should leave the pairs alone.
+  const MeshGL merged = mesh.Merge();
+  EXPECT_EQ(merged.mergeFromVert, mesh.mergeFromVert);
+  EXPECT_EQ(merged.mergeToVert, mesh.mergeToVert);
+}
+
+TEST(Manifold, ChainedMergePairs) {
+  // Each face at the origin uses a different copy of that vertex.
+  MeshGL64 mesh;
+  mesh.vertProperties = {0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0};
+  mesh.triVerts = {0, 2, 1, 4, 1, 3, 5, 3, 2, 1, 2, 3};
+  mesh.mergeFromVert = {4, 5};
+  mesh.mergeToVert = {5, 0};
+
+  const Manifold tet(mesh);
+  ASSERT_EQ(tet.Status(), Manifold::Error::NoError);
+  EXPECT_EQ(tet.NumVert(), 4);
+  EXPECT_EQ(tet.NumTri(), 4);
+}
+
 TEST(Manifold, MergeTolerance) {
   MeshGL mesh = CubeSTL();
   mesh.vertProperties[0] += 1e-4f;
@@ -3541,6 +3566,24 @@ TEST(Manifold, PinchedVert) {
   EXPECT_FALSE(touch.IsEmpty());
   EXPECT_EQ(touch.Status(), Manifold::Error::NoError);
   EXPECT_EQ(touch.Genus(), 0);
+}
+
+TEST(Manifold, DedupeEdgesOrder) {
+  // Two tetrahedra share edge 0-1. Interleave their faces so that the
+  // halfedges pair across the two tetrahedra.
+  MeshGL mesh;
+  mesh.vertProperties = {0, 0, 0, 0, 0,  1, 0,  1, 0,
+                         1, 0, 0, 0, -1, 0, -1, 0, 0};
+  mesh.triVerts = {0, 1, 2, 1, 0, 5, 1, 0, 3, 0, 1, 4,
+                   2, 1, 3, 0, 2, 3, 4, 1, 5, 0, 4, 5};
+  const MeshGL first = Manifold(mesh).GetMeshGL();
+  ASSERT_EQ(first.NumVert(), mesh.NumVert() + 1);
+
+  // Starting the first triangle at vertex 1 changes which endpoint is
+  // visited first, but should not change which one gets duplicated.
+  auto begin = mesh.triVerts.begin();
+  std::rotate(begin, begin + 1, begin + 3);
+  EXPECT_EQ(Manifold(mesh).GetMeshGL().vertProperties, first.vertProperties);
 }
 
 TEST(Manifold, FaceIDRoundTrip) {

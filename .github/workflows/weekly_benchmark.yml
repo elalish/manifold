@@ -19,7 +19,6 @@ jobs:
     uses: ./.github/workflows/sanitizer.yml
     with:
       subset: extended
-      retention-days: 1
 
   wasm_size:
     name: WASM size

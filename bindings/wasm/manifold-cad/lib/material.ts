@@ -161,6 +161,16 @@ function copyImportedMaterial(
   return resolve(sourceMaterial) as GLTFTransform.Material;
 }
 
+/**
+ * The base color, with alpha, that a material definition gets in glTF.
+ * @internal
+ */
+export function baseColorOf(matIn: GLTFMaterial = {}):
+    [number, number, number, number] {
+  const {baseColorFactor, alpha} = {...defaultMaterial, ...matIn};
+  return [...baseColorFactor, alpha];
+}
+
 function makeDefaultMaterial(
     doc: GLTFTransform.Document,
     matIn: GLTFMaterial = {}): GLTFTransform.Material {

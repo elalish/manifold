@@ -17,7 +17,7 @@ import {glob} from 'glob';
 import {Mesh} from 'manifold-3d';
 import * as fs from 'node:fs/promises';
 import {resolve} from 'path';
-import {afterEach, expect, suite, test} from 'vitest';
+import {afterEach, expect, suite, test, vi} from 'vitest';
 
 import {gltfDocToManifold, importModel} from './import-model.ts';
 import {cleanup, evaluate, exportBlobURL} from './worker.ts';
@@ -32,7 +32,7 @@ async function resolveExample(name: string) {
   return filepath.fullpath()
 }
 
-async function runExample(name: string, firstMeshOnly: boolean = true) {
+async function roundTripExample(name: string) {
   const filename = await resolveExample(name);
   const code = await fs.readFile(filename, 'utf-8');
   const doc = await evaluate(code, {jsCDN: 'jsDelivr', filename});
@@ -40,12 +40,15 @@ async function runExample(name: string, firstMeshOnly: boolean = true) {
   cleanup();
   assert.ok(glbURL);
 
-  // These tests are agains the first glTF node containing meshes in a given
-  // model.
   const node = await importModel(glbURL, {mimetype: 'model/gltf-binary'});
   const document = node.document!;
   URL.revokeObjectURL(glbURL);
 
+  return document;
+}
+
+async function runExample(name: string, firstMeshOnly: boolean = true) {
+  const document = await roundTripExample(name);
   const firstMesh =
       document.getRoot().listNodes().find(node => !!node.getMesh());
   const manifold =
@@ -107,6 +110,33 @@ suite('Examples', () => {
     expect(result?.genus).to.equal(0, 'Genus');
     expect(result?.volume).to.be.closeTo(37300, 100, 'Volume');
     expect(result?.surfaceArea).to.be.closeTo(8270, 10, 'Surface Area');
+  });
+
+  test('Refine Before Warping', async () => {
+    const document = await roundTripExample('Refine Before Warping');
+    const posts = document.getRoot()
+                      .listNodes()
+                      .filter(node => node.getMesh())
+                      .map(node => {
+                        const post = gltfDocToManifold(document, node);
+                        const {min, max} = post.boundingBox();
+                        return {
+                          x: min[0],
+                          width: max[0] - min[0],
+                          depth: max[1] - min[1],
+                          triangles: post.numTri()
+                        };
+                      })
+                      .sort((a, b) => a.x - b.x);
+    cleanup();
+
+    expect(posts.map(post => post.triangles)).toEqual([20, 1280, 1280]);
+    const [coarse, faceted, rounded] = posts;
+    expect(faceted.width - coarse.width).toBeCloseTo(16);
+    expect(rounded.width).toBeCloseTo(faceted.width);
+    // Linear refinement preserves the hexagon; smoothing rounds its sides.
+    expect(faceted.depth).toBeCloseTo(coarse.depth);
+    expect(rounded.depth).toBeGreaterThan(faceted.depth + 1);
   });
 
   test('Torus Knot', async () => {
@@ -179,7 +209,19 @@ suite('Examples', () => {
   });
 
   test('Godel, Escher Bach', async () => {
+    // The example downloads its font from GitHub, which can refuse with a 429.
+    // Use the editor's copy of the same file.
+    const name = 'orbitron-black-webfont.ttf';
+    const font = await fs.readFile(resolve(
+        import.meta.dirname, '../../examples/editor/public/fonts', name));
+    const {fetch} = globalThis;
+    const fetchSpy = vi.spyOn(globalThis, 'fetch');
+    fetchSpy.mockImplementation(
+        async (input, init) => String(input).endsWith(name) ?
+            new Response(font) :
+            fetch(input, init));
     const result = await runExample('Godel Escher Bach', false);
+    fetchSpy.mockRestore();
     expect(result?.genus).to.equal(8, 'Genus');
     expect(result?.volume).to.be.closeTo(854805, 1, 'Volume');
     expect(result?.surfaceArea).to.be.closeTo(158946, 1, 'Surface Area');

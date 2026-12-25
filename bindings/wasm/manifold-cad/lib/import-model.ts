@@ -99,6 +99,7 @@ register(import3MF);
 const id2mesh = new Map<number, GLTFTransform.Mesh>();
 const mesh2doc = new Map<GLTFTransform.Mesh, GLTFTransform.Document>();
 const mesh2sourceNode = new Map<Mesh, GLTFTransform.Node>();
+const singleSharedRootNames = new WeakMap<GLTFTransform.Document, string>();
 
 export const cleanup = () => {
   id2mesh.clear();
@@ -207,7 +208,8 @@ export async function importModel(
     targetNode.name = sourceNode.getName() || getSourceFilename(source);
   }
   else {
-    targetNode.name = getSourceFilename(source);
+    targetNode.name =
+        singleSharedRootNames.get(sourceDoc) || getSourceFilename(source);
   }
   if (typeof source === 'string') targetNode.uri = source;
 
@@ -255,7 +257,7 @@ export async function readModel(
     return await fromBlob(source, options);
   }
   if (source instanceof ArrayBuffer) {
-    return await fromArrayBuffer(source, options.mimetype!);
+    return await fromArrayBuffer(source, options);
   }
 
   let path: string|null = null;
@@ -302,11 +304,23 @@ export async function readModel(
  */
 export async function fetchModel(
     uri: string, options: ImportOptions = {}): Promise<GLTFTransform.Document> {
-  const importer = getImporter(options.mimetype ?? uri);
+  // An explicit format or a known suffix takes precedence. Object URLs and
+  // download endpoints can carry their format in the response instead.
+  const identifier = options.mimetype ?? (supports(uri) ? uri : undefined);
+  const importer = identifier === undefined ? null : getImporter(identifier);
   const response = await fetchWithRetry(uri);
-  const blob = await response.blob();
+  const mimetype = (response.headers.get('Content-Type') ?? '')
+                       .split(';', 1)[0]
+                       .trim()
+                       .toLowerCase();
+  if (!importer && !supports(mimetype)) {
+    // Unsupported either way, so don't download the body. The error below is
+    // the one to report, whatever happens to the cancellation.
+    response.body?.cancel().catch(() => {});
+  }
+  const resolved = importer ?? getImporter(supports(mimetype) ? mimetype : uri);
   return importTransform(
-      await importer.fromArrayBuffer(await blob.arrayBuffer(), options));
+      await resolved.fromArrayBuffer(await response.arrayBuffer(), options));
 }
 
 /**
@@ -316,10 +330,15 @@ export async function fetchModel(
  */
 export async function fromBlob(
     blob: Blob, options: ImportOptions = {}): Promise<GLTFTransform.Document> {
-  if (!blob.type && !options.mimetype) {
+  const mimetype = blob.type.split(';', 1)[0].trim();
+  const filename =
+      typeof File !== 'undefined' && blob instanceof File ? blob.name : '';
+  const identifier = options.mimetype ??
+      (supports(mimetype) ? mimetype : filename || mimetype);
+  if (!identifier) {
     throw new ImportError('Could not infer format of Blob');
   }
-  const importer = getImporter(options.mimetype ?? blob.type);
+  const importer = getImporter(identifier);
   return importTransform(
       await importer.fromArrayBuffer(await blob.arrayBuffer(), options));
 }
@@ -330,14 +349,18 @@ export async function fromBlob(
  * @group Low Level Functions
  */
 export async function fromArrayBuffer(
-    // FIXME consistency
-    buffer: ArrayBuffer, identifier: string): Promise<GLTFTransform.Document> {
-  if (!identifier) {
+    buffer: ArrayBuffer,
+    options: ImportOptions|string = {}): Promise<GLTFTransform.Document> {
+  const importOptions =
+      typeof options === 'string' ? {mimetype: options} : options;
+
+  if (!importOptions.mimetype) {
     throw new ImportError(
         'Must specify a mime type when reading an ArrayBuffer');
   }
-  const importer = getImporter(identifier);
-  return importTransform(await importer.fromArrayBuffer(buffer));
+
+  const importer = getImporter(importOptions.mimetype);
+  return importTransform(await importer.fromArrayBuffer(buffer, importOptions));
 }
 
 /**
@@ -368,13 +391,35 @@ export async function readFile(filename: string, options: ImportOptions = {}) {
  * ManifoldCAD defines up as '+Z'.
  */
 function importTransform(doc: GLTFTransform.Document): GLTFTransform.Document {
-  for (const scene of doc.getRoot().listScenes()) {
-    const nodes =
-        scene.listChildren().filter(c => c instanceof GLTFTransform.Node);
-    const rotate = euler2quat([90, 0, 0]);
-    const scale = 1000;
+  const rotate = euler2quat([90, 0, 0]);
+  const scale = 1000;
+  const makeParent = () =>
+      doc.createNode().setScale([scale, scale, scale]).setRotation(rotate);
+  // A root may be shared by multiple glTF scenes. Give each shared root
+  // one conversion parent, also shared by those scenes, rather than scaling
+  // it repeatedly or reparenting it out of the other scenes.
+  const converted = new Set<GLTFTransform.Node>();
+  const sourceNodes = doc.getRoot().listNodes();
+  for (const node of sourceNodes) {
+    const scenes = node.listParents().filter(
+        parent => parent instanceof GLTFTransform.Scene);
+    if (scenes.length < 2) continue;
+    // Preserve the display name of the single authored node, before its
+    // conversion parent makes the document appear to have multiple nodes.
+    if (sourceNodes.length === 1)
+      singleSharedRootNames.set(doc, node.getName());
+    const parent = makeParent().addChild(node);
+    for (const scene of scenes) scene.addChild(parent);
+    converted.add(parent);
+  }
 
-    if (nodes.length === 1) {
+  for (const scene of doc.getRoot().listScenes()) {
+    const roots =
+        scene.listChildren().filter(c => c instanceof GLTFTransform.Node);
+    const nodes = roots.filter(node => !converted.has(node));
+    if (roots.length && !nodes.length) continue;
+
+    if (roots.length === 1) {
       // If there's just one node, transform it in place.
       const [node] = nodes;
       const [x, y, z] = node.getTranslation();
@@ -383,12 +428,9 @@ function importTransform(doc: GLTFTransform.Document): GLTFTransform.Document {
       node.setRotation(multiplyQuat(rotate, node.getRotation()));
 
     } else {
-      // If there's more than one node, create a parent node and transform that.
-      const parent = doc.createNode();
+      // For the remaining roots, keep the scene's usual conversion parent.
+      const parent = makeParent();
       for (const node of nodes) parent.addChild(node);
-
-      parent.setScale([scale, scale, scale]);
-      parent.setRotation(rotate);
       scene.addChild(parent);
     }
   }

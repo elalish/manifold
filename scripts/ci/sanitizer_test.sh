@@ -16,17 +16,7 @@ case "${SANITIZER_SUBSET}" in
     ;;
 esac
 
-# The sanitizer build artifact is always downloaded into build/.
 SANITIZER_TEST_BIN=./build/test/manifold_test
-if [ ! -f "${SANITIZER_TEST_BIN}" ]; then
-  echo "::error::Could not find ${SANITIZER_TEST_BIN} after downloading sanitizer artifacts."
-  echo "::group::Artifact layout"
-  find . -maxdepth 4 -type d | sort
-  echo "::endgroup::"
-  exit 127
-fi
-# Artifact downloads do not preserve the executable bit.
-chmod +x "${SANITIZER_TEST_BIN}"
 
 set +e
 timeout "${SANITIZER_TEST_TIMEOUT_SEC}" "${SANITIZER_TEST_BIN}" --gtest_filter="${SANITIZER_GTEST_FILTER}"

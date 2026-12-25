@@ -144,6 +144,29 @@ suite('toArrayBuffer with manifold models', () => {
         expect(new Uint8Array(byMime)[0]).toBe(0x50);
       });
 
+  test.each(['show', 'only'])(
+      '%s keeps the cutter in the preview but out of the 3MF', async debug => {
+        const doc = await worker.evaluate(`
+          import {GLTFNode, Manifold, ${debug}} from 'manifold-cad/manifoldCAD';
+          const block = Manifold.cube(10);
+          const cutter = Manifold.cube([4, 4, 14]).translate([3, 3, -2]);
+          const part = new GLTFNode();
+          part.name = 'debug';  // A real part can have this name too.
+          part.manifold = block.subtract(${debug}(cutter));
+          export default part;
+        `);
+        const result = await toArrayBuffer3MF(doc);
+        expect(doc.getRoot().listMeshes()).toHaveLength(2);
+
+        const files = unzipSync(new Uint8Array(result));
+        const xml = new TextDecoder().decode(files['3D/3dmodel.model']);
+        expect(xml.match(/<mesh\b/g)).toHaveLength(1);
+
+        const model = await importManifold3MF(result, {mimetype: 'model/3mf'});
+        expect(model.volume()).toBeCloseTo(840);
+        expect(model.genus()).toBe(1);
+      });
+
   test(
       'shared-manifold instances round-trip with component transforms',
       async () => {

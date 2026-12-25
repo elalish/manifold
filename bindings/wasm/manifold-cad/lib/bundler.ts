@@ -205,6 +205,11 @@ export const esbuildManifoldPlugin = (options: BundlerOptions = {}):
         return {errors: [{text: `Cannot find ${args.path}`}]};
       }
 
+      // A relative or absolute path names a script or file, never a package.
+      // Don't look it up on the CDN, where it could load an unrelated package
+      // with the same name.
+      if (/^\.{0,2}\//.test(args.path)) return null;
+
       // Built in resolver failed.  Are we fetching remote packages?
       if (options.fetchRemotePackages !== false && options.jsCDN) {
         return {
@@ -346,17 +351,34 @@ async function bundle(
     const config = await getEsbuildConfig(options);
     const entry =
         'entrypoint' in input ? {entryPoints: [input.entrypoint]} : input;
+    // esbuild adds a leading `./` to an entry point that is a local file, but
+    // build.resolve() doesn't.  Without it, the path names a package.  Record
+    // the path esbuild uses, in case we have to resolve it again below.
+    let entrypoint: string|undefined;
+    const recordEntrypoint: esbuild.Plugin = {
+      name: 'record-entrypoint',
+      setup(build) {
+        build.onResolve({filter: /.*/}, args => {
+          if (args.kind === 'entry-point') entrypoint = args.path;
+          return null;
+        });
+      }
+    };
     try {
-      const built = await esbuild.build({...config, ...entry});
+      const built = await esbuild.build({
+        ...config,
+        ...entry,
+        plugins: [recordEntrypoint, ...config.plugins!],
+      });
       return built.outputFiles![0].text;
     } catch (error) {
-      const errors = (error as esbuild.BuildFailure)?.errors;
-      if (!errors?.length ||
-          !errors.every(
-              ({text}) => text.startsWith(
-                  'Top-level await is currently not supported'))) {
-        throw error;
-      }
+      const failure = error as esbuild.BuildFailure;
+      if (!failure?.errors?.length) throw error;
+      // Top-level await only needs another format.  Report any other errors.
+      failure.errors = failure.errors.filter(
+          ({text}) =>
+              !text.startsWith('Top-level await is currently not supported'));
+      if (failure.errors.length) throw failure;
     }
 
     // esbuild requires ESM for top-level await. Export through the worker's
@@ -368,9 +390,9 @@ async function bundle(
           if (args.namespace === 'model' || args.importer !== '<stdin>') {
             return;
           }
-          if ('entrypoint' in input) {
+          if (entrypoint !== undefined) {
             // Keep file resolution and the model's top-level CAD context.
-            return build.resolve(input.entrypoint, {
+            return build.resolve(entrypoint, {
               kind: 'entry-point',
               resolveDir: args.resolveDir,
             });
