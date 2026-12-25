@@ -17,7 +17,7 @@ import {glob} from 'glob';
 import {Mesh} from 'manifold-3d';
 import * as fs from 'node:fs/promises';
 import {resolve} from 'path';
-import {afterEach, expect, suite, test} from 'vitest';
+import {afterEach, expect, suite, test, vi} from 'vitest';
 
 import {gltfDocToManifold, importModel} from './import-model.ts';
 import {cleanup, evaluate, exportBlobURL} from './worker.ts';
@@ -209,7 +209,19 @@ suite('Examples', () => {
   });
 
   test('Godel, Escher Bach', async () => {
+    // The example downloads its font from GitHub, which can refuse with a 429.
+    // Use the editor's copy of the same file.
+    const name = 'orbitron-black-webfont.ttf';
+    const font = await fs.readFile(resolve(
+        import.meta.dirname, '../../examples/editor/public/fonts', name));
+    const {fetch} = globalThis;
+    const fetchSpy = vi.spyOn(globalThis, 'fetch');
+    fetchSpy.mockImplementation(
+        async (input, init) => String(input).endsWith(name) ?
+            new Response(font) :
+            fetch(input, init));
     const result = await runExample('Godel Escher Bach', false);
+    fetchSpy.mockRestore();
     expect(result?.genus).to.equal(8, 'Genus');
     expect(result?.volume).to.be.closeTo(854805, 1, 'Volume');
     expect(result?.surfaceArea).to.be.closeTo(158946, 1, 'Surface Area');
