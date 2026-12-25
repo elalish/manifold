@@ -226,3 +226,14 @@ test('collects each handle once after repeated initialization', () => {
   expect(translated.volume()).toBeCloseTo(1);
   expectCollected();
 });
+
+test('collects Manifold returned by levelSetBatch', () => {
+  const manifold = remember(module.Manifold.levelSetBatch(
+      (_points, distances) => distances.fill(1),
+      {min: [-1, -1, -1], max: [1, 1, 1]}, 2));
+
+  expect(manifold).toBeInstanceOf(module.Manifold);
+  expect(manifold.volume()).toBeCloseTo(8);
+
+  expectCollected();
+});
