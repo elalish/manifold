@@ -99,6 +99,7 @@ register(import3MF);
 const id2mesh = new Map<number, GLTFTransform.Mesh>();
 const mesh2doc = new Map<GLTFTransform.Mesh, GLTFTransform.Document>();
 const mesh2sourceNode = new Map<Mesh, GLTFTransform.Node>();
+const singleSharedRootNames = new WeakMap<GLTFTransform.Document, string>();
 
 export const cleanup = () => {
   id2mesh.clear();
@@ -207,7 +208,8 @@ export async function importModel(
     targetNode.name = sourceNode.getName() || getSourceFilename(source);
   }
   else {
-    targetNode.name = getSourceFilename(source);
+    targetNode.name =
+        singleSharedRootNames.get(sourceDoc) || getSourceFilename(source);
   }
   if (typeof source === 'string') targetNode.uri = source;
 
@@ -397,10 +399,15 @@ function importTransform(doc: GLTFTransform.Document): GLTFTransform.Document {
   // one conversion parent, also shared by those scenes, rather than scaling
   // it repeatedly or reparenting it out of the other scenes.
   const converted = new Set<GLTFTransform.Node>();
-  for (const node of doc.getRoot().listNodes()) {
+  const sourceNodes = doc.getRoot().listNodes();
+  for (const node of sourceNodes) {
     const scenes = node.listParents().filter(
         parent => parent instanceof GLTFTransform.Scene);
     if (scenes.length < 2) continue;
+    // Preserve the display name of the single authored node, before its
+    // conversion parent makes the document appear to have multiple nodes.
+    if (sourceNodes.length === 1)
+      singleSharedRootNames.set(doc, node.getName());
     const parent = makeParent().addChild(node);
     for (const scene of scenes) scene.addChild(parent);
     converted.add(parent);

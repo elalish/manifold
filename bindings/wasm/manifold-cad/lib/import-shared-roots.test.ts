@@ -11,9 +11,12 @@
 
 import {Accessor, Document, type vec3, WebIO} from '@gltf-transform/core';
 import * as validator from 'gltf-validator';
+import {mkdtemp, rm, writeFile} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
 import {beforeAll, expect, test} from 'vitest';
 
-import {fromArrayBuffer, importManifold} from './import-model.ts';
+import {fromArrayBuffer, importManifold, importModel} from './import-model.ts';
 import {getManifoldModule} from './wasm.ts';
 
 const format = {
@@ -113,6 +116,41 @@ test.each(fixtures)(
         expect(members.sort()).toEqual([...groups[i]].sort());
       }
     });
+
+// A synthetic conversion parent must not change the model name selected from
+// the file's sole authored node. Actual hierarchies must still use the source
+// filename (if available), rather than choosing an arbitrary named node.
+const namingFixtures = [
+  {name: 'named shared root', groups: [['Part'], ['Part']], nodeName: 'Part'},
+  {name: 'named single scene root', groups: [['Part']], nodeName: 'Part'},
+  {name: 'unnamed shared root', groups: [[''], ['']]},
+  {name: 'multi-node shared scene', groups: [['Part', 'Other'], ['Part']]},
+  {name: 'multi-node single scene', groups: [['Part', 'Other']]}
+];
+
+for (const kind of ['ArrayBuffer', 'File', 'path']) {
+  test.each(namingFixtures)(
+      'names $name from ' + kind, async ({groups, nodeName}) => {
+        const {input} = await makeGLB(groups);
+        if (kind === 'ArrayBuffer') {
+          expect((await importModel(input, format)).name).toBe(nodeName);
+        } else if (kind === 'File') {
+          const file = new File([input], 'source.glb', {type: format.mimetype});
+          expect((await importModel(file, format)).name).toBe(nodeName);
+        } else {
+          const directory =
+              await mkdtemp(join(tmpdir(), 'manifold-model-name-'));
+          try {
+            const filename = join(directory, 'source.glb');
+            await writeFile(filename, new Uint8Array(input));
+            expect((await importModel(filename)).name)
+                .toBe(nodeName ?? 'source.glb');
+          } finally {
+            await rm(directory, {recursive: true, force: true});
+          }
+        }
+      });
+}
 
 beforeAll(async () => await getManifoldModule());
 
