@@ -439,6 +439,7 @@ struct Box {
    * bound properly.
    */
   constexpr Box Transform(const mat3x4& transform) const {
+    if (la::any(la::less(max, min))) return Box();
     Box out;
     vec3 minT = transform * vec4(min, 1.0);
     vec3 maxT = transform * vec4(max, 1.0);
@@ -660,6 +661,7 @@ struct Rect {
    * bound properly.
    */
   constexpr Rect Transform(const mat2x3& m) const {
+    if (la::any(la::less(max, min))) return Rect();
     Rect rect;
     vec2 minT = m * vec3(min, 1);
     vec2 maxT = m * vec3(max, 1);

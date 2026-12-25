@@ -255,6 +255,14 @@ TEST(Utils, SegmentQueryClosedSlabs) {
 }
 
 #ifndef __EMSCRIPTEN__
+TEST(Utils, EmptyBoxTransformStaysEmpty) {
+  const mat3x4 m({0, 1, 0}, {-1, 0, 0}, {0, 0, 1}, {10, 20, 30});
+  const Box transformed = Box().Transform(m);
+  const Box point(vec3(1, 2, 3), vec3(1, 2, 3));
+  EXPECT_EQ(transformed, Box());
+  EXPECT_EQ(transformed.Union(point), point);
+}
+
 TEST(Utils, VecAbortsWhenAllocationFails) {
   // More elements than size_t can address. Abort at the allocation rather
   // than return a null buffer for later writes to go through.
