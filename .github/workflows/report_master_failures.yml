@@ -4,6 +4,7 @@ name: Report master failures
 
 on:
   workflow_run:
+    # scripts/test_workflow_names.py checks this list.
     workflows: [CI, macOS, Deploy documentation, Weekly Benchmarks]
     types: [completed]
     branches: [master]
