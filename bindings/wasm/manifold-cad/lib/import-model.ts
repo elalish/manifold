@@ -99,6 +99,7 @@ register(import3MF);
 const id2mesh = new Map<number, GLTFTransform.Mesh>();
 const mesh2doc = new Map<GLTFTransform.Mesh, GLTFTransform.Document>();
 const mesh2sourceNode = new Map<Mesh, GLTFTransform.Node>();
+const singleSharedRootNames = new WeakMap<GLTFTransform.Document, string>();
 
 export const cleanup = () => {
   id2mesh.clear();
@@ -207,7 +208,8 @@ export async function importModel(
     targetNode.name = sourceNode.getName() || getSourceFilename(source);
   }
   else {
-    targetNode.name = getSourceFilename(source);
+    targetNode.name =
+        singleSharedRootNames.get(sourceDoc) || getSourceFilename(source);
   }
   if (typeof source === 'string') targetNode.uri = source;
 
@@ -389,13 +391,35 @@ export async function readFile(filename: string, options: ImportOptions = {}) {
  * ManifoldCAD defines up as '+Z'.
  */
 function importTransform(doc: GLTFTransform.Document): GLTFTransform.Document {
-  for (const scene of doc.getRoot().listScenes()) {
-    const nodes =
-        scene.listChildren().filter(c => c instanceof GLTFTransform.Node);
-    const rotate = euler2quat([90, 0, 0]);
-    const scale = 1000;
+  const rotate = euler2quat([90, 0, 0]);
+  const scale = 1000;
+  const makeParent = () =>
+      doc.createNode().setScale([scale, scale, scale]).setRotation(rotate);
+  // A root may be shared by multiple glTF scenes. Give each shared root
+  // one conversion parent, also shared by those scenes, rather than scaling
+  // it repeatedly or reparenting it out of the other scenes.
+  const converted = new Set<GLTFTransform.Node>();
+  const sourceNodes = doc.getRoot().listNodes();
+  for (const node of sourceNodes) {
+    const scenes = node.listParents().filter(
+        parent => parent instanceof GLTFTransform.Scene);
+    if (scenes.length < 2) continue;
+    // Preserve the display name of the single authored node, before its
+    // conversion parent makes the document appear to have multiple nodes.
+    if (sourceNodes.length === 1)
+      singleSharedRootNames.set(doc, node.getName());
+    const parent = makeParent().addChild(node);
+    for (const scene of scenes) scene.addChild(parent);
+    converted.add(parent);
+  }
 
-    if (nodes.length === 1) {
+  for (const scene of doc.getRoot().listScenes()) {
+    const roots =
+        scene.listChildren().filter(c => c instanceof GLTFTransform.Node);
+    const nodes = roots.filter(node => !converted.has(node));
+    if (roots.length && !nodes.length) continue;
+
+    if (roots.length === 1) {
       // If there's just one node, transform it in place.
       const [node] = nodes;
       const [x, y, z] = node.getTranslation();
@@ -404,12 +428,9 @@ function importTransform(doc: GLTFTransform.Document): GLTFTransform.Document {
       node.setRotation(multiplyQuat(rotate, node.getRotation()));
 
     } else {
-      // If there's more than one node, create a parent node and transform that.
-      const parent = doc.createNode();
+      // For the remaining roots, keep the scene's usual conversion parent.
+      const parent = makeParent();
       for (const node of nodes) parent.addChild(node);
-
-      parent.setScale([scale, scale, scale]);
-      parent.setRotation(rotate);
       scene.addChild(parent);
     }
   }
