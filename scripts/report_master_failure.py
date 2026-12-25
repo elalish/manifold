@@ -17,11 +17,11 @@ import re
 import subprocess
 
 TITLE = "Failures on master"
-MARKER = "<!-- master-failures -->"
+MARKER = "<!-- master-failures: the workflow finds this issue by this line -->"
 INTRO = f"""{MARKER}
 These runs failed on master. Jobs that never got a runner are not listed.
 
-New failures are added to the table. A comment is posted only for a job that the table doesn't list yet. Close this issue once the failures are dealt with, and the next one opens a new issue."""
+New failures are added to the table. A comment is posted only for a job that the table doesn't list yet. Write notes above or below the table, since old rows are removed when it gets long. Close this issue once the failures are dealt with. The next failure opens a new one."""
 HEADER = (
     "| Run | Started | Failed jobs | Commits since the last green run | Passed again |"
 )
@@ -57,14 +57,15 @@ def find_failures(repo, run):
         bad = [j for j in bad if j["name"] != "CI passed"]
     failures = {}
     for job in bad:
-        # A job that never got a runner has no steps.
-        if not job["steps"]:
+        # A job that never got a runner has no steps. A rerun lists the jobs it
+        # didn't run again with their old start time.
+        if not job["steps"] or job["started_at"] < run["run_started_at"]:
             continue
         note = ""
         if job["conclusion"] == "cancelled":
             # A job over its timeout-minutes reads cancelled, like one stopped
             # because another job failed. Only the annotations differ.
-            notes = api(f"{repo}/check-runs/{job['id']}/annotations")
+            notes = api(f"{repo}/check-runs/{job['id']}/annotations?per_page=100")
             if not any(
                 "exceeded the maximum execution time" in n["message"] for n in notes
             ):
@@ -122,7 +123,7 @@ def main():
             if row and row[0] == workflow and row[1] <= run["id"]:
                 if line.endswith("| |"):
                     lines[i] = f"{line[:-1]}{run_link} |"
-    elif not any(run_url in line for line in lines):
+    elif not any(line.startswith(f"| {run_link} ") for line in lines):
         known = set().union(*(row[2] for row in map(parse_row, lines) if row))
         new = [text for job, text in failures.items() if (workflow, job) not in known]
         # Before the edit, so that an error in between repeats the comment on a
@@ -153,12 +154,12 @@ def main():
         )
 
         # Past the limit, keep only rows with a job that no newer row has, so
-        # that a rare failure stays.
+        # that a rare failure stays. Past twice the limit, keep none.
         size, seen = 0, set()
         for line in list(lines):
             if row := parse_row(line):
                 size += len(line)
-                if size > MAX_TABLE and row[2] <= seen:
+                if size > MAX_TABLE and (row[2] <= seen or size > 2 * MAX_TABLE):
                     lines.remove(line)
                 seen |= row[2]
 

@@ -6,12 +6,19 @@ import pytest
 
 import report_master_failure as report
 
+START = "2026-01-02T03:04:05Z"
 OK = {"name": "Set up job", "conclusion": "success"}
 
 
 def job(name, conclusion="failure", steps=("Build",), note=""):
     steps = [OK, *({"name": s, "conclusion": conclusion} for s in steps)]
-    return {"name": name, "conclusion": conclusion, "steps": steps, "id": note}
+    return {
+        "name": name,
+        "conclusion": conclusion,
+        "steps": steps,
+        "id": note,
+        "started_at": START,
+    }
 
 
 @pytest.fixture
@@ -44,7 +51,7 @@ def github(tmp_path, monkeypatch):
             "conclusion": conclusion,
             "head_sha": "abc",
             "html_url": f"https://github.com/o/r/actions/runs/{run_id}",
-            "run_started_at": "2026-01-02T03:04:05Z",
+            "run_started_at": START,
         }
         repository = {"full_name": "o/r", "html_url": "https://github.com/o/r"}
         event = tmp_path / "event.json"
@@ -74,6 +81,13 @@ def test_only_real_failures_are_listed(github):
     hung = job("Hung", "cancelled", note="exceeded the maximum execution time of 1m")
     (row,) = github(2, no_runner, sibling, hung, job("A"), job("CI passed"))
     assert "| `Hung` at `Build` (timed out)<br>`A` at `Build` |" in row
+
+
+def test_rerun_of_another_job_lists_nothing_twice(github):
+    github(1, job("A"))
+    old = {**job("A"), "started_at": "2026-01-01T00:00:00Z"}
+    assert len(github(1, old, job("CI passed"), attempt=2)) == 1
+    assert len(github(1, job("A"), attempt=3)) == 2
 
 
 def test_comment_only_for_a_job_not_listed(github):
