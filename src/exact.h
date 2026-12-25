@@ -118,11 +118,10 @@ double ToDouble(const Int<N>& a) {
  * larger than that, so Sign returns zero for unknown.
  */
 struct Approx {
-  double v = 0;
-  double e = 0;
+  double v;
+  double e;
 
-  Approx() = default;
-  Approx(double value, double error = 0) : v(value), e(error) {}
+  Approx(double value = 0, double error = 0) : v(value), e(error) {}
 };
 
 // More than the rounding error of the value plus that of the bound itself.

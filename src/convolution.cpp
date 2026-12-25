@@ -204,10 +204,11 @@ class Convolution {
     // Orientation tests don't mind a different scale for each axis, and it
     // keeps thin solids accurate.
     const vec3 size = (a.bBox_.Size() + b.bBox_.Size()) / 2.0;
-    for (int i : {0, 1, 2})
-      grid_[i] = size[i] > 0
-                     ? std::ldexp(1.0, std::ilogb(size[i]) + 1 - kGridBits)
-                     : 1;
+    for (int i : {0, 1, 2}) {
+      int exponent;
+      std::frexp(size[i], &exponent);
+      grid_[i] = size[i] > 0 ? std::ldexp(1.0, exponent - kGridBits) : 1;
+    }
     offset_ = vec3(0.0);
     A_ = Load(a);
     B_ = Load(b);
@@ -314,6 +315,12 @@ class Convolution {
                    all[next++] = change(item, i);
                });
     return start;
+  }
+
+  template <typename T>
+  static void Join(Vec<T>& all, const std::vector<std::vector<T>>& parts) {
+    const auto same = [](const auto& x, size_t = 0) -> auto& { return x; };
+    Join(all, parts, same, same);
   }
 
   // Runs f(i, added) for each i < n and appends everything that was added, as
@@ -660,10 +667,7 @@ class Convolution {
     Vec<Polygon> polygon;
     using Part = std::vector<Polygon>;
     const auto add = [&](size_t n, size_t work, auto f) {
-      Join(
-          polygon, InChunks<Part>(n, 1 + 2000 / (64 + work), f),
-          [](const Part& p) -> auto& { return p; },
-          [](const Polygon& p, size_t) { return p; });
+      Join(polygon, InChunks<Part>(n, 1 + 2000 / (64 + work), f));
     };
     add(A_.tri.size(), B_.edge.size(), [&](size_t begin, size_t end, Part& p) {
       AddFacetVert(A_, B_, kTurn, begin, end, p);
@@ -810,9 +814,6 @@ class Convolution {
     if (p.kind == Point::kSum)
       return Sign(Dot(P.exactN, ToInt(Value(p.pos))) - P.exactD);
     if (p.kind == Point::kEdge && p.c == plane) return 0;
-    if (p.kind == Point::kPlanes &&
-        (p.a == plane || p.b == plane || p.c == plane))
-      return 0;
     const Homogeneous h = Exact(p);
     return Sign(Int<9>(Dot(P.exactN, h.x)) - P.exactD * h.w);
   }
@@ -1459,9 +1460,8 @@ class Convolution {
   bool SameWay(const Half& a, const Half& b) const {
     const Plane& P = planes_[a.facet];
     const Plane& Q = planes_[b.facet];
-    int sign = Sign(Dot(P.n, Q.n));
-    if (sign == 0) sign = Sign(Dot(P.exactN, Q.exactN));
-    return sign > 0;
+    // They are parallel, so this is far from zero.
+    return Sign(Dot(P.n, Q.n)) > 0;
   }
 
   void PairHalves() {
@@ -1800,14 +1800,12 @@ class Convolution {
       if (length > 16 * kDistance) out.push_back({set, -length, i});
     };
     Vec<Sample> samples;
-    Join(
-        samples,
-        InChunks<Samples>(half_.size(), 4096,
-                          [&](size_t begin, size_t end, Samples& out) {
-                            for (size_t i = begin; i < end; ++i) sample(i, out);
-                          }),
-        [](const Samples& s) -> auto& { return s; },
-        [](const Sample& s, size_t) { return s; });
+    Join(samples,
+         InChunks<Samples>(half_.size(), 4096,
+                           [&](size_t begin, size_t end, Samples& out) {
+                             for (size_t i = begin; i < end; ++i)
+                               sample(i, out);
+                           }));
     manifold::stable_sort(
         samples.begin(), samples.end(), [](const Sample& a, const Sample& b) {
           return std::tie(a.set, a.score) < std::tie(b.set, b.score);

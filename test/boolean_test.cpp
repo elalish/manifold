@@ -1324,6 +1324,48 @@ TEST(Boolean, MinkowskiSumHoles) {
   EXPECT_EQ(filled.WindingNumber({vec3(0.0)})[0], 1);
 }
 
+// Rays through a vert of one part go exactly through edges of others.
+TEST(Boolean, MinkowskiSumAlignedParts) {
+  const Manifold box = Manifold::Cube(vec3(0.5));
+  for (const vec3 angle :
+       {vec3(0.0), vec3(90, 0, 0), vec3(180, 0, 0), vec3(0, 90, 0),
+        vec3(0, 180, 0), vec3(0, 0, 90), vec3(0, 0, 180)}) {
+    std::vector<Manifold> parts;
+    for (int i = 0; i < 4; ++i)
+      parts.push_back(
+          Manifold::Cube({7.0 - 2 * i, 1, 1}).Translate({1.0 * i, 0, 2.0 * i}));
+    const Manifold tower = Manifold::BatchBoolean(parts, OpType::Add)
+                               .Rotate(angle.x, angle.y, angle.z);
+    const Manifold sum = tower.MinkowskiSum(box);
+    EXPECT_EQ(sum.Decompose().size(), 4u);
+    double volume = 0;
+    for (const Manifold& part : tower.Decompose()) {
+      const vec3 size = part.BoundingBox().Size() + 0.5;
+      volume += size.x * size.y * size.z;
+    }
+    EXPECT_NEAR(sum.Volume(), volume, 1e-9);
+  }
+}
+
+// Three towers come out of a floor and touch in one point of it, so that a face
+// of the floor gets there three times.
+TEST(Boolean, MinkowskiSumTouchingTowers) {
+  const Manifold tower =
+      Manifold::Hull({{0, 0, 0}, {4, 0, 0}, {0, 4, 0}, {1, 1, 4}});
+  const Manifold floor = Manifold::Cube({64, 64, 8}).Translate({-20, -40, -9});
+  // At the height of the new floor each tower is a triangle of size 5.
+  const std::vector<Manifold> parts = {
+      floor, tower, tower.Translate({-5, 0, 0}), tower.Translate({0, -5, 0})};
+  const Manifold sum =
+      Manifold::BatchBoolean(parts, OpType::Add).MinkowskiSum(tower);
+  std::vector<Manifold> sums;
+  for (const Manifold& part : parts) sums.push_back(part.MinkowskiSum(tower));
+  EXPECT_NEAR(sum.Volume(), Manifold::BatchBoolean(sums, OpType::Add).Volume(),
+              1e-9);
+  EXPECT_EQ(sum.Decompose().size(), 1u);
+  EXPECT_EQ(sum.Genus(), 0);
+}
+
 TEST(Boolean, MinkowskiSumThinCavity) {
   const Manifold hollow =
       Manifold::Cube(vec3(3.0), true).WithPrecision(kMinRelativePrecision) -
