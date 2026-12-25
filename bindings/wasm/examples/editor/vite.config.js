@@ -1,5 +1,5 @@
 // vite.config.js
-import {execSync} from 'child_process'
+import {execFileSync, execSync} from 'child_process'
 import {existsSync, readFileSync} from 'fs'
 import {resolve} from 'path'
 import {defineConfig, normalizePath} from 'vite'
@@ -74,6 +74,19 @@ for (const [major, [worker]] of Object.entries(runtimes)) {
             major} runtime its own esbuild.wasm.`);
   }
 }
+
+// A first visit opens the newest release's first example, and shows its model
+// before anything can run. That release's own command line tool makes it here.
+const newest = Object.keys(runtimes).at(-1);
+const [{file: firstExample}] = JSON.parse(
+    readFileSync(resolve(examples[newest], 'examples.json'), 'utf8'));
+execFileSync(process.execPath, [
+  resolve(
+      __dirname, 'node_modules', runtimes[newest][0].split('/')[0],
+      'bin/manifold-cad'),
+  resolve(examples[newest], firstExample),
+  resolve(__dirname, 'public/first-model.glb'),
+]);
 
 export default defineConfig({
   define: {

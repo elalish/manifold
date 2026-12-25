@@ -935,8 +935,8 @@ function useRuntime(
   // The old worker made these, and they went with it.
   threeMFRequest = null;
   clearOutput();
-  // At startup the viewer may not be defined yet, with nothing to hide.
-  mv.showPoster?.();
+  // At startup there is no old model to hide.
+  if (runtimeVersion) mv.showPoster();
   heldScript = null;
   runtimeVersion = version;
   try {
@@ -1297,7 +1297,11 @@ async function createEditor() {
     runButton.disabled = false;
   });
 
+  // On a first visit the viewer already has this script's model.
+  if (mv.src) output.name = openName;
   switchTo(openName);
+  // Once it shows, the first run keeps the view.
+  resetCamera = !mv.loaded;
   // Otherwise the address keeps what was asked for, so a reload tries again.
   if (runtimeFailed && !heldScript) {
     history.replaceState(
@@ -1319,6 +1323,9 @@ createEditor().then(
       initializeRun(autoExecute && canRun);
     },
     error => {
+      // Keep the model of a first visit from covering the message.
+      mv.reveal = 'manual';
+      mv.showPoster();
       poster.textContent = `Could not load the editor: ${error.message}`;
       endFirstLoad();
     });

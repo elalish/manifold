@@ -185,7 +185,8 @@ async function settle(page, previous) {
     const viewer = document.querySelector('#viewer').src;
     if (button.classList.contains('cancel')) return false;
     if (poster === 'Error') return 'error';
-    if (viewer && viewer !== previous) return 'done';
+    // A first visit shows a model before its run is done.
+    if (viewer?.startsWith('blob:') && viewer !== previous) return 'done';
     return false;
   }, {timeout: 60000, polling: 100}, previous);
   return result.jsonValue();
@@ -373,6 +374,38 @@ try {
         place('esbuild.wasm') < place(later),
         `a first visit loaded ${later} before esbuild.wasm`);
   }
+  // The first example's model comes before all of them, and shows before the
+  // example can run. The run then makes the same model, and keeps the view.
+  check(
+      place('first-model.glb') < place('runtime/'),
+      'a first visit loaded its runtime before the first model');
+  const earlyContext = await browser.createBrowserContext();
+  const early = await newPage(earlyContext);
+  server.hold('esbuild.wasm');
+  await open(early, site + '?no-sw');
+  await waitForEditor(early);
+  const shown = async () => {
+    await early.waitForFunction(
+        () => document.querySelector('#viewer').modelIsVisible,
+        {timeout: 30000});
+    return early.$eval(
+        '#viewer',
+        viewer => `${viewer.getDimensions()} from ${viewer.getCameraOrbit()}`);
+  };
+  await shown();
+  await early.$eval('#viewer', viewer => {
+    viewer.cameraOrbit = '1rad 1rad auto';
+    viewer.jumpCameraToGoal();
+  });
+  const firstModel = await shown();
+  server.hold(null);
+  // The run still waits for the file held, so start over.
+  await early.click('#compile.cancel');
+  check(await run(early) === 'done', 'a first visit did not run its script');
+  check(
+      await shown() === firstModel,
+      `the first run changed ${firstModel} to ${await shown()}`);
+  await earlyContext.close();
   check(
       !(await consoleNotes(page)).includes('retired'),
       'the newest release says it will be retired');
