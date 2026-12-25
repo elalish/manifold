@@ -3178,6 +3178,22 @@ TEST(CrossSection, RectAxisAlignedTransform) {
   }
 }
 
+TEST(CrossSection, RectScaleKeepsBoundsOrdered) {
+  const Rect original({1, 2}, {4, 6});
+  const vec2 scale(-2, 3);
+  const Rect expected({-8, 6}, {-2, 18});
+  Rect inPlace = original;
+  inPlace *= scale;
+  for (const Rect& scaled : {original * scale, inPlace}) {
+    EXPECT_EQ(scaled.min, expected.min);
+    EXPECT_EQ(scaled.max, expected.max);
+    EXPECT_DOUBLE_EQ(scaled.Area(), expected.Area());
+    EXPECT_FALSE(scaled.IsEmpty());
+    EXPECT_TRUE(scaled.Contains(expected.Center()));
+  }
+  EXPECT_TRUE((Rect() * vec2(-1, 1)).IsEmpty());
+}
+
 TEST(CrossSection, LargeRotationsPreserveArea) {
   const CrossSection rectangle = CrossSection::Square({2, 3});
   for (const double angle : {1e18, -1e18, 1e20, -1e20}) {
