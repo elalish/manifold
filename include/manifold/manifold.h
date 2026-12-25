@@ -250,6 +250,7 @@ class Manifold {
   Manifold TrimByPlane(vec3 normal, double originOffset) const;
   Manifold MinkowskiSum(const Manifold&) const;
   Manifold MinkowskiDifference(const Manifold&) const;
+  Manifold Sweep(const std::vector<mat3x4>& path) const;
   ///@}
 
   /** @name Properties

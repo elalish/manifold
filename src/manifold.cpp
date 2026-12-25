@@ -1186,6 +1186,35 @@ Manifold Manifold::MinkowskiSum(const Manifold& other) const {
 }
 
 /**
+ * The space that this manifold passes through while it moves along a path.
+ *
+ * Between two poses each vert moves in a straight line, so use enough of them
+ * for turns.
+ *
+ * Each point of the result has the properties of the point that came there,
+ * without normals.
+ *
+ * @param path The poses in order. Each can move, turn, scale and shear, but not
+ * mirror. A scale of zero is fine.
+ */
+Manifold Manifold::Sweep(const std::vector<mat3x4>& path) const {
+  auto ctx = AtomicLoadShared(&ctx_);
+  auto impl = GetCsgLeafNode(ctx.get()).GetImpl();
+  if (impl->status_ != Error::NoError) return PropagateStatus(impl->status_);
+  for (const mat3x4& pose : path)
+    if (!(la::determinant(mat3(pose[0], pose[1], pose[2])) >= 0) ||
+        !std::isfinite(la::sum(pose[3])))
+      return Invalid();
+  auto result = std::make_shared<Impl>();
+  result->relPrecision_ = impl->relPrecision_;
+  if (!impl->IsEmpty() && !path.empty()) {
+    *result = impl->Sweep(path, ctx.get());
+    if (IsCancelled(ctx.get())) return PropagateStatus(Error::Cancelled);
+  }
+  return Manifold(result);
+}
+
+/**
  * Subtract the sweep of the other manifold across this manifold's surface.
  * This corresponds to the morphological erosion of the manifold. The result has
  * the properties of this manifold in the same way as a MinkowskiSum.

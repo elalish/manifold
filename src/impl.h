@@ -277,6 +277,10 @@ struct Manifold::Impl {
   // convolution.cpp
   void Convolve(const Impl& a, const Impl& b, bool isSweep,
                 ExecutionContext::Impl* ctx);
+
+  // sweep.cpp
+  Impl Sweep(const std::vector<mat3x4>& path,
+             ExecutionContext::Impl* ctx) const;
 };
 
 extern Mutex dump_lock;
