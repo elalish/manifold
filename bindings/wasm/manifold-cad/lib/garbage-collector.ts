@@ -31,7 +31,7 @@ const memoryRegistry = new Set<ManagedGeometry>();
 // manifold static methods (that return a new manifold)
 const manifoldStaticFunctions = [
   'cube', 'cylinder', 'sphere', 'tetrahedron', 'extrude', 'revolve', 'union',
-  'difference', 'intersection', 'levelSet', 'hull'
+  'difference', 'intersection', 'levelSet', 'levelSetBatch', 'hull'
 ];
 // manifold member functions (that return a new manifold)
 const manifoldMemberFunctions = [
