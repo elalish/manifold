@@ -1324,6 +1324,55 @@ TEST(Boolean, MinkowskiSumHoles) {
   EXPECT_EQ(filled.WindingNumber({vec3(0.0)})[0], 1);
 }
 
+// Each point of the result is a point of the first solid plus one of the other.
+// It has the properties of the former, so if they are the position, what is
+// left has to be on the other.
+TEST(Boolean, MinkowskiKeepsProperties) {
+  const Manifold box = Manifold::Cube(vec3(2.0), true);
+  const Manifold hollow = box - Manifold::Cube(vec3(1.0), true);
+  const auto setPos = [](double* prop, vec3 pos, const double*) {
+    for (int i : {0, 1, 2}) prop[i] = pos[i];
+    prop[3] = 0.3;
+  };
+  const Manifold tool = Manifold::Cube(vec3(0.2), true);
+  const auto turn = [](const Manifold& m, double x) {
+    const quat q = la::rotation_quat(la::normalize(vec3(1, 2, 3)), x);
+    return m.Transform(mat3x4(la::qmat(q), vec3(0.0)));
+  };
+  for (const Manifold& shape : {box, hollow})
+    for (const double angle : {0.0, 0.7}) {
+      // The other's properties are dropped.
+      const Manifold a = turn(shape.SetProperties(4, setPos), angle);
+      const Manifold b = turn(tool.SetProperties(7, nullptr), angle);
+      for (const bool isSum : {true, false}) {
+        const auto run = [&](const Manifold& first) {
+          return isSum ? first.MinkowskiSum(b) : first.MinkowskiDifference(b);
+        };
+        const Manifold result = run(a);
+        EXPECT_NEAR(result.Volume(), run(turn(shape, angle)).Volume(), 1e-9);
+        const MeshGL64 mesh = turn(result, -angle).GetMeshGL64();
+        ASSERT_EQ(mesh.numProp, 7u);
+        for (size_t tri = 0; tri < mesh.NumTri(); ++tri) {
+          vec3 pos[4] = {}, prop[4] = {};
+          for (int i : {0, 1, 2}) {
+            const double* v =
+                &mesh.vertProperties[mesh.triVerts[3 * tri + i] * 7];
+            pos[i] = {v[0], v[1], v[2]};
+            prop[i] = {v[3], v[4], v[5]};
+            pos[3] += pos[i] / 3.0;
+            prop[3] += prop[i] / 3.0;
+            EXPECT_EQ(v[6], 0.3);
+          }
+          for (int i : {0, 1, 2, 3}) {
+            const double size = la::maxelem(la::abs(prop[i]));
+            EXPECT_NEAR(size, size < 0.75 ? 0.5 : 1, 1e-9);
+            EXPECT_NEAR(la::maxelem(la::abs(pos[i] - prop[i])), 0.1, 1e-9);
+          }
+        }
+      }
+    }
+}
+
 // Rays through a vert of one part go exactly through edges of others.
 TEST(Boolean, MinkowskiSumAlignedParts) {
   const Manifold box = Manifold::Cube(vec3(0.5));

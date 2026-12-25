@@ -1159,8 +1159,11 @@ Manifold Manifold::TrimByPlane(vec3 normal, double originOffset) const {
 
 /**
  * Compute the minkowski sum of this manifold with another.
- * This corresponds to the morphological dilation of the manifold. The result
- * has no properties.
+ * This corresponds to the morphological dilation of the manifold.
+ *
+ * Each point of the result is a point of this manifold plus one of the other.
+ * It gets the properties of the former, except that faces which are not one of
+ * this manifold's have no normals. Those of the other manifold are dropped.
  *
  * @note Two convex objects are the fastest. For others the time depends on the
  * number of pairs of a face or edge of one with a vert or edge of the other
@@ -1184,7 +1187,8 @@ Manifold Manifold::MinkowskiSum(const Manifold& other) const {
 
 /**
  * Subtract the sweep of the other manifold across this manifold's surface.
- * This corresponds to the morphological erosion of the manifold.
+ * This corresponds to the morphological erosion of the manifold. The result has
+ * the properties of this manifold in the same way as a MinkowskiSum.
  *
  * @note The time depends on the number of pairs of a face or edge of one with a
  * vert or edge of the other that can touch.

@@ -46,8 +46,8 @@ Manifold Manifold::Impl::Minkowski(const Impl& other, bool inset,
 
   auto sum = std::make_shared<Impl>();
   sum->relPrecision_ = relPrecision;
-  if (!inset && IsConvex() && other.IsConvex()) {
-    // A single hull is faster than the convolution.
+  if (!inset && NumProp() == 0 && IsConvex() && other.IsConvex()) {
+    // A single hull is faster than the convolution, but has no properties.
     Vec<vec3> verts;
     verts.reserve(NumVert() * other.NumVert());
     for (const vec3& v : vertPos_)

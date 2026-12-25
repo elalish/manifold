@@ -79,10 +79,19 @@ struct Facet {
   std::array<int, 4> seg;
 };
 
+// Where a facet has its properties from: the triangle of A that it comes from,
+// or the one of an edge or vert that faces most like it.
+struct Source {
+  std::array<int, 4> prop = {};  // the prop vert of each corner
+  int tri = -1;
+  bool isMoved = false;  // It is that triangle, only moved.
+};
+
 // The corners of a facet to be.
 struct Polygon {
   int n;
   std::array<vec3, 4> corner;
+  Source source = {};
 };
 
 // A line segment shared by all facets that contain it: a facet's border, or
@@ -124,11 +133,13 @@ struct Operand {
   struct Edge {
     int a, b;    // ends
     int o0, o1;  // the other verts of the two triangles
+    int halfedge;
     bool isConvex;
   };
   std::vector<vec3> pos;  // integers
   std::vector<ivec3> tri;
   std::vector<Edge> edge;
+  std::vector<int> vertEdge;  // a halfedge that starts at each vert
   vec3 offset;
   vec3 grid;
   double max = 0;
@@ -273,6 +284,7 @@ class Convolution {
 
   Vec<Point> points_;
   Vec<Facet> facets_;
+  Vec<Source> sources_;  // of each facet's properties
   Vec<Plane> planes_;
   Vec<int> order_;     // facets by position
   Collider collider_;  // of the facets in that order
@@ -409,12 +421,14 @@ class Convolution {
       out.tri.push_back({in.halfedge_.Start(3 * t),
                          in.halfedge_.Start(3 * t + 1),
                          in.halfedge_.Start(3 * t + 2)});
-    for (size_t e = 0; e < in.halfedge_.size(); ++e) {
+    out.vertEdge.resize(in.NumVert());
+    for (int e = 0; e < static_cast<int>(in.halfedge_.size()); ++e) {
+      out.vertEdge[in.halfedge_.Start(e)] = e;
       if (!in.halfedge_.IsForward(e)) continue;
       out.edge.push_back({in.halfedge_.Start(e), in.halfedge_.End(e),
                           in.halfedge_.End(NextHalfedge(e)),
                           in.halfedge_.End(NextHalfedge(in.halfedge_.Pair(e))),
-                          true});
+                          e, true});
       auto& edge = out.edge.back();
       const vec3 a = out.pos[edge.a];
       edge.isConvex = Sign(Dot(Cross(ToInt(out.pos[edge.b] - a),
@@ -498,8 +512,10 @@ class Convolution {
     Number(key, [&](int i) { keep.push_back(i); });
     facets_.resize_nofill(keep.size());
     planes_.resize_nofill(keep.size());
+    sources_.resize_nofill(keep.size());
     for_each_n(policy, countAt(0_uz), keep.size(), [&](size_t i) {
       const Polygon& p = polygon[keep[i]];
+      sources_[i] = p.source;
       facets_[i].n = p.n;
       for (int j : {0, 1, 2, 3}) {
         facets_[i].vert[j] = vert[4 * keep[i] + j];
@@ -514,10 +530,24 @@ class Convolution {
     });
   }
 
-  // Some facets of P plus verts of Q. The verts of Q are turned by turn.
-  static void AddFacetVert(const Operand& P, const Operand& Q, vec3 turn,
-                           size_t begin, size_t end,
-                           std::vector<Polygon>& out) {
+  // The one of two halfedges of A whose triangle faces more like a polygon. The
+  // sweep has the space outside of A's surface on its inside.
+  int Closer(const Polygon& p, int edge0, int edge1) const {
+    const vec3 n =
+        (isSweep_ ? -1.0 : 1.0) *
+        la::cross(p.corner[1] - p.corner[0], p.corner[2] - p.corner[0]) / grid_;
+    return la::dot(n, a_.faceNormal_[edge1 / 3]) >
+                   la::dot(n, a_.faceNormal_[edge0 / 3])
+               ? edge1
+               : edge0;
+  }
+
+  // Some facets of A plus verts of B, or the other way around.
+  void AddFacetVert(bool isFacetOfA, size_t begin, size_t end,
+                    std::vector<Polygon>& out) const {
+    const Operand& P = isFacetOfA ? A_ : B_;
+    const Operand& Q = isFacetOfA ? B_ : A_;
+    const vec3 turn = isFacetOfA ? kTurn : -kTurn;
     std::vector<double> dot(Q.pos.size());
     std::vector<char> flags(Q.pos.size());
     enum { kNotMax = 1, kNotMin = 2, kHasLower = 4, kHasHigher = 8 };
@@ -553,15 +583,30 @@ class Convolution {
         flags[low] |= isTie ? kNotMax : kNotMax | kHasHigher;
         flags[high] |= isTie ? kNotMin : kNotMin | kHasLower;
       }
-      for (size_t i = 0; i < Q.pos.size(); ++i) {
+      const auto add = [&](int vert, std::array<int, 3> order) {
         Polygon p = {3, {}};
-        for (int j : {0, 1, 2}) p.corner[j] = P.pos[t[j]] + Q.pos[i];
+        for (int j : {0, 1, 2}) p.corner[j] = P.pos[t[order[j]]] + Q.pos[vert];
+        if (a_.NumProp() > 0) {
+          if (isFacetOfA) {
+            p.source.tri = tri;
+            p.source.isMoved = true;
+            for (int j : {0, 1, 2})
+              p.source.prop[j] = a_.halfedge_.Prop(3 * tri + order[j]);
+          } else {
+            int edge = A_.vertEdge[vert];
+            a_.ForVert(edge, [&](int e) { edge = Closer(p, edge, e); });
+            p.source.tri = edge / 3;
+            p.source.prop.fill(a_.halfedge_.Prop(edge));
+          }
+        }
+        AddPolygon(p, out);
+      };
+      for (size_t i = 0; i < Q.pos.size(); ++i) {
         // A sheet needs something below the vert to sweep.
         if (!(flags[i] & kNotMax) && (P.isSolid || (flags[i] & kHasLower)))
-          AddPolygon(p, out);
-        std::swap(p.corner[1], p.corner[2]);
+          add(i, {0, 1, 2});
         if (!P.isSolid && !(flags[i] & kNotMin) && (flags[i] & kHasHigher))
-          AddPolygon(p, out);
+          add(i, {0, 2, 1});
       }
     }
   }
@@ -658,6 +703,15 @@ class Convolution {
         if (!isStrict) continue;
         Polygon p = {4, {a + b, a + da + b, a + da + b + db, a + b + db}};
         if (side > 0) std::swap(p.corner[1], p.corner[3]);
+        if (a_.NumProp() > 0) {
+          const auto& halfedge = a_.halfedge_;
+          const int edge = Closer(p, e.halfedge, halfedge.Pair(e.halfedge));
+          int propA = halfedge.Prop(edge), propB = halfedge.PropEnd(edge);
+          if (edge != e.halfedge) std::swap(propA, propB);
+          p.source.tri = edge / 3;
+          p.source.prop = {propA, propB, propB, propA};
+          if (side > 0) std::swap(p.source.prop[1], p.source.prop[3]);
+        }
         AddPolygon(p, out);
       }
     }
@@ -670,10 +724,10 @@ class Convolution {
       Join(polygon, InChunks<Part>(n, 1 + 2000 / (64 + work), f));
     };
     add(A_.tri.size(), B_.edge.size(), [&](size_t begin, size_t end, Part& p) {
-      AddFacetVert(A_, B_, kTurn, begin, end, p);
+      AddFacetVert(true, begin, end, p);
     });
     add(B_.tri.size(), A_.edge.size(), [&](size_t begin, size_t end, Part& p) {
-      AddFacetVert(B_, A_, -kTurn, begin, end, p);
+      AddFacetVert(false, begin, end, p);
     });
     const EdgeVectors vectorsB(B_);
     add(A_.edge.size(), B_.edge.size(), [&](size_t begin, size_t end, Part& p) {
@@ -1832,6 +1886,75 @@ class Convolution {
 
   // ---------------------------------------------------------------- Output
 
+  // Whether A has normals for a facet, which it only has for its own triangles.
+  bool HasNormals(int f) const {
+    return sources_[f].isMoved &&
+           Impl::TriHasNormals(a_.meshRelation_, sources_[f].tri);
+  }
+
+  // Gives each point of the surface the properties of the point of A that B had
+  // moved there. Each triangle is part of a facet, where they are linear.
+  void AddProperties(Impl& out) const {
+    const size_t numProp = a_.NumProp();
+    out.numProp_ = numProp;
+    out.properties_.resize_nofill(numProp * out.halfedge_.size());
+    for_each_n(autoPolicy(out.halfedge_.size(), 1e3), countAt(0_uz),
+               out.halfedge_.size(), [&](size_t e) {
+                 out.halfedge_.SetProp(e, e);
+                 if (!out.halfedge_.Valid(e)) return;
+                 const int f = out.meshRelation_.triRef[e / 3].triID;
+                 const Source& source = sources_[f];
+                 int at[3];
+                 const vec2 weight = Locate(
+                     f, out.vertPos_[out.halfedge_.Start(e)], out.epsilon_, at);
+                 const bool isNormal =
+                     Impl::TriHasNormals(a_.meshRelation_, source.tri);
+                 const bool isTurned =
+                     la::dot(WorldNormal(f), a_.faceNormal_[source.tri]) < 0;
+                 for (size_t i = 0; i < numProp; ++i) {
+                   double x[3];
+                   for (int j : {0, 1, 2})
+                     x[j] = a_.properties_[numProp * source.prop[at[j]] + i];
+                   double value = x[0] + weight[0] * (x[1] - x[0]) +
+                                  weight[1] * (x[2] - x[0]);
+                   if (isNormal && i < 3)
+                     value = !source.isMoved ? 0 : isTurned ? -value : value;
+                   out.properties_[numProp * e + i] = value;
+                 }
+               });
+    out.DedupePropVerts();
+  }
+
+  // Finds a point of a facet from three of its corners: it is at the first plus
+  // the weights times the way to the others.
+  vec2 Locate(int f, vec3 p, double tolerance, int at[3]) const {
+    const Facet& F = facets_[f];
+    const auto corner = [&](int i) { return WorldPoint(F.vert[i]); };
+    for (int i = 0; i < F.n; ++i) {
+      at[0] = at[1] = at[2] = i;
+      if (la::length(p - corner(i)) <= tolerance) return vec2(0.0);
+    }
+    for (int i = 0; i < F.n; ++i) {
+      // The facet on the other side of an edge has to get the same.
+      std::tie(at[0], at[1]) = std::make_pair(i, (i + 1) % F.n);
+      if (F.vert[at[0]] > F.vert[at[1]]) std::swap(at[0], at[1]);
+      const vec3 d = p - corner(at[0]), along = corner(at[1]) - corner(at[0]);
+      const double length = la::length(along);
+      if (length > tolerance &&
+          la::length(la::cross(along, d)) <= tolerance * length)
+        return {la::clamp(la::dot(d, along) / la::dot(along, along), 0.0, 1.0),
+                0};
+    }
+    at[0] = 0;
+    at[1] = 1;
+    at[2] = F.n - 1;
+    const vec3 d = p - corner(0);
+    const vec3 s = corner(at[1]) - corner(0), t = corner(at[2]) - corner(0);
+    const vec3 n = la::cross(s, t);
+    return vec2(la::dot(la::cross(d, t), n), la::dot(la::cross(s, d), n)) /
+           la::dot(n, n);
+  }
+
   void Output(Impl& out) {
     const int numHalf = half_.size();
     const auto keep = [&](int h) { return keepLoop_[half_[h].loop]; };
@@ -1870,9 +1993,12 @@ class Convolution {
     Vec<int> faceEdge;
     Vec<Halfedge> faceHalfedge;
     Vec<TriRef> halfedgeRef;
+    const bool hasProp = a_.NumProp() > 0;
     const auto addEdge = [&](int v0, int v1, int pair, int facet) {
       faceHalfedge.push_back({v0, v1, pair, v0});
-      halfedgeRef.push_back({0, 0, -1, facet});
+      // Facets with properties must not merge.
+      halfedgeRef.push_back(
+          {hasProp && HasNormals(facet), 0, hasProp ? facet : -1, facet});
       return static_cast<int>(faceHalfedge.size()) - 1;
     };
     const auto addFace = [&](int begin, int facet) {
@@ -1929,10 +2055,16 @@ class Convolution {
     out.Face2Tri(faceEdge, faceHalfedge, halfedgeRef);
     out.meshRelation_.originalID = 0;
     out.meshRelation_.meshIDtransform[0] = {0};
+    out.meshRelation_.meshIDtransform[1] = {0, la::identity, false, true};
     out.RemoveDegenerates();
+    if (hasProp) AddProperties(out);
     out.RemoveUnreferencedVerts();
     out.SortGeometry();
+    // An erosion must not merge them either.
+    const Vec<TriRef> facetRef = out.meshRelation_.triRef;
     out.InitializeOriginal(0);
+    for (size_t tri = 0; tri < facetRef.size(); ++tri)
+      out.meshRelation_.triRef[tri].faceID = facetRef[tri].faceID;
     out.SetFaceAndVertNormals();
   }
 };
