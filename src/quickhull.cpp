@@ -343,7 +343,7 @@ void QuickHull::createConvexHalfedgeMesh() {
 
   DEBUG_ASSERT(mesh.faces.size() == 4, logicErr, "not a tetrahedron");
 
-  // Init face stack with those faces that have points assigned to them
+  // Start the queue with those faces that have points assigned to them
   faceList.clear();
   for (size_t i = 0; i < 4; i++) {
     auto& f = mesh.faces[i];
@@ -384,8 +384,8 @@ void QuickHull::createConvexHalfedgeMesh() {
     const size_t activePointIndex = tf.farthest.index;
 
     // Find out the faces that have our active point on their positive side
-    // (these are the "visible faces"). The face on top of the stack of course
-    // is one of them. At the same time, we create a list of horizon edges.
+    // (these are the "visible faces"). The face from the queue of course is
+    // one of them. At the same time, we create a list of horizon edges.
     // Since the test is exact, these always form a single loop and the hull
     // stays convex.
     horizonEdgesData.clear();
@@ -532,7 +532,7 @@ void QuickHull::createConvexHalfedgeMesh() {
       reclaimToIndexVectorPool(disabledPoints);
     }
 
-    // Increase face stack size if needed
+    // Add the new faces that have points to the queue
     for (const auto newFaceIndex : newFaceIndices) {
       auto& newFace = mesh.faces[newFaceIndex];
       if (newFace.pointsOnPositiveSide) {
