@@ -26,8 +26,6 @@ import {Box3, BufferGeometry, CanvasTexture, Float32BufferAttribute, Group, Line
 const CODE_START = '<code>';
 // The current runtime's examples.
 let exampleFunctions = new Map();
-// The bundled code of those examples that come with it, by their source.
-let bundledExamples = new Map();
 
 // Runtimes -------------------------------------------------------------
 
@@ -110,19 +108,11 @@ if (unversionedLink ||
 // Links name the site root, where this editor is.
 const siteRoot = new URL('./', window.location.href);
 
-// The page's own download of esbuild.wasm. The first example comes bundled, so
-// its run does not load that, but the next run may need it.
-let esbuildWasm = null;
-// Resolves when the first run has loaded its files, and the page esbuild.wasm.
-// Files the first model does not need wait for it, as they would only slow down
-// the ones it does need.
+// Resolves when the first run has loaded its files. Files the first model does
+// not need wait for it, as they would only slow down the ones it does need.
 let endFirstLoad;
 const firstLoad = new Promise(resolve => {
-  endFirstLoad = () => {
-    esbuildWasm ??=
-        fetch(esbuildWasmUrl).then(response => response.blob()).catch(() => {});
-    resolve(esbuildWasm);
-  };
+  endFirstLoad = resolve;
 });
 // The ones for editing wait no longer than until the user starts to edit.
 let startEditing;
@@ -230,6 +220,7 @@ let monacoNavigationPromise = null;
 let monacoContributionsReady = false;
 let autoTypings = null;
 let autoTypingsPromise = null;
+let esbuildWasmPreloadPromise = null;
 let updateTypeIndicator = () => {};
 
 function memoizeAsync(loadFn, {resetOnReject = false} = {}) {
@@ -909,11 +900,9 @@ async function loadRuntime(version) {
     const [menu, types, globals] = await Promise.all([
       text(runtime.examples), text(runtime.types), text(runtime.globals), worker
     ]);
-    const entries = JSON.parse(menu);
-    const examples = new Map(entries.map(({name, source}) => [name, source]));
-    const bundled = new Map(entries.filter(({bundled}) => bundled)
-                                .map(({source, bundled}) => [source, bundled]));
-    return {version, examples, bundled, types, globals, worker};
+    const examples =
+        new Map(JSON.parse(menu).map(({name, source}) => [name, source]));
+    return {version, examples, types, globals, worker};
   } catch (error) {
     worker.then(started => started.terminate(), () => {});
     throw error;
@@ -939,15 +928,15 @@ function loadRuntimeWithin(version, ms = 60000) {
 // Make a loaded runtime the current one, and remember it as the last runtime
 // used unless told not to.
 function useRuntime(
-    {version, examples, bundled, types, globals, worker}, remember = true) {
+    {version, examples, types, globals, worker}, remember = true) {
   manifoldWorker?.then(old => old.terminate(), () => {});
   manifoldWorker = worker;
   if (runButton.classList.contains('cancel')) finishRun();
   // The old worker made these, and they went with it.
   threeMFRequest = null;
   clearOutput();
-  // At startup the viewer may not be defined yet, with nothing to hide.
-  mv.showPoster?.();
+  // At startup there is no old model to hide.
+  if (runtimeVersion) mv.showPoster();
   heldScript = null;
   runtimeVersion = version;
   try {
@@ -999,7 +988,6 @@ function useRuntime(
 
   // The examples follow the saved scripts in the file list. A saved script
   // keeps its name, so an example with the same name is left out.
-  bundledExamples = bundled;
   const oldExamples = exampleFunctions;
   exampleFunctions =
       new Map([...examples].filter(([name]) => getScript(name) == null));
@@ -1309,7 +1297,11 @@ async function createEditor() {
     runButton.disabled = false;
   });
 
+  // On a first visit the viewer already has this script's model.
+  if (mv.src) output.name = openName;
   switchTo(openName);
+  // Once it shows, the first run keeps the view.
+  resetCamera = !mv.loaded;
   // Otherwise the address keeps what was asked for, so a reload tries again.
   if (runtimeFailed && !heldScript) {
     history.replaceState(
@@ -1331,6 +1323,9 @@ createEditor().then(
       initializeRun(autoExecute && canRun);
     },
     error => {
+      // Keep the model of a first visit from covering the message.
+      mv.reveal = 'manual';
+      mv.showPoster();
       poster.textContent = `Could not load the editor: ${error.message}`;
       endFirstLoad();
     });
@@ -2031,14 +2026,9 @@ async function run() {
         error.message}`);
     return;
   }
-  const bundled = bundledExamples.get(code);
-  // The worker loads esbuild.wasm itself. If the page is still at it, wait, as
-  // Firefox and Safari would download it a second time meanwhile.
-  if (bundled == null) await esbuildWasm;
   worker.postMessage({
     type: 'evaluate',
-    code: bundled ?? code,
-    doNotBundle: bundled != null,
+    code,
     filename,
     files,
     jsCDN: 'jsDelivr',

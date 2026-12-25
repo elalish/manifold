@@ -9,3 +9,4 @@
 /coverage
 /public
 dist
+/examples/editor/public/first-model.glb

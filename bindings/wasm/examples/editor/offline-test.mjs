@@ -81,7 +81,6 @@ function startServer() {
   let offline = false;
   let renamed = false;
   let held = null;
-  const waiting = [];
   const server = createServer(async (request, response) => {
     if (offline === 'stall') return;
     if (offline === 'drop') {
@@ -97,9 +96,7 @@ function startServer() {
     let name = url.pathname.slice(prefix.length);
     if (name === '' || name.endsWith('/')) name += 'index.html';
     requested.push(name);
-    if (held && name.endsWith(held)) {
-      await new Promise(answer => waiting.push(answer));
-    }
+    if (held && name.endsWith(held)) return;
     const file = resolve(dist, name);
     if (relative(dist, file).startsWith('..')) {
       response.writeHead(403);
@@ -145,11 +142,6 @@ function startServer() {
       hold: file => {
         held = file;
       },
-      // Stop holding, and answer the requests held so far.
-      release: () => {
-        held = null;
-        waiting.splice(0).forEach(answer => answer());
-      },
       stop: () => new Promise(resolveStop => {
         for (const socket of sockets) socket.destroy();
         server.close(resolveStop);
@@ -193,7 +185,8 @@ async function settle(page, previous) {
     const viewer = document.querySelector('#viewer').src;
     if (button.classList.contains('cancel')) return false;
     if (poster === 'Error') return 'error';
-    if (viewer && viewer !== previous) return 'done';
+    // A first visit shows a model before its run is done.
+    if (viewer?.startsWith('blob:') && viewer !== previous) return 'done';
     return false;
   }, {timeout: 60000, polling: 100}, previous);
   return result.jsonValue();
@@ -381,29 +374,37 @@ try {
         place('esbuild.wasm') < place(later),
         `a first visit loaded ${later} before esbuild.wasm`);
   }
-  // The first example comes bundled, so its model shows without esbuild.wasm.
-  // The next run needs that, so it comes before the files for editing.
+  // The first example's model comes before all of them, and shows before the
+  // example can run. The run then makes the same model, and keeps the view.
+  check(
+      place('first-model.glb') < place('runtime/'),
+      'a first visit loaded its runtime before the first model');
   const earlyContext = await browser.createBrowserContext();
   const early = await newPage(earlyContext);
-  const askedBefore = server.requested.length;
   server.hold('esbuild.wasm');
   await open(early, site + '?no-sw');
   await waitForEditor(early);
+  const shown = async () => {
+    await early.waitForFunction(
+        () => document.querySelector('#viewer').modelIsVisible,
+        {timeout: 30000});
+    return early.$eval(
+        '#viewer',
+        viewer => `${viewer.getDimensions()} from ${viewer.getCameraOrbit()}`);
+  };
+  await shown();
+  await early.$eval('#viewer', viewer => {
+    viewer.cameraOrbit = '1rad 1rad auto';
+    viewer.jumpCameraToGoal();
+  });
+  const firstModel = await shown();
+  server.hold(null);
+  // The run still waits for the file held, so start over.
+  await early.click('#compile.cancel');
+  check(await run(early) === 'done', 'a first visit did not run its script');
   check(
-      await settle(early, '') === 'done',
-      'the first model waited for esbuild.wasm');
-  await new Promise(done => setTimeout(done, 500));
-  check(
-      !server.requested.slice(askedBefore)
-           .some(file => file.includes('ts.worker-')),
-      'the files for editing did not wait for esbuild.wasm');
-  await early.evaluate(
-      code => window.monaco.editor.getEditors()[0].setValue(code),
-      scripts.good);
-  const changed = run(early);
-  await early.waitForSelector('#compile.cancel', {timeout: 30000});
-  server.release();
-  check(await changed === 'done', 'a changed first example did not run');
+      await shown() === firstModel,
+      `the first run changed ${firstModel} to ${await shown()}`);
   await earlyContext.close();
   check(
       !(await consoleNotes(page)).includes('retired'),
@@ -436,11 +437,6 @@ try {
       '#versionDropdown button', items => items.map(i => i.dataset.version));
   const releases = versions.filter(version => version !== 'alpha');
   const newest = releases.at(-1);
-  const [firstExample] = JSON.parse(await readFile(
-      resolve(dist, `runtime/v${newest}/examples.json`), 'utf8'));
-  check(
-      firstExample.bundled.includes('_manifold_cad_top_level'),
-      'the first example is not bundled as a top-level script');
   check(
       versions.includes('3') && versions.at(-1) === 'alpha',
       `picker lists ${versions}`);
