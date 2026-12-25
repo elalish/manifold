@@ -75,7 +75,7 @@ def github(tmp_path, monkeypatch):
 
 
 def test_only_real_failures_are_listed(github):
-    no_runner = {**job("No runner", "cancelled"), "steps": []}
+    no_runner = {**job("No runner"), "steps": []}
     sibling = job("Sibling", "cancelled", note="The operation was canceled.")
     assert github(1, no_runner, job("CI passed")) == []
     hung = job("Hung", "cancelled", note="exceeded the maximum execution time of 1m")
