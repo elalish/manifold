@@ -595,9 +595,9 @@ TEST(SDF, RangeQuerySphere) {
 }
 
 TEST(SDF, RangeQueryThinGrid) {
-  // Only one interior tile along x. Splitting y and z must not duplicate
+  // Only one tile along x. Splitting y and z must not duplicate
   // or drop boxes along the unsplit axis.
-  const Box bounds(vec3(-0.5, -3.0, -2.5), vec3(0.5, 3.0, 2.5));
+  const Box bounds(vec3(-0.125, -3.0, -2.5), vec3(0.125, 3.0, 2.5));
   const auto field = [](vec3 p) { return 1.0 - la::length(p); };
   const auto dense = Manifold::LevelSet(field, bounds, 0.1);
   const auto run = [&](bool parallel) {
@@ -627,6 +627,25 @@ TEST(SDF, RangeQueryBoundaryCap) {
   const auto sparse = Manifold::LevelSet(field, range, bounds, 0.15);
   ASSERT_FALSE(dense.IsEmpty());
   ExpectSameMesh(dense, sparse);
+}
+
+TEST(SDF, RangeQuerySkipsEmptyBoundary) {
+  // A positive field below the requested level needs no cap.
+  const Box bounds(vec3(-2), vec3(2));
+  size_t calls = 0;
+  const auto result = Manifold::LevelSet(
+      [&](vec3) {
+        ++calls;
+        return 0.25;
+      },
+      [&](const Box& box) {
+        EXPECT_TRUE(bounds.Contains(box));
+        return true;
+      },
+      bounds, 0.2, 0.5, -1, false);
+  EXPECT_EQ(result.Status(), Manifold::Error::NoError);
+  EXPECT_TRUE(result.IsEmpty());
+  EXPECT_EQ(calls, 1u);
 }
 
 TEST(SDF, RangeQueryInconclusive) {

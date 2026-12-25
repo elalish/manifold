@@ -159,20 +159,17 @@ class SparseSamples {
       : gridSize_(gridSize), dims_((gridSize + kTile) / kTile) {}
 
   bool Classify(ExecutionPolicy pol, const LevelSetRangeQuery& range,
-                vec3 origin, vec3 spacing, uint64_t denseSize,
+                const std::function<double(vec3)>& sdf, double level,
+                const Box& bounds, vec3 spacing, uint64_t denseSize,
                 ExecutionContext::Impl* ctx) {
-    // The boundary of the grid is clamped to nonpositive values even if the
-    // SDF is positive there. Leave it (and its neighbors) unclassified.
-    const ivec3 lo(1);
-    const ivec3 end = (gridSize_ - 2) / kTile;
-    if (!range || !la::all(la::less(lo, end))) return false;
+    if (!range) return false;
 
     const uint64_t tileCount =
         static_cast<uint64_t>(dims_.x) * dims_.y * dims_.z;
     if (tileCount > std::numeric_limits<size_t>::max() / sizeof(size_t))
       return false;
     tiles_.resize(static_cast<size_t>(tileCount), 0);
-    ClassifyBox(pol, range, origin, spacing, lo, end, ctx);
+    ClassifyBox(pol, range, sdf, level, bounds, spacing, ivec3(0), dims_, ctx);
     if (IsCancelled(ctx)) return false;
 
     size_t slots = 0;
@@ -261,13 +258,27 @@ class SparseSamples {
   }
 
   void ClassifyBox(ExecutionPolicy pol, const LevelSetRangeQuery& range,
-                   vec3 origin, vec3 spacing, ivec3 lo, ivec3 end,
+                   const std::function<double(vec3)>& sdf, double level,
+                   const Box& bounds, vec3 spacing, ivec3 lo, ivec3 end,
                    ExecutionContext::Impl* ctx) {
     if (IsCancelled(ctx)) return;
-    // Expand by one step to include every neighbor the mesher reads.
-    const Box box(Position(ivec4(lo * kTile - 1, 0), origin, spacing),
-                  Position(ivec4(end * kTile, 1), origin, spacing));
+    // Include the neighbors the mesher reads. Samples outside the bounds
+    // are always nonpositive after clamping.
+    const vec3 low = Position(ivec4(lo * kTile - 1, 0), bounds.min, spacing);
+    const vec3 high = Position(ivec4(end * kTile, 1), bounds.min, spacing);
+    const Box box(la::max(low, bounds.min), la::min(high, bounds.max));
     if (range(box)) {
+      if (IsCancelled(ctx)) return;
+      // The range query doesn't tell us which side of the level we're on.
+      // If the field is above the level, clamping can create a crossing,
+      // so keep the tiles that touch the cap or have neighbors on it.
+      const ivec3 interiorEnd = (gridSize_ - 2) / kTile;
+      const bool touchesCap =
+          la::minelem(lo) == 0 || la::any(la::greater(end, interiorEnd));
+      if (touchesCap && !(sdf(box.min) < level)) {
+        lo = la::max(lo, ivec3(1));
+        end = la::min(end, interiorEnd);
+      }
       for (int x = lo.x; x < end.x; ++x)
         for (int y = lo.y; y < end.y; ++y)
           for (int z = lo.z; z < end.z; ++z)
@@ -290,7 +301,8 @@ class SparseSamples {
       const ivec3 childEnd = la::select(upper, end, mid);
       // An axis that is only one tile wide has no lower half.
       if (la::any(la::equal(childLo, childEnd))) return;
-      ClassifyBox(pol, range, origin, spacing, childLo, childEnd, ctx);
+      ClassifyBox(pol, range, sdf, level, bounds, spacing, childLo, childEnd,
+                  ctx);
     });
   }
 };
@@ -997,7 +1009,7 @@ void Manifold::Impl::CreateLevelSet(
   Vec<double> voxels;
   SparseSamples sparse(gridSize);
   const bool useSparse =
-      sparse.Classify(pol, range, origin, spacing, maxIndex, ctx);
+      sparse.Classify(pol, range, sdf, level, bounds, spacing, maxIndex, ctx);
   if (IsCancelled(ctx)) {
     MakeEmpty(Error::Cancelled);
     return;
