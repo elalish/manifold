@@ -1026,17 +1026,16 @@ TEST(Manifold, AsOriginalMixedNormalsKept) {
   }
 }
 
-TEST(Manifold, MinkowskiKeepsNormals) {
-  // Minkowski unions the input with hulls that have no normals and calls
-  // AsOriginal(0), so only the input's surviving triangles keep their normals.
+TEST(Manifold, MinkowskiHasNoNormals) {
+  // The faces of a sum are not those of an operand, so it has no properties.
   const Manifold nonConvex =
       (Manifold::Cube(vec3(2), true) - Manifold::Sphere(0.75, {8}))
           .CalculateNormals();
   const Manifold ball = Manifold::Sphere(0.1, {8});
   const MeshGL sum = nonConvex.MinkowskiSum(ball).GetMeshGL();
-  ASSERT_EQ(sum.NumRun(), 2u);
-  EXPECT_TRUE(sum.HasNormals(0));
-  EXPECT_FALSE(sum.HasNormals(1));
+  ASSERT_EQ(sum.NumRun(), 1u);
+  EXPECT_FALSE(sum.HasNormals(0));
+  EXPECT_EQ(sum.numProp, 3u);
   // Erosion keeps none of the input's triangles, so nothing records normals.
   const MeshGL difference = nonConvex.MinkowskiDifference(ball).GetMeshGL();
   ASSERT_EQ(difference.NumRun(), 1u);

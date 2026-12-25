@@ -22,6 +22,7 @@ set(
   boolean3.cpp
   boolean_result.cpp
   constructors.cpp
+  convolution.cpp
   cross_section.cpp
   csg_tree.cpp
   edge_op.cpp
@@ -48,6 +49,7 @@ set(
   boolean3.h
   collider.h
   csg_tree.h
+  exact.h
   execution_impl.h
   hashtable.h
   impl.h

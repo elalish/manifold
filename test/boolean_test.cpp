@@ -1233,6 +1233,152 @@ TEST(Boolean, MinkowskiSumTranslatedComponents) {
   }
 }
 
+TEST(Boolean, MinkowskiSumThinParts) {
+  // Parts thinner than epsilon become thick when they are swept.
+  const auto fine = [](vec3 size) {
+    return Manifold::Cube(size).WithPrecision(kMinRelativePrecision);
+  };
+  const Manifold cube = fine(vec3(1.0));
+  const Manifold fin = fine({3, 1, 1e-8}).Translate({0, 0, 0.5});
+  const Manifold finned = (cube + fin).WithPrecision(1e-6);
+  ASSERT_NEAR(finned.BoundingBox().max.x, 3, 1e-12);
+  // Joined on both sides, so all of its verts are on something thicker.
+  const Manifold web =
+      (cube + fin + cube.Translate({2, 0, 0})).WithPrecision(1e-6);
+
+  const Manifold box = Manifold::Cube(vec3(0.5));
+  const double cubeVolume = 1.5 * 1.5 * 1.5;
+  for (const Manifold& sum :
+       {finned.MinkowskiSum(box), box.MinkowskiSum(finned)})
+    EXPECT_NEAR(sum.Volume(), cubeVolume + 2 * 1.5 * 0.5, 1e-6);
+  EXPECT_NEAR(web.MinkowskiSum(box).Volume(), 2 * cubeVolume + 0.5 * 1.5 * 0.5,
+              1e-6);
+  // Two thin parts can have a thick sum too. All of these extend from y = 0 to
+  // 2, so add up the areas that each pair of parts adds in the XZ plane.
+  const Manifold post = (cube + fine({1e-8, 1, 3})).WithPrecision(1e-6);
+  const double area = 2 * 2 + 2 * 1 + 1 * 2 + (1 * 0.5 + 2 * 1.5);
+  EXPECT_NEAR(finned.MinkowskiSum(post).Volume(), 2 * area, 1e-6);
+}
+
+// The steps of the convolution run in parallel, which must not show.
+TEST(Boolean, MinkowskiSumDeterministic) {
+  const Manifold ball = Manifold::Sphere(1, {32});
+  const Manifold bowl = ball - ball.Translate({0, 0, 0.5});
+  const Manifold tool = bowl.Scale(vec3(0.3)).Rotate(20, 30, 40);
+  const MeshGL64 first = bowl.MinkowskiSum(tool).GetMeshGL64();
+  EXPECT_GT(first.NumTri(), 1000);
+  for (int i = 0; i < 5; ++i) {
+    const MeshGL64 again = bowl.MinkowskiSum(tool).GetMeshGL64();
+    EXPECT_EQ(first.vertProperties, again.vertProperties);
+    EXPECT_EQ(first.triVerts, again.triVerts);
+  }
+}
+
+// A tool larger than a hole touches the part all around it, so the convolution
+// winds zero times around points that are in the sum.
+TEST(Boolean, MinkowskiSumHoles) {
+  const auto box = [](double size) { return Manifold::Cube(vec3(size), true); };
+  const auto plate = [](int numX, int numY) {
+    std::vector<Manifold> holes;
+    for (int i = 0; i < numX; ++i)
+      for (int j = 0; j < numY; ++j)
+        holes.push_back(Manifold::Cube({1, 1, 3}, true)
+                            .Translate({2 * i + 1.5, 2 * j + 1.5, 0.5}));
+    return Manifold::Cube({2.0 * numX + 1, 2.0 * numY + 1, 1}) -
+           Manifold::BatchBoolean(holes, OpType::Add);
+  };
+  const auto expectSum = [](const Manifold& a, const Manifold& b, double volume,
+                            int genus) {
+    for (const vec3 angle : {vec3(0.0), vec3(10, 20, 30)}) {
+      const Manifold first = a.Rotate(angle.x, angle.y, angle.z);
+      const Manifold second = b.Rotate(angle.x, angle.y, angle.z);
+      for (const Manifold& sum :
+           {first.MinkowskiSum(second), second.MinkowskiSum(first)}) {
+        EXPECT_EQ(sum.Status(), Manifold::Error::NoError);
+        EXPECT_NEAR(sum.Volume(), volume, 1e-10 * volume);
+        EXPECT_EQ(sum.Genus(), genus);
+        EXPECT_EQ(sum.Decompose().size(), 1u);
+      }
+    }
+  };
+  const Manifold ring = plate(1, 1);
+  const Manifold holes = plate(3, 2);
+  expectSum(ring, box(0.5), 1.5 * (3.5 * 3.5 - 0.25), 1);
+  expectSum(ring, box(1), 2 * 4 * 4, 0);
+  expectSum(ring, box(5), 6 * 8 * 8, 0);
+  expectSum(holes, box(0.5), 1.5 * (7.5 * 5.5 - 6 * 0.25), 6);
+  expectSum(holes, box(1.5), 2.5 * 8.5 * 6.5, 0);
+  expectSum(holes, box(9), 10 * 16 * 14, 0);
+  // Both have holes.
+  expectSum(ring, ring, 2 * 6 * 6, 0);
+  expectSum(holes, ring, 2 * 10 * 8, 0);
+  expectSum(ring.Scale(vec3(4.0)), ring.Scale(vec3(0.5)),
+            4.5 * (13.5 * 13.5 - 2.5 * 2.5), 1);
+
+  // The same with a round hole.
+  const Manifold torus =
+      Manifold::Revolve({{{4, 0}, {3, 1}, {2, 0}, {3, -1}}}, {32});
+  EXPECT_EQ(torus.MinkowskiSum(Manifold::Sphere(1.5, {24})).Genus(), 1);
+  const Manifold filled = torus.MinkowskiSum(Manifold::Sphere(2.5, {24}));
+  EXPECT_EQ(filled.Genus(), 0);
+  EXPECT_EQ(filled.WindingNumber({vec3(0.0)})[0], 1);
+}
+
+TEST(Boolean, MinkowskiSumThinCavity) {
+  const Manifold hollow =
+      Manifold::Cube(vec3(3.0), true).WithPrecision(kMinRelativePrecision) -
+      Manifold::Cube({1, 1, 0.5 + 1e-8}, true);
+  const Manifold sum = hollow.MinkowskiSum(Manifold::Cube(vec3(0.5), true));
+  EXPECT_EQ(sum.Decompose().size(), 1u);
+  EXPECT_EQ(sum.Genus(), -1);
+  EXPECT_NEAR(sum.Volume(), 3.5 * 3.5 * 3.5 - 0.25e-8, 1e-12);
+}
+
+TEST(Boolean, MinkowskiSumTinyTool) {
+  // Even a tool below the precision must not lose a self-crossing part.
+  const Manifold cube = Manifold::Cube(vec3(1.0));
+  MeshGL64 mesh = cube.GetMeshGL64();
+  const size_t numVert = mesh.NumVert();
+  const std::vector<uint64_t> triVerts = mesh.triVerts;
+  for (size_t v = 0; v < numVert; ++v)
+    for (int i : {0, 1, 2})
+      mesh.vertProperties.push_back(mesh.vertProperties[v * mesh.numProp + i] +
+                                    0.5);
+  for (const uint64_t v : triVerts) mesh.triVerts.push_back(v + numVert);
+  mesh.runIndex.clear();
+  mesh.runOriginalID.clear();
+  mesh.runTransform.clear();
+  mesh.faceID.clear();
+  const Manifold crossing(mesh);
+  ASSERT_EQ(crossing.Status(), Manifold::Error::NoError);
+  for (const double size : {1e-9, 1e-15, 1e-20})
+    EXPECT_NEAR(crossing.MinkowskiSum(cube.Scale(vec3(size))).Volume(), 1.875,
+                1e-7);
+}
+
+// The faces of the tool are tilted by next to nothing against those of the
+// part, so the result is full of facets that lie almost on top of each other.
+TEST(Boolean, MinkowskiDifferenceAlmostCoplanar) {
+  const auto block = [](vec3 size, vec3 corner) {
+    return Manifold::Cube(size).Translate(corner);
+  };
+  const Manifold part =
+      block({1.5, 0.5, 1.5}, {-1.5, 1, 0.5}) + block({1, 2, 1}, {-1, 1.5, 1});
+  const Manifold tool = block({0.25, 0.5, 0.75}, {-0.75, 0, -0.25}) +
+                        block({0.25, 0.25, 0.25}, {0.75, 0, 0}) +
+                        block({0.25, 1, 0.5}, {-0.25, 0.75, -0.75});
+  const double volume = part.MinkowskiDifference(tool).Volume();
+  EXPECT_NEAR(volume, 0.328125, 1e-9);
+  for (int i = 0; i < 100; ++i) {
+    const vec3 angles(37 * i, 101 * i, 59 * i);
+    const Manifold result =
+        part.Rotate(angles.x, angles.y, angles.z)
+            .MinkowskiDifference(tool.Rotate(angles.x, angles.y, angles.z)
+                                     .Rotate(-9e-11, -4e-11));
+    EXPECT_NEAR(result.Volume(), volume, 1e-6) << i;
+  }
+}
+
 TEST(Boolean, MinkowskiDifferenceEnclosingNonConvexCutter) {
   const Manifold smallBase =
       Manifold::Cube(vec3(1.0), true) +
