@@ -269,8 +269,8 @@ I/O</h2></td></tr>
 <div class="line">               &lt;&lt; ToString(obj_m.<a class="code hl_function" href="#a423e2f2a67ccc0662a97e018b2c3886d">Status</a>()) &lt;&lt; <span class="stringliteral">&quot;\n&quot;</span>;</div>
 <div class="line">  }</div>
 <div class="line">}</div>
-<div class="ttc" id="aclassmanifold_1_1_manifold_html_a423e2f2a67ccc0662a97e018b2c3886d"><div class="ttname"><a href="#a423e2f2a67ccc0662a97e018b2c3886d">manifold::Manifold::Status</a></div><div class="ttdeci">Error Status() const</div><div class="ttdef"><b>Definition</b> manifold.cpp:381</div></div>
-<div class="ttc" id="aclassmanifold_1_1_manifold_html_ad5f60691d05e3402630122740cdf3a0b"><div class="ttname"><a href="#ad5f60691d05e3402630122740cdf3a0b">manifold::Manifold::Manifold</a></div><div class="ttdeci">Manifold()</div><div class="ttdef"><b>Definition</b> manifold.cpp:190</div></div>
+<div class="ttc" id="aclassmanifold_1_1_manifold_html_a423e2f2a67ccc0662a97e018b2c3886d"><div class="ttname"><a href="#a423e2f2a67ccc0662a97e018b2c3886d">manifold::Manifold::Status</a></div><div class="ttdeci">Error Status() const</div><div class="ttdef"><b>Definition</b> manifold.cpp:382</div></div>
+<div class="ttc" id="aclassmanifold_1_1_manifold_html_ad5f60691d05e3402630122740cdf3a0b"><div class="ttname"><a href="#ad5f60691d05e3402630122740cdf3a0b">manifold::Manifold::Manifold</a></div><div class="ttdeci">Manifold()</div><div class="ttdef"><b>Definition</b> manifold.cpp:191</div></div>
 </div><!-- fragment --><p>Writing: </p><div class="fragment"><div class="line">std::ofstream ofile;</div>
 <div class="line">ofile.open(filename);</div>
 <div class="line"><span class="keywordflow">if</span> (ofile.is_open()) {</div>
@@ -1482,7 +1482,7 @@ Testing Hooks</h2></td></tr>
         </tr>
       </table>
 </div><div class="memdoc">
-<p>Return a simplified copy of the manifold. The tolerance controls the local error when collapsing edges, measured relative to nearby face planes. Simplification tends to remove features thinner than the tolerance. </p><dl class="params"><dt>Parameters</dt><dd>
+<p>Return a simplified copy of the manifold. The tolerance controls the local error when collapsing edges, measured relative to nearby face planes. Simplification tends to remove features thinner than the tolerance. If any edges are modified, existing halfedge tangents (e.g. from <a class="el" href="#af97abee92407e3c97e721c80eb10d057">SmoothByNormals()</a>) are cleared because the stored Bezier vectors and quad markers no longer match the retriangulated edges. </p><dl class="params"><dt>Parameters</dt><dd>
   <table class="params">
     <tr><td class="paramname">tolerance</td><td>Simplification tolerance, lower-bounded by the manifold's epsilon. NaN is treated as 0. </td></tr>
   </table>
@@ -1505,7 +1505,7 @@ Testing Hooks</h2></td></tr>
         </tr>
       </table>
 </div><div class="memdoc">
-<p>Returns a copy of the manifold with all degenerate triangles removed, as well as collapsing coplanar edges that are not important boundaries. </p>
+<p>Returns a copy of the manifold with all degenerate triangles removed, as well as collapsing coplanar edges that are not important boundaries. If any edges are modified, existing halfedge tangents (e.g. from <a class="el" href="#af97abee92407e3c97e721c80eb10d057">SmoothByNormals()</a>) are cleared because the stored Bezier vectors and quad markers no longer match the updated topology. </p>
 
 </div>
 </div>

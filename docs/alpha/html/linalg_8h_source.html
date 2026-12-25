@@ -2346,54 +2346,58 @@ document.addEventListener('DOMContentLoaded',() => { initNavTree('linalg_8h_sour
 <div class="line"><a id="l02404" name="l02404"></a><span class="lineno"> 2404</span><span class="keyword">template</span> &lt;<span class="keyword">class</span> T&gt;</div>
 <div class="line"><a id="l02405" name="l02405"></a><span class="lineno"> 2405</span><a class="code hl_struct" href="structlinalg_1_1vec.html">linalg::vec&lt;T, 4&gt;</a> <a class="code hl_function" href="group__quaternion__rotation.html#gaa6292de23f466f4e0c0da188378947d1">linalg::rotation_quat</a>(<span class="keyword">const</span> vec&lt;T, 3&gt;&amp; orig,</div>
 <div class="line"><a id="l02406" name="l02406"></a><span class="lineno"> 2406</span>                                        <span class="keyword">const</span> vec&lt;T, 3&gt;&amp; dest) {</div>
-<div class="line"><a id="l02407" name="l02407"></a><span class="lineno"> 2407</span>  T cosTheta = <a class="code hl_function" href="group__vec__algebra.html#ga7ac5d3ed262611340e95129e540eaf0a">dot</a>(orig, dest);</div>
-<div class="line"><a id="l02408" name="l02408"></a><span class="lineno"> 2408</span>  <span class="keywordflow">if</span> (cosTheta &gt;= 1 - std::numeric_limits&lt;T&gt;::epsilon()) {</div>
-<div class="line"><a id="l02409" name="l02409"></a><span class="lineno"> 2409</span>    <span class="keywordflow">return</span> {0, 0, 0, 1};</div>
-<div class="line"><a id="l02410" name="l02410"></a><span class="lineno"> 2410</span>  }</div>
-<div class="line"><a id="l02411" name="l02411"></a><span class="lineno"> 2411</span>  <span class="keywordflow">if</span> (cosTheta &lt; -1 + std::numeric_limits&lt;T&gt;::epsilon()) {</div>
-<div class="line"><a id="l02412" name="l02412"></a><span class="lineno"> 2412</span>    vec&lt;T, 3&gt; axis = <a class="code hl_function" href="group__vec__algebra.html#gae5dc172bd9041ee4ba8ad2ecc9b3772b">cross</a>(vec&lt;T, 3&gt;(0, 0, 1), orig);</div>
-<div class="line"><a id="l02413" name="l02413"></a><span class="lineno"> 2413</span>    <span class="keywordflow">if</span> (<a class="code hl_function" href="group__vec__algebra.html#ga62fc2092370a3257fb759ee17ec7c23f">length2</a>(axis) &lt; std::numeric_limits&lt;T&gt;::epsilon())</div>
-<div class="line"><a id="l02414" name="l02414"></a><span class="lineno"> 2414</span>      axis = <a class="code hl_function" href="group__vec__algebra.html#gae5dc172bd9041ee4ba8ad2ecc9b3772b">cross</a>(vec&lt;T, 3&gt;(1, 0, 0), orig);</div>
-<div class="line"><a id="l02415" name="l02415"></a><span class="lineno"> 2415</span>    <span class="keywordflow">return</span> <a class="code hl_function" href="group__quaternion__rotation.html#gaa6292de23f466f4e0c0da188378947d1">rotation_quat</a>(<a class="code hl_function" href="group__vec__algebra.html#ga831cd65b7277c44a791a507e77ea2f0a">normalize</a>(axis),</div>
-<div class="line"><a id="l02416" name="l02416"></a><span class="lineno"> 2416</span>                         3.14159265358979323846264338327950288);</div>
-<div class="line"><a id="l02417" name="l02417"></a><span class="lineno"> 2417</span>  }</div>
-<div class="line"><a id="l02418" name="l02418"></a><span class="lineno"> 2418</span>  vec&lt;T, 3&gt; axis = <a class="code hl_function" href="group__vec__algebra.html#gae5dc172bd9041ee4ba8ad2ecc9b3772b">cross</a>(orig, dest);</div>
-<div class="line"><a id="l02419" name="l02419"></a><span class="lineno"> 2419</span>  T s = std::sqrt((1 + cosTheta) * 2);</div>
-<div class="line"><a id="l02420" name="l02420"></a><span class="lineno"> 2420</span>  <span class="keywordflow">return</span> {axis * (1 / s), s * 0.5};</div>
-<div class="line"><a id="l02421" name="l02421"></a><span class="lineno"> 2421</span>}</div>
-<div class="line"><a id="l02422" name="l02422"></a><span class="lineno"> 2422</span> </div>
-<div class="line"><a id="l02423" name="l02423"></a><span class="lineno"> 2423</span><span class="keyword">template</span> &lt;<span class="keyword">class</span> T&gt;</div>
-<div class="line"><a id="l02424" name="l02424"></a><span class="lineno"> 2424</span><a class="code hl_struct" href="structlinalg_1_1vec.html">linalg::vec&lt;T, 4&gt;</a> <a class="code hl_function" href="group__quaternion__rotation.html#gaa6292de23f466f4e0c0da188378947d1">linalg::rotation_quat</a>(<span class="keyword">const</span> mat&lt;T, 3, 3&gt;&amp; m) {</div>
-<div class="line"><a id="l02425" name="l02425"></a><span class="lineno"> 2425</span>  <span class="keyword">const</span> vec&lt;T, 4&gt; q{m.x.x - m.y.y - m.z.z, m.y.y - m.x.x - m.z.z,</div>
-<div class="line"><a id="l02426" name="l02426"></a><span class="lineno"> 2426</span>                    m.z.z - m.x.x - m.y.y, m.x.x + m.y.y + m.z.z},</div>
-<div class="line"><a id="l02427" name="l02427"></a><span class="lineno"> 2427</span>      s[]{{1, m.x.y + m.y.x, m.z.x + m.x.z, m.y.z - m.z.y},</div>
-<div class="line"><a id="l02428" name="l02428"></a><span class="lineno"> 2428</span>          {m.x.y + m.y.x, 1, m.y.z + m.z.y, m.z.x - m.x.z},</div>
-<div class="line"><a id="l02429" name="l02429"></a><span class="lineno"> 2429</span>          {m.x.z + m.z.x, m.y.z + m.z.y, 1, m.x.y - m.y.x},</div>
-<div class="line"><a id="l02430" name="l02430"></a><span class="lineno"> 2430</span>          {m.y.z - m.z.y, m.z.x - m.x.z, m.x.y - m.y.x, 1}};</div>
-<div class="line"><a id="l02431" name="l02431"></a><span class="lineno"> 2431</span>  <span class="keywordflow">return</span> copysign(<a class="code hl_function" href="group__vec__algebra.html#ga831cd65b7277c44a791a507e77ea2f0a">normalize</a>(sqrt(max(T(0), T(1) + q))), s[argmax(q)]);</div>
-<div class="line"><a id="l02432" name="l02432"></a><span class="lineno"> 2432</span>}</div>
-<div class="line"><a id="l02433" name="l02433"></a><span class="lineno"> 2433</span> </div>
-<div class="line"><a id="l02434" name="l02434"></a><span class="lineno"> 2434</span><span class="keyword">template</span> &lt;<span class="keyword">class</span> T&gt;</div>
-<div class="line"><a id="l02435" name="l02435"></a><span class="lineno"> 2435</span><a class="code hl_struct" href="structlinalg_1_1mat.html">linalg::mat&lt;T, 4, 4&gt;</a> linalg::lookat_matrix(<span class="keyword">const</span> vec&lt;T, 3&gt;&amp; eye,</div>
-<div class="line"><a id="l02436" name="l02436"></a><span class="lineno"> 2436</span>                                           <span class="keyword">const</span> vec&lt;T, 3&gt;&amp; center,</div>
-<div class="line"><a id="l02437" name="l02437"></a><span class="lineno"> 2437</span>                                           <span class="keyword">const</span> vec&lt;T, 3&gt;&amp; view_y_dir,</div>
-<div class="line"><a id="l02438" name="l02438"></a><span class="lineno"> 2438</span>                                           fwd_axis a) {</div>
-<div class="line"><a id="l02439" name="l02439"></a><span class="lineno"> 2439</span>  <span class="keyword">const</span> vec&lt;T, 3&gt; f = <a class="code hl_function" href="group__vec__algebra.html#ga831cd65b7277c44a791a507e77ea2f0a">normalize</a>(center - eye), z = a == pos_z ? f : -f,</div>
-<div class="line"><a id="l02440" name="l02440"></a><span class="lineno"> 2440</span>                  x = <a class="code hl_function" href="group__vec__algebra.html#ga831cd65b7277c44a791a507e77ea2f0a">normalize</a>(<a class="code hl_function" href="group__vec__algebra.html#gae5dc172bd9041ee4ba8ad2ecc9b3772b">cross</a>(view_y_dir, z)), y = <a class="code hl_function" href="group__vec__algebra.html#gae5dc172bd9041ee4ba8ad2ecc9b3772b">cross</a>(z, x);</div>
-<div class="line"><a id="l02441" name="l02441"></a><span class="lineno"> 2441</span>  <span class="keywordflow">return</span> inverse(mat&lt;T, 4, 4&gt;{{x, 0}, {y, 0}, {z, 0}, {eye, 1}});</div>
-<div class="line"><a id="l02442" name="l02442"></a><span class="lineno"> 2442</span>}</div>
-<div class="line"><a id="l02443" name="l02443"></a><span class="lineno"> 2443</span> </div>
-<div class="line"><a id="l02444" name="l02444"></a><span class="lineno"> 2444</span><span class="keyword">template</span> &lt;<span class="keyword">class</span> T&gt;</div>
-<div class="line"><a id="l02445" name="l02445"></a><span class="lineno"> 2445</span><a class="code hl_struct" href="structlinalg_1_1mat.html">linalg::mat&lt;T, 4, 4&gt;</a> linalg::frustum_matrix(T x0, T x1, T y0, T y1, T n, T f,</div>
-<div class="line"><a id="l02446" name="l02446"></a><span class="lineno"> 2446</span>                                            fwd_axis a, z_range z) {</div>
-<div class="line"><a id="l02447" name="l02447"></a><span class="lineno"> 2447</span>  <span class="keyword">const</span> T s = a == pos_z ? T(1) : T(-1), o = z == neg_one_to_one ? n : 0;</div>
-<div class="line"><a id="l02448" name="l02448"></a><span class="lineno"> 2448</span>  <span class="keywordflow">return</span> {{2 * n / (x1 - x0), 0, 0, 0},</div>
-<div class="line"><a id="l02449" name="l02449"></a><span class="lineno"> 2449</span>          {0, 2 * n / (y1 - y0), 0, 0},</div>
-<div class="line"><a id="l02450" name="l02450"></a><span class="lineno"> 2450</span>          {-s * (x0 + x1) / (x1 - x0), -s * (y0 + y1) / (y1 - y0),</div>
-<div class="line"><a id="l02451" name="l02451"></a><span class="lineno"> 2451</span>           s * (f + o) / (f - n), s},</div>
-<div class="line"><a id="l02452" name="l02452"></a><span class="lineno"> 2452</span>          {0, 0, -(n + o) * f / (f - n), 0}};</div>
-<div class="line"><a id="l02453" name="l02453"></a><span class="lineno"> 2453</span>}</div>
-<div class="line"><a id="l02454" name="l02454"></a><span class="lineno"> 2454</span><span class="preprocessor">#endif</span></div>
+<div class="line"><a id="l02407" name="l02407"></a><span class="lineno"> 2407</span>  <span class="keywordflow">if</span> (<a class="code hl_function" href="group__vec__algebra.html#ga62fc2092370a3257fb759ee17ec7c23f">length2</a>(orig) == T(0) || <a class="code hl_function" href="group__vec__algebra.html#ga62fc2092370a3257fb759ee17ec7c23f">length2</a>(dest) == T(0)) {</div>
+<div class="line"><a id="l02408" name="l02408"></a><span class="lineno"> 2408</span>    <span class="keywordflow">return</span> {T(0), T(0), T(0), T(1)};</div>
+<div class="line"><a id="l02409" name="l02409"></a><span class="lineno"> 2409</span>  }</div>
+<div class="line"><a id="l02410" name="l02410"></a><span class="lineno"> 2410</span>  <span class="keyword">const</span> vec&lt;T, 3&gt; u = <a class="code hl_function" href="group__vec__algebra.html#ga831cd65b7277c44a791a507e77ea2f0a">normalize</a>(orig);</div>
+<div class="line"><a id="l02411" name="l02411"></a><span class="lineno"> 2411</span>  <span class="keyword">const</span> vec&lt;T, 3&gt; v = <a class="code hl_function" href="group__vec__algebra.html#ga831cd65b7277c44a791a507e77ea2f0a">normalize</a>(dest);</div>
+<div class="line"><a id="l02412" name="l02412"></a><span class="lineno"> 2412</span>  vec&lt;T, 4&gt; q;</div>
+<div class="line"><a id="l02413" name="l02413"></a><span class="lineno"> 2413</span>  <span class="keywordflow">if</span> (<a class="code hl_function" href="group__vec__algebra.html#ga7ac5d3ed262611340e95129e540eaf0a">dot</a>(u, v) &gt;= T(0)) {</div>
+<div class="line"><a id="l02414" name="l02414"></a><span class="lineno"> 2414</span>    q = {<a class="code hl_function" href="group__vec__algebra.html#gae5dc172bd9041ee4ba8ad2ecc9b3772b">cross</a>(u, v), T(1) + <a class="code hl_function" href="group__vec__algebra.html#ga7ac5d3ed262611340e95129e540eaf0a">dot</a>(u, v)};</div>
+<div class="line"><a id="l02415" name="l02415"></a><span class="lineno"> 2415</span>  } <span class="keywordflow">else</span> {</div>
+<div class="line"><a id="l02416" name="l02416"></a><span class="lineno"> 2416</span>    <span class="keyword">const</span> vec&lt;T, 3&gt; sum = u + v;</div>
+<div class="line"><a id="l02417" name="l02417"></a><span class="lineno"> 2417</span>    q = {<a class="code hl_function" href="group__vec__algebra.html#gae5dc172bd9041ee4ba8ad2ecc9b3772b">cross</a>(u, sum), T(0.5) * <a class="code hl_function" href="group__vec__algebra.html#ga62fc2092370a3257fb759ee17ec7c23f">length2</a>(sum)};</div>
+<div class="line"><a id="l02418" name="l02418"></a><span class="lineno"> 2418</span>  }</div>
+<div class="line"><a id="l02419" name="l02419"></a><span class="lineno"> 2419</span>  <span class="keywordflow">if</span> (<a class="code hl_function" href="group__vec__algebra.html#ga62fc2092370a3257fb759ee17ec7c23f">length2</a>(q) &gt; std::numeric_limits&lt;T&gt;::min() * T(4)) {</div>
+<div class="line"><a id="l02420" name="l02420"></a><span class="lineno"> 2420</span>    <span class="keywordflow">return</span> <a class="code hl_function" href="group__vec__algebra.html#ga831cd65b7277c44a791a507e77ea2f0a">normalize</a>(q);</div>
+<div class="line"><a id="l02421" name="l02421"></a><span class="lineno"> 2421</span>  }</div>
+<div class="line"><a id="l02422" name="l02422"></a><span class="lineno"> 2422</span>  vec&lt;T, 3&gt; ortho = <a class="code hl_function" href="group__vec__algebra.html#gae5dc172bd9041ee4ba8ad2ecc9b3772b">cross</a>(vec&lt;T, 3&gt;(0, 0, 1), u);</div>
+<div class="line"><a id="l02423" name="l02423"></a><span class="lineno"> 2423</span>  <span class="keywordflow">if</span> (<a class="code hl_function" href="group__vec__algebra.html#ga62fc2092370a3257fb759ee17ec7c23f">length2</a>(ortho) &lt; T(0.25)) ortho = <a class="code hl_function" href="group__vec__algebra.html#gae5dc172bd9041ee4ba8ad2ecc9b3772b">cross</a>(vec&lt;T, 3&gt;(1, 0, 0), u);</div>
+<div class="line"><a id="l02424" name="l02424"></a><span class="lineno"> 2424</span>  <span class="keywordflow">return</span> {<a class="code hl_function" href="group__vec__algebra.html#ga831cd65b7277c44a791a507e77ea2f0a">normalize</a>(ortho), T(0)};</div>
+<div class="line"><a id="l02425" name="l02425"></a><span class="lineno"> 2425</span>}</div>
+<div class="line"><a id="l02426" name="l02426"></a><span class="lineno"> 2426</span> </div>
+<div class="line"><a id="l02427" name="l02427"></a><span class="lineno"> 2427</span><span class="keyword">template</span> &lt;<span class="keyword">class</span> T&gt;</div>
+<div class="line"><a id="l02428" name="l02428"></a><span class="lineno"> 2428</span><a class="code hl_struct" href="structlinalg_1_1vec.html">linalg::vec&lt;T, 4&gt;</a> <a class="code hl_function" href="group__quaternion__rotation.html#gaa6292de23f466f4e0c0da188378947d1">linalg::rotation_quat</a>(<span class="keyword">const</span> mat&lt;T, 3, 3&gt;&amp; m) {</div>
+<div class="line"><a id="l02429" name="l02429"></a><span class="lineno"> 2429</span>  <span class="keyword">const</span> vec&lt;T, 4&gt; q{m.x.x - m.y.y - m.z.z, m.y.y - m.x.x - m.z.z,</div>
+<div class="line"><a id="l02430" name="l02430"></a><span class="lineno"> 2430</span>                    m.z.z - m.x.x - m.y.y, m.x.x + m.y.y + m.z.z},</div>
+<div class="line"><a id="l02431" name="l02431"></a><span class="lineno"> 2431</span>      s[]{{1, m.x.y + m.y.x, m.z.x + m.x.z, m.y.z - m.z.y},</div>
+<div class="line"><a id="l02432" name="l02432"></a><span class="lineno"> 2432</span>          {m.x.y + m.y.x, 1, m.y.z + m.z.y, m.z.x - m.x.z},</div>
+<div class="line"><a id="l02433" name="l02433"></a><span class="lineno"> 2433</span>          {m.x.z + m.z.x, m.y.z + m.z.y, 1, m.x.y - m.y.x},</div>
+<div class="line"><a id="l02434" name="l02434"></a><span class="lineno"> 2434</span>          {m.y.z - m.z.y, m.z.x - m.x.z, m.x.y - m.y.x, 1}};</div>
+<div class="line"><a id="l02435" name="l02435"></a><span class="lineno"> 2435</span>  <span class="keywordflow">return</span> copysign(<a class="code hl_function" href="group__vec__algebra.html#ga831cd65b7277c44a791a507e77ea2f0a">normalize</a>(sqrt(max(T(0), T(1) + q))), s[argmax(q)]);</div>
+<div class="line"><a id="l02436" name="l02436"></a><span class="lineno"> 2436</span>}</div>
+<div class="line"><a id="l02437" name="l02437"></a><span class="lineno"> 2437</span> </div>
+<div class="line"><a id="l02438" name="l02438"></a><span class="lineno"> 2438</span><span class="keyword">template</span> &lt;<span class="keyword">class</span> T&gt;</div>
+<div class="line"><a id="l02439" name="l02439"></a><span class="lineno"> 2439</span><a class="code hl_struct" href="structlinalg_1_1mat.html">linalg::mat&lt;T, 4, 4&gt;</a> linalg::lookat_matrix(<span class="keyword">const</span> vec&lt;T, 3&gt;&amp; eye,</div>
+<div class="line"><a id="l02440" name="l02440"></a><span class="lineno"> 2440</span>                                           <span class="keyword">const</span> vec&lt;T, 3&gt;&amp; center,</div>
+<div class="line"><a id="l02441" name="l02441"></a><span class="lineno"> 2441</span>                                           <span class="keyword">const</span> vec&lt;T, 3&gt;&amp; view_y_dir,</div>
+<div class="line"><a id="l02442" name="l02442"></a><span class="lineno"> 2442</span>                                           fwd_axis a) {</div>
+<div class="line"><a id="l02443" name="l02443"></a><span class="lineno"> 2443</span>  <span class="keyword">const</span> vec&lt;T, 3&gt; f = <a class="code hl_function" href="group__vec__algebra.html#ga831cd65b7277c44a791a507e77ea2f0a">normalize</a>(center - eye), z = a == pos_z ? f : -f,</div>
+<div class="line"><a id="l02444" name="l02444"></a><span class="lineno"> 2444</span>                  x = <a class="code hl_function" href="group__vec__algebra.html#ga831cd65b7277c44a791a507e77ea2f0a">normalize</a>(<a class="code hl_function" href="group__vec__algebra.html#gae5dc172bd9041ee4ba8ad2ecc9b3772b">cross</a>(view_y_dir, z)), y = <a class="code hl_function" href="group__vec__algebra.html#gae5dc172bd9041ee4ba8ad2ecc9b3772b">cross</a>(z, x);</div>
+<div class="line"><a id="l02445" name="l02445"></a><span class="lineno"> 2445</span>  <span class="keywordflow">return</span> inverse(mat&lt;T, 4, 4&gt;{{x, 0}, {y, 0}, {z, 0}, {eye, 1}});</div>
+<div class="line"><a id="l02446" name="l02446"></a><span class="lineno"> 2446</span>}</div>
+<div class="line"><a id="l02447" name="l02447"></a><span class="lineno"> 2447</span> </div>
+<div class="line"><a id="l02448" name="l02448"></a><span class="lineno"> 2448</span><span class="keyword">template</span> &lt;<span class="keyword">class</span> T&gt;</div>
+<div class="line"><a id="l02449" name="l02449"></a><span class="lineno"> 2449</span><a class="code hl_struct" href="structlinalg_1_1mat.html">linalg::mat&lt;T, 4, 4&gt;</a> linalg::frustum_matrix(T x0, T x1, T y0, T y1, T n, T f,</div>
+<div class="line"><a id="l02450" name="l02450"></a><span class="lineno"> 2450</span>                                            fwd_axis a, z_range z) {</div>
+<div class="line"><a id="l02451" name="l02451"></a><span class="lineno"> 2451</span>  <span class="keyword">const</span> T s = a == pos_z ? T(1) : T(-1), o = z == neg_one_to_one ? n : 0;</div>
+<div class="line"><a id="l02452" name="l02452"></a><span class="lineno"> 2452</span>  <span class="keywordflow">return</span> {{2 * n / (x1 - x0), 0, 0, 0},</div>
+<div class="line"><a id="l02453" name="l02453"></a><span class="lineno"> 2453</span>          {0, 2 * n / (y1 - y0), 0, 0},</div>
+<div class="line"><a id="l02454" name="l02454"></a><span class="lineno"> 2454</span>          {-s * (x0 + x1) / (x1 - x0), -s * (y0 + y1) / (y1 - y0),</div>
+<div class="line"><a id="l02455" name="l02455"></a><span class="lineno"> 2455</span>           s * (f + o) / (f - n), s},</div>
+<div class="line"><a id="l02456" name="l02456"></a><span class="lineno"> 2456</span>          {0, 0, -(n + o) * f / (f - n), 0}};</div>
+<div class="line"><a id="l02457" name="l02457"></a><span class="lineno"> 2457</span>}</div>
+<div class="line"><a id="l02458" name="l02458"></a><span class="lineno"> 2458</span><span class="preprocessor">#endif</span></div>
 <div class="ttc" id="agroup__quaternion__rotation_html_ga167e0c6be5787a35d064e5993c9c6fc0"><div class="ttname"><a href="group__quaternion__rotation.html#ga167e0c6be5787a35d064e5993c9c6fc0">linalg::qmat</a></div><div class="ttdeci">constexpr mat&lt; T, 3, 3 &gt; qmat(const vec&lt; T, 4 &gt; &amp;q)</div><div class="ttdoc">Create an equivalent mat3 rotation matrix from the input quaternion.</div><div class="ttdef"><b>Definition</b> linalg.h:1846</div></div>
 <div class="ttc" id="agroup__quaternion__rotation_html_ga20429b3fcef9b54534c23975fc72f654"><div class="ttname"><a href="group__quaternion__rotation.html#ga20429b3fcef9b54534c23975fc72f654">linalg::qslerp</a></div><div class="ttdeci">vec&lt; T, 4 &gt; qslerp(const vec&lt; T, 4 &gt; &amp;a, const vec&lt; T, 4 &gt; &amp;b, T t)</div><div class="ttdoc">Spherical linear interpolation that takes the shortest path.</div><div class="ttdef"><b>Definition</b> linalg.h:1884</div></div>
 <div class="ttc" id="agroup__quaternion__rotation_html_ga2b3456b027915b1aaefe7c915a64299e"><div class="ttname"><a href="group__quaternion__rotation.html#ga2b3456b027915b1aaefe7c915a64299e">linalg::qangle</a></div><div class="ttdeci">T qangle(const vec&lt; T, 4 &gt; &amp;q)</div><div class="ttdoc">Return the angle in radians of the axis-angle representation of the input normalized quaternion.</div><div class="ttdef"><b>Definition</b> linalg.h:1861</div></div>
