@@ -154,7 +154,7 @@ void Manifold::Impl::RemoveDegenerates(int firstNewVert) {
   // what kept the first swap pass from removing a flat triangle. Swapping again
   // starts only near the triangles still flat, so that it changes nothing the
   // first pass already cleaned.
-  collapseShortEdges(false);
+  const int secondShortCollapsed = collapseShortEdges(false);
   replaceFlatNormals();
   swapped += SwapDegenerateEdges(scratch, true);
   replaceFlatNormals();
@@ -163,6 +163,13 @@ void Manifold::Impl::RemoveDegenerates(int firstNewVert) {
     std::cout << "swapped " << swapped << " edges in total" << std::endl;
   }
 #endif
+
+  if (shortCollapsed > 0 || secondShortCollapsed > 0 || colinear > 0 ||
+      swapped > 0 ||
+      (!halfedgeTangent_.empty() &&
+       halfedgeTangent_.size() != halfedge_.size())) {
+    halfedgeTangent_.clear();
+  }
 
   // Merging verts causes their normals to change
   CalculateVertNormals();
@@ -415,6 +422,7 @@ void Manifold::Impl::Decimate(double tolerance) {
   Vec<bool> vertsVisited(vertPos_.size(), false);
   Vec<double> totalCost(vertPos_.size(), 0);
   size_t totalCollapsed = 0;
+  size_t totalSwapped = 0;
   Vec<Merger> merger(edges.size(), {});
   tolerance = std::max(epsilon_, tolerance);
   const double maxCost = tolerance * tolerance;
@@ -536,6 +544,7 @@ void Manifold::Impl::Decimate(double tolerance) {
     //           << ", edges left: " << (end - edges.begin()) << ", "
     //           << itr - edges.begin() << std::endl;
     totalCollapsed += numCollapsed;
+    totalSwapped += numSwapped;
     if (numCollapsed == 0 && numSwapped == 0) break;
 
     for_each_n(autoPolicy(NumTri(), 1e4), countAt(0), NumTri(), [&](int tri) {
@@ -550,6 +559,11 @@ void Manifold::Impl::Decimate(double tolerance) {
           la::cross(vertPos_[halfedge_.Start(3 * tri + 1)] - center,
                     vertPos_[halfedge_.Start(3 * tri + 2)] - center));
     });
+  }
+  if (totalCollapsed > 0 || totalSwapped > 0 ||
+      (!halfedgeTangent_.empty() &&
+       halfedgeTangent_.size() != halfedge_.size())) {
+    halfedgeTangent_.clear();
   }
   // Merging verts causes their normals to change
   CalculateVertNormals();
