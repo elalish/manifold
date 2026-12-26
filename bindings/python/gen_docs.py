@@ -17,6 +17,7 @@ def python_param_modifier(comment):
         comment = re.sub(rf"\b{name}\b", snake_case(name), comment)
     comment = re.sub("GetMeshGL", "to_mesh", comment)
     comment = re.sub("RemoveDegenerates", "remove_degenerates", comment)
+    comment = re.sub("RefineToLength", "refine_to_length", comment)
     comment = re.sub(
         "ExecutionContext::FromMeshGL", "ExecutionContext.from_mesh", comment
     )

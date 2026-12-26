@@ -837,6 +837,21 @@ TEST(CBIND, extrude) {
   manifold_delete_polygons(polys);
 }
 
+TEST(CBIND, sweep) {
+  ManifoldManifold* cube = manifold_cube(1, 1, 1, 0);
+  // It moves along x, and then along y while it grows in z.
+  const double path[] = {1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0,  //
+                         1, 0, 0, 0, 1, 0, 0, 0, 1, 3, 0, 0,  //
+                         1, 0, 0, 0, 1, 0, 0, 0, 3, 3, 1, 0};
+  ManifoldManifold* line = manifold_sweep(cube, path, 2);
+  EXPECT_NEAR(manifold_volume(line), 4, 1e-9);
+  ManifoldManifold* all = manifold_sweep(cube, path, 3);
+  EXPECT_NEAR(manifold_volume(all), 4 + 2 + 2, 1e-9);
+  manifold_delete_manifold(all);
+  manifold_delete_manifold(line);
+  manifold_delete_manifold(cube);
+}
+
 TEST(CBIND, convex_decomposition) {
   ManifoldManifold* outer = manifold_cube(2, 2, 1, 0);
   ManifoldManifold* cube = manifold_cube(2, 2, 2, 0);

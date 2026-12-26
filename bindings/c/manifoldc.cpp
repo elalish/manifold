@@ -286,6 +286,16 @@ ManifoldManifold* manifold_minkowski_difference(const ManifoldManifold* a,
   return to_c(new Manifold(m));
 }
 
+ManifoldManifold* manifold_sweep(const ManifoldManifold* m, const double* path,
+                                 size_t n_poses) {
+  std::vector<mat3x4> poses(n_poses);
+  for (size_t i = 0; i < n_poses; ++i)
+    for (const int col : {0, 1, 2, 3})
+      for (const int row : {0, 1, 2})
+        poses[i][col][row] = path[12 * i + 3 * col + row];
+  return to_c(new Manifold(from_c(m)->Sweep(poses)));
+}
+
 ManifoldPolygons* manifold_slice(const ManifoldManifold* m, double height) {
   auto poly = from_c(m)->Slice(height);
   return to_c(new Polygons(poly));

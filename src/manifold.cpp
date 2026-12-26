@@ -1188,13 +1188,16 @@ Manifold Manifold::MinkowskiSum(const Manifold& other) const {
  * The space that this manifold passes through while it moves along a path.
  *
  * Between two poses each vert moves in a straight line, so use enough of them
- * for turns.
+ * for turns. A large face that turns can reach a bit too far, so split it with
+ * RefineToLength() first if that matters. If it only moves, the result is
+ * exact.
  *
  * Each point of the result has the properties of the point that came there,
  * without normals.
  *
- * @param path The poses in order. Each can move, turn, scale and shear, but not
- * mirror. A scale of zero is fine.
+ * @param path The poses in order. Each can move, turn, scale and shear. A scale
+ * of zero is fine, but a pose that mirrors gives an empty Manifold with
+ * InvalidConstruction status.
  */
 Manifold Manifold::Sweep(const std::vector<mat3x4>& path) const {
   auto ctx = AtomicLoadShared(&ctx_);

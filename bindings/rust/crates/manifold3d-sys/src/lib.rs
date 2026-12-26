@@ -752,6 +752,15 @@ unsafe extern "C" {
         b: *const ManifoldManifold,
     ) -> *mut ManifoldManifold;
 
+    /// The space that a manifold passes through while it moves along a path.
+    ///
+    /// Each pose has 12 numbers, in the order of [`manifold_transform`].
+    pub fn manifold_sweep(
+        m: *const ManifoldManifold,
+        path: *const f64,
+        n_poses: usize,
+    ) -> *mut ManifoldManifold;
+
     // ── Plane operations ────────────────────────────────────────────────
 
     /// Split a manifold into two halves along a plane.
@@ -963,7 +972,7 @@ unsafe extern "C" {
     pub fn manifold_error_string(error: ManifoldError) -> *const c_char;
     /// Returns a copy of `m` with `ctx` attached. Only `manifold_status`,
     /// `manifold_with_precision`, `manifold_get_precision` and the eager ops (`manifold_refine*`, `manifold_hull`,
-    /// `manifold_convex_decomposition`, `manifold_minkowski_sum`, `manifold_minkowski_difference`) observe it.
+    /// `manifold_convex_decomposition`, `manifold_minkowski_sum`, `manifold_minkowski_difference`, `manifold_sweep`) observe it.
     /// Other ops ignore it and return results with no attached context.
     /// Copies keep the attachment.
     pub fn manifold_with_context(

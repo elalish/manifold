@@ -155,6 +155,7 @@ EMSCRIPTEN_BINDINGS(whatever) {
       .function("_TrimByPlane", &Manifold::TrimByPlane)
       .function("_MinkowskiSum", &Manifold::MinkowskiSum)
       .function("_MinkowskiDifference", &Manifold::MinkowskiDifference)
+      .function("_Sweep", &man_js::Sweep)
       .function("_Slice", &Manifold::Slice)
       .function("_Project", &Manifold::Project)
       .function("_Hull", select_overload<Manifold() const>(&Manifold::Hull))

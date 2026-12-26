@@ -405,6 +405,11 @@ Module.setup = function() {
     };
   }
 
+  Module.Manifold.prototype.sweep = function(path) {
+    for (const pose of path) checkMatrixSize(pose, 16);
+    return checkedManifold(this._Sweep(path.flatMap(pose => [...pose])));
+  };
+
   Module.Manifold.prototype.asOriginal = function(id = -1) {
     return checkedManifold(this._AsOriginal(id));
   };

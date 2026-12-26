@@ -988,6 +988,24 @@ export class Manifold {
   minkowskiDifference(other: Manifold): Manifold;
 
   /**
+   * The space that this manifold passes through while it moves along a path.
+   *
+   * Between two poses each vert moves in a straight line, so use enough of them
+   * for turns. A large face that turns can reach a bit too far, so split it
+   * with refineToLength() first if that matters. If it only moves, the result
+   * is exact.
+   *
+   * Each point of the result has the properties of the point that came there,
+   * without normals.
+   *
+   * @param path The poses in order. Each can move, turn, scale and shear. A
+   *     scale of zero is fine, but a pose that mirrors throws an error with the
+   *     code InvalidConstruction.
+   * @group Boolean
+   */
+  sweep(path: readonly Readonly<Mat4>[]): Manifold;
+
+  /**
    * Returns the cross section of this object parallel to the X-Y plane at the
    * specified height. Using a height equal to the bottom
    * of the bounding box will return the bottom faces, while using a height
@@ -1206,7 +1224,7 @@ export class Manifold {
    * The attachment is consumed by the next eager op invoked on the result:
    * status(), withPrecision() or getPrecision() for a deferred CSG tree,
    * refine() / refineToLength() / refineToTolerance(), hull(),
-   * convexDecomposition(), or minkowskiSum() / minkowskiDifference().
+   * convexDecomposition(), minkowskiSum() / minkowskiDifference(), or sweep().
    * Deferred ops (Boolean operators, transforms, batch ops) ignore any
    * attached ctx and produce a result with no attached ctx. See
    * ExecutionContext for the full model.

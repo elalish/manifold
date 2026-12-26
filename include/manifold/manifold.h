@@ -157,10 +157,10 @@ class Manifold {
   /// The attachment is consumed only by `Status()`, `WithPrecision()` and
   /// `GetPrecision()` (for deferred CSG trees) and the eager ops (`Refine` /
   /// `RefineToLength` / `RefineToTolerance`, `Hull`, `ConvexDecomposition`,
-  /// `MinkowskiSum` / `MinkowskiDifference`); those snapshot the ctx and report
-  /// progress / observe cancellation through it. Other queries that force
-  /// evaluation (`Volume`, `GetMeshGL`, `BoundingBox`, etc.) do not currently
-  /// observe attached ctx.
+  /// `MinkowskiSum` / `MinkowskiDifference`, `Sweep`); those snapshot the ctx
+  /// and report progress / observe cancellation through it. Other queries that
+  /// force evaluation (`Volume`, `GetMeshGL`, `BoundingBox`, etc.) do not
+  /// currently observe attached ctx.
   ///
   /// Every other op that returns a Manifold ignores any attached ctx and
   /// produces a result with no attached ctx. That includes the deferred ops
@@ -357,9 +357,9 @@ class Manifold {
   // Propagates through copy ctor / op= (raw copy preserves the attachment).
   // Manifold-returning ops do *not* propagate it: derived Manifolds get a
   // null ctx_. Eager ops (Status, WithPrecision, GetPrecision, Refine family,
-  // Hull, Minkowski) snapshot ctx_ to observe their in-call work; the snapshot
-  // uses an atomic load, which pins the Impl across long-running evaluations
-  // even if a concurrent op= reseats ctx_ mid-eval.
+  // Hull, Minkowski, Sweep) snapshot ctx_ to observe their in-call work; the
+  // snapshot uses an atomic load, which pins the Impl across long-running
+  // evaluations even if a concurrent op= reseats ctx_ mid-eval.
   //
   // Accessed only atomically (AtomicLoadShared/AtomicStoreShared): no const
   // method mutates ctx_, but op= and the copy ctor write it on a Manifold that

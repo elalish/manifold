@@ -184,6 +184,14 @@ const CATEGORIES: Record<string, Entry> = {
     call: () => bad().minkowskiDifference(good()),
     cancel: ctx => lazy().withContext(ctx).minkowskiDifference(good())
   },
+  'Manifold.sweep': {
+    cat: 'D',
+    call: () =>
+        good().sweep([[-1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]]),
+    code: 'InvalidConstruction',
+    cancel: ctx => lazy().withContext(ctx).sweep(
+        [[1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]])
+  },
   'Manifold.withPrecision': {
     cat: 'D',
     call: () => bad().withPrecision(1e-3),

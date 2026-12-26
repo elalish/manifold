@@ -243,8 +243,8 @@ struct RayHit {
  * Attach to a Manifold via Manifold::WithContext(ctx); the next *eager* op
  * invoked on the result (Status, WithPrecision, GetPrecision, Refine /
  * RefineToLength / RefineToTolerance, Hull, ConvexDecomposition, MinkowskiSum /
- * MinkowskiDifference) snapshots the ctx and reports progress and observes
- * cancellation through it. Safe to read/write from any thread.
+ * MinkowskiDifference, Sweep) snapshots the ctx and reports progress and
+ * observes cancellation through it. Safe to read/write from any thread.
  *
  * Copyable and movable: copies share the same underlying state via a
  * shared_ptr, so one thread can evaluate while another holds a copy and
@@ -268,7 +268,7 @@ struct RayHit {
  * sub-booleans and between the phases inside each one; Hull checks at the
  * boundaries of its main phases (post-buildMesh and post-SortGeometry);
  * ConvexDecomposition checks between its rounds of cuts and before each merge;
- * Minkowski checks between and inside of its main phases.
+ * Minkowski and Sweep check between and inside of their main phases.
  *
  * Example: cancel a long-running BatchBoolean from an observer thread.
  * @code

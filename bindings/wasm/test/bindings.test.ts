@@ -1,6 +1,6 @@
 import {beforeAll, expect, suite, test} from 'vitest';
 
-import Module, {type ManifoldToplevel, type Polygons} from '../manifold'
+import Module, {type ManifoldToplevel, type Mat4, type Polygons} from '../manifold'
 
 let manifoldModule: ManifoldToplevel;
 
@@ -135,6 +135,18 @@ suite('Manifold Bindings', () => {
     expect(pieces).toHaveLength(2);
     expect(pieces[0].volume() + pieces[1].volume()).toBeCloseTo(3);
     expect(lShape.convexDecomposition(2)).toHaveLength(1);
+  });
+
+  test('sweep joins the poses of a path', () => {
+    const {Manifold} = manifoldModule;
+    const at = (x: number, y: number, scale = 1):
+        Mat4 => [scale, 0, 0, 0, 0, scale, 0, 0, 0, 0, scale, 0, x, y, 0, 1];
+    const cube = Manifold.cube();
+    expect(cube.sweep([at(0, 0), at(3, 0), at(3, 2)]).volume()).toBeCloseTo(6);
+    expect(Manifold.cube(1, true).sweep([at(0, 0, 0), at(0, 0)]).volume())
+        .toBeCloseTo(1);
+    expect(cube.sweep([]).isEmpty()).toBe(true);
+    expect(() => cube.sweep([[1, 2, 3] as unknown as Mat4])).toThrow(TypeError);
   });
 
   test('asOriginal assigns distinct IDs by default', () => {
