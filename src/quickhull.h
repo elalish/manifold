@@ -203,19 +203,6 @@ class MeshBuilder {
   }
 };
 
-class HalfEdgeMesh {
- public:
-  Vec<vec3> vertices;
-  // Index of one of the half edges of the faces
-  std::vector<size_t> halfEdgeIndexFaces;
-  SharedVec<Halfedge> halfedges;
-  Vec<int> halfedgeToFace;
-  Vec<int> halfedgeNext;
-
-  HalfEdgeMesh(const MeshBuilder& builderObject,
-               const VecView<vec3>& vertexData);
-};
-
 double defaultEps();
 
 class QuickHull {
