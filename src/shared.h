@@ -248,10 +248,12 @@ inline vec3 GetBarycentric(const vec3& v, const mat3& triPos,
       dist2[i] = la::dot(crossPv, crossPv) / d2[i];
       uvw[i] = la::dot(crossPv, crossP);
     }
-    // Near two edges of a thin triangle, only the nearest counts, as their vert
-    // can be far away.
+    // Near several edges of a thin triangle, only the nearest counts, as their
+    // vert or the center can be far away.
     onEdge = la::argmin(dist2);
-    const bool isNearAll = la::maxelem(dist2) < tol2;
+    const vec3 center = (triPos[0] + triPos[1] + triPos[2]) / 3.0;
+    const bool isNearAll =
+        la::maxelem(dist2) < tol2 && la::distance2(v, center) < tol2;
     if (isNearAll || dist2[onEdge] >= tol2) {
       const double sum = uvw[0] + uvw[1] + uvw[2];
       // If near all edges or all weights are zero, give each corner equal
