@@ -3150,6 +3150,15 @@ TEST(CrossSection, Rect) {
   EXPECT_TRUE(Rect().IsEmpty());
 }
 
+TEST(CrossSection, EmptyRectTransformStaysEmpty) {
+  const mat2x3 m({0, 1}, {-1, 0}, {10, 20});
+  const Rect transformed = CrossSection().Bounds().Transform(m);
+  EXPECT_TRUE(transformed.IsEmpty());
+  const Rect point({1, 2}, {1, 2});
+  EXPECT_EQ(transformed.Union(point).min, point.min);
+  EXPECT_EQ(transformed.Union(point).max, point.max);
+}
+
 TEST(CrossSection, RectAxisAlignedTransform) {
   const Rect original({1, 2}, {4, 6});
   const struct {
@@ -3176,6 +3185,22 @@ TEST(CrossSection, RectAxisAlignedTransform) {
     EXPECT_FALSE(transformed.IsEmpty());
     EXPECT_TRUE(transformed.Contains(test.expected.Center()));
   }
+}
+
+TEST(CrossSection, RectScaleKeepsBoundsOrdered) {
+  const Rect original({1, 2}, {4, 6});
+  const vec2 scale(-2, 3);
+  const Rect expected({-8, 6}, {-2, 18});
+  Rect inPlace = original;
+  inPlace *= scale;
+  for (const Rect& scaled : {original * scale, inPlace}) {
+    EXPECT_EQ(scaled.min, expected.min);
+    EXPECT_EQ(scaled.max, expected.max);
+    EXPECT_DOUBLE_EQ(scaled.Area(), expected.Area());
+    EXPECT_FALSE(scaled.IsEmpty());
+    EXPECT_TRUE(scaled.Contains(expected.Center()));
+  }
+  EXPECT_TRUE((Rect() * vec2(-1, 1)).IsEmpty());
 }
 
 TEST(CrossSection, LargeRotationsPreserveArea) {
