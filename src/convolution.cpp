@@ -40,6 +40,10 @@
 // - Each closed surface faces one empty cell, or a false cavity where A and B
 //   touch elsewhere. One contact test tells which.
 //
+// What just touches would leave a gap when rounding pulls it apart. So as in a
+// Boolean, the verts of A, B or both first move outward, by a quarter of the
+// precision in all, and the result moves back.
+//
 // All steps run in parallel. Each makes the same lists in the same order for
 // any number of threads.
 
@@ -58,8 +62,8 @@ struct Plane {
   Int<3> exactD;
 };
 
-// The sum of two verts, or else where an edge meets a plane (a, b, plane c), or
-// where three planes meet.
+// The sum of vert a of A and vert b of B, or else where an edge meets a plane
+// (a, b, plane c), or where three planes meet.
 struct Point {
   enum Kind { kSum, kEdge, kPlanes };
   Vec3<Approx> pos;
@@ -91,6 +95,7 @@ struct Source {
 struct Polygon {
   int n;
   std::array<vec3, 4> corner;
+  std::array<ivec2, 4> verts = {};  // of A and B, which each corner is a sum of
   Source source = {};
 };
 
@@ -136,7 +141,9 @@ struct Operand {
     int halfedge;
     bool isConvex;
   };
-  std::vector<vec3> pos;  // integers
+  std::vector<vec3> pos;   // integers
+  std::vector<vec3> move;  // how much of pos is not in the input
+  double margin = 4;       // that covers moves and rounding
   std::vector<ivec3> tri;
   std::vector<Edge> edge;
   std::vector<int> vertEdge;  // a halfedge that starts at each vert
@@ -172,6 +179,40 @@ int MaxAxis(vec3 v) {
   v = la::abs(v);
   return v.x >= v.y && v.x >= v.z ? 0 : v.y >= v.z ? 1 : 2;
 }
+
+struct Target {
+  vec3 normal;
+  vec3 on;
+  double weight = 1;
+};
+
+// Moves a point onto one plane after the other, along those before. Next is the
+// one that differs most, by weight. Leaves out those that are almost parallel.
+struct ToPlanes {
+  vec3 pos;
+  std::vector<vec3> axes;
+
+  void Go(const std::vector<Target>& planes, double minAngle) {
+    while (axes.size() < 3) {
+      const Target* next = nullptr;
+      vec3 axis;
+      double length, most = 0;
+      for (const Target& plane : planes) {
+        vec3 rest = plane.normal;
+        for (const vec3& a : axes) rest -= la::dot(rest, a) * a;
+        const double l = la::length(rest);
+        if (!(l > minAngle && l * plane.weight > most)) continue;
+        most = l * plane.weight;
+        length = l;
+        axis = rest / l;
+        next = &plane;
+      }
+      if (!next) return;
+      pos += la::dot(next->normal, next->on - pos) / length * axis;
+      axes.push_back(axis);
+    }
+  }
+};
 
 // For each key, the index of the first one that is equal to it.
 template <typename Key, typename Hash>
@@ -214,15 +255,28 @@ class Convolution {
       : a_(a), b_(b), isSweep_(isSweep), ctx_(ctx) {
     // Orientation tests don't mind a different scale for each axis, and it
     // keeps thin solids accurate.
-    const vec3 size = (a.bBox_.Size() + b.bBox_.Size()) / 2.0;
+    step_ = std::min(a.relPrecision_, b.relPrecision_) *
+            (a.bBox_.Scale() + b.bBox_.Scale()) / 4;
+    const vec3 size = (a.bBox_.Size() + b.bBox_.Size()) / 2.0 + 2 * step_;
     for (int i : {0, 1, 2}) {
       int exponent;
       std::frexp(size[i], &exponent);
       grid_[i] = size[i] > 0 ? std::ldexp(1.0, exponent - kGridBits) : 1;
     }
     offset_ = vec3(0.0);
-    A_ = Load(a);
-    B_ = Load(b);
+    // Faces that tilt cross others, so move what has fewer of them. If they are
+    // equal, both move by half, to keep the sum of a solid and itself
+    // symmetric.
+    int numTiltedA, numTiltedB;
+    Vec<vec3> moveA = Outward(a, numTiltedA);
+    Vec<vec3> moveB = Outward(b, numTiltedB);
+    const double share = isSweep || numTiltedA > numTiltedB ? 0
+                         : numTiltedA < numTiltedB          ? 1
+                                                            : 0.5;
+    for (vec3& v : moveA) v *= share * step_;
+    for (vec3& v : moveB) v *= (1 - share) * step_;
+    A_ = Load(a, moveA);
+    B_ = Load(b, moveB);
   }
 
   // Whether an operand is free of self-intersections and winds once around its
@@ -283,6 +337,7 @@ class Convolution {
   bool isSweep_;
   ExecutionContext::Impl* ctx_;
   vec3 offset_;
+  double step_;  // how far the planes of A and B move outward together
 
   Vec<Point> points_;
   Vec<Facet> facets_;
@@ -400,7 +455,40 @@ class Convolution {
 
   // ---------------------------------------------------------------- Facets
 
-  Operand Load(const Impl& in) {
+  // A way for each vert that moves the planes around it outward by one. Where
+  // that can't be all of them, it is those of flat faces with several
+  // triangles, since their parts would cross each other if they tilt.
+  static Vec<vec3> Outward(const Impl& in, int& numTilted) {
+    const auto isSame = [&](int tri0, int tri1) {
+      return la::dot(in.faceNormal_[tri0], in.faceNormal_[tri1]) > 1 - 1e-9;
+    };
+    Vec<char> isFlat(in.NumTri(), false);
+    for (size_t e = 0; e < in.halfedge_.size(); ++e)
+      if (isSame(e / 3, in.halfedge_.Pair(e) / 3)) isFlat[e / 3] = true;
+    std::vector<std::vector<Target>> planes(in.NumVert());
+    for (size_t e = 0; e < in.halfedge_.size(); ++e) {
+      const vec3 n = in.faceNormal_[e / 3];
+      planes[in.halfedge_.Start(e)].push_back({n, n, isFlat[e / 3] ? 1 : 1e-3});
+    }
+    Vec<vec3> out(in.NumVert());
+    numTilted = 0;
+    for (size_t v = 0; v < in.NumVert(); ++v) {
+      // Not too far at sharp corners.
+      constexpr double kMax = 4;
+      for (const double minAngle : {1e-3, 0.3}) {
+        ToPlanes to = {in.vertNormal_[v], {}};
+        to.Go(planes[v], minAngle);
+        out[v] = to.pos;
+        if (la::length(out[v]) <= kMax) break;
+      }
+      if (!(la::length(out[v]) <= kMax)) out[v] = in.vertNormal_[v];
+      for (const Target& plane : planes[v])
+        numTilted += std::abs(la::dot(plane.normal, out[v]) - 1) > 1e-6;
+    }
+    return out;
+  }
+
+  Operand Load(const Impl& in, const Vec<vec3>& outward) {
     Operand out;
     const vec3 middle = in.bBox_.Center();
     const vec3 size = in.bBox_.Size();
@@ -410,14 +498,19 @@ class Convolution {
     offset_ += center;
     out.offset = center;
     out.grid = grid_;
-    for (const vec3& v : in.vertPos_) {
-      vec3 p;
+    for (size_t vert = 0; vert < in.NumVert(); ++vert) {
+      const vec3 v = in.vertPos_[vert];
+      vec3 p, move;
       for (int i : {0, 1, 2})
         // Too small for the grid would leave a point, which sweeps nothing.
         p[i] = size[i] < 2 * grid_[i]
                    ? (v[i] > middle[i]) - (v[i] < middle[i])
                    : std::round((v[i] - center[i]) / grid_[i]);
+      for (int i : {0, 1, 2}) move[i] = std::round(outward[vert][i] / grid_[i]);
+      p += move;
       out.pos.push_back(p);
+      out.move.push_back(move);
+      out.margin = std::max(out.margin, 4 + la::maxelem(la::abs(move)));
       out.max = std::max(out.max, la::maxelem(la::abs(p)));
     }
     for (size_t t = 0; t < in.NumTri(); ++t)
@@ -494,6 +587,8 @@ class Convolution {
     const Vec<int> vert = Number(pos, [&](int i) {
       Point p;
       p.pos = ToApprox(pos[i]);
+      p.a = polygon[i / 4].verts[i % 4][0];
+      p.b = polygon[i / 4].verts[i % 4][1];
       points_.push_back(p);
     });
     Vec<std::array<int, 4>> ends(4 * num), key(num);
@@ -588,7 +683,11 @@ class Convolution {
       }
       const auto add = [&](int vert, std::array<int, 3> order) {
         Polygon p = {3, {}};
-        for (int j : {0, 1, 2}) p.corner[j] = P.pos[t[order[j]]] + Q.pos[vert];
+        for (int j : {0, 1, 2}) {
+          p.corner[j] = P.pos[t[order[j]]] + Q.pos[vert];
+          p.verts[j] = {t[order[j]], vert};
+          if (!isFacetOfA) std::swap(p.verts[j][0], p.verts[j][1]);
+        }
         if (a_.NumProp() > 0) {
           if (isFacetOfA) {
             p.source.tri = tri;
@@ -704,8 +803,13 @@ class Convolution {
         if (!agrees(ob[0], maxOB, false) || !agrees(ob[1], maxOB, false))
           continue;
         if (!isStrict) continue;
-        Polygon p = {4, {a + b, a + da + b, a + da + b + db, a + b + db}};
-        if (side > 0) std::swap(p.corner[1], p.corner[3]);
+        Polygon p = {4,
+                     {a + b, a + da + b, a + da + b + db, a + b + db},
+                     {{{e.a, g.a}, {e.b, g.a}, {e.b, g.b}, {e.a, g.b}}}};
+        if (side > 0) {
+          std::swap(p.corner[1], p.corner[3]);
+          std::swap(p.verts[1], p.verts[3]);
+        }
         if (a_.NumProp() > 0) {
           const auto& halfedge = a_.halfedge_;
           const int edge = Closer(p, e.halfedge, halfedge.Pair(e.halfedge));
@@ -1731,8 +1835,8 @@ class Convolution {
                const Operand& P, const Impl& impl, F test) const {
     Box query;
     for (const vec3& v : tri) query.Union(v * grid_ + P.offset);
-    query.min -= distance * grid_;
-    query.max += distance * grid_;
+    query.min -= (distance + P.margin) * grid_;
+    query.max += (distance + P.margin) * grid_;
     bool isTrue = false;
     auto record = [&](int, int i) {
       const ivec3& t = P.tri[i];
@@ -1764,7 +1868,7 @@ class Convolution {
       };
       return DoTouch(a, b) || std::all_of(a.begin(), a.end(), inPlane);
     };
-    return !AnyNear(tri, isRounded ? kFar : 4, P, impl, isNear) &&
+    return !AnyNear(tri, isRounded ? kFar : 0, P, impl, isNear) &&
            IsInside(P, impl, tri[0]);
   }
 
@@ -1776,10 +1880,10 @@ class Convolution {
       const ivec3& t = A_.tri[i];
       doTouch = doTouch ||
                 AnyNear({p - A_.pos[t[0]], p - A_.pos[t[1]], p - A_.pos[t[2]]},
-                        4, B_, b_, DoTouch);
+                        0, B_, b_, DoTouch);
     };
     auto recorder = MakeSimpleRecorder(record);
-    const vec3 margin = 4.0 * grid_;
+    const vec3 margin = (A_.margin + B_.margin) * grid_;
     const vec3 center = p * grid_ + A_.offset + B_.offset;
     const Box box(center - b_.bBox_.max - margin,
                   center - b_.bBox_.min + margin);
@@ -1801,7 +1905,7 @@ class Convolution {
   static int Winding(const Operand& P, const Impl& impl, vec3 point, F useTri) {
     const vec3 grid = P.grid;
     const vec3 world = point * grid + P.offset;
-    Box query(world - 4.0 * grid, world + 4.0 * grid);
+    Box query(world - P.margin * grid, world + P.margin * grid);
     query.max.z = std::numeric_limits<double>::infinity();
     int winding = 0;
     auto record = [&](int, int tri) {
@@ -2020,7 +2124,7 @@ class Convolution {
   // the weights times the way to the others.
   vec2 Locate(int f, vec3 p, double tolerance, int at[3]) const {
     const Facet& F = facets_[f];
-    const auto corner = [&](int i) { return WorldPoint(F.vert[i]); };
+    const auto corner = [&](int i) { return ToWorld(UnmovedSum(F.vert[i])); };
     for (int i = 0; i < F.n; ++i) {
       at[0] = at[1] = at[2] = i;
       if (la::length(p - corner(i)) <= tolerance) return vec2(0.0);
@@ -2042,8 +2146,76 @@ class Convolution {
     const vec3 d = p - corner(0);
     const vec3 s = corner(at[1]) - corner(0), t = corner(at[2]) - corner(0);
     const vec3 n = la::cross(s, t);
-    return vec2(la::dot(la::cross(d, t), n), la::dot(la::cross(s, d), n)) /
-           la::dot(n, n);
+    const double n2 = la::dot(n, n);
+    if (n2 == 0) return vec2(0.0);
+    return vec2(la::dot(la::cross(d, t), n), la::dot(la::cross(s, d), n)) / n2;
+  }
+
+  // Undoes the move of a corner of a facet.
+  vec3 UnmovedSum(int p) const {
+    const Point& P = points_[p];
+    return Value(P.pos) - A_.move[P.a] - B_.move[P.b];
+  }
+
+  // A plane without the moves.
+  Target UnmovedPlane(int id) const {
+    const int num = facets_.size();
+    const Facet& F = facets_[id < num ? id : (id - num) / 4];
+    Polygon p = {3};
+    for (int i : {0, 1, 2}) p.corner[i] = UnmovedSum(F.vert[i]);
+    const auto exact = Normal(p);
+    vec3 n(ToDouble(exact.x), ToDouble(exact.y), ToDouble(exact.z));
+    int on = 0;
+    if (id >= num) {
+      Plane border;
+      n = Value(GetPlane(id, border).n);
+      on = (id - num) % 4;
+    } else if (n == vec3(0.0)) {
+      // A thin facet can have no area without the moves.
+      n = Value(planes_[id].n);
+    }
+    return {la::normalize(n * (grid_.x / grid_)),
+            ToWorld(UnmovedSum(F.vert[on]))};
+  }
+
+  // The planes that a point was made from.
+  std::vector<Target> UnmovedPlanes(int point) const {
+    const Point& p = points_[point];
+    if (p.kind == Point::kSum) {
+      const vec3 sum = ToWorld(UnmovedSum(point));
+      return {{{1, 0, 0}, sum}, {{0, 1, 0}, sum}, {{0, 0, 1}, sum}};
+    }
+    if (p.kind == Point::kPlanes)
+      return {UnmovedPlane(p.a), UnmovedPlane(p.b), UnmovedPlane(p.c)};
+    const vec3 start = ToWorld(UnmovedSum(p.a));
+    const vec3 along = la::normalize(ToWorld(UnmovedSum(p.b)) - start);
+    vec3 other(0.0);
+    other[(MaxAxis(along) + 1) % 3] = 1;
+    const vec3 side = la::normalize(la::cross(along, other));
+    return {UnmovedPlane(p.c), {side, start}, {la::cross(along, side), start}};
+  }
+
+  // Undoes the moves: puts each vert back on the planes of the facets
+  // around it. If those leave it a choice, the point that it was made from
+  // tells where.
+  void MoveBack(Impl& out, const std::vector<int>& point) const {
+    Vec<int> vertEdge(out.NumVert(), -1);
+    for (size_t e = 0; e < out.halfedge_.size(); ++e)
+      if (out.halfedge_.Valid(e)) vertEdge[out.halfedge_.Start(e)] = e;
+    for_each_n(autoPolicy(out.NumVert(), 1e3), countAt(0_uz), out.NumVert(),
+               [&](size_t v) {
+                 if (vertEdge[v] < 0) return;
+                 std::vector<Target> planes;
+                 out.ForVert(vertEdge[v], [&](int e) {
+                   planes.push_back(
+                       UnmovedPlane(out.meshRelation_.triRef[e / 3].triID));
+                 });
+                 ToPlanes to = {out.vertPos_[v], {}};
+                 to.Go(planes, 0.01);
+                 if (point[v] >= 0) to.Go(UnmovedPlanes(point[v]), 0.01);
+                 out.vertPos_[v] = to.pos;
+               });
+    out.CalculateBBox();
   }
 
   void Output(Impl& out) {
@@ -2057,6 +2229,7 @@ class Convolution {
     // a face must not have a vert twice, since its triangles could then connect
     // it to itself. So where a facet comes back, continue with a copy.
     std::vector<int> vert(numHalf, -1);
+    std::vector<int> point;  // of each vert
     std::vector<int> lastVert(facets_.size(), -1);
     struct Copies {
       int first, last;  // verts
@@ -2074,6 +2247,7 @@ class Convolution {
         int& last = lastVert[half_[h].facet];
         if (v < first || (isNewFace && last == v)) {
           out.vertPos_.push_back(WorldPoint(half_[h].start));
+          point.push_back(half_[h].start);
           ++v;
         }
         last = v;
@@ -2147,7 +2321,25 @@ class Convolution {
     out.meshRelation_.originalID = 0;
     out.meshRelation_.meshIDtransform[0] = {0};
     out.meshRelation_.meshIDtransform[1] = {0, la::identity, false, true};
+    Vec<vec3> pos = out.vertPos_;
+    // Merges what the moves pulled apart.
+    out.epsilon_ = std::max(out.epsilon_, 8 * step_);
     out.RemoveDegenerates();
+    // That can add verts, at the places of others.
+    const int numVert = pos.size();
+    for (int v = numVert; v < static_cast<int>(out.NumVert()); ++v)
+      pos.push_back(std::isfinite(out.vertPos_[v].x) ? out.vertPos_[v]
+                                                     : vec3(0.0));
+    if (static_cast<int>(pos.size()) > numVert) {
+      const Vec<int> first = FirstEqual(pos, [](const vec3& v) {
+        const std::hash<double> hash;
+        return hash64bit(hash(v.x) +
+                         hash64bit(hash(v.y) + hash64bit(hash(v.z))));
+      });
+      for (size_t v = numVert; v < pos.size(); ++v)
+        point.push_back(first[v] < numVert ? point[first[v]] : -1);
+    }
+    MoveBack(out, point);
     if (hasProp) AddProperties(out);
     out.RemoveUnreferencedVerts();
     out.SortGeometry();

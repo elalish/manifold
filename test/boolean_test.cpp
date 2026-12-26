@@ -13,8 +13,11 @@
 // limitations under the License.
 
 #include <atomic>
+#include <cmath>
+#include <functional>
 #include <limits>
 #include <numeric>
+#include <random>
 #include <thread>
 
 #include "../src/utils.h"
@@ -1303,6 +1306,90 @@ TEST(Boolean, MinkowskiSumFlatFaces) {
   const Manifold tool = part.Rotate(180);
   EXPECT_NEAR(part.MinkowskiSum(tool).Volume(), 32, 1e-9);
   EXPECT_NEAR(tool.MinkowskiSum(part).Volume(), 32, 1e-9);
+}
+
+// Grows and shrinks random blocks by boxes that often just close a gap. When
+// rounding pulls the two sides of one apart, that leaves two faces on top of
+// each other, which only the area shows.
+TEST(Boolean, MinkowskiClosesGaps) {
+  constexpr int kSize = 36;
+  using Grid = std::vector<char>;
+  const auto at = [](ivec3 p) { return p.x + kSize * (p.y + kSize * p.z); };
+  const auto forEach = [](auto f) {
+    for (int z = 0; z < kSize; ++z)
+      for (int y = 0; y < kSize; ++y)
+        for (int x = 0; x < kSize; ++x) f(ivec3(x, y, z));
+  };
+  // Every cell also fills those from lo to hi of it.
+  const auto grow = [&](Grid grid, ivec3 lo, ivec3 hi) {
+    for (const int axis : {0, 1, 2}) {
+      const Grid old = grid;
+      forEach([&](ivec3 p) {
+        if (!old[at(p)]) return;
+        for (int i = lo[axis]; i <= hi[axis]; ++i) {
+          ivec3 q = p;
+          q[axis] += i;
+          if (q[axis] >= 0 && q[axis] < kSize) grid[at(q)] = true;
+        }
+      });
+    }
+    return grid;
+  };
+  const auto invert = [](Grid grid) {
+    for (char& isFull : grid) isFull = !isFull;
+    return grid;
+  };
+
+  const auto scaled = [](Manifold m) { return m.Scale(vec3(0.1)); };
+  const auto turned = [](Manifold m) { return m.Rotate(31, 47, 13); };
+  const auto rounded = [](Manifold m) {
+    return Manifold(m.Scale(vec3(0.1)).GetMeshGL());
+  };
+  const std::vector<std::pair<std::function<Manifold(Manifold)>, double>>
+      frames = {{scaled, 0.1}, {turned, 1}, {rounded, 0.1}};
+
+  std::mt19937 rng(1);
+  const auto random = [&](int n) { return static_cast<int>(rng() % n); };
+  for (int shape = 0; shape < 24; ++shape) {
+    Grid grid(kSize * kSize * kSize, false);
+    std::vector<Manifold> blocks;
+    for (int i = 0; i < 27; ++i) {
+      if (random(3) == 0) continue;
+      const ivec3 corner = 4 * ivec3(i % 3, i / 3 % 3, i / 9) + 12;
+      blocks.push_back(Manifold::Cube(vec3(4)).Translate(vec3(corner)));
+      grid[at(corner)] = true;
+    }
+    grid = grow(grid, ivec3(0), ivec3(3));
+    const Manifold start = Manifold::BatchBoolean(blocks, OpType::Add);
+    std::vector<Manifold> parts;
+    for (const auto& frame : frames) parts.push_back(frame.first(start));
+
+    for (int step = 0; step < 3; ++step) {
+      const ivec3 lo(-random(3), -random(3), -random(3));
+      const ivec3 hi(1 + random(2), 1 + random(2), 1 + random(2));
+      const bool isSum = random(2) == 0;
+      grid = isSum ? grow(grid, lo, hi) : invert(grow(invert(grid), lo, hi));
+      double volume = 0, area = 0;
+      forEach([&](ivec3 p) {
+        volume += grid[at(p)];
+        for (const int axis : {0, 1, 2}) {
+          ivec3 q = p;
+          if (++q[axis] < kSize) area += grid[at(p)] != grid[at(q)];
+        }
+      });
+      if (volume == 0) break;
+      const Manifold tool = Manifold::Cube(vec3(hi - lo)).Translate(vec3(lo));
+      for (size_t i = 0; i < frames.size(); ++i) {
+        const Manifold frameTool = frames[i].first(tool);
+        parts[i] = isSum ? parts[i].MinkowskiSum(frameTool)
+                         : parts[i].MinkowskiDifference(frameTool);
+        const double unit = frames[i].second;
+        EXPECT_NEAR(parts[i].Volume() / std::pow(unit, 3), volume, 1e-3);
+        EXPECT_NEAR(parts[i].SurfaceArea() / std::pow(unit, 2), area, 1e-3)
+            << "shape " << shape << " step " << step << " frame " << i;
+      }
+    }
+  }
 }
 
 // A tool larger than a hole touches the part all around it, so the convolution
