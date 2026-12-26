@@ -215,6 +215,81 @@ test(
       expect(model.getMesh().vertProperties).toEqual(input.vertProperties);
     });
 
+const still = () => {};
+const turn = (v: Vec3) => {
+  [v[1], v[2]] = [-v[2], v[1]];
+};
+const turnBack = (v: Vec3) => {
+  [v[1], v[2]] = [v[2], -v[1]];
+};
+const shrink = (v: Vec3) => {
+  v.fill(0);
+};
+
+test.each([
+  ['start', {start: turn}, turn, still],
+  ['end', {end: turn}, still, turn],
+  ['start and end', {start: turn, end: turnBack}, turn, turnBack],
+  ['start from a point', {start: shrink}, still, still],
+])('morph normals follow the surface: %s', async (_, morph, first, last) => {
+  const keep = (object: Manifold) => {
+    nativeObjects.push(object);
+    return object;
+  };
+  // A smooth dome with a sharp rim. Its vertices are split between two halves.
+  const ball = keep(wasm.Manifold.sphere(1, 32));
+  const dome = keep(ball.trimByPlane([0, 0, 1], 0));
+  const [left, right] = dome.splitByPlane([1, 0.5, 0], 0).map((half, i) => {
+    const marked = keep(keep(half).setProperties(4, properties => {
+      properties[3] = i;
+    }));
+    return keep(setMaterial(marked, {attributes: ['NORMAL']}));
+  });
+  const model = keep(keep(left.add(right)).calculateNormals());
+  const {numProp, vertProperties} = model.getMesh();
+  const normals: number[] = [];
+  for (let i = 3; i < vertProperties.length; i += numProp) {
+    normals.push(...vertProperties.slice(i, i + 3));
+  }
+  if (morph.start) setMorphStart(model, morph.start);
+  if (morph.end) setMorphEnd(model, morph.end);
+
+  const doc = await manifoldToGLTFDoc(model);
+  const primitives = doc.getRoot().listMeshes()[0].listPrimitives();
+  expect(primitives).toHaveLength(2);
+  for (const primitive of primitives) {
+    const start = primitive.getAttribute('NORMAL')!.getArray()!;
+    const delta =
+        primitive.listTargets()[0].getAttribute('NORMAL')!.getArray()!;
+    transformed(normals, first).forEach((x, i) => {
+      expect(start[i]).toBeCloseTo(x, 5);
+    });
+    transformed(normals, last).forEach((x, i) => {
+      expect(start[i] + delta[i]).toBeCloseTo(x, 5);
+    });
+  }
+});
+
+test('morph normals stay where the surface does', () => {
+  // These normals do not belong to the shape.
+  const mesh = createMesh(6);
+  const doc = new Document();
+  const properties: Properties = {
+    material: doc.createMaterial(),
+    attributes: ['POSITION', 'NORMAL']
+  };
+  const original = morphStart(mesh, {start: still});
+  const output = writeMesh(doc, mesh, new Map([[1, properties]]), false);
+  morphEnd(doc, mesh, output, original, {start: still});
+  const [primitive] = output.listPrimitives();
+  const [target] = primitive.listTargets();
+  expect(Array.from(primitive.getAttribute('NORMAL')!.getArray()!)).toEqual([
+    0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1
+  ]);
+  expect(target.getAttribute('NORMAL')!.getArray()!.every(x => x === 0))
+      .toBe(true);
+});
+
 test.each([
   [1, 0], [0.01, 30]
 ])('animation times are finite for duration %f at %i fps', (duration, fps) => {

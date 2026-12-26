@@ -59,7 +59,13 @@ Manifold Manifold::Impl::Minkowski(const Impl& other, bool inset,
   if (IsCancelled(ctx)) return cancelled();
   Manifold result(sum);
   if (inset) {
-    result = Manifold(std::make_shared<Impl>(*this)) - result;
+    // Verts within flat faces can keep the Boolean from removing all slivers.
+    auto part = std::make_shared<Impl>(*this);
+    part->InitializeOriginal(0);
+    part->SetFaceAndVertNormals();
+    part->RemoveDegenerates();
+    part->SortGeometry();
+    result = Manifold(part) - result;
     result.GetCsgLeafNode(ctx);
     if (IsCancelled(ctx)) return cancelled();
   }

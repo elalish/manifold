@@ -41,8 +41,8 @@ struct Plane {
   Int<3> exactD;
 };
 
-// The sum of two verts, or else where an edge meets a plane (a, b, plane c), or
-// where three planes meet.
+// The sum of vert a of A and vert b of B, or else where an edge meets a plane
+// (a, b, plane c), or where three planes meet.
 struct Point {
   enum Kind { kSum, kEdge, kPlanes };
   Vec3<Approx> pos;
@@ -74,6 +74,7 @@ struct Source {
 struct Polygon {
   int n;
   std::array<vec3, 4> corner;
+  std::array<ivec2, 4> verts = {};  // of A and B, which each corner is a sum of
   Source source = {};
 };
 
@@ -137,6 +138,40 @@ inline int MaxAxis(vec3 v) {
   return v.x >= v.y && v.x >= v.z ? 0 : v.y >= v.z ? 1 : 2;
 }
 
+struct Target {
+  vec3 normal;
+  vec3 on;
+  double weight = 1;
+};
+
+// Moves a point onto one plane after the other, along those before. Next is the
+// one that differs most, by weight. Leaves out those that are almost parallel.
+struct ToPlanes {
+  vec3 pos;
+  std::vector<vec3> axes;
+
+  void Go(const std::vector<Target>& planes, double minAngle) {
+    while (axes.size() < 3) {
+      const Target* next = nullptr;
+      vec3 axis;
+      double length, most = 0;
+      for (const Target& plane : planes) {
+        vec3 rest = plane.normal;
+        for (const vec3& a : axes) rest -= la::dot(rest, a) * a;
+        const double l = la::length(rest);
+        if (!(l > minAngle && l * plane.weight > most)) continue;
+        most = l * plane.weight;
+        length = l;
+        axis = rest / l;
+        next = &plane;
+      }
+      if (!next) return;
+      pos += la::dot(next->normal, next->on - pos) / length * axis;
+      axes.push_back(axis);
+    }
+  }
+};
+
 // For each key, the index of the first one that is equal to it.
 template <typename Key, typename Hash>
 Vec<int> FirstEqual(const Vec<Key>& key, Hash hash) {
@@ -190,12 +225,12 @@ class Arrangement {
            double maxNear = std::numeric_limits<double>::infinity()) {
     MakeFacets();
     if (IsCancelled(ctx_)) return true;
-    MakeCollider();
+    SortFacets();
     if (CountNear() > maxNear) return false;
     using A = Arrangement;
     for (const auto step :
-         {&A::CrossFacets, &A::CrossSegments, &A::SplitSegments, &A::TraceLoops,
-          &A::PairHalves, &A::Classify}) {
+         {&A::DropCovered, &A::CrossFacets, &A::CrossSegments,
+          &A::SplitSegments, &A::TraceLoops, &A::PairHalves, &A::Classify}) {
       if (IsCancelled(ctx_)) return true;
       (this->*step)();
     }
@@ -208,6 +243,10 @@ class Arrangement {
   virtual void MakeFacets() = 0;
   // Whether a point of the grid is in the solid.
   virtual bool IsInSolid(vec3 point) const = 0;
+  // Can set the number of corners to zero, for facets that are not needed.
+  virtual void DropCovered() {}
+  // How far a corner of a facet was moved.
+  virtual vec3 MoveOf(const Point&) const { return vec3(0.0); }
 
   // One of 2^50 steps for half the size. Orientation tests don't mind a
   // different scale for each axis, and it keeps thin solids accurate.
@@ -222,6 +261,7 @@ class Arrangement {
   const Impl& in_;
   vec3 grid_;
   vec3 offset_ = vec3(0.0);
+  double step_ = 0;  // how far planes were moved outward
   ExecutionContext::Impl* ctx_;
 
   Vec<Point> points_;
@@ -393,6 +433,8 @@ class Arrangement {
     const Vec<int> vert = Number(pos, [&](int i) {
       Point p;
       p.pos = ToApprox(pos[i]);
+      p.a = polygon[i / 4].verts[i % 4][0];
+      p.b = polygon[i / 4].verts[i % 4][1];
       points_.push_back(p);
     });
     Vec<std::array<int, 4>> ends(4 * num), key(num);
@@ -879,7 +921,7 @@ class Arrangement {
     return box;
   }
 
-  void MakeCollider() {
+  void SortFacets() {
     const size_t n = facets_.size();
     const auto policy = autoPolicy(n, 1e3);
     Vec<Box> box(n);
@@ -924,8 +966,10 @@ class Arrangement {
 
   void CrossFacets() {
     AddAll(facets_.size(), 32, [&](size_t i, Added& added) {
+      if (facets_[order_[i]].n == 0) return;
       ForNear(order_[i], [&](int j) {
-        if (static_cast<int>(i) < j) CrossPair(order_[i], order_[j], added);
+        if (static_cast<int>(i) < j && facets_[order_[j]].n > 0)
+          CrossPair(order_[i], order_[j], added);
       });
     });
   }
@@ -1111,6 +1155,7 @@ class Arrangement {
 
   void TraceFacet(int f, size_t firstRef, size_t endRef, Traced& out) const {
     const Facet& F = facets_[f];
+    if (F.n == 0) return;
     std::vector<Half>& half = out.half;
     const int first = half.size();
     for (int i = 0; i < F.n; ++i) {
@@ -1423,7 +1468,7 @@ class Arrangement {
     bool isBlocked = false;
     auto record = [&](int, int i) {
       const int g = order_[i];
-      if (isBlocked || g == f) return;
+      if (isBlocked || g == f || facets_[g].n == 0) return;
       // Does the line meet it?
       bool hasPos = false, hasNeg = false;
       const Facet& G = facets_[g];
@@ -1552,7 +1597,7 @@ class Arrangement {
   // the weights times the way to the others.
   vec2 Locate(int f, vec3 p, double tolerance, int at[3]) const {
     const Facet& F = facets_[f];
-    const auto corner = [&](int i) { return WorldPoint(F.vert[i]); };
+    const auto corner = [&](int i) { return ToWorld(UnmovedSum(F.vert[i])); };
     for (int i = 0; i < F.n; ++i) {
       at[0] = at[1] = at[2] = i;
       if (la::length(p - corner(i)) <= tolerance) return vec2(0.0);
@@ -1574,8 +1619,76 @@ class Arrangement {
     const vec3 d = p - corner(0);
     const vec3 s = corner(at[1]) - corner(0), t = corner(at[2]) - corner(0);
     const vec3 n = la::cross(s, t);
-    return vec2(la::dot(la::cross(d, t), n), la::dot(la::cross(s, d), n)) /
-           la::dot(n, n);
+    const double n2 = la::dot(n, n);
+    if (n2 == 0) return vec2(0.0);
+    return vec2(la::dot(la::cross(d, t), n), la::dot(la::cross(s, d), n)) / n2;
+  }
+
+  // Undoes the move of a corner of a facet.
+  vec3 UnmovedSum(int p) const {
+    const Point& P = points_[p];
+    return Value(P.pos) - MoveOf(P);
+  }
+
+  // A plane without the moves.
+  Target UnmovedPlane(int id) const {
+    const int num = facets_.size();
+    const Facet& F = facets_[id < num ? id : (id - num) / 4];
+    Polygon p = {3};
+    for (int i : {0, 1, 2}) p.corner[i] = UnmovedSum(F.vert[i]);
+    const auto exact = Normal(p);
+    vec3 n(ToDouble(exact.x), ToDouble(exact.y), ToDouble(exact.z));
+    int on = 0;
+    if (id >= num) {
+      Plane border;
+      n = Value(GetPlane(id, border).n);
+      on = (id - num) % 4;
+    } else if (n == vec3(0.0)) {
+      // A thin facet can have no area without the moves.
+      n = Value(planes_[id].n);
+    }
+    return {la::normalize(n * (grid_.x / grid_)),
+            ToWorld(UnmovedSum(F.vert[on]))};
+  }
+
+  // The planes that a point was made from.
+  std::vector<Target> UnmovedPlanes(int point) const {
+    const Point& p = points_[point];
+    if (p.kind == Point::kSum) {
+      const vec3 sum = ToWorld(UnmovedSum(point));
+      return {{{1, 0, 0}, sum}, {{0, 1, 0}, sum}, {{0, 0, 1}, sum}};
+    }
+    if (p.kind == Point::kPlanes)
+      return {UnmovedPlane(p.a), UnmovedPlane(p.b), UnmovedPlane(p.c)};
+    const vec3 start = ToWorld(UnmovedSum(p.a));
+    const vec3 along = la::normalize(ToWorld(UnmovedSum(p.b)) - start);
+    vec3 other(0.0);
+    other[(MaxAxis(along) + 1) % 3] = 1;
+    const vec3 side = la::normalize(la::cross(along, other));
+    return {UnmovedPlane(p.c), {side, start}, {la::cross(along, side), start}};
+  }
+
+  // Undoes the moves: puts each vert back on the planes of the facets
+  // around it. If those leave it a choice, the point that it was made from
+  // tells where.
+  void MoveBack(Impl& out, const std::vector<int>& point) const {
+    Vec<int> vertEdge(out.NumVert(), -1);
+    for (size_t e = 0; e < out.halfedge_.size(); ++e)
+      if (out.halfedge_.Valid(e)) vertEdge[out.halfedge_.Start(e)] = e;
+    for_each_n(autoPolicy(out.NumVert(), 1e3), countAt(0_uz), out.NumVert(),
+               [&](size_t v) {
+                 if (vertEdge[v] < 0) return;
+                 std::vector<Target> planes;
+                 out.ForVert(vertEdge[v], [&](int e) {
+                   planes.push_back(
+                       UnmovedPlane(out.meshRelation_.triRef[e / 3].triID));
+                 });
+                 ToPlanes to = {out.vertPos_[v], {}};
+                 to.Go(planes, 0.01);
+                 if (point[v] >= 0) to.Go(UnmovedPlanes(point[v]), 0.01);
+                 out.vertPos_[v] = to.pos;
+               });
+    out.CalculateBBox();
   }
 
   void Output(Impl& out) {
@@ -1589,6 +1702,7 @@ class Arrangement {
     // a face must not have a vert twice, since its triangles could then connect
     // it to itself. So where a facet comes back, continue with a copy.
     std::vector<int> vert(numHalf, -1);
+    std::vector<int> point;  // of each vert
     std::vector<int> lastVert(facets_.size(), -1);
     struct Copies {
       int first, last;  // verts
@@ -1606,6 +1720,7 @@ class Arrangement {
         int& last = lastVert[half_[h].facet];
         if (v < first || (isNewFace && last == v)) {
           out.vertPos_.push_back(WorldPoint(half_[h].start));
+          point.push_back(half_[h].start);
           ++v;
         }
         last = v;
@@ -1679,7 +1794,25 @@ class Arrangement {
     out.meshRelation_.originalID = 0;
     out.meshRelation_.meshIDtransform[0] = {0};
     out.meshRelation_.meshIDtransform[1] = {0, la::identity, false, true};
+    Vec<vec3> pos = out.vertPos_;
+    // Merges what the moves pulled apart.
+    out.epsilon_ = std::max(out.epsilon_, 8 * step_);
     out.RemoveDegenerates();
+    // That can add verts, at the places of others.
+    const int numVert = pos.size();
+    for (int v = numVert; v < static_cast<int>(out.NumVert()); ++v)
+      pos.push_back(std::isfinite(out.vertPos_[v].x) ? out.vertPos_[v]
+                                                     : vec3(0.0));
+    if (static_cast<int>(pos.size()) > numVert) {
+      const Vec<int> first = FirstEqual(pos, [](const vec3& v) {
+        const std::hash<double> hash;
+        return hash64bit(hash(v.x) +
+                         hash64bit(hash(v.y) + hash64bit(hash(v.z))));
+      });
+      for (size_t v = numVert; v < pos.size(); ++v)
+        point.push_back(first[v] < numVert ? point[first[v]] : -1);
+    }
+    if (step_ > 0) MoveBack(out, point);
     if (hasProp) AddProperties(out);
     out.RemoveUnreferencedVerts();
     out.SortGeometry();

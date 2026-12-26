@@ -134,6 +134,7 @@ class PathSweep : public Arrangement {
               AddPolygon(
                   {3,
                    {corner(step, s, p), corner(step, s, q), corner(step, s, r)},
+                   {},
                    {{prop(s, p), prop(s, q), prop(s, r)}, s.tri}},
                   out);
             };

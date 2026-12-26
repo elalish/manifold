@@ -220,6 +220,22 @@ TEST(Utils, SegmentQueryPrunesOffRayLeaves) {
   }
 }
 
+TEST(Utils, BoxScaleKeepsBoundsOrdered) {
+  const Box original({1, 2, 3}, {4, 6, 8});
+  const vec3 scale(-2, 3, -4);
+  const Box expected({-8, 6, -32}, {-2, 18, -12});
+  Box inPlace = original;
+  inPlace *= scale;
+  for (const Box& scaled : {original * scale, inPlace}) {
+    EXPECT_EQ(scaled, expected);
+    EXPECT_EQ(scaled.Size(), expected.Size());
+    EXPECT_TRUE(scaled.Contains(expected.Center()));
+  }
+  const Box empty = Box() * vec3(-1, 1, 1);
+  EXPECT_FALSE(empty.Contains(vec3(0.0)));
+  EXPECT_FALSE(empty.DoesOverlap(Box(vec3(-1.0), vec3(1.0))));
+}
+
 TEST(Utils, SegmentQueryClosedSlabs) {
   // A flat face and a point are valid BVH boxes. Include the endpoint, and
   // handle a direction parallel to a slab without dividing by zero.
@@ -239,6 +255,14 @@ TEST(Utils, SegmentQueryClosedSlabs) {
 }
 
 #ifndef __EMSCRIPTEN__
+TEST(Utils, EmptyBoxTransformStaysEmpty) {
+  const mat3x4 m({0, 1, 0}, {-1, 0, 0}, {0, 0, 1}, {10, 20, 30});
+  const Box transformed = Box().Transform(m);
+  const Box point(vec3(1, 2, 3), vec3(1, 2, 3));
+  EXPECT_EQ(transformed, Box());
+  EXPECT_EQ(transformed.Union(point), point);
+}
+
 TEST(Utils, VecAbortsWhenAllocationFails) {
   // More elements than size_t can address. Abort at the allocation rather
   // than return a null buffer for later writes to go through.

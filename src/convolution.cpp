@@ -29,6 +29,10 @@
 // - Each closed surface faces one empty cell, or a false cavity where A and B
 //   touch elsewhere. One contact test tells which.
 //
+// What just touches would leave a gap when rounding pulls it apart. So as in a
+// Boolean, the verts of A, B or both first move outward, by a quarter of the
+// precision in all, and the result moves back.
+//
 // All steps run in parallel. Each makes the same lists in the same order for
 // any number of threads.
 
@@ -43,7 +47,9 @@ struct Operand {
     int halfedge;
     bool isConvex;
   };
-  std::vector<vec3> pos;  // integers
+  std::vector<vec3> pos;   // integers
+  std::vector<vec3> move;  // how much of pos is not in the input
+  double margin = 4;       // that covers moves and rounding
   std::vector<ivec3> tri;
   std::vector<Edge> edge;
   std::vector<int> vertEdge;  // a halfedge that starts at each vert
@@ -65,9 +71,22 @@ class Convolution : public Arrangement {
   Convolution(const Impl& a, const Impl& b, bool isSweep,
               ExecutionContext::Impl* ctx)
       : Arrangement(a, ctx), a_(a), b_(b), isSweep_(isSweep) {
-    SetGrid((a.bBox_.Size() + b.bBox_.Size()) / 2.0);
-    A_ = Load(a);
-    B_ = Load(b);
+    step_ = std::min(a.relPrecision_, b.relPrecision_) *
+            (a.bBox_.Scale() + b.bBox_.Scale()) / 4;
+    SetGrid((a.bBox_.Size() + b.bBox_.Size()) / 2.0 + 2 * step_);
+    // Faces that tilt cross others, so move what has fewer of them. If they are
+    // equal, both move by half, to keep the sum of a solid and itself
+    // symmetric.
+    int numTiltedA, numTiltedB;
+    Vec<vec3> moveA = Outward(a, numTiltedA);
+    Vec<vec3> moveB = Outward(b, numTiltedB);
+    const double share = isSweep || numTiltedA > numTiltedB ? 0
+                         : numTiltedA < numTiltedB          ? 1
+                                                            : 0.5;
+    for (vec3& v : moveA) v *= share * step_;
+    for (vec3& v : moveB) v *= (1 - share) * step_;
+    A_ = Load(a, moveA);
+    B_ = Load(b, moveB);
   }
 
   // Whether an operand is free of self-intersections and winds once around its
@@ -79,7 +98,7 @@ class Convolution : public Arrangement {
       polygon.push_back({3, {P.pos[t[0]], P.pos[t[1]], P.pos[t[2]]}});
     own.SetFacets(polygon);
     if (own.facets_.size() != P.tri.size()) return false;
-    own.MakeCollider();
+    own.SortFacets();
     own.CrossFacets();
     if (!own.refs_.empty()) return false;
     const std::vector<int> part = PartOfVert(impl);
@@ -111,7 +130,44 @@ class Convolution : public Arrangement {
   Operand A_, B_;
   bool isSweep_;
 
-  Operand Load(const Impl& in) {
+  vec3 MoveOf(const Point& sum) const override {
+    return A_.move[sum.a] + B_.move[sum.b];
+  }
+
+  // A way for each vert that moves the planes around it outward by one. Where
+  // that can't be all of them, it is those of flat faces with several
+  // triangles, since their parts would cross each other if they tilt.
+  static Vec<vec3> Outward(const Impl& in, int& numTilted) {
+    const auto isSame = [&](int tri0, int tri1) {
+      return la::dot(in.faceNormal_[tri0], in.faceNormal_[tri1]) > 1 - 1e-9;
+    };
+    Vec<char> isFlat(in.NumTri(), false);
+    for (size_t e = 0; e < in.halfedge_.size(); ++e)
+      if (isSame(e / 3, in.halfedge_.Pair(e) / 3)) isFlat[e / 3] = true;
+    std::vector<std::vector<Target>> planes(in.NumVert());
+    for (size_t e = 0; e < in.halfedge_.size(); ++e) {
+      const vec3 n = in.faceNormal_[e / 3];
+      planes[in.halfedge_.Start(e)].push_back({n, n, isFlat[e / 3] ? 1 : 1e-3});
+    }
+    Vec<vec3> out(in.NumVert());
+    numTilted = 0;
+    for (size_t v = 0; v < in.NumVert(); ++v) {
+      // Not too far at sharp corners.
+      constexpr double kMax = 4;
+      for (const double minAngle : {1e-3, 0.3}) {
+        ToPlanes to = {in.vertNormal_[v], {}};
+        to.Go(planes[v], minAngle);
+        out[v] = to.pos;
+        if (la::length(out[v]) <= kMax) break;
+      }
+      if (!(la::length(out[v]) <= kMax)) out[v] = in.vertNormal_[v];
+      for (const Target& plane : planes[v])
+        numTilted += std::abs(la::dot(plane.normal, out[v]) - 1) > 1e-6;
+    }
+    return out;
+  }
+
+  Operand Load(const Impl& in, const Vec<vec3>& outward) {
     Operand out;
     const vec3 middle = in.bBox_.Center();
     const vec3 size = in.bBox_.Size();
@@ -121,14 +177,19 @@ class Convolution : public Arrangement {
     offset_ += center;
     out.offset = center;
     out.grid = grid_;
-    for (const vec3& v : in.vertPos_) {
-      vec3 p;
+    for (size_t vert = 0; vert < in.NumVert(); ++vert) {
+      const vec3 v = in.vertPos_[vert];
+      vec3 p, move;
       for (int i : {0, 1, 2})
         // Too small for the grid would leave a point, which sweeps nothing.
         p[i] = size[i] < 2 * grid_[i]
                    ? (v[i] > middle[i]) - (v[i] < middle[i])
                    : std::round((v[i] - center[i]) / grid_[i]);
+      for (int i : {0, 1, 2}) move[i] = std::round(outward[vert][i] / grid_[i]);
+      p += move;
       out.pos.push_back(p);
+      out.move.push_back(move);
+      out.margin = std::max(out.margin, 4 + la::maxelem(la::abs(move)));
       out.max = std::max(out.max, la::maxelem(la::abs(p)));
     }
     for (size_t t = 0; t < in.NumTri(); ++t)
@@ -207,7 +268,11 @@ class Convolution : public Arrangement {
       }
       const auto add = [&](int vert, std::array<int, 3> order) {
         Polygon p = {3, {}};
-        for (int j : {0, 1, 2}) p.corner[j] = P.pos[t[order[j]]] + Q.pos[vert];
+        for (int j : {0, 1, 2}) {
+          p.corner[j] = P.pos[t[order[j]]] + Q.pos[vert];
+          p.verts[j] = {t[order[j]], vert};
+          if (!isFacetOfA) std::swap(p.verts[j][0], p.verts[j][1]);
+        }
         if (a_.NumProp() > 0) {
           if (isFacetOfA) {
             p.source.tri = tri;
@@ -323,8 +388,13 @@ class Convolution : public Arrangement {
         if (!agrees(ob[0], maxOB, false) || !agrees(ob[1], maxOB, false))
           continue;
         if (!isStrict) continue;
-        Polygon p = {4, {a + b, a + da + b, a + da + b + db, a + b + db}};
-        if (side > 0) std::swap(p.corner[1], p.corner[3]);
+        Polygon p = {4,
+                     {a + b, a + da + b, a + da + b + db, a + b + db},
+                     {{{e.a, g.a}, {e.b, g.a}, {e.b, g.b}, {e.a, g.b}}}};
+        if (side > 0) {
+          std::swap(p.corner[1], p.corner[3]);
+          std::swap(p.verts[1], p.verts[3]);
+        }
         if (a_.NumProp() > 0) {
           const auto& halfedge = a_.halfedge_;
           const int edge = Closer(p, e.halfedge, halfedge.Pair(e.halfedge));
@@ -362,6 +432,59 @@ class Convolution : public Arrangement {
     if (!IsCancelled(ctx_)) SetFacets(polygon);
   }
 
+  // Drops facets that are inside of the sum for sure. Those deep inside meet by
+  // far the most others, so this only tries where there are many.
+  void DropCovered() override {
+    constexpr size_t kMany = 256;
+    InChunks<size_t>(
+        order_.size(), 16, [&](size_t begin, size_t end, size_t& last) {
+          size_t num = 0;
+          ForNear(order_[(begin + end) / 2], [&num](int) { ++num; });
+          if (num < kMany) return;
+          for (size_t i = begin; i < end; ++i) {
+            Facet& F = facets_[order_[i]];
+            const auto corner = [&](int k) {
+              return Value(points_[F.vert[k]].pos);
+            };
+            bool isCovered = true;
+            for (int k = 2; k < F.n && isCovered; ++k)
+              isCovered = IsCovered({corner(0), corner(k - 1), corner(k)}, 0,
+                                    num, last);
+            if (isCovered) F.n = 0;
+          }
+        });
+  }
+
+  // Whether one operand covers a triangle after moving it by a vert of the
+  // other one, or else covers its parts in different places. The last vert that
+  // did often does again.
+  bool IsCovered(const std::array<vec3, 3>& tri, int numSplit, size_t numTry,
+                 size_t& last) const {
+    const size_t numA = A_.pos.size();
+    const size_t numVert = numA + (isSweep_ ? 0 : B_.pos.size());
+    const bool isRounded = numSplit > 0;
+    for (size_t i = 0; i < std::min(numTry, numVert); ++i) {
+      const size_t vert = (last + i * 7919) % numVert;
+      if (vert < numA ? IsInside(tri, isRounded, A_.pos[vert], B_, b_)
+                      : IsInside(tri, isRounded, B_.pos[vert - numA], A_, a_)) {
+        last = vert;
+        return true;
+      }
+    }
+    if (numSplit == 8) return false;
+    std::array<vec3, 3> middle;  // of the edge across from each corner
+    for (int i : {0, 1, 2})
+      for (int j : {0, 1, 2})
+        middle[i][j] =
+            std::round((tri[(i + 1) % 3][j] + tri[(i + 2) % 3][j]) / 2);
+    if (!IsCovered(middle, numSplit + 1, numTry, last)) return false;
+    for (int i : {0, 1, 2})
+      if (!IsCovered({tri[i], middle[(i + 2) % 3], middle[(i + 1) % 3]},
+                     numSplit + 1, numTry, last))
+        return false;
+    return true;
+  }
+
   // Whether two triangles on the grid touch.
   static bool DoTouch(const std::array<vec3, 3>& a,
                       const std::array<vec3, 3>& b) {
@@ -392,35 +515,62 @@ class Convolution : public Arrangement {
     return false;
   }
 
+  // Whether test is true for a triangle of an operand that is near this one.
+  template <typename F>
+  bool AnyNear(const std::array<vec3, 3>& tri, double distance,
+               const Operand& P, const Impl& impl, F test) const {
+    Box query;
+    for (const vec3& v : tri) query.Union(v * grid_ + P.offset);
+    query.min -= (distance + P.margin) * grid_;
+    query.max += (distance + P.margin) * grid_;
+    bool isTrue = false;
+    auto record = [&](int, int i) {
+      const ivec3& t = P.tri[i];
+      isTrue = isTrue || test(tri, {P.pos[t[0]], P.pos[t[1]], P.pos[t[2]]});
+    };
+    auto recorder = MakeSimpleRecorder(record);
+    impl.collider_.Collisions(recorder, [&](int) { return query; }, 1, false);
+    return isTrue;
+  }
+
+  // Whether a triangle is inside of an operand that is moved, without touching
+  // its surface. If its corners are rounded, it has to be far enough from there
+  // for that not to matter.
+  bool IsInside(std::array<vec3, 3> tri, bool isRounded, vec3 move,
+                const Operand& P, const Impl& impl) const {
+    constexpr double kFar = 1 << 16;
+    Box box;
+    for (vec3& v : tri) {
+      v -= move;
+      box.Union(v * grid_ + P.offset);
+    }
+    if (!impl.bBox_.Contains(box)) return false;
+    const auto isNear = [&](const std::array<vec3, 3>& a,
+                            const std::array<vec3, 3>& b) {
+      if (isRounded) return DistanceTriangleTriangleSquared(a, b) < kFar * kFar;
+      // One in the same plane can be on the surface without crossing an edge.
+      const auto inPlane = [&b](const vec3& v) {
+        return Orient(b[0], b[1], b[2], v) == 0;
+      };
+      return DoTouch(a, b) || std::all_of(a.begin(), a.end(), inPlane);
+    };
+    return !AnyNear(tri, isRounded ? kFar : 0, P, impl, isNear) &&
+           IsInside(P, impl, tri[0]);
+  }
+
   // Whether the point p of the grid is in the sum: the mirrored B placed at p
   // touches A.
   bool IsInSolid(vec3 p) const override {
     bool doTouch = false;
-    const vec3 margin = 4.0 * grid_;
-    const auto world = [&](vec3 v, const Operand& P) {
-      return v * grid_ + P.offset;
+    auto record = [&](int, int i) {
+      const ivec3& t = A_.tri[i];
+      doTouch = doTouch ||
+                AnyNear({p - A_.pos[t[0]], p - A_.pos[t[1]], p - A_.pos[t[2]]},
+                        0, B_, b_, DoTouch);
     };
-    auto recordA = [&](int, int i) {
-      if (doTouch) return;
-      std::array<vec3, 3> a, mirrored;
-      Box query;
-      for (int k : {0, 1, 2}) {
-        a[k] = A_.pos[A_.tri[i][k]];
-        mirrored[k] = p - a[k];
-        query.Union(world(mirrored[k], B_));
-      }
-      query.min -= margin;
-      query.max += margin;
-      auto recordB = [&](int, int j) {
-        const ivec3& t = B_.tri[j];
-        doTouch = doTouch ||
-                  DoTouch(mirrored, {B_.pos[t[0]], B_.pos[t[1]], B_.pos[t[2]]});
-      };
-      auto recorder = MakeSimpleRecorder(recordB);
-      b_.collider_.Collisions(recorder, [&](int) { return query; }, 1, false);
-    };
-    auto recorder = MakeSimpleRecorder(recordA);
-    const vec3 center = world(p, A_) + B_.offset;
+    auto recorder = MakeSimpleRecorder(record);
+    const vec3 margin = (A_.margin + B_.margin) * grid_;
+    const vec3 center = p * grid_ + A_.offset + B_.offset;
     const Box box(center - b_.bBox_.max - margin,
                   center - b_.bBox_.min + margin);
     a_.collider_.Collisions(recorder, [&](int) { return box; }, 1, false);
@@ -441,7 +591,7 @@ class Convolution : public Arrangement {
   static int Winding(const Operand& P, const Impl& impl, vec3 point, F useTri) {
     const vec3 grid = P.grid;
     const vec3 world = point * grid + P.offset;
-    Box query(world - 4.0 * grid, world + 4.0 * grid);
+    Box query(world - P.margin * grid, world + P.margin * grid);
     query.max.z = std::numeric_limits<double>::infinity();
     int winding = 0;
     auto record = [&](int, int tri) {
