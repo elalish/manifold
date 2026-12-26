@@ -28,6 +28,19 @@ This will include the analyzer in the build and output a report.
 
 A shareable link carries a model in its hash: `#v=<version>&<name><code><source>`, where `<name><code><source>` is URI-encoded as a whole. The installed app also handles `web+manifoldcad:<payload>` links, where `<payload>` is the same as that hash, so `web+manifoldcad:v=3&Box%3Ccode%3E...` opens the same model as `https://manifoldcad.org/#v=3&Box%3Ccode%3E...`. A payload without `<code>` names an existing script or example, such as `web+manifoldcad:v=3&Intro`.
 
+## Script files
+
+Use **Open .mjs…** in the script menu to import one or more scripts. On systems
+that support file handling, you can also open `.mjs` files with the installed
+ManifoldCAD app. Each file becomes a separate browser copy on the current
+runtime. Existing names get a numeric suffix. Review the source before choosing
+**Run**. Like other saved scripts, the current script can run on reload.
+
+**Save .mjs…** saves the current editor text, including edits since the last
+run. It asks where to save when the browser supports the File System Access
+API and downloads a copy otherwise. It does not bundle imported scripts or
+record a runtime version. Browser autosave never changes the original file.
+
 ## Runtimes
 
 The editor runs each script on a runtime: the worker that bundles and runs it, its `manifold.wasm`, its API types and its examples. `<version>` in a link names the runtime, a major version such as `v=3`, or `v=alpha` for the editor's own build. Released runtimes are copied from npm at build time into `runtime/v<major>/`, see `runtimes` in `vite.config.js`. A runtime's examples are a folder whose `examples.json` lists the menu in order: the package's `examples/` when it ships one, as `manifold-cad` does from 4.1 on, else `runtimes/v<major>/examples/`. alpha's are this repo's `bindings/wasm/manifold-cad/examples/`. The build fails if a runtime's menu is empty, has an entry without a name or a file, names an example twice or lists a missing file. A first visit opens the newest release's first example, and shows its model, which the build makes, until the first run is done. All of them use the editor's `esbuild.wasm`, and the build fails if one bundles another esbuild version.

@@ -1235,6 +1235,58 @@ export default node;`);
       {timeout: 30000});
   server.setOffline(false);
 
+  // Simulate a file waiting for the installed app before the editor loads.
+  // Use the manifest's action, including when deployed under a subpath.
+  const fileContext = await browser.createBrowserContext();
+  const files = await newPage(fileContext);
+  const fileHandler = JSON.parse(manifest.data).file_handlers.find(
+      item => item.accept['text/javascript']?.includes('.mjs'));
+  await files.evaluateOnNewDocument(source => {
+    window.runs = 0;
+    document.addEventListener('click', event => {
+      if (event.target.id === 'compile') ++window.runs;
+    }, true);
+    Object.defineProperty(window, 'launchQueue', {
+      value: {
+        setConsumer(consume) {
+          const file = new File([source], 'good.mjs');
+          consume({files: [{name: file.name, getFile: async () => file}]});
+        },
+      },
+    });
+  }, '// from disk');
+  await files.goto(new URL(fileHandler.action, site).href);
+  await files.waitForFunction(
+      () => document.querySelector('#current').textContent === 'good 1');
+  check(
+      await editorCode(files) === '// from disk' &&
+          await files.evaluate(() => localStorage.ManifoldCADgood) ===
+              scripts.good &&
+          (await storedRuntimes(files))['good 1'] === newest &&
+          await files.evaluate(() => window.runs) === 0,
+      'opening a file ran a script or replaced the existing copy');
+
+  // Save the editor buffer, even before a run writes it to browser storage.
+  const saved = await files.evaluate(async () => {
+    const result = {};
+    window.showSaveFilePicker = async ({suggestedName}) => {
+      result.name = suggestedName;
+      return {
+        createWritable: async () => ({
+          write: async text => result.text = text,
+          close: async () => result.closed = true,
+        }),
+      };
+    };
+    window.monaco.editor.getEditors()[0].setValue('// edited');
+    await document.querySelector('#save-script').onclick();
+    return result;
+  });
+  check(
+      saved.name === 'good 1.mjs' && saved.text === '// edited' && saved.closed,
+      `saving a script wrote ${JSON.stringify(saved)}`);
+  await fileContext.close();
+
   // A script saved before records opens on v3, which is not remembered.
   const oldContext = await browser.createBrowserContext();
   const oldVisitor = await newPage(oldContext);

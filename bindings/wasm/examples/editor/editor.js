@@ -79,7 +79,10 @@ const versionLabel = version => version === 'alpha' ? version : `v${version}`;
 // is a payload alone.
 const locationHash = window.location.hash.substring(1);
 const protocolLink = 'open=web%2Bmanifoldcad%3A';
-let sharedPayload = locationHash;
+// A file launch has no share payload. Wait for the launch queue instead of
+// running the last script while the file is being read.
+const fileLaunch = locationHash === 'file=';
+let sharedPayload = fileLaunch ? '' : locationHash;
 let fragment = '';
 let linkVersion = null;
 try {
@@ -863,6 +866,79 @@ newButton.onclick = function() {
   newItem('').button.click();
 };
 
+// Open independent copies, just like a shared script. Never write back to
+// a launch handle or run a file as a side effect of opening it.
+async function openScripts(files) {
+  for (const entry of files) {
+    try {
+      if (!/\.mjs$/i.test(entry.name)) {
+        console.log(`Cannot open ${entry.name}: expected a .mjs script.`);
+        continue;
+      }
+      const file = entry.getFile ? await entry.getFile() : entry;
+      const source = await file.text();
+      // The name becomes part of both a Monaco URI and a share link.
+      const name = file.name.slice(0, -4).trim().replace(/[\\/%?#<>]/g, '_');
+      if (currentFileElement.isContentEditable) currentFileElement.onblur();
+      saveCurrent();
+      const copy = newItem(source, name);
+      cancelRuntimeSwitch();
+      switchTo(copy.name);
+    } catch (error) {
+      console.log(`Could not open ${entry.name}: ${error.message}`);
+    }
+  }
+}
+
+async function saveScript() {
+  const source = editor.getValue();
+  const name = currentFileElement.textContent.trim() || 'manifold';
+  const suggestedName = /\.mjs$/i.test(name) ? name : name + '.mjs';
+  try {
+    if (window.showSaveFilePicker) {
+      const handle = await window.showSaveFilePicker({
+        suggestedName,
+        types: [{
+          description: 'ManifoldCAD script',
+          accept: {'text/javascript': ['.mjs']},
+        }],
+      });
+      const stream = await handle.createWritable();
+      await stream.write(source);
+      await stream.close();
+    } else {
+      const link = document.createElement('a');
+      link.download = suggestedName;
+      const blob = new Blob([source], {type: 'text/javascript'});
+      link.href = URL.createObjectURL(blob);
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(link.href), 60000);
+    }
+  } catch (error) {
+    if (error.name !== 'AbortError') {
+      console.log(`Could not save ${suggestedName}: ${error.message}`);
+    }
+  }
+}
+
+function setupScriptFiles() {
+  const open = document.querySelector('#open-script');
+  const save = document.querySelector('#save-script');
+  open.disabled = save.disabled = false;
+  open.onclick = () => {
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.accept = '.mjs';
+    input.multiple = true;
+    input.onchange = () => openScripts(input.files);
+    input.click();
+  };
+  save.onclick = saveScript;
+  window.launchQueue?.setConsumer(({files}) => {
+    if (files?.length) openScripts(files);
+  });
+}
+
 const runButton = document.querySelector('#compile');
 let autoExecute = true;
 
@@ -1320,7 +1396,8 @@ async function createEditor() {
 createEditor().then(
     canRun => {
       versionPicker.disabled = false;
-      initializeRun(autoExecute && canRun);
+      initializeRun(autoExecute && canRun && !fileLaunch);
+      setupScriptFiles();
     },
     error => {
       // Keep the model of a first visit from covering the message.
