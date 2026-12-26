@@ -1239,7 +1239,10 @@ Manifold Manifold::Hull(const std::vector<vec3>& points) {
 }
 
 /**
- * Compute the convex hull of this manifold.
+ * Compute the convex hull of this manifold. Its vertices keep their properties.
+ * If those differ between the triangles at a vertex, each triangle of the hull
+ * gets the ones of the triangle that faces most like it. Triangles that are not
+ * on the surface of this manifold have no normals.
  */
 Manifold Manifold::Hull() const {
   auto ctx = AtomicLoadShared(&ctx_);
@@ -1248,7 +1251,7 @@ Manifold Manifold::Hull() const {
     return PropagateStatus(srcImpl->status_);
   std::shared_ptr<Impl> impl = std::make_shared<Impl>();
   impl->relPrecision_ = srcImpl->relPrecision_;
-  impl->Hull(srcImpl->vertPos_, ctx.get());
+  impl->Hull(srcImpl->vertPos_, ctx.get(), {srcImpl});
   return Manifold(std::make_shared<CsgLeafNode>(impl));
 }
 
@@ -1259,6 +1262,8 @@ Manifold Manifold::Hull() const {
  * from).
  *
  * The result uses the smallest relative precision among the non-empty inputs.
+ * It has the most properties that any input has, and those that the others lack
+ * are zero there.
  *
  * @param manifolds A vector of manifolds over which to compute a convex hull.
  */
@@ -1274,15 +1279,17 @@ Manifold Manifold::Hull(const std::vector<Manifold>& manifolds) {
   if (size == 0) return Manifold();
   vertPos.reserve(size);
   double relPrecision = std::numeric_limits<double>::infinity();
+  std::vector<std::shared_ptr<const Impl>> inputs;
   for (const auto& man : manifolds) {
     const auto& impl = man.GetCsgLeafNode().GetImpl();
     if (impl->IsEmpty()) continue;
+    inputs.push_back(impl);
     relPrecision = std::min(relPrecision, impl->relPrecision_);
     vertPos.insert(vertPos.end(), impl->vertPos_.begin(), impl->vertPos_.end());
   }
   std::shared_ptr<Impl> impl = std::make_shared<Impl>();
   impl->relPrecision_ = relPrecision;
-  impl->Hull(VecView<const vec3>(vertPos));
+  impl->Hull(VecView<const vec3>(vertPos), nullptr, inputs);
   return Manifold(std::make_shared<CsgLeafNode>(impl));
 }
 

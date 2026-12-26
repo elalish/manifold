@@ -533,6 +533,14 @@ TEST(Hull, Degenerate1D) {
   EXPECT_TRUE(hull.IsEmpty());
 }
 
+TEST(Hull, SamePoint) {
+  for (const vec3 point : {vec3(0.0), vec3(1, 2, 3)}) {
+    const Manifold hull = Manifold::Hull(std::vector<vec3>(5, point));
+    EXPECT_EQ(hull.Status(), Manifold::Error::NoError);
+    EXPECT_TRUE(hull.IsEmpty());
+  }
+}
+
 TEST(Hull, NotEnoughPoints) {
   Manifold hull = Manifold::Hull({
       {0.0, 0.0, 0.0},
@@ -562,7 +570,7 @@ TEST(Hull, NonFinite) {
 
 TEST(Hull, CoarseDeterministic) {
   // Coarse precision makes RemoveDegenerates collapse edges, which depends on
-  // the halfedge order QuickHull produces. The hull needs enough halfedges to
+  // the halfedge order of the hull. The hull needs enough halfedges to
   // run in parallel.
   for (const double precision : {1e-3, 1e-2}) {
     const Manifold s = Manifold::Sphere(0.02, {96}).WithPrecision(precision);
@@ -768,4 +776,104 @@ TEST(Hull, RefinedCube) {
     EXPECT_EQ(hull.NumVert(), 8);
     EXPECT_NEAR(hull.Volume(), 1, 1e-12);
   }
+}
+
+// Two points are too far apart to be within epsilon of any plane. The point
+// that is farther to the side, but closer than epsilon, should not hide that.
+TEST(Hull, BarelyNotFlat) {
+  const double epsilon = kDefaultRelativePrecision;
+  const std::vector<vec3> points = {{0, 0, 0},
+                                    {1, 0, 0},
+                                    {0, 1, 0},
+                                    {0.3, 0.3, 1.2 * epsilon},
+                                    {0.3, 0.3, -1.2 * epsilon},
+                                    {0.2, 0.4, 0.8 * epsilon}};
+  const Manifold hull = Manifold::Hull(points);
+  EXPECT_EQ(hull.Status(), Manifold::Error::NoError);
+  EXPECT_FALSE(hull.IsEmpty());
+  EXPECT_EQ(hull.Genus(), 0);
+  EXPECT_TRUE(isEveryPointInside(hull, points));
+}
+
+// With rounding errors, the normals of these faces can tilt by more than the
+// width of the needle.
+TEST(Hull, FineNeedle) {
+  for (const double width : {4e-12, 1e-11, 1e-10}) {
+    for (const double degrees : {10, 20, 30, 40, 50}) {
+      SCOPED_TRACE(testing::Message() << width << " " << degrees);
+      const Manifold source = Manifold::Sphere(1, {4})
+                                  .WithPrecision(kMinRelativePrecision)
+                                  .Scale({1, width, width})
+                                  .Rotate(degrees, 2 * degrees, 3 * degrees);
+      const Manifold hull = source.Hull();
+      EXPECT_EQ(hull.NumVert(), 6);
+      EXPECT_EQ(hull.NumTri(), 8);
+      EXPECT_EQ(hull.Genus(), 0);
+    }
+  }
+}
+
+TEST(Hull, ExtremeScales) {
+  for (const double scale : {1e-300, 1e-100, 1e100, 1e300}) {
+    std::vector<vec3> points;
+    for (const double x : {0, 1, 2})
+      for (const double y : {0, 1, 2})
+        for (const double z : {0, 1, 2})
+          points.push_back(scale * vec3(x, y, z));
+    const Manifold hull = Manifold::Hull(points);
+    EXPECT_EQ(hull.Status(), Manifold::Error::NoError);
+    EXPECT_EQ(hull.NumVert(), 8) << scale;
+    EXPECT_EQ(hull.NumTri(), 12) << scale;
+  }
+}
+
+// Each corner takes the properties of the triangle there that faces most like
+// the hull.
+TEST(Hull, KeepsProperties) {
+  const Manifold cube = Manifold::Cube(vec3(2), true);
+  // The corner that is cut off gets a triangle that isn't on the part.
+  const Manifold part =
+      (cube - Manifold::Cube(vec3(2)).Translate({0.1, 0.3, 0.6}))
+          .CalculateNormals(0)
+          .SetProperties(7, [](double* prop, vec3 pos, const double* normal) {
+            for (const int i : {0, 1, 2}) {
+              prop[i] = normal[i];
+              prop[3 + i] = pos[i];
+            }
+            prop[6] = normal[0] + 2 * normal[1] + 3 * normal[2];
+          });
+  // The other cube has no properties.
+  for (const Manifold& hull :
+       {part.Hull(), Manifold::Hull({cube.Translate({5, 0, 0}), part})}) {
+    const MeshGL64 mesh = hull.GetMeshGL64();
+    ASSERT_EQ(mesh.numProp, 10);
+    const bool isAlone = hull.NumVert() == 10;
+    int numWithout = 0;
+    for (size_t run = 0; run + 1 < mesh.runIndex.size(); ++run) {
+      for (size_t t = mesh.runIndex[run] / 3; t < mesh.runIndex[run + 1] / 3;
+           ++t) {
+        const auto v = mesh.GetTriVerts(t);
+        const vec3 v0 = mesh.GetVertPos(v[0]);
+        const vec3 normal = la::normalize(
+            la::cross(mesh.GetVertPos(v[1]) - v0, mesh.GetVertPos(v[2]) - v0));
+        const int axis = la::argmax(la::abs(normal));
+        if (!mesh.HasNormals(run)) ++numWithout;
+        for (const int i : {0, 1, 2}) {
+          const vec3 pos = mesh.GetVertPos(v[i]);
+          const double* prop = &mesh.vertProperties[10 * v[i] + 3];
+          const bool isPart = pos.x < 2;
+          for (const int j : {0, 1, 2}) {
+            EXPECT_NEAR(prop[j], mesh.HasNormals(run) ? normal[j] : 0, 1e-12);
+            EXPECT_EQ(prop[3 + j], isPart ? pos[j] : 0);
+          }
+          if (isAlone) {
+            EXPECT_EQ(prop[6], std::copysign(axis + 1, normal[axis]));
+          }
+        }
+      }
+    }
+    EXPECT_EQ(numWithout, isAlone ? 1 : 10);
+  }
+  // A flat part has no hull.
+  EXPECT_TRUE(part.Scale({1, 1, 0}).Hull().IsEmpty());
 }
