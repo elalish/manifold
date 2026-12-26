@@ -167,15 +167,6 @@ export interface GLTFMaterial {
 }
 
 /**
- * A `translate()` or `rotate()` call on a node.
- * @internal
- */
-export interface TransformOp {
-  type: 'translate'|'rotate';
-  value: Vec3|((t: number) => Vec3);
-}
-
-/**
  * The abstract class from which other classes inherit.  Common methods and
  * properties live here.
  * @group Scene Graph
@@ -207,7 +198,8 @@ export abstract class BaseGLTFNode {
    * Replaced rather than changed, so clones never share additions.
    * @internal
    */
-  transforms: readonly TransformOp[] = [];
+  transforms: ReadonlyArray<
+      {type: 'translate' | 'rotate', value: Vec3|((t: number) => Vec3)}> = [];
 
   /**
    * Move this node, after its `scale`, `rotation`, `translation` and any
@@ -243,7 +235,7 @@ export abstract class BaseGLTFNode {
     return this.#addTransform('rotate', rotation);
   }
 
-  #addTransform(type: TransformOp['type'], value: unknown): this {
+  #addTransform(type: 'translate'|'rotate', value: unknown): this {
     const isVec3 = Array.isArray(value) && value.length === 3 &&
         value.every(v => typeof v === 'number' && Number.isFinite(v));
     if (typeof value !== 'function' && !isVec3) {
@@ -251,8 +243,10 @@ export abstract class BaseGLTFNode {
       throw new TypeError(`Invalid GLTFNode${nodeName}.${
           type}(): expected a 3-element array of finite numbers or a function of time.`);
     }
-    const copy = typeof value === 'function' ? value : [...value as Vec3];
-    this.transforms = [...this.transforms, {type, value: copy} as TransformOp];
+    const copy =
+        (typeof value === 'function' ? value : [...value as Vec3]) as Vec3 |
+        ((t: number) => Vec3);
+    this.transforms = [...this.transforms, {type, value: copy}];
     return this;
   }
 
