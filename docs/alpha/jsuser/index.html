@@ -60,10 +60,10 @@ Geometry where two manifolds are meant to share a face exactly is called <strong
 </div></section><details class="tsd-panel-group tsd-member-group tsd-accordion" open><summary class="tsd-accordion-summary" data-key="section-Interfaces"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true"><use href="assets/icons.svg#icon-chevronDown"></use></svg><h2>Interfaces</h2></summary><dl class="tsd-member-summaries"><dt class="tsd-member-summary" id="executioncontext"><span class="tsd-member-summary-name"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Interface"><use href="assets/icons.svg#icon-256"></use></svg><a href="interfaces/ExecutionContext.html">ExecutionContext</a><a href="#executioncontext" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="assets/icons.svg#icon-anchor"></use></svg></a></span></dt><dd class="tsd-member-summary"><div class="tsd-comment tsd-typography"><p>Observe and control a long-running Manifold evaluation. Attach to a
 Manifold via Manifold.withContext(); the next eager op invoked on the
 result (status(), withPrecision(), getPrecision(), one of the refine*
-family, hull(), or minkowskiSum() / minkowskiDifference()) snapshots the ctx
-and reports progress / observes cancellation through it. Deferred ops
-(Boolean, transforms, batch ops) ignore any attached ctx. Safe to read/write
-from any thread/worker.</p>
+family, hull(), convexDecomposition(), or minkowskiSum() /
+minkowskiDifference()) snapshots the ctx and reports progress / observes
+cancellation through it. Deferred ops (Boolean, transforms, batch ops) ignore
+any attached ctx. Safe to read/write from any thread/worker.</p>
 <p>Cancellation is permanent for a Manifold: once cancelled and detected,
 the Manifold's status becomes 'Cancelled' and stays 'Cancelled'. The eager
 ops above, other than status(), and the factories below then throw a

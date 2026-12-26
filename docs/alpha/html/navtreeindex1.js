@@ -1,5 +1,6 @@
 var NAVTREEINDEX1 =
 {
+"index.html":[],
 "index.html":[0],
 "index.html#about-the-author":[0,5],
 "index.html#autotoc_md3d-formats":[0,2,1],
