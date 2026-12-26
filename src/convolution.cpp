@@ -1329,7 +1329,8 @@ class Convolution {
     for (const Box& b : box) all = all.Union(b);
     Vec<IntPair> order(n);
     for_each_n(policy, countAt(0_uz), n, [&](size_t i) {
-      order[i] = IntPair(Collider::MortonCode(box[i].Center(), all), i);
+      order[i] = {static_cast<int>(Collider::MortonCode(box[i].Center(), all)),
+                  static_cast<int>(i)};
     });
     manifold::stable_sort(order.begin(), order.end());
     Vec<uint32_t> morton(n);
@@ -1461,8 +1462,9 @@ class Convolution {
 
   void CrossSegments() {
     Vec<IntPair> order(refs_.size());
-    for_each_n(autoPolicy(order.size()), countAt(0_uz), order.size(),
-               [&](size_t i) { order[i] = IntPair(refs_[i].facet, i); });
+    for_each_n(
+        autoPolicy(order.size()), countAt(0_uz), order.size(),
+        [&](size_t i) { order[i] = {refs_[i].facet, static_cast<int>(i)}; });
     manifold::stable_sort(order.begin(), order.end());
     const Vec<Ref> unsorted = std::move(refs_);
     refs_.resize_nofill(order.size());
