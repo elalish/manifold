@@ -576,6 +576,74 @@ export default Manifold.cube([12, 8, 4]);
       await pick(page, staleRuntime) === 'done',
       'the edited script did not run back on its initial runtime');
 
+  // When the types of an npm import arrive, the editor sets the code again. A
+  // tab with no other change still does not overwrite what another tab saved.
+  const typesContext = await browser.createBrowserContext();
+  const openTyped = async hash => {
+    const tab = await newPage(typesContext);
+    // The types wait for sendTypes(), and need no network.
+    await tab.evaluateOnNewDocument(() => {
+      const fetchFile = window.fetch;
+      const sent = new Promise(resolve => window.sendTypes = resolve);
+      window.fetch = async (url, options) => {
+        const file = String(url);
+        if (!file.includes('/stub-types')) return fetchFile(url, options);
+        window.typesWanted = true;
+        await sent;
+        const isPackage = file.endsWith('package.json');
+        return new Response(
+            isPackage ? '{"types": "index.d.ts"}' :
+                        'export type Size = number;');
+      };
+    });
+    await open(tab, `${site}?no-sw${hash}`);
+    await waitForEditor(tab);
+    check(await settle(tab, '') === 'done', 'the typed script did not run');
+    await tab.waitForFunction(
+        () => window.typesWanted, {timeout: 30000, polling: 100});
+    return tab;
+  };
+  const typedCode = `import type {Size} from 'stub-types';
+${pasteCode}`;
+  const editingTab = await openTyped(
+      `#v=${staleRuntime}&${encodeURIComponent('typed<code>' + typedCode)}`);
+  const typesTab = await openTyped('');
+  check(
+      await current(typesTab) === 'typed' &&
+          await editorCode(typesTab) === typedCode,
+      'a second tab did not open the typed script');
+  await editingTab.bringToFront();
+  const newerCode = typedCode.replace('[12, 8, 4]', '[4, 8, 12]');
+  // As typed by a user: setValue() here would look like types arriving.
+  await editingTab.evaluate(text => {
+    const editor = window.monaco.editor.getEditors()[0];
+    const range = editor.getModel().getFullModelRange();
+    editor.executeEdits('test', [{range, text}]);
+  }, newerCode);
+  check(
+      await run(editingTab) === 'done', 'the edited typed script did not run');
+  check(
+      await pick(editingTab, chosenRuntime) === 'done',
+      'the typed script did not run after a runtime switch');
+  const savedTyped = async () => {
+    const code = await editingTab.evaluate(
+        () => localStorage.getItem('ManifoldCADtyped'));
+    return `${code} on ${(await storedRuntimes(editingTab)).typed}`;
+  };
+  const newer = `${newerCode} on ${chosenRuntime}`;
+  check(await savedTyped() === newer, 'the typed script was not saved');
+  await typesTab.evaluate(async () => {
+    const editor = window.monaco.editor.getEditors()[0];
+    const changed = new Promise(done => editor.onDidChangeModelContent(done));
+    window.sendTypes();
+    await changed;
+  });
+  await typesTab.goto('about:blank');
+  check(
+      await savedTyped() === newer,
+      `a second tab that only loaded types saved ${await savedTyped()}`);
+  await typesContext.close();
+
   // Start a run and edit the same script in one turn so the worker can't
   // finish before the edit.
   const beforeEdit = await viewerSrc(page);
