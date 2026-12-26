@@ -837,6 +837,25 @@ TEST(CBIND, extrude) {
   manifold_delete_polygons(polys);
 }
 
+TEST(CBIND, convex_decomposition) {
+  ManifoldManifold* outer = manifold_cube(2, 2, 1, 0);
+  ManifoldManifold* cube = manifold_cube(2, 2, 2, 0);
+  ManifoldManifold* inner = manifold_translate(cube, 1, 1, -0.5);
+  ManifoldManifold* l_shape = manifold_difference(outer, inner);
+
+  ManifoldManifoldVec* pieces = manifold_convex_decomposition(l_shape, 0);
+  EXPECT_EQ(manifold_manifold_vec_length(pieces), 2);
+  ManifoldManifoldVec* hull = manifold_convex_decomposition(l_shape, 10);
+  EXPECT_EQ(manifold_manifold_vec_length(hull), 1);
+
+  manifold_delete_manifold(outer);
+  manifold_delete_manifold(cube);
+  manifold_delete_manifold(inner);
+  manifold_delete_manifold(l_shape);
+  manifold_delete_manifold_vec(pieces);
+  manifold_delete_manifold_vec(hull);
+}
+
 TEST(CBIND, batch_boolean_decompose) {
   ManifoldManifold* s1 = manifold_sphere(1.0, &kQuality100);
   ManifoldManifold* s2 = manifold_translate(s1, 2., 2., 2.);

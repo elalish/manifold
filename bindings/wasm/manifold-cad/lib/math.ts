@@ -71,6 +71,30 @@ export function multiplyQuat(a: Quat, b: Quat): Quat {
   ];
 }
 
+export function subtract(a: Vec3, b: Vec3): Vec3 {
+  return [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+}
+
+export function dot(a: Vec3, b: Vec3): number {
+  return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+}
+
+export function cross(a: Vec3, b: Vec3): Vec3 {
+  return [
+    a[1] * b[2] - a[2] * b[1],  // X
+    a[2] * b[0] - a[0] * b[2],  // Y
+    a[0] * b[1] - a[1] * b[0]   // Z
+  ];
+}
+
+/**
+ * Scale a vector to unit length. A zero vector stays zero.
+ */
+export function normalize(v: Vec3): Vec3 {
+  const length = sqrt(dot(v, v)) || 1;
+  return [v[0] / length, v[1] / length, v[2] / length];
+}
+
 /**
  * Calculate the distance between two vectors.
  */

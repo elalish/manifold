@@ -284,8 +284,18 @@ export async function evaluate(
     const stacktrace = getSourceMappedStackTrace(bundled, error, -2);
     let newError: RuntimeError|null = null;
 
+    // Only suggest an import for the exact name that is missing, not for any
+    // export whose name appears in it, like `Manifold` in `myManifold`.
+    // V8 and Firefox say "x is not defined", Safari "Can't find variable: x".
+    const undefinedName =
+        error.message
+            .match(/^(\S+) is not defined|^Can't find variable: (\S+)/)
+            ?.slice(1)
+            .find(Boolean);
     const missing =
-        Object.keys(toplevelImport).find((x: string) => error.message.match(x));
+        undefinedName && Object.hasOwn(toplevelImport, undefinedName) ?
+        undefinedName :
+        undefined;
     if (error.name === 'ReferenceError' && missing) {
       newError = new RuntimeError(
           error,

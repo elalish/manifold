@@ -311,6 +311,12 @@ ManifoldManifold* manifold_hull_pts(const ManifoldVec3* ps, size_t length) {
   return to_c(new Manifold(hulled));
 }
 
+ManifoldManifoldVec* manifold_convex_decomposition(const ManifoldManifold* m,
+                                                   double tolerance) {
+  return to_c(
+      new std::vector<Manifold>(from_c(m)->ConvexDecomposition(tolerance)));
+}
+
 ManifoldManifold* manifold_translate(const ManifoldManifold* m, double x,
                                      double y, double z) {
   auto v = vec3(x, y, z);

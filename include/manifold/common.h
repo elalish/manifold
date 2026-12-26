@@ -242,7 +242,7 @@ struct RayHit {
  *
  * Attach to a Manifold via Manifold::WithContext(ctx); the next *eager* op
  * invoked on the result (Status, WithPrecision, GetPrecision, Refine /
- * RefineToLength / RefineToTolerance, Hull, MinkowskiSum /
+ * RefineToLength / RefineToTolerance, Hull, ConvexDecomposition, MinkowskiSum /
  * MinkowskiDifference) snapshots the ctx and reports progress and observes
  * cancellation through it. Safe to read/write from any thread.
  *
@@ -267,6 +267,7 @@ struct RayHit {
  * Cancellation granularity varies by op: Boolean trees check between
  * sub-booleans and between the phases inside each one; Hull checks at the
  * boundaries of its main phases (post-buildMesh and post-SortGeometry);
+ * ConvexDecomposition checks between its rounds of cuts and before each merge;
  * Minkowski checks per face of the first input and per internal BatchBoolean
  * batch.
  *
@@ -439,6 +440,7 @@ struct Box {
    * bound properly.
    */
   constexpr Box Transform(const mat3x4& transform) const {
+    if (la::any(la::less(max, min))) return Box();
     Box out;
     vec3 minT = transform * vec4(min, 1.0);
     vec3 maxT = transform * vec4(max, 1.0);
@@ -470,18 +472,15 @@ struct Box {
    * Scale this box by the given vector.
    */
   constexpr Box operator*(vec3 scale) const {
-    Box out;
-    out.min = min * scale;
-    out.max = max * scale;
-    return out;
+    if (la::any(la::less(max, min))) return *this;
+    return Box(min * scale, max * scale);
   }
 
   /**
    * Scale this box in-place by the given vector.
    */
   Box& operator*=(vec3 scale) {
-    min *= scale;
-    max *= scale;
+    *this = *this * scale;
     return *this;
   }
 
@@ -643,18 +642,15 @@ struct Rect {
    * Scale this rectangle by the given vector.
    */
   constexpr Rect operator*(const vec2 scale) const {
-    Rect out;
-    out.min = min * scale;
-    out.max = max * scale;
-    return out;
+    if (la::any(la::less(max, min))) return *this;
+    return Rect(min * scale, max * scale);
   }
 
   /**
    * Scale this rectangle in-place by the given vector.
    */
   Rect& operator*=(const vec2 scale) {
-    min *= scale;
-    max *= scale;
+    *this = *this * scale;
     return *this;
   }
 
@@ -666,6 +662,7 @@ struct Rect {
    * bound properly.
    */
   constexpr Rect Transform(const mat2x3& m) const {
+    if (la::any(la::less(max, min))) return Rect();
     Rect rect;
     vec2 minT = m * vec3(min, 1);
     vec2 maxT = m * vec3(max, 1);

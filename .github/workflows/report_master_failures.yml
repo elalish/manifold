@@ -1,0 +1,43 @@
+# Opens an issue when a job really fails on master, and keeps it up to date
+# until a person closes it. See scripts/report_master_failure.py.
+name: Report master failures
+
+on:
+  workflow_run:
+    # scripts/test_workflow_names.py checks this list.
+    workflows: [CI, macOS, Deploy documentation, Weekly Benchmarks]
+    types: [completed]
+    branches: [master]
+
+permissions:
+  actions: read   # list runs and jobs
+  checks: read    # tell a timeout from a cancelled job
+  contents: read  # check out scripts/
+  issues: write
+
+# One at a time, so two failures never open two issues. By default a newer run
+# replaces one that is waiting, which would lose a failure.
+concurrency:
+  group: report-master-failures
+  queue: max
+
+jobs:
+  report:
+    # The branches filter matches the head branch name of any run, including a
+    # pull request from a fork's master branch. A fork doesn't run this for its
+    # own master.
+    if: >-
+      github.event.workflow_run.event != 'pull_request' &&
+      github.event.workflow_run.head_repository.full_name == 'elalish/manifold' &&
+      github.event.workflow_run.conclusion != 'skipped'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+    - uses: actions/checkout@v7
+      with:
+        sparse-checkout: scripts
+        persist-credentials: false
+    - name: Update the issue
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: python3 scripts/report_master_failure.py
