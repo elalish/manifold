@@ -1274,6 +1274,37 @@ TEST(Boolean, MinkowskiSumDeterministic) {
   }
 }
 
+// Most facets of these are deep inside, where they meet thousands of others.
+TEST(Boolean, MinkowskiSumDeepBowls) {
+  const Manifold ball = Manifold::Sphere(1, {48});
+  const Manifold bowl = ball - ball.Translate({0, 0, 0.5});
+  for (const vec3 angle : {vec3(180, 0, 0), vec3(31, 47, 13)}) {
+    const Manifold tool = bowl.Rotate(angle.x, angle.y, angle.z);
+    const Manifold sum = bowl.MinkowskiSum(tool);
+    EXPECT_EQ(sum.Genus(), 0);
+    // A point is in the sum if the mirrored tool touches the part from there.
+    const Manifold mirrored = tool.Scale(vec3(-1.0));
+    std::vector<vec3> points;
+    for (int i = 0; i < 64; ++i)
+      points.push_back(vec3(i % 4, i / 4 % 4, i / 16) * 1.1 - 1.7);
+    const std::vector<int> winding = sum.WindingNumber(points);
+    for (size_t i = 0; i < points.size(); ++i)
+      EXPECT_EQ(winding[i], !(bowl ^ mirrored.Translate(points[i])).IsEmpty());
+  }
+}
+
+// Many facets are in the same plane as the surface, but not inside.
+TEST(Boolean, MinkowskiSumFlatFaces) {
+  const Manifold ball = Manifold::Sphere(0.4, {16});
+  const Manifold part =
+      (Manifold::Cube({2, 2, 1}, true) - ball.Translate({0.5, 0.5, 0.5}) -
+       ball.Translate({-0.5, -0.5, 0.5}))
+          .Refine(2);
+  const Manifold tool = part.Rotate(180);
+  EXPECT_NEAR(part.MinkowskiSum(tool).Volume(), 32, 1e-9);
+  EXPECT_NEAR(tool.MinkowskiSum(part).Volume(), 32, 1e-9);
+}
+
 // A tool larger than a hole touches the part all around it, so the convolution
 // winds zero times around points that are in the sum.
 TEST(Boolean, MinkowskiSumHoles) {

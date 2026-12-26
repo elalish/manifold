@@ -234,6 +234,7 @@ class Convolution {
       polygon.push_back({3, {P.pos[t[0]], P.pos[t[1]], P.pos[t[2]]}});
     own.SetFacets(polygon);
     if (own.facets_.size() != P.tri.size()) return false;
+    own.SortFacets();
     own.CrossFacets();
     if (!own.refs_.empty()) return false;
     const std::vector<int> part = PartOfVert(impl);
@@ -265,8 +266,9 @@ class Convolution {
     B_.isSolid = IsSolid(B_, b_);
     using C = Convolution;
     for (const auto step :
-         {&C::MakeFacets, &C::CrossFacets, &C::CrossSegments, &C::SplitSegments,
-          &C::TraceLoops, &C::PairHalves, &C::Classify}) {
+         {&C::MakeFacets, &C::SortFacets, &C::DropCovered, &C::CrossFacets,
+          &C::CrossSegments, &C::SplitSegments, &C::TraceLoops, &C::PairHalves,
+          &C::Classify}) {
       if (IsCancelled(ctx_)) return;
       (this->*step)();
     }
@@ -287,6 +289,7 @@ class Convolution {
   Vec<Source> sources_;  // of each facet's properties
   Vec<Plane> planes_;
   Vec<int> order_;     // facets by position
+  Vec<Box> leafBox_;   // of the facets in that order
   Collider collider_;  // of the facets in that order
   Vec<Segment> segs_;
   Vec<Ref> refs_;
@@ -1173,7 +1176,7 @@ class Convolution {
     }
   }
 
-  void CrossFacets() {
+  void SortFacets() {
     const size_t n = facets_.size();
     const auto policy = autoPolicy(n, 1e3);
     Vec<Box> box(n, Box());
@@ -1189,22 +1192,82 @@ class Convolution {
                   static_cast<int>(i)};
     });
     manifold::stable_sort(order.begin(), order.end());
-    Vec<Box> leafBox(n);
     Vec<uint32_t> morton(n);
+    leafBox_.resize_nofill(n);
     order_.resize_nofill(n);
     for_each_n(policy, countAt(0_uz), n, [&](size_t i) {
-      leafBox[i] = box[order[i].second];
+      leafBox_[i] = box[order[i].second];
       morton[i] = order[i].first;
       order_[i] = order[i].second;
     });
-    collider_ = Collider(leafBox, morton);
-    AddAll(n, 32, [&](size_t i, Added& added) {
+    collider_ = Collider(leafBox_, morton);
+  }
+
+  // Drops facets that are inside of the sum for sure. Those deep inside meet by
+  // far the most others, so this only tries where there are many.
+  void DropCovered() {
+    constexpr size_t kMany = 256;
+    InChunks<size_t>(
+        order_.size(), 16, [&](size_t begin, size_t end, size_t& last) {
+          size_t num = 0;
+          auto count = [&num](int, int) { ++num; };
+          auto recorder = MakeSimpleRecorder(count);
+          const Box& query = std::as_const(leafBox_)[(begin + end) / 2];
+          collider_.Collisions(recorder, [&](int) { return query; }, 1, false);
+          if (num < kMany) return;
+          for (size_t i = begin; i < end; ++i) {
+            Facet& F = facets_[order_[i]];
+            const auto corner = [&](int k) {
+              return Value(points_[F.vert[k]].pos);
+            };
+            bool isCovered = true;
+            for (int k = 2; k < F.n && isCovered; ++k)
+              isCovered = IsCovered({corner(0), corner(k - 1), corner(k)}, 0,
+                                    num, last);
+            if (isCovered) F.n = 0;
+          }
+        });
+  }
+
+  // Whether one operand covers a triangle after moving it by a vert of the
+  // other one, or else covers its parts in different places. The last vert that
+  // did often does again.
+  bool IsCovered(const std::array<vec3, 3>& tri, int numSplit, size_t numTry,
+                 size_t& last) const {
+    const size_t numA = A_.pos.size();
+    const size_t numVert = numA + (isSweep_ ? 0 : B_.pos.size());
+    const bool isRounded = numSplit > 0;
+    for (size_t i = 0; i < std::min(numTry, numVert); ++i) {
+      const size_t vert = (last + i * 7919) % numVert;
+      if (vert < numA ? IsInside(tri, isRounded, A_.pos[vert], B_, b_)
+                      : IsInside(tri, isRounded, B_.pos[vert - numA], A_, a_)) {
+        last = vert;
+        return true;
+      }
+    }
+    if (numSplit == 8) return false;
+    std::array<vec3, 3> middle;  // of the edge across from each corner
+    for (int i : {0, 1, 2})
+      for (int j : {0, 1, 2})
+        middle[i][j] =
+            std::round((tri[(i + 1) % 3][j] + tri[(i + 2) % 3][j]) / 2);
+    if (!IsCovered(middle, numSplit + 1, numTry, last)) return false;
+    for (int i : {0, 1, 2})
+      if (!IsCovered({tri[i], middle[(i + 2) % 3], middle[(i + 1) % 3]},
+                     numSplit + 1, numTry, last))
+        return false;
+    return true;
+  }
+
+  void CrossFacets() {
+    AddAll(order_.size(), 32, [&](size_t i, Added& added) {
+      if (facets_[order_[i]].n == 0) return;
       auto record = [&](int, int j) {
-        if (static_cast<int>(i) < j)
-          CrossPair(order[i].second, order[j].second, added);
+        if (static_cast<int>(i) < j && facets_[order_[j]].n > 0)
+          CrossPair(order_[i], order_[j], added);
       };
       auto recorder = MakeSimpleRecorder(record);
-      const Box& query = std::as_const(leafBox)[i];
+      const Box& query = std::as_const(leafBox_)[i];
       collider_.Collisions(recorder, [&](int) { return query; }, 1, false);
     });
   }
@@ -1390,6 +1453,7 @@ class Convolution {
 
   void TraceFacet(int f, size_t firstRef, size_t endRef, Traced& out) const {
     const Facet& F = facets_[f];
+    if (F.n == 0) return;
     std::vector<Half>& half = out.half;
     const int first = half.size();
     for (int i = 0; i < F.n; ++i) {
@@ -1661,35 +1725,62 @@ class Convolution {
     return false;
   }
 
+  // Whether test is true for a triangle of an operand that is near this one.
+  template <typename F>
+  bool AnyNear(const std::array<vec3, 3>& tri, double distance,
+               const Operand& P, const Impl& impl, F test) const {
+    Box query;
+    for (const vec3& v : tri) query.Union(v * grid_ + P.offset);
+    query.min -= distance * grid_;
+    query.max += distance * grid_;
+    bool isTrue = false;
+    auto record = [&](int, int i) {
+      const ivec3& t = P.tri[i];
+      isTrue = isTrue || test(tri, {P.pos[t[0]], P.pos[t[1]], P.pos[t[2]]});
+    };
+    auto recorder = MakeSimpleRecorder(record);
+    impl.collider_.Collisions(recorder, [&](int) { return query; }, 1, false);
+    return isTrue;
+  }
+
+  // Whether a triangle is inside of an operand that is moved, without touching
+  // its surface. If its corners are rounded, it has to be far enough from there
+  // for that not to matter.
+  bool IsInside(std::array<vec3, 3> tri, bool isRounded, vec3 move,
+                const Operand& P, const Impl& impl) const {
+    constexpr double kFar = 1 << 16;
+    Box box;
+    for (vec3& v : tri) {
+      v -= move;
+      box.Union(v * grid_ + P.offset);
+    }
+    if (!impl.bBox_.Contains(box)) return false;
+    const auto isNear = [&](const std::array<vec3, 3>& a,
+                            const std::array<vec3, 3>& b) {
+      if (isRounded) return DistanceTriangleTriangleSquared(a, b) < kFar * kFar;
+      // One in the same plane can be on the surface without crossing an edge.
+      const auto inPlane = [&b](const vec3& v) {
+        return Orient(b[0], b[1], b[2], v) == 0;
+      };
+      return DoTouch(a, b) || std::all_of(a.begin(), a.end(), inPlane);
+    };
+    return !AnyNear(tri, isRounded ? kFar : 4, P, impl, isNear) &&
+           IsInside(P, impl, tri[0]);
+  }
+
   // Whether the point p of the grid is in the sum: the mirrored B placed at p
   // touches A.
   bool IsInSum(vec3 p) const {
     bool doTouch = false;
+    auto record = [&](int, int i) {
+      const ivec3& t = A_.tri[i];
+      doTouch = doTouch ||
+                AnyNear({p - A_.pos[t[0]], p - A_.pos[t[1]], p - A_.pos[t[2]]},
+                        4, B_, b_, DoTouch);
+    };
+    auto recorder = MakeSimpleRecorder(record);
     const vec3 margin = 4.0 * grid_;
-    const auto world = [&](vec3 v, const Operand& P) {
-      return v * grid_ + P.offset;
-    };
-    auto recordA = [&](int, int i) {
-      if (doTouch) return;
-      std::array<vec3, 3> a, mirrored;
-      Box query;
-      for (int k : {0, 1, 2}) {
-        a[k] = A_.pos[A_.tri[i][k]];
-        mirrored[k] = p - a[k];
-        query.Union(world(mirrored[k], B_));
-      }
-      query.min -= margin;
-      query.max += margin;
-      auto recordB = [&](int, int j) {
-        const ivec3& t = B_.tri[j];
-        doTouch = doTouch ||
-                  DoTouch(mirrored, {B_.pos[t[0]], B_.pos[t[1]], B_.pos[t[2]]});
-      };
-      auto recorder = MakeSimpleRecorder(recordB);
-      b_.collider_.Collisions(recorder, [&](int) { return query; }, 1, false);
-    };
-    auto recorder = MakeSimpleRecorder(recordA);
-    const vec3 center = world(p, A_) + B_.offset;
+    const vec3 center = p * grid_ + A_.offset + B_.offset;
     const Box box(center - b_.bBox_.max - margin,
                   center - b_.bBox_.min + margin);
     a_.collider_.Collisions(recorder, [&](int) { return box; }, 1, false);
@@ -1799,7 +1890,7 @@ class Convolution {
     bool isBlocked = false;
     auto record = [&](int, int i) {
       const int g = order_[i];
-      if (isBlocked || g == f) return;
+      if (isBlocked || g == f || facets_[g].n == 0) return;
       // Does the line meet it?
       bool hasPos = false, hasNeg = false;
       const Facet& G = facets_[g];
