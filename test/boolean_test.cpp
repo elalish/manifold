@@ -20,6 +20,7 @@
 #include <random>
 #include <thread>
 
+#include "../src/shared.h"
 #include "../src/utils.h"
 #include "gtest/gtest.h"
 #include "manifold/common.h"
@@ -443,6 +444,55 @@ TEST(Boolean, TreeTransforms) {
   EXPECT_FLOAT_EQ(c.Volume(), 2);
   EXPECT_FLOAT_EQ(a.Volume(), 1);
   EXPECT_FLOAT_EQ(b.Volume(), 1);
+}
+
+// Neighboring triangles have the same value at some of the verts they share and
+// different ones at others. The value has to stay linear on each of them.
+TEST(Boolean, PropertySeams) {
+  const MeshGL64 cube = Manifold::Cube({2, 2, 1}).GetMeshGL64();
+  MeshGL64 in;
+  in.numProp = 4;
+  in.runOriginalID = {Manifold::ReserveIDs(1)};
+  in.runIndex = {0, cube.triVerts.size()};
+  const auto& vert = cube.triVerts;
+  for (size_t i = 0; i < vert.size(); ++i) {
+    const vec3 pos = cube.GetVertPos(vert[i]);
+    in.vertProperties.insert(in.vertProperties.end(), {pos.x, pos.y, pos.z, 0});
+    in.triVerts.push_back(i);
+    in.mergeFromVert.push_back(i);
+    in.mergeToVert.push_back(std::find(vert.begin(), vert.end(), vert[i]) -
+                             vert.begin());
+    if (i % 3 == 0) in.faceID.push_back(i / 3);
+  }
+
+  std::mt19937 random(1);
+  for (int pattern = 0; pattern < 10; ++pattern) {
+    for (size_t i = 0; i < vert.size(); ++i)
+      in.vertProperties[4 * i + 3] = random() % 2;
+    const Manifold slab(in);
+    ASSERT_EQ(slab.Status(), Manifold::Error::NoError);
+    for (const vec3 size : {vec3(1, 2, 1), vec3(2, 1, 1), vec3(1, 1, 1)})
+      for (const double x : {-0.5, 0.0, 0.5, 1.0}) {
+        const Manifold box = Manifold::Cube(size).Translate({x, 0, 0.5});
+        const MeshGL64 out = (slab + box).GetMeshGL64();
+        ASSERT_EQ(out.numProp, 4u);
+        for (size_t run = 0; run < out.runOriginalID.size(); ++run) {
+          if (out.runOriginalID[run] != in.runOriginalID[0]) continue;
+          for (size_t i = out.runIndex[run]; i < out.runIndex[run + 1]; ++i) {
+            const int first = 3 * out.faceID[i / 3];
+            const int v = out.triVerts[i];
+            const mat3 corner(in.GetVertPos(first), in.GetVertPos(first + 1),
+                              in.GetVertPos(first + 2));
+            const vec3 weights =
+                GetBarycentric(out.GetVertPos(v), corner, 1e-9);
+            double value = 0;
+            for (int j : {0, 1, 2})
+              value += weights[j] * in.vertProperties[4 * (first + j) + 3];
+            EXPECT_NEAR(out.vertProperties[4 * v + 3], value, 1e-5);
+          }
+        }
+      }
+  }
 }
 
 TEST(Boolean, CreatePropertiesSlow) {
