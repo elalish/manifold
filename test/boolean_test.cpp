@@ -1469,6 +1469,28 @@ TEST(Boolean, MinkowskiSumMergesVerts) {
   }
 }
 
+// The test point next to an edge has to end up in the same cell, also at sharp
+// edges and where edges of the tool come to lie right next to it. Otherwise the
+// cavity gets lost.
+TEST(Boolean, MinkowskiSumKeepsCavity) {
+  const Manifold box = Manifold::Cube(vec3(16), true);
+  // Both tools leave a cavity of half the size.
+  const auto check = [&box](const Manifold& cavity, const Manifold& tool) {
+    const Manifold sum = (box - cavity).MinkowskiSum(tool);
+    EXPECT_EQ(sum.Genus(), -1);
+    EXPECT_NEAR(sum.Volume(),
+                box.MinkowskiSum(tool).Volume() - cavity.Volume() / 8, 1e-3);
+  };
+  const Manifold sharp = Manifold::Hull(
+      std::vector<vec3>{{1, -4, -3}, {-2, 4, -2}, {-4, -4, 0}, {0, 2, 3}});
+  check(sharp, sharp.Scale(vec3(-0.5)));
+
+  const Manifold tet = Manifold::Hull(
+      std::vector<vec3>{{-2, -4, -1}, {-1, 0, 3}, {3, -3, -1}, {-1, 4, 1}});
+  const Manifold tool = tet.Scale(vec3(-0.5)) ^ Manifold::Cube(vec3(2), true);
+  check(tet, tool);
+}
+
 // A tool larger than a hole touches the part all around it, so the convolution
 // winds zero times around points that are in the sum.
 TEST(Boolean, MinkowskiSumHoles) {
