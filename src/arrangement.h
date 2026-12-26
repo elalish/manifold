@@ -71,7 +71,7 @@ struct Source {
 };
 
 // The corners of a facet to be.
-struct Polygon {
+struct Outline {
   int n;
   std::array<vec3, 4> corner;
   std::array<ivec2, 4> verts = {};  // of A and B, which each corner is a sum of
@@ -410,12 +410,12 @@ class Arrangement {
   }
 
   // Adds a polygon unless it has no area.
-  static void AddPolygon(const Polygon& p, std::vector<Polygon>& list) {
+  static void AddOutline(const Outline& p, std::vector<Outline>& list) {
     const auto n = Normal(p);
     if (Sign(n.x) || Sign(n.y) || Sign(n.z)) list.push_back(p);
   }
 
-  static Vec3<Int<2>> Normal(const Polygon& p) {
+  static Vec3<Int<2>> Normal(const Outline& p) {
     return Cross(ToInt(p.corner[1] - p.corner[0]),
                  ToInt(p.corner[2] - p.corner[0]));
   }
@@ -454,7 +454,7 @@ class Arrangement {
   }
 
   // Makes a facet of each polygon, but only one of equal ones.
-  void SetFacets(const Vec<Polygon>& polygon) {
+  void SetFacets(const Vec<Outline>& polygon) {
     const size_t num = polygon.size();
     const auto policy = autoPolicy(num, 1e3);
     // Triangles repeat their first corner and edge to fill the fourth place.
@@ -494,7 +494,7 @@ class Arrangement {
     planes_.resize_nofill(keep.size());
     sources_.resize_nofill(keep.size());
     for_each_n(policy, countAt(0_uz), keep.size(), [&](size_t i) {
-      const Polygon& p = polygon[keep[i]];
+      const Outline& p = polygon[keep[i]];
       sources_[i] = p.source;
       facets_[i].n = p.n;
       for (int j : {0, 1, 2, 3}) {
@@ -1667,7 +1667,7 @@ class Arrangement {
   Target UnmovedPlane(int id) const {
     const int num = facets_.size();
     const Facet& F = facets_[id < num ? id : (id - num) / 4];
-    Polygon p = {3};
+    Outline p = {3};
     for (int i : {0, 1, 2}) p.corner[i] = UnmovedSum(F.vert[i]);
     const auto exact = Normal(p);
     vec3 n(ToDouble(exact.x), ToDouble(exact.y), ToDouble(exact.z));

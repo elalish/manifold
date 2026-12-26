@@ -93,7 +93,7 @@ class Convolution : public Arrangement {
   // inside. Then only facets that face outward can be on the boundary.
   bool IsSolid(const Operand& P, const Impl& impl) const {
     Convolution own(*this);
-    Vec<Polygon> polygon;
+    Vec<Outline> polygon;
     for (const ivec3& t : P.tri)
       polygon.push_back({3, {P.pos[t[0]], P.pos[t[1]], P.pos[t[2]]}});
     own.SetFacets(polygon);
@@ -182,7 +182,7 @@ class Convolution : public Arrangement {
 
   // The one of two halfedges of A whose triangle faces more like a polygon. The
   // sweep has the space outside of A's surface on its inside.
-  int Closer(const Polygon& p, int edge0, int edge1) const {
+  int Closer(const Outline& p, int edge0, int edge1) const {
     const vec3 n =
         (isSweep_ ? -1.0 : 1.0) *
         la::cross(p.corner[1] - p.corner[0], p.corner[2] - p.corner[0]) / grid_;
@@ -194,7 +194,7 @@ class Convolution : public Arrangement {
 
   // Some facets of A plus verts of B, or the other way around.
   void AddFacetVert(bool isFacetOfA, size_t begin, size_t end,
-                    std::vector<Polygon>& out) const {
+                    std::vector<Outline>& out) const {
     const Operand& P = isFacetOfA ? A_ : B_;
     const Operand& Q = isFacetOfA ? B_ : A_;
     const vec3 turn = isFacetOfA ? kTurn : -kTurn;
@@ -234,7 +234,7 @@ class Convolution : public Arrangement {
         flags[high] |= isTie ? kNotMin : kNotMin | kHasLower;
       }
       const auto add = [&](int vert, std::array<int, 3> order) {
-        Polygon p = {3, {}};
+        Outline p = {3, {}};
         for (int j : {0, 1, 2}) {
           p.corner[j] = P.pos[t[order[j]]] + Q.pos[vert];
           p.verts[j] = {t[order[j]], vert};
@@ -253,7 +253,7 @@ class Convolution : public Arrangement {
             p.source.prop.fill(a_.halfedge_.Prop(edge));
           }
         }
-        AddPolygon(p, out);
+        AddOutline(p, out);
       };
       for (size_t i = 0; i < Q.pos.size(); ++i) {
         // A sheet needs something below the vert to sweep.
@@ -283,7 +283,7 @@ class Convolution : public Arrangement {
 
   // Some edges of A plus those of B.
   void AddEdgeEdge(const EdgeVectors& vectorsB, size_t begin, size_t end,
-                   std::vector<Polygon>& out) const {
+                   std::vector<Outline>& out) const {
     const size_t numB = B_.edge.size();
     const auto& vec = vectorsB.vec;
     const double maxB = vectorsB.max, maxOB = vectorsB.maxO;
@@ -355,7 +355,7 @@ class Convolution : public Arrangement {
         if (!agrees(ob[0], maxOB, false) || !agrees(ob[1], maxOB, false))
           continue;
         if (!isStrict) continue;
-        Polygon p = {4,
+        Outline p = {4,
                      {a + b, a + da + b, a + da + b + db, a + b + db},
                      {{{e.a, g.a}, {e.b, g.a}, {e.b, g.b}, {e.a, g.b}}}};
         if (side > 0) {
@@ -371,7 +371,7 @@ class Convolution : public Arrangement {
           p.source.prop = {propA, propB, propB, propA};
           if (side > 0) std::swap(p.source.prop[1], p.source.prop[3]);
         }
-        AddPolygon(p, out);
+        AddOutline(p, out);
       }
     }
   }
@@ -381,8 +381,8 @@ class Convolution : public Arrangement {
     B_.isSolid = IsSolid(B_, b_);
     partVertA_ = PartVerts(a_);
     partVertB_ = PartVerts(b_);
-    Vec<Polygon> polygon;
-    using Part = std::vector<Polygon>;
+    Vec<Outline> polygon;
+    using Part = std::vector<Outline>;
     const auto add = [&](size_t n, size_t work, auto f) {
       Join(polygon, InChunks<Part>(n, 1 + 2000 / (64 + work), f));
     };

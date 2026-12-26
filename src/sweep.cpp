@@ -124,8 +124,8 @@ class PathSweep : public Arrangement {
     if (IsCancelled(ctx_)) return;
 
     // The faces between a tetrahedron that enters and one that doesn't.
-    using Part = std::vector<Polygon>;
-    Vec<Polygon> polygon;
+    using Part = std::vector<Outline>;
+    Vec<Outline> polygon;
     const auto isIn = [&](size_t step, size_t tri, int k) -> bool {
       return enters[3 * (step * numTri_ + tri) + k];
     };
@@ -142,7 +142,7 @@ class PathSweep : public Arrangement {
             const auto add = [&](int k, int p, int q, int r) {
               if (!isIn(step, tri, k)) return;
               if (s.isTurned ^ (k == 1)) std::swap(q, r);
-              Polygon facet = {3};
+              Outline facet = {3};
               facet.source.tri = s.tri;
               const int corner[3] = {p, q, r};
               for (int j : {0, 1, 2}) {
@@ -151,7 +151,7 @@ class PathSweep : public Arrangement {
                 facet.verts[j] = {v, 0};
                 facet.source.prop[j] = prop(s, corner[j]);
               }
-              AddPolygon(facet, out);
+              AddOutline(facet, out);
             };
             const auto side = [&](int i, bool isUpper) {
               const int pair = in_.halfedge_.Pair(s.side[i]);
@@ -183,7 +183,7 @@ class PathSweep : public Arrangement {
     Part first;
     for (size_t tri = 0; tri < numTri_; ++tri) {
       if (numStep_ > 0 && isIn(0, tri, 0)) continue;
-      Polygon p = {3, {}};
+      Outline p = {3, {}};
       p.source.tri = tri;
       for (int i : {0, 1, 2}) {
         const int v = in_.halfedge_.Start(3 * tri + i);
@@ -191,7 +191,7 @@ class PathSweep : public Arrangement {
         p.verts[i] = {v, 0};
         p.source.prop[i] = in_.halfedge_.Prop(3 * tri + i);
       }
-      AddPolygon(p, first);
+      AddOutline(p, first);
     }
     Join(polygon, std::vector<Part>{first});
     Join(polygon, parts);
