@@ -193,6 +193,63 @@ export abstract class BaseGLTFNode {
   rotation?: Vec3|((t: number) => Vec3);
   scale?: Vec3|((t: number) => Vec3);
 
+  /**
+   * Operations added by `translate()` and `rotate()`, in order.
+   * Replaced rather than changed, so clones never share additions.
+   * @internal
+   */
+  transforms: ReadonlyArray<
+      {type: 'translate' | 'rotate', value: Vec3|((t: number) => Vec3)}> = [];
+
+  /**
+   * Move this node, after its `scale`, `rotation`, `translation` and any
+   * earlier `translate()` or `rotate()` calls.
+   *
+   * Pass a function of time to animate the move, as with the `translation`
+   * property.  Calls can be chained, and are applied in the order they are
+   * made, just like `Manifold.translate()` and `Manifold.rotate()`:
+   *
+   * ```js
+   * // Spin a planet on its axis, place it, then orbit it around the origin.
+   * planet.rotate(t => [0, 0, -720 * t])
+   *     .translate([20, 0, 0])
+   *     .rotate(t => [0, 0, 360 * t]);
+   * ```
+   *
+   * @param translation [X, Y, Z], or a function from time to [X, Y, Z].
+   */
+  translate(translation: Vec3|((t: number) => Vec3)): this {
+    return this.#addTransform('translate', translation);
+  }
+
+  /**
+   * Rotate this node about the origin of its parent, after its `scale`,
+   * `rotation`, `translation` and any earlier `translate()` or `rotate()`
+   * calls.  Angles are in degrees, applied like the `rotation` property.
+   *
+   * Pass a function of time to animate the rotation.  See `translate()`.
+   *
+   * @param rotation [X, Y, Z] degrees, or a function from time to [X, Y, Z].
+   */
+  rotate(rotation: Vec3|((t: number) => Vec3)): this {
+    return this.#addTransform('rotate', rotation);
+  }
+
+  #addTransform(type: 'translate'|'rotate', value: unknown): this {
+    const isVec3 = Array.isArray(value) && value.length === 3 &&
+        value.every(v => typeof v === 'number' && Number.isFinite(v));
+    if (typeof value !== 'function' && !isVec3) {
+      const nodeName = this.name ? ` "${this.name}"` : '';
+      throw new TypeError(`Invalid GLTFNode${nodeName}.${
+          type}(): expected a 3-element array of finite numbers or a function of time.`);
+    }
+    const copy =
+        (typeof value === 'function' ? value : [...value as Vec3]) as Vec3 |
+        ((t: number) => Vec3);
+    this.transforms = [...this.transforms, {type, value: copy}];
+    return this;
+  }
+
   constructor(parent?: BaseGLTFNode) {
     this.#parent = parent;
     if (parent) {
