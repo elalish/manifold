@@ -46,9 +46,11 @@ export {getAnimationDuration, getAnimationFPS, getAnimationMode, setMorphEnd, se
 export type {GLTFAttribute, GLTFMaterial} from './gltf-node.ts';
 export {CrossSectionGLTFNode, GLTFNode, VisualizationGLTFNode} from './gltf-node.ts';
 export {importManifold, importModel} from './import-model.ts';
+export type {VertexAttribute} from './material.ts';
 
 const manifoldWasm: ManifoldToplevel =
     garbageCollectManifold(await getManifoldModule());
+material.addAttributeMethods(manifoldWasm);
 
 const {
   Mesh,

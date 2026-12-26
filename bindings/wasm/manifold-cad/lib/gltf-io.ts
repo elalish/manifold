@@ -70,11 +70,105 @@ export const attributeDefs = {
   'SKIP_4': {type: null, components: 4},
 };
 
-export type Attribute = keyof(typeof attributeDefs);
+type BuiltinAttribute = keyof(typeof attributeDefs);
+
+/**
+ * Vertex attributes that attributeDefs does not list, kept under their own
+ * names: application-specific semantics, which glTF requires to start with an
+ * underscore, and further standard TEXCOORD_n and COLOR_n sets. Their number of
+ * channels is not fixed, so it is recorded alongside them.
+ */
+export type CustomAttribute =
+    `_${string}`|`TEXCOORD_${number}`|`COLOR_${number}`;
+
+export type Attribute = BuiltinAttribute|CustomAttribute;
+
+/**
+ * The number of channels of each custom attribute in a layout.
+ */
+export type AttributeWidths = Record<string, number>;
 
 export interface Properties {
   material: GLTFTransform.Material|null;
   attributes: Attribute[];
+  /**
+   * The number of channels of each custom attribute in `attributes`.
+   */
+  attributeWidths?: AttributeWidths;
+}
+
+const customAttributePattern = /^(_.+|TEXCOORD_\d+|COLOR_\d+)$/;
+
+/**
+ * Whether `attribute` is one of the attributes listed in attributeDefs.
+ */
+export function isBuiltinAttribute(attribute: string):
+    attribute is BuiltinAttribute {
+  return Object.hasOwn(attributeDefs, attribute);
+}
+
+/**
+ * Whether `attribute` is kept by name although attributeDefs does not list it.
+ */
+export function isCustomAttribute(attribute: string):
+    attribute is CustomAttribute {
+  return !isBuiltinAttribute(attribute) &&
+      customAttributePattern.test(attribute);
+}
+
+/**
+ * Whether `attribute` reserves channels without naming them.
+ */
+export function isSkipAttribute(attribute: string): boolean {
+  return isBuiltinAttribute(attribute) && attributeDefs[attribute].type == null;
+}
+
+/**
+ * The number of channels `attribute` takes in a vertex.
+ *
+ * @param widths The number of channels of each custom attribute.
+ */
+export function attributeWidth(
+    attribute: string, widths?: AttributeWidths): number {
+  if (isBuiltinAttribute(attribute)) return attributeDefs[attribute].components;
+  const width = isCustomAttribute(attribute) ? widths?.[attribute] : undefined;
+  if (width === undefined) {
+    throw new Error(attribute + ' is not a recognized attribute.');
+  }
+  return width;
+}
+
+const elementWidths: Record<string, number> = {
+  [GLTFTransform.Accessor.Type.SCALAR]: 1,
+  [GLTFTransform.Accessor.Type.VEC2]: 2,
+  [GLTFTransform.Accessor.Type.VEC3]: 3,
+  [GLTFTransform.Accessor.Type.VEC4]: 4,
+};
+
+/**
+ * The number of channels a custom attribute read from `accessor` takes, or
+ * null if it cannot be kept: matrices, and integers that are not normalized.
+ */
+function customAccessorWidth(accessor: GLTFTransform.Accessor): number|null {
+  const width = elementWidths[accessor.getType()];
+  if (width === undefined) return null;
+  if (accessor.getComponentType() !==
+          GLTFTransform.Accessor.ComponentType.FLOAT &&
+      !accessor.getNormalized()) {
+    return null;
+  }
+  return width;
+}
+
+/**
+ * The attributes of a primitive that readMesh can read.
+ */
+function readableSemantics(primitive: GLTFTransform.Primitive): Attribute[] {
+  return primitive.listSemantics().filter(
+             semantic => isBuiltinAttribute(semantic) ||
+                 (isCustomAttribute(semantic) &&
+                  customAccessorWidth(primitive.getAttribute(semantic)!) !=
+                      null)) as Attribute[];
 }
 
 /**
@@ -93,11 +187,25 @@ export function normalFirstAttributes(attributes: Attribute[]): Attribute[] {
 }
 
 function runAttributes(
-    attributes: Attribute[], attributesIn: Attribute[]): Attribute[] {
+    attributes: Attribute[], attributesIn: Attribute[],
+    widths: AttributeWidths): Attribute[] {
   return attributes.map((attribute) => {
     if (attributesIn.includes(attribute)) return attribute;
-    return `SKIP_${attributeDefs[attribute].components}` as Attribute;
+    return `SKIP_${attributeWidth(attribute, widths)}` as Attribute;
   });
+}
+
+function primitiveProperties(
+    primitive: GLTFTransform.Primitive, attributes: Attribute[],
+    widths: AttributeWidths): Properties {
+  const properties: Properties = {
+    material: primitive.getMaterial(),
+    attributes: runAttributes(attributes, readableSemantics(primitive), widths)
+  };
+  if (attributes.some(isCustomAttribute)) {
+    properties.attributeWidths = {...widths};
+  }
+  return properties;
 }
 
 /**
@@ -131,12 +239,23 @@ function triangleIndices(primitive: GLTFTransform.Primitive):
  * @param attributes An array of attributes representing the order of desired
  *     properties returned in the vertProperties array of the output mesh. If
  *     omitted, this will be populated with the union of all attributes defined
- *     in the primitives of the input mesh. This function never modifies the
- *     supplied array. In the effective returned layout, the first entry must
- *     be 'POSITION', and 'NORMAL', when present on any primitive, is directly
- *     after it. Attributes in the primitives but not in this list are ignored;
- *     attributes in the list but absent from a primitive are populated with
- *     zeros.
+ *     in the primitives of the input mesh: first those in attributeDefs, in
+ *     that order, then custom attributes (application-specific `_*` ones and
+ *     further `TEXCOORD_n` and `COLOR_n` sets) in the order they appear. A
+ *     custom attribute takes as many channels as its accessor's elements
+ *     (SCALAR to VEC4), which must be the same in every primitive that has
+ *     it, else this function throws, and must be floating point or
+ *     normalized; other attributes, such as matrices, integers that are not
+ *     normalized and names glTF does not define, are ignored. This function
+ *     never modifies the supplied array. In the effective returned layout,
+ *     the first entry must be 'POSITION', and 'NORMAL', when present on any
+ *     primitive, is directly after it. Attributes in the primitives but not
+ *     in this list are ignored; attributes in the list but absent from a
+ *     primitive are populated with zeros. With EXT_mesh_manifold, the
+ *     primitives share their vertices: a vertex that a primitive with the
+ *     attribute also uses keeps that primitive's values, and attributes in
+ *     attributeDefs, such as COLOR_0, keep the values of their shared accessor
+ *     at every vertex, as before.
  * @returns The returned mesh is suitable for initializing a Manifold or Mesh of
  *     the Manifold library if desired. See Manifold documentation if you prefer
  *     to use these GL arrays in a different library. The runProperties array
@@ -145,6 +264,8 @@ function triangleIndices(primitive: GLTFTransform.Primitive):
  *     attributes use the returned property layout, with `SKIP_*` entries for
  *     requested properties absent from that primitive. `NORMAL`, when present
  *     on any primitive, is placed directly after `POSITION` in every layout.
+ *     When the layout has custom attributes, `attributeWidths` gives their
+ *     number of channels.
  */
 export function readMesh(
     mesh: GLTFTransform.Mesh, attributes: Attribute[] = []):
@@ -157,15 +278,29 @@ export function readMesh(
 
   const hasNormals = primitives.some(
       (primitive) => primitive.listSemantics().includes('NORMAL'));
+  // Each custom attribute takes as many channels as its accessors have. One
+  // whose accessors differ in width is remembered, and rejected if it is read.
+  const widths: AttributeWidths = {};
+  const otherWidths = new Map<string, number>();
+  for (const primitive of primitives) {
+    for (const semantic of readableSemantics(primitive)) {
+      if (!isCustomAttribute(semantic)) continue;
+      const width = customAccessorWidth(primitive.getAttribute(semantic)!)!;
+      if (widths[semantic] === undefined) {
+        widths[semantic] = width;
+      } else if (width !== widths[semantic] && !otherWidths.has(semantic)) {
+        otherWidths.set(semantic, width);
+      }
+    }
+  }
   if (attributes.length === 0) {
     const attributeSet = new Set<Attribute>();
     for (const primitive of primitives) {
-      const semantics = primitive.listSemantics() as Attribute[];
-      for (const semantic of semantics) {
+      for (const semantic of readableSemantics(primitive)) {
         attributeSet.add(semantic);
       }
     }
-    let semantic: Attribute;
+    let semantic: BuiltinAttribute;
     for (semantic in attributeDefs) {
       if (attributeSet.has(semantic)) {
         attributes.push(semantic);
@@ -181,11 +316,19 @@ export function readMesh(
     throw new Error('First attribute must be "POSITION".');
   if (hasNormals && !attributes.includes('NORMAL')) attributes.push('NORMAL');
   attributes = normalFirstAttributes(attributes);
+  for (const attribute of attributes) {
+    const other = otherWidths.get(attribute);
+    if (other === undefined) continue;
+    const width = widths[attribute];
+    throw new Error(`Attribute ${attribute} has ${width} channel${
+        width === 1 ? '' : 's'} in one primitive and ${
+        other} in another. Only one width per attribute can be read.`);
+  }
 
   let numProp = 0;
   const attributeOffsets = attributes.map((numProp = 0, def => {
     const last = numProp;
-    numProp += attributeDefs[def].components;
+    numProp += attributeWidth(def, widths);
     return last;
   }));
 
@@ -202,7 +345,7 @@ export function readMesh(
   const runFlagsArray = Array<number>();
   const runProperties = Array<Properties>();
   if (manifoldPrimitive != null) {
-    const foundAttribute = attributes.map((a) => attributeDefs[a].type == null);
+    const foundAttribute = attributes.map(isSkipAttribute);
     const indexed = primitives.filter((primitive) => {
       if (primitive.getIndices()) return true;
       console.log('Skipping non-indexed primitive ', primitive.getName());
@@ -218,7 +361,7 @@ export function readMesh(
 
     for (const primitive of indexed) {
       const indices = primitive.getIndices()!.getArray()!;
-      const attributesIn = primitive.listSemantics() as Attribute[];
+      const attributesIn = readableSemantics(primitive);
 
       attributes.forEach((attributeOut, idx) => {
         if (foundAttribute[idx]) {
@@ -230,7 +373,7 @@ export function readMesh(
             const accessor = primitive.getAttribute(attributeIn)!;
             writeProperties(
                 vertProperties, accessor, numProp, attributeOffsets[idx],
-                attributeDefs[attributeOut].components);
+                attributeWidth(attributeOut, widths));
           }
         }
       });
@@ -239,11 +382,10 @@ export function readMesh(
       numTriVert += indices.length;
       runIndexArray.push(numTriVert);
       runFlagsArray.push(attributesIn.includes('NORMAL') ? 0x02 : 0x00);
-      runProperties.push({
-        material: primitive.getMaterial(),
-        attributes: runAttributes(attributes, attributesIn)
-      });
+      runProperties.push(primitiveProperties(primitive, attributes, widths));
     }
+    zeroAbsentCustomAttributes(
+        vertProperties, numProp, indexed, attributes, attributeOffsets, widths);
     const mergeTriVert = manifoldPrimitive.getMergeIndices()?.getArray() ?? [];
     const mergeTo = manifoldPrimitive.getMergeValues()?.getArray() ?? [];
     const vert2merge = new Map<number, number>();
@@ -297,19 +439,16 @@ export function readMesh(
         const end = start + primitive.getAttribute('POSITION')!.getCount();
         writePrimitive(
             vertProperties.subarray(numProp * start, numProp * end), primitive,
-            numProp, attributes);
+            numProp, attributes, widths);
       }
       // Offset in number space, not in the source Uint8/Uint16Array: the
       // combined mesh may need wider indices than any individual primitive.
       for (const i of indices) triVerts[numTriVert++] = i + start;
       runIndexArray.push(numTriVert);
 
-      const attributesIn = primitive.listSemantics() as Attribute[];
+      const attributesIn = primitive.listSemantics();
       runFlagsArray.push(attributesIn.includes('NORMAL') ? 0x02 : 0x00);
-      runProperties.push({
-        material: primitive.getMaterial(),
-        attributes: runAttributes(attributes, attributesIn)
-      });
+      runProperties.push(primitiveProperties(primitive, attributes, widths));
     }
   }
   const runIndex = new Uint32Array(runIndexArray);
@@ -353,7 +492,8 @@ export const debugMeshes = new WeakSet<GLTFTransform.Mesh>();
  *     'POSITION'. Any properties that should not be output for a given
  *     primitive must use the 'SKIP_*' attributes. This function normalizes
  *     each nonzero emitted NORMAL vector and canonicalizes NORMAL directly
- *     after POSITION.
+ *     after POSITION. Custom attributes take the number of channels given in
+ *     `attributeWidths`, and are not written.
  * @param EXT_mesh_manifold If false, emit a plain glTF mesh.  In this case,
  *     the mesh is not required to be fully manifold when written.  Use this
  *     to write explicitly non-manifold meshes, e.g.: CrossSections.
@@ -401,7 +541,16 @@ function writePrimitiveAttributes(
     const properties = id2properties.get(id);
     if (properties) {
       const {material} = properties;
-      let attributes = normalFirstAttributes(properties.attributes);
+      // Custom attributes are not written: their channels are skipped.
+      const attributes =
+          normalFirstAttributes(properties.attributes)
+              .map(
+                  attribute => isCustomAttribute(attribute) ?
+                      `SKIP_${
+                          attributeWidth(
+                              attribute, properties.attributeWidths)}` as
+                          Attribute :
+                      attribute);
       if (attributes.length < 1 || attributes[0] !== 'POSITION')
         throw new Error('First attribute must be "POSITION".');
 
@@ -412,14 +561,14 @@ function writePrimitiveAttributes(
         if (i >= attributeUnion.length) {
           attributeUnion.push(attribute);
         } else {
-          const size = attributeDefs[attribute].components;
-          const unionSize = attributeDefs[attributeUnion[i]].components;
+          const size = attributeWidth(attribute);
+          const unionSize = attributeWidth(attributeUnion[i]);
           if (size != unionSize) {
             throw new Error(
                 'Attribute sizes do not correspond: ' + attribute + ' and ' +
                 attributeUnion[i]);
           }
-          if (attributeDefs[attributeUnion[i]].type == null) {
+          if (isSkipAttribute(attributeUnion[i])) {
             attributeUnion[i] = attribute;
           }
         }
@@ -438,7 +587,7 @@ function writePrimitiveAttributes(
   const numProp = manifoldMesh.numProp;
   let offset = 0;
   attributeUnion.forEach((attribute, aIdx) => {
-    const def = attributeDefs[attribute];
+    const def = attributeDefs[attribute as BuiltinAttribute];
     if (def == null)
       throw new Error(attribute + ' is not a recognized attribute.');
 
@@ -475,8 +624,7 @@ function writePrimitiveAttributes(
 
     for (const primitive of mesh.listPrimitives()) {
       const attributes = primitive2attributes.get(primitive)!;
-      if (attributes.length > aIdx &&
-          attributeDefs[attributes[aIdx]].type != null) {
+      if (attributes.length > aIdx && !isSkipAttribute(attributes[aIdx])) {
         primitive.setAttribute(attribute, accessor);
       }
     }
@@ -634,19 +782,57 @@ function writeProperties(
   }
 }
 
+/**
+ * With EXT_mesh_manifold, the primitives share one vertex array and an
+ * attribute has one accessor over all of it, so the vertices of a primitive
+ * without the attribute still hold values there. For a custom attribute, set
+ * them to zero, as a plain mesh reads them, except at vertices that a
+ * primitive with the attribute also uses, which keep its values. Attributes in
+ * attributeDefs keep the accessor's values, as they always have.
+ */
+function zeroAbsentCustomAttributes(
+    vertProperties: Float32Array, numProp: number,
+    primitives: GLTFTransform.Primitive[], attributes: Attribute[],
+    offsets: number[], widths: AttributeWidths) {
+  const numVert = vertProperties.length / numProp;
+  const usedBy = (list: GLTFTransform.Primitive[]) => {
+    const used = new Uint8Array(numVert);
+    for (const primitive of list) {
+      for (const vert of primitive.getIndices()!.getArray()!) used[vert] = 1;
+    }
+    return used;
+  };
+  attributes.forEach((attribute, idx) => {
+    if (!isCustomAttribute(attribute)) return;
+    const has = primitives.map(
+        primitive => readableSemantics(primitive).includes(attribute));
+    if (has.every(Boolean)) return;
+    const withIt = usedBy(primitives.filter((_, i) => has[i]));
+    const without = usedBy(primitives.filter((_, i) => !has[i]));
+    const start = offsets[idx];
+    const end = start + attributeWidth(attribute, widths);
+    for (let vert = 0; vert < numVert; ++vert) {
+      if (without[vert] && !withIt[vert]) {
+        vertProperties.fill(0, numProp * vert + start, numProp * vert + end);
+      }
+    }
+  });
+}
+
 // Write a primitive's vertices into vertProperties, which holds only them.
 function writePrimitive(
     vertProperties: Float32Array, primitive: GLTFTransform.Primitive,
-    numProp: number, attributes: Attribute[]) {
+    numProp: number, attributes: Attribute[], widths: AttributeWidths) {
+  const readable = readableSemantics(primitive);
   let offset = 0;
   for (const attribute of attributes) {
-    const size = attributeDefs[attribute].components;
-    if (attributeDefs[attribute].type == null) {
+    const size = attributeWidth(attribute, widths);
+    if (isSkipAttribute(attribute)) {
       offset += size;
       continue;
     }
     const accessor = primitive.getAttribute(attribute);
-    if (accessor) {
+    if (accessor && readable.includes(attribute)) {
       writeProperties(vertProperties, accessor, numProp, offset, size);
     }
     offset += size;

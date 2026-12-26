@@ -1,0 +1,258 @@
+// Copyright 2026 The Manifold Authors.
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//      http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+// A custom attribute that a primitive does not have reads as zeros at the
+// vertices of that primitive, with EXT_mesh_manifold as in a plain mesh.
+
+import {Document} from '@gltf-transform/core';
+import type {GLTF} from '@gltf-transform/core';
+import * as validator from 'gltf-validator';
+import type {Mesh as ManifoldMesh, MeshOptions} from 'manifold-3d';
+import {afterEach, beforeAll, expect, test} from 'vitest';
+
+import {fromArrayBuffer, readMesh, toArrayBuffer, writeMesh} from './gltf-io.ts';
+import type {Properties} from './gltf-io.ts';
+import {cleanup as cleanupImport, importManifold} from './import-model.ts';
+import {cleanup as cleanupMaterials, listAttributes} from './material.ts';
+import {cleanup as cleanupScene} from './scene-builder.ts';
+import {getManifoldModule} from './wasm.ts';
+
+beforeAll(async () => {
+  await getManifoldModule();
+});
+
+afterEach(() => {
+  cleanupScene();
+  cleanupImport();
+  cleanupMaterials();
+});
+
+const glb = 'model/gltf-binary';
+
+async function expectValid(bytes: ArrayBuffer) {
+  const {issues} = await validator.validateBytes(new Uint8Array(bytes));
+  expect(issues.numErrors).toBe(0);
+}
+
+const tetraCorners = [[0, 0, 0], [1, 0, 0], [0, 1, 0], [0, 0, 1]];
+const tetraFaces = [0, 2, 1, 0, 1, 3, 0, 3, 2, 1, 2, 3];
+
+// Three closed tetrahedra, 3 apart along x, as runs 1 to 3, with two channels
+// after the position: vertex v has 10 + v and 100 + v.
+const threeTetrahedra = {
+  numProp: 5,
+  numVert: 12,
+  vertProperties: new Float32Array([0, 1, 2].flatMap(
+      run => tetraCorners.flatMap(
+          ([x, y, z],
+           c) => [x + 3 * run, y, z, 10 + 4 * run + c, 100 + 4 * run + c]))),
+  triVerts: new Uint32Array(
+      [0, 1, 2].flatMap(run => tetraFaces.map(v => v + 4 * run))),
+  runIndex: new Uint32Array([0, 12, 24, 36]),
+  runOriginalID: new Uint32Array([1, 2, 3])
+} as unknown as ManifoldMesh;
+
+const cubeCorners = [
+  [0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0], [0, 0, 1], [1, 0, 1], [1, 1, 1],
+  [0, 1, 1]
+];
+const cubeFaces = [
+  0, 2, 1, 0, 3, 2, 4, 5, 6, 4, 6, 7, 0, 1, 5, 0, 5, 4,
+  3, 7, 6, 3, 6, 2, 0, 4, 7, 0, 7, 3, 1, 2, 6, 1, 6, 5
+];
+// The two triangles of the cube's x = 0 side, whose vertices 0, 3, 4 and 7
+// the other ten triangles use as well.
+const sideFaces = [0, 4, 7, 0, 7, 3];
+
+// One closed unit cube as two runs, the x = 0 side and the rest, with one
+// channel after the position: vertex v has 50 + v.
+const splitCube = {
+  numProp: 4,
+  numVert: 8,
+  vertProperties:
+      new Float32Array(cubeCorners.flatMap((corner, v) => [...corner, 50 + v])),
+  triVerts:
+      new Uint32Array([...sideFaces, ...cubeFaces.slice(sideFaces.length)]),
+  runIndex: new Uint32Array([0, 6, 36]),
+  runOriginalID: new Uint32Array([1, 2])
+} as unknown as ManifoldMesh;
+
+/**
+ * Write the positions of `manifoldMesh` as one glTF mesh with a primitive per
+ * run, then give the primitives the float accessors of `attributes`: each
+ * entry has the values at every vertex and the runs whose primitives use it.
+ * The accessors span all vertices, as with EXT_mesh_manifold, so the values
+ * at vertices of the other runs are only there to be ignored.
+ */
+async function writeRuns(
+    manifoldMesh: ManifoldMesh, ext: boolean,
+    attributes: Record<
+        string, {type: GLTF.AccessorType, values: number[], runs: number[]}>) {
+  const doc = new Document();
+  const skip: Properties = {
+    material: null,
+    attributes: [
+      'POSITION', ...Array<'SKIP_1'>(manifoldMesh.numProp - 3).fill('SKIP_1')
+    ]
+  };
+  const mesh = writeMesh(
+      doc, manifoldMesh,
+      new Map(Array.from(manifoldMesh.runOriginalID, id => [id, skip])), ext);
+  doc.createScene().addChild(doc.createNode().setMesh(mesh));
+  const buffer = doc.getRoot().listBuffers()[0];
+  const primitives = mesh.listPrimitives();
+  for (const [name, {type, values, runs}] of Object.entries(attributes)) {
+    const accessor =
+        doc.createAccessor(name).setBuffer(buffer).setType(type).setArray(
+            new Float32Array(values));
+    for (const run of runs) primitives[run].setAttribute(name, accessor);
+  }
+  const bytes = await toArrayBuffer(doc);
+  await expectValid(bytes);
+  return bytes;
+}
+
+const meshOf = async (bytes: ArrayBuffer) =>
+    (await fromArrayBuffer(bytes)).getRoot().listMeshes()[0];
+
+/**
+ * The values of `width` channels from `channel` at the vertices of run `run`,
+ * in the order of the vertices.
+ */
+function runValues(
+    {mesh}: {mesh: MeshOptions}, run: number, channel: number, width = 1) {
+  const {numProp, vertProperties, triVerts, runIndex} = mesh;
+  const verts =
+      [...new Set(triVerts.slice(runIndex![run], runIndex![run + 1]))].sort(
+          (a, b) => a - b);
+  return verts.map(
+      vert => Array.from(vertProperties.slice(
+          numProp * vert + channel, numProp * vert + channel + width)));
+}
+
+const flat = (values: number[][]) => values.flat();
+
+// Accessors that a writer may give these runs: one _FLOW accessor, which the
+// first two tetrahedra use, holds _HUMID's values at the third one, and one
+// _HUMID accessor, which the third uses, holds _FLOW's at the first two.
+const leakingAccessors = {
+  _FLOW: {
+    type: 'SCALAR' as GLTF.AccessorType,
+    values: [10, 11, 12, 13, 104, 105, 106, 107, 18, 19, 20, 21],
+    runs: [0, 1]
+  },
+  _HUMID: {
+    type: 'SCALAR' as GLTF.AccessorType,
+    values: [10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21],
+    runs: [2]
+  }
+};
+
+for (const ext of [true, false]) {
+  const kind = ext ? 'EXT_mesh_manifold' : 'a plain mesh';
+
+  test(`Absent custom attributes read as zeros, with ${kind}`, async () => {
+    const mesh =
+        await meshOf(await writeRuns(threeTetrahedra, ext, leakingAccessors));
+    if (ext) {
+      expect(mesh.getExtension('EXT_mesh_manifold')).not.toBeNull();
+    }
+    for (const attributes of [[], ['POSITION', '_FLOW', '_HUMID']]) {
+      const read = readMesh(mesh, attributes as Properties['attributes'])!;
+      expect(read.mesh.numProp).toBe(5);
+      expect(read.runProperties.map(({attributes}) => attributes)).toEqual([
+        ['POSITION', '_FLOW', 'SKIP_1'], ['POSITION', '_FLOW', 'SKIP_1'],
+        ['POSITION', 'SKIP_1', '_HUMID']
+      ]);
+      expect(flat(runValues(read, 0, 3))).toEqual([10, 11, 12, 13]);
+      expect(flat(runValues(read, 1, 3))).toEqual([104, 105, 106, 107]);
+      expect(flat(runValues(read, 2, 3))).toEqual([0, 0, 0, 0]);
+      expect(flat(runValues(read, 0, 4))).toEqual([0, 0, 0, 0]);
+      expect(flat(runValues(read, 1, 4))).toEqual([0, 0, 0, 0]);
+      expect(flat(runValues(read, 2, 4))).toEqual([18, 19, 20, 21]);
+    }
+  });
+
+  test(`Imported manifolds hold the zeros, with ${kind}`, async () => {
+    const bytes = await writeRuns(threeTetrahedra, ext, leakingAccessors);
+    const part = await importManifold(bytes, {mimetype: glb});
+    expect(listAttributes(part)).toEqual([
+      {name: '_FLOW', channel: 3, width: 1},
+      {name: '_HUMID', channel: 4, width: 1}
+    ]);
+    const {numProp, numVert, vertProperties} = part.getMesh();
+    expect(numVert).toBe(12);
+    // Millimetres after import; the tetrahedra start at x = 0, 3000, 6000.
+    const values = [[], [], []] as number[][][];
+    for (let vert = 0; vert < numVert; ++vert) {
+      const start = numProp * vert;
+      values[Math.round(vertProperties[start] / 3000)].push(
+          [vertProperties[start + 3], vertProperties[start + 4]]);
+    }
+    const sorted = (list: number[][]) => list.map(pair => pair.join()).sort();
+    expect(sorted(values[0])).toEqual(['10,0', '11,0', '12,0', '13,0']);
+    expect(sorted(values[1])).toEqual(['104,0', '105,0', '106,0', '107,0']);
+    expect(sorted(values[2])).toEqual(['0,18', '0,19', '0,20', '0,21']);
+  });
+}
+
+test(
+    'A vertex shared with a primitive that has the attribute keeps it',
+    async () => {
+      // _F's accessor has values at every vertex, but only the x = 0 side
+      // has _F; the rest of the cube has _G. Vertices 0, 3, 4 and 7 are on
+      // both.
+      const attributes = {
+        _F: {
+          type: 'SCALAR' as GLTF.AccessorType,
+          values: [50, 51, 52, 53, 54, 55, 56, 57],
+          runs: [0]
+        },
+        _G: {
+          type: 'SCALAR' as GLTF.AccessorType,
+          values: [70, 71, 72, 73, 74, 75, 76, 77],
+          runs: [1]
+        }
+      };
+      const ext =
+          readMesh(await meshOf(await writeRuns(splitCube, true, attributes)))!;
+      expect(ext.mesh.numProp).toBe(5);
+      // The x = 0 side's vertices keep _F, the others have zero; every
+      // vertex keeps _G, which the rest of the cube uses at all of them.
+      expect(runValues(ext, 1, 3)).toEqual([
+        [50], [0], [0], [53], [54], [0], [0], [57]
+      ]);
+      expect(flat(runValues(ext, 1, 4))).toEqual(attributes._G.values);
+      expect(flat(runValues(ext, 0, 3))).toEqual([50, 53, 54, 57]);
+
+      // A plain mesh reads each primitive's vertices on their own, so there
+      // the rest of the cube has zero _F at all its vertices.
+      const plain = readMesh(
+          await meshOf(await writeRuns(splitCube, false, attributes)))!;
+      expect(flat(runValues(plain, 1, 3))).toEqual([0, 0, 0, 0, 0, 0, 0, 0]);
+      expect(flat(runValues(plain, 0, 3))).toEqual([50, 53, 54, 57]);
+      expect(flat(runValues(plain, 0, 4))).toEqual([0, 0, 0, 0]);
+    });
+
+test('Absent COLOR_0 keeps its accessor values, as before', async () => {
+  // Only the first two tetrahedra have COLOR_0, but its accessor has values
+  // at the third as well.
+  const color = Array.from({length: 36}, (_, i) => (i % 9 + 1) / 10);
+  const read = readMesh(await meshOf(await writeRuns(
+      threeTetrahedra, true,
+      {COLOR_0: {type: 'VEC3', values: color, runs: [0, 1]}})))!;
+  expect(read.runProperties[2].attributes).toEqual(['POSITION', 'SKIP_3']);
+  expect(flat(runValues(read, 2, 3, 3)))
+      .toEqual(color.slice(24).map(x => Math.fround(x)));
+});

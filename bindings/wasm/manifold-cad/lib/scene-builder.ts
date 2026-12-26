@@ -193,7 +193,8 @@ function writeManifold(
     const material = getMaterialByID(id) || backupMaterial;
     id2properties.set(id, {
       material: getCachedMaterial(doc, material),
-      attributes: ['POSITION', ...material.attributes ?? []]
+      attributes: ['POSITION', ...material.attributes ?? []],
+      attributeWidths: material.attributeWidths
     });
   }
 
@@ -315,8 +316,11 @@ function cloneNodeNewMaterial(
   newMesh.setExtras({clonedFrom: oldMesh});
 }
 
+const attributeLayout = ({attributes = [], attributeWidths}: GLTFMaterial) =>
+    attributes.map(attribute => `${attribute}:${attributeWidths?.[attribute]}`)
+        .join();
 const sameAttributes = (a: GLTFMaterial, b: GLTFMaterial) =>
-    (a.attributes ?? []).join() === (b.attributes ?? []).join();
+    attributeLayout(a) === attributeLayout(b);
 
 /**
  * Write a Manifold or CrossSection object, reusing previous conversions if

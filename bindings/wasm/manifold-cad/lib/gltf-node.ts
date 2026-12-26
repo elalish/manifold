@@ -48,9 +48,9 @@ const childrenByParent = new WeakMap<BaseGLTFNode, BaseGLTFNode[]>();
  * @inline
  * @internal
  */
-export type GLTFAttribute =
-    'POSITION'|'NORMAL'|'TANGENT'|'TEXCOORD_0'|'TEXCOORD_1'|'COLOR_0'|
-    'JOINTS_0'|'WEIGHTS_0'|'SKIP_1'|'SKIP_2'|'SKIP_3'|'SKIP_4';
+export type GLTFAttribute = 'POSITION'|'NORMAL'|'TANGENT'|'TEXCOORD_0'|
+    'TEXCOORD_1'|'COLOR_0'|'JOINTS_0'|'WEIGHTS_0'|'SKIP_1'|'SKIP_2'|'SKIP_3'|
+    'SKIP_4'|`TEXCOORD_${number}`|`COLOR_${number}`|`_${string}`;
 
 /**
  * Define a material using the glTF metallic-roughness physically-based
@@ -80,7 +80,10 @@ export interface GLTFMaterial {
    * normals follow the surface.
    *
    * Some properties such as `TEXCOORD_0` or `COLOR_0` may be set when importing
-   * a model that has a texture or material.
+   * a model that has a texture or material. An imported model also keeps its
+   * other floating point attributes, such as `TEXCOORD_2`, `COLOR_1` or
+   * application-specific ones like `_TEMPERATURE`, with as many channels as
+   * they have in the file. `manifold.listAttributes()` lists them.
    *
    * When vertex property `COLOR_0` is specified, it will be multiplied
    * against {@link baseColorFactor}.
@@ -156,6 +159,13 @@ export interface GLTFMaterial {
    * @internal
    */
   sourceRunID?: number;
+
+  /**
+   * The number of channels of each attribute in {@link attributes} that does
+   * not have a fixed size, such as `TEXCOORD_2` or `_TEMPERATURE`.
+   * @internal
+   */
+  attributeWidths?: Record<string, number>;
 
   /**
    * Treat this material as double sided.

@@ -582,7 +582,7 @@ function gltfMeshToMesh(gltfmesh: GLTFTransform.Mesh): Mesh {
     // Set the manifold runID.  This will be parsed by `new Mesh()`.
     const runID = firstID + primitiveID;
     mesh.runOriginalID[primitiveID] = runID;
-    const {attributes, material} = runProperties[primitiveID]
+    const {attributes, attributeWidths, material} = runProperties[primitiveID]
 
     // Save these for later lookup.
     id2mesh.set(runID, gltfmesh)
@@ -592,6 +592,7 @@ function gltfMeshToMesh(gltfmesh: GLTFTransform.Mesh): Mesh {
     setMaterialByID(runID, {
       // 'POSITION' is always present; we don't need to specify it.
       attributes: attributes.filter(x => x !== 'POSITION'),
+      ...(attributeWidths ? {attributeWidths} : {}),
       alpha: material?.getAlpha() ?? 1,
       baseColorFactor:
           (material?.getBaseColorFactor().slice(0, 3) ?? [1, 1, 1]) as Vec3,
