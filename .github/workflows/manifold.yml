@@ -690,6 +690,11 @@ jobs:
     needs: changes
     if: needs.changes.outputs.core == 'true'
     uses: ./.github/workflows/tsan.yml
+    with:
+      # Pushes and the full-ci label run every test.
+      skip-slow: >-
+        ${{ github.event_name == 'pull_request' &&
+            !contains(github.event.pull_request.labels.*.name, 'full-ci') }}
 
   check_format:
     needs: changes
