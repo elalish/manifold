@@ -41,6 +41,10 @@ struct Box;  // defined below; needed by ExecutionContext::LevelSet
 template <typename T>
 class VecView;  // defined in vec_view.h; needed by LevelSetBatch
 
+/// Return true only when the entire box is strictly on one side of the
+/// requested level. Return false if unsure or if the box touches the level.
+using LevelSetRangeQuery = std::function<bool(const Box&)>;
+
 // MANIFOLD_NO_THREADS (a CMake option) makes the locks no-ops, for a standard
 // library without std::mutex. Manifold objects are then not safe to share
 // between threads. libc++ 19 and earlier spell it _LIBCPP_HAS_NO_THREADS.
@@ -335,6 +339,10 @@ class ExecutionContext {
   Manifold LevelSet(std::function<double(vec3)> sdf, Box bounds,
                     double edgeLength, double level = 0, double tolerance = -1,
                     bool canParallel = true);
+  /// Eager ctx-aware LevelSet with conservative range queries.
+  Manifold LevelSet(std::function<double(vec3)> sdf, LevelSetRangeQuery range,
+                    Box bounds, double edgeLength, double level = 0,
+                    double tolerance = -1, bool canParallel = true);
   /// Eager ctx-aware `Manifold::LevelSetBatch`, the same as LevelSet above,
   /// and cancel is also checked between batch calls.
   Manifold LevelSetBatch(

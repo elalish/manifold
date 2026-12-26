@@ -14,6 +14,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <memory>
 #include <mutex>
 #include <numeric>
@@ -462,8 +463,8 @@ BatchOf<F> MakeBatch(F sdf) {
 void ExpectSameMesh(const Manifold& a, const Manifold& b) {
   ASSERT_EQ(a.Status(), Manifold::Error::NoError);
   ASSERT_EQ(b.Status(), Manifold::Error::NoError);
-  const MeshGL meshA = a.GetMeshGL();
-  const MeshGL meshB = b.GetMeshGL();
+  const MeshGL64 meshA = a.GetMeshGL64();
+  const MeshGL64 meshB = b.GetMeshGL64();
   EXPECT_EQ(meshA.vertProperties, meshB.vertProperties);
   EXPECT_EQ(meshA.triVerts, meshB.triVerts);
 }
@@ -573,4 +574,151 @@ TEST(SDF, BatchInvalidInput) {
   EXPECT_EQ(empty.Status(), Manifold::Error::NoError);
   EXPECT_TRUE(empty.IsEmpty());
   EXPECT_TRUE(batch.callSizes->empty());
+}
+
+TEST(SDF, RangeQuerySphere) {
+  const Box bounds(vec3(-3.1, -2.4, -2.8), vec3(2.6, 3.4, 2.9));
+  const double level = 0.125;
+  const auto sphere = [](vec3 p) { return 1.25 - la::length(p); };
+  const auto range = [&](const Box& box) {
+    const vec3 nearest = la::max(vec3(0.0), la::max(box.min, -box.max));
+    const vec3 farthest = la::max(la::abs(box.min), la::abs(box.max));
+    return sphere(nearest) < level || sphere(farthest) > level;
+  };
+
+  for (bool parallel : {false, true}) {
+    for (double tolerance : {-1.0, 1e-4}) {
+      SCOPED_TRACE(::testing::Message() << parallel << ", " << tolerance);
+      std::atomic<size_t> denseCalls{0}, sparseCalls{0};
+      std::atomic<size_t> rangeCalls{0};
+      const auto dense = Manifold::LevelSet(
+          [&](vec3 p) {
+            ++denseCalls;
+            return sphere(p);
+          },
+          bounds, 0.11, level, tolerance, parallel);
+      const auto sparse = Manifold::LevelSet(
+          [&](vec3 p) {
+            ++sparseCalls;
+            return sphere(p);
+          },
+          [&](const Box& box) {
+            ++rangeCalls;
+            return range(box);
+          },
+          bounds, 0.11, level, tolerance, parallel);
+      ASSERT_FALSE(dense.IsEmpty());
+      ExpectSameMesh(dense, sparse);
+      EXPECT_GT(rangeCalls.load(), 0);
+      EXPECT_LT(sparseCalls.load(), denseCalls.load() * 3 / 4);
+    }
+  }
+}
+
+TEST(SDF, RangeQueryThinGrid) {
+  // Only one tile along x. Splitting y and z must not duplicate
+  // or drop boxes along the unsplit axis.
+  const Box bounds(vec3(-0.125, -3.0, -2.5), vec3(0.125, 3.0, 2.5));
+  const auto field = [](vec3 p) { return 1.0 - la::length(p); };
+  const auto dense = Manifold::LevelSet(field, bounds, 0.1);
+  const auto run = [&](bool parallel) {
+    std::atomic<size_t> calls{0};
+    const auto result = Manifold::LevelSet(
+        field,
+        [&](const Box& box) {
+          ++calls;
+          return box.min.y > 1 || box.max.y < -1;
+        },
+        bounds, 0.1, 0, -1, parallel);
+    ExpectSameMesh(dense, result);
+    return calls.load();
+  };
+  const size_t serialCalls = run(false);
+  EXPECT_GT(serialCalls, 1);
+  EXPECT_EQ(run(true), serialCalls);
+}
+
+TEST(SDF, RangeQueryBoundaryCap) {
+  // All in-bounds samples are inside the surface, but LevelSet caps the
+  // boundary. The range query must not prune the samples used by that cap.
+  const Box bounds(vec3(-2.3, -1.7, -3.1), vec3(2.7, 2.1, 2.4));
+  const auto field = [](vec3 p) { return 2 + 0.1 * p.x; };
+  const auto range = [](const Box&) { return true; };
+  const auto dense = Manifold::LevelSet(field, bounds, 0.15);
+  const auto sparse = Manifold::LevelSet(field, range, bounds, 0.15);
+  ASSERT_FALSE(dense.IsEmpty());
+  ExpectSameMesh(dense, sparse);
+}
+
+TEST(SDF, RangeQuerySkipsEmptyBoundary) {
+  // A positive field below the requested level needs no cap.
+  const Box bounds(vec3(-2), vec3(2));
+  size_t calls = 0;
+  const auto result = Manifold::LevelSet(
+      [&](vec3) {
+        ++calls;
+        return 0.25;
+      },
+      [&](const Box& box) {
+        EXPECT_TRUE(bounds.Contains(box));
+        return true;
+      },
+      bounds, 0.2, 0.5, -1, false);
+  EXPECT_EQ(result.Status(), Manifold::Error::NoError);
+  EXPECT_TRUE(result.IsEmpty());
+  EXPECT_EQ(calls, 1u);
+}
+
+TEST(SDF, RangeQueryInconclusive) {
+  const Box bounds(vec3(-2), vec3(2));
+  size_t denseCalls = 0, sparseCalls = 0, rangeCalls = 0;
+  const auto dense = Manifold::LevelSet(
+      [&](vec3 p) {
+        ++denseCalls;
+        return 1 - la::length(p);
+      },
+      bounds, 0.2, 0, -1, false);
+  const auto sparse = Manifold::LevelSet(
+      [&](vec3 p) {
+        ++sparseCalls;
+        return 1 - la::length(p);
+      },
+      [&](const Box&) {
+        ++rangeCalls;
+        return false;
+      },
+      bounds, 0.2, 0, -1, false);
+  ASSERT_FALSE(dense.IsEmpty());
+  ExpectSameMesh(dense, sparse);
+  EXPECT_GT(rangeCalls, 0);
+  EXPECT_EQ(denseCalls, sparseCalls);
+}
+
+TEST(SDF, RangeQueryContext) {
+  const Box bounds(vec3(-2), vec3(2));
+  const auto field = [](vec3 p) { return 1 - la::length(p); };
+  const auto range = [](const Box& box) {
+    const vec3 nearest = la::max(vec3(0.0), la::max(box.min, -box.max));
+    return la::length(nearest) > 1;
+  };
+  ExecutionContext ctx;
+  const auto dense = Manifold::LevelSet(field, bounds, 0.1);
+  ExpectSameMesh(dense, ctx.LevelSet(field, range, bounds, 0.1));
+  EXPECT_EQ(ctx.Progress(), 1.0);
+
+  // Cancel from a child query, after the root box has been split.
+  ExecutionContext cancelled;
+  std::atomic<size_t> queries{0}, calls{0};
+  const auto result = cancelled.LevelSet(
+      [&](vec3 p) {
+        ++calls;
+        return field(p);
+      },
+      [&](const Box&) {
+        if (++queries == 2) cancelled.Cancel();
+        return false;
+      },
+      bounds, 0.1);
+  EXPECT_EQ(result.Status(), Manifold::Error::Cancelled);
+  EXPECT_EQ(calls.load(), 0);
 }
