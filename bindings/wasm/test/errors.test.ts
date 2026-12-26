@@ -147,6 +147,8 @@ const CATEGORIES: Record<string, Entry> = {
       {cat: 'A', call: () => bad().removeDegenerates()},
   'Manifold.asOriginal': {cat: 'A', call: () => bad().asOriginal()},
   'Manifold.decompose': {cat: 'A', call: () => bad().decompose()},
+  'Manifold.convexDecomposition':
+      {cat: 'A', call: () => bad().convexDecomposition()},
   'Manifold.split': {cat: 'A', call: () => good().split(bad())},
   'Manifold.splitByPlane':
       {cat: 'A', call: () => bad().splitByPlane([0, 0, 1])},

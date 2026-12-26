@@ -392,6 +392,15 @@ NB_MODULE(manifold3d, m) {
           "hull_points",
           [](std::vector<vec3> pts) { return Check(Manifold::Hull(pts)); },
           nb::arg("points"), manifold__hull__points)
+      .def(
+          "convex_decomposition",
+          [](const Manifold& self, double tolerance) {
+            std::vector<Manifold> pieces = self.ConvexDecomposition(tolerance);
+            for (const Manifold& piece : pieces) Check(piece);
+            return pieces;
+          },
+          nb::arg("tolerance") = 0, manifold__convex_decomposition__tolerance,
+          release_gil())
       .def("transform", &Manifold::Transform, nb::arg("m"),
            manifold__transform__m)
       .def("translate", &Manifold::Translate, nb::arg("v"),
