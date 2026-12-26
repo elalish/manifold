@@ -1963,11 +1963,48 @@ class Convolution {
     return Winding(P, impl, point) > 0;
   }
 
+  // Which side of the line from a to b the point c is on, all in a facet: 1 is
+  // on its left.
+  int Side(int f, int a, int b, int c) const {
+    const vec3 n = Value(planes_[f].n);
+    const int axis = MaxAxis(n), i = (axis + 1) % 3, j = (axis + 2) % 3;
+    const Point &A = points_[a], &B = points_[b], &C = points_[c];
+    const auto ab = B.pos - A.pos, ac = C.pos - A.pos;
+    int sign = Sign(ab[i] * ac[j] - ab[j] * ac[i]);
+    if (sign == 0) {
+      const Homogeneous p = Exact(A), q = Exact(B), r = Exact(C);
+      const auto minor = [i, j](const Homogeneous& s, const Homogeneous& t) {
+        return s.x[i] * t.x[j] - s.x[j] * t.x[i];
+      };
+      sign = Sign(minor(p, q) * r.w + minor(q, r) * p.w + minor(r, p) * q.w);
+    }
+    return n[axis] > 0 ? sign : -sign;
+  }
+
+  // Whether another edge of its facet passes a half on the right, given that
+  // they are next to each other and don't cross.
+  bool IsBehind(const Half& other, const Half& h) const {
+    const vec3 start = Value(points_[h.start].pos);
+    const vec3 along = Value(points_[h.end].pos) - start;
+    const auto at = [&](int p) {
+      return la::dot(Value(points_[p].pos) - start, along);
+    };
+    int a = other.start, b = other.end;
+    if (at(a) > at(b)) std::swap(a, b);
+    // Where only one of them starts or ends tells, unless they meet there.
+    const int first = at(a) > 0 ? Side(h.facet, h.start, h.end, a)
+                                : -Side(h.facet, a, b, h.start);
+    const int last = at(b) < at(h.end) ? Side(h.facet, h.start, h.end, b)
+                                       : -Side(h.facet, a, b, h.end);
+    return first + last < 0;
+  }
+
   // Far enough for the errors of approximate points and normals not to matter.
   static constexpr double kDistance = 1024;
 
   // Finds a point of the grid outside of a facet, next to the middle of a half.
-  // Returns whether nothing is between them, so that it is in the same cell.
+  // Nothing is between them, so that it is in the same cell. Returns whether
+  // there is room for one.
   bool PointOutside(int h, vec3& p) const {
     const int f = half_[h].facet;
     const vec3 start = Value(points_[half_[h].start].pos);
@@ -1985,7 +2022,7 @@ class Convolution {
       vec3 x, y;
       EdgeEdgeDist(x, y, middle, 2.0 * in, from,
                    Value(points_[other.end].pos) - from);
-      return la::length(x - y) < kDistance / 4;
+      return la::length(x - y) < kDistance / 4 && !IsBehind(other, half_[h]);
     };
     for (int i = h - 1; i >= 0 && half_[i].facet == f; --i)
       if (isNear(i)) return false;
@@ -1993,7 +2030,8 @@ class Convolution {
       if (half_[i].facet != f) break;
       if (isNear(i)) return false;
     }
-    // From there go straight along an axis.
+    // From there go straight along an axis, halfway to what is next. A fixed
+    // distance could end up behind it where the edge is sharp.
     const int axis = MaxAxis(n), u = (axis + 1) % 3, v = (axis + 2) % 3;
     const int up = n[axis] > 0 ? 1 : -1;
     for (int i : {0, 1, 2}) p[i] = std::round(middle[i] + in[i]);
@@ -2005,14 +2043,14 @@ class Convolution {
     const Int<3> heightF = height(planes_[f]);
     const Int<2>& scaleF = planes_[f].exactN[axis];
     const double base = std::round(ToDouble(heightF) / ToDouble(scaleF));
-    p[axis] = base + up * kDistance;
+    double room = 2 * kDistance;
+    p[axis] = base + up * room;
     Box query(p, p);
     query.min[axis] = std::min(base, p[axis]) - 2;
     query.max[axis] = std::max(base, p[axis]) + 2;
-    bool isBlocked = false;
     ForNear(collider_, query, [&](int i) {
       const int g = order_[i];
-      if (isBlocked || g == f || facets_[g].n == 0) return;
+      if (g == f || facets_[g].n == 0) return;
       // Does the line meet it?
       bool hasPos = false, hasNeg = false;
       const Facet& G = facets_[g];
@@ -2028,11 +2066,15 @@ class Convolution {
       const Int<2>& scaleG = planes_[g].exactN[axis];
       const int above = Sign(heightG * scaleF - heightF * scaleG) *
                         Sign(scaleF) * Sign(scaleG) * up;
-      const int below =
-          Sign(scaleG * ToInt(p)[axis] - heightG) * Sign(scaleG) * up;
-      isBlocked = Sign(scaleG) == 0 || (above > 0 && below >= 0);
+      if (Sign(scaleG) == 0)
+        room = 0;
+      else if (above > 0)
+        room =
+            std::min(room, up * (ToDouble(heightG) / ToDouble(scaleG) - base));
     });
-    return !isBlocked;
+    // The planes are exact here, so that a few steps are enough.
+    p[axis] = base + up * std::floor(room / 2);
+    return room >= 8;
   }
 
   void Classify() {
