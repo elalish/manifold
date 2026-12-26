@@ -1160,8 +1160,13 @@ Manifold Manifold::TrimByPlane(vec3 normal, double originOffset) const {
  * Compute the minkowski sum of this manifold with another.
  * This corresponds to the morphological dilation of the manifold.
  *
- * @note Performance is best when using convex objects. For non-convex inputs,
- * performance scales with the product of face counts, so keep face counts low.
+ * Each point of the result is a point of this manifold plus one of the other.
+ * It gets the properties of the former, except that faces which are not one of
+ * this manifold's have no normals. Those of the other manifold are dropped.
+ *
+ * @note Two convex objects are the fastest. For others the time depends on the
+ * number of pairs of a face or edge of one with a vert or edge of the other
+ * that can touch.
  *
  * @param other The other manifold to minkowski sum to this one.
  */
@@ -1180,11 +1185,44 @@ Manifold Manifold::MinkowskiSum(const Manifold& other) const {
 }
 
 /**
- * Subtract the sweep of the other manifold across this manifold's surface.
- * This corresponds to the morphological erosion of the manifold.
+ * The space that this manifold passes through while it moves along a path.
  *
- * @note Performance is best when using convex objects. For non-convex inputs,
- * performance scales with the product of face counts, so keep face counts low.
+ * Between two poses each vert moves in a straight line, so use enough of them
+ * for turns. A large face that turns can reach a bit too far, so split it with
+ * RefineToLength() first if that matters. If it only moves, the result is
+ * exact.
+ *
+ * Each point of the result has the properties of the point that came there,
+ * without normals.
+ *
+ * @param path The poses in order. Each can move, turn, scale and shear. A scale
+ * of zero is fine, but a pose that mirrors gives an empty Manifold with
+ * InvalidConstruction status.
+ */
+Manifold Manifold::Sweep(const std::vector<mat3x4>& path) const {
+  auto ctx = AtomicLoadShared(&ctx_);
+  auto impl = GetCsgLeafNode(ctx.get()).GetImpl();
+  if (impl->status_ != Error::NoError) return PropagateStatus(impl->status_);
+  for (const mat3x4& pose : path)
+    if (!(la::determinant(mat3(pose[0], pose[1], pose[2])) >= 0) ||
+        !std::isfinite(la::sum(pose[3])))
+      return Invalid();
+  auto result = std::make_shared<Impl>();
+  result->relPrecision_ = impl->relPrecision_;
+  if (!impl->IsEmpty() && !path.empty()) {
+    *result = impl->Sweep(path, ctx.get());
+    if (IsCancelled(ctx.get())) return PropagateStatus(Error::Cancelled);
+  }
+  return Manifold(result);
+}
+
+/**
+ * Subtract the sweep of the other manifold across this manifold's surface.
+ * This corresponds to the morphological erosion of the manifold. The result has
+ * the properties of this manifold in the same way as a MinkowskiSum.
+ *
+ * @note The time depends on the number of pairs of a face or edge of one with a
+ * vert or edge of the other that can touch.
  *
  * @param other The other manifold to minkowski subtract from this one.
  */

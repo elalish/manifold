@@ -44,6 +44,7 @@ const manifoldMemberFunctions = [
   'warpBatch',
   'minkowskiSum',
   'minkowskiDifference',
+  'sweep',
   'withContext',
   'transform',
   'translate',

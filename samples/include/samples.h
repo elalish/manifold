@@ -54,5 +54,8 @@ Manifold Scallop();
 Manifold GyroidModule(double size = 20, int n = 20);
 
 Manifold CondensedMatter(int fn = 16);
+
+Manifold GearPartner(const Manifold& wheel, double distance, double ratio = 1,
+                     int nPoses = 360);
 /** @} */  // end of Samples
 }  // namespace manifold

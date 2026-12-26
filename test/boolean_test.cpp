@@ -13,6 +13,8 @@
 // limitations under the License.
 
 #include <atomic>
+#include <cmath>
+#include <functional>
 #include <limits>
 #include <numeric>
 #include <random>
@@ -1284,6 +1286,407 @@ TEST(Boolean, MinkowskiSumTranslatedComponents) {
   }
 }
 
+TEST(Boolean, MinkowskiSumThinParts) {
+  // Parts thinner than epsilon become thick when they are swept.
+  const auto fine = [](vec3 size) {
+    return Manifold::Cube(size).WithPrecision(kMinRelativePrecision);
+  };
+  const Manifold cube = fine(vec3(1.0));
+  const Manifold fin = fine({3, 1, 1e-8}).Translate({0, 0, 0.5});
+  const Manifold finned = (cube + fin).WithPrecision(1e-6);
+  ASSERT_NEAR(finned.BoundingBox().max.x, 3, 1e-12);
+  // Joined on both sides, so all of its verts are on something thicker.
+  const Manifold web =
+      (cube + fin + cube.Translate({2, 0, 0})).WithPrecision(1e-6);
+
+  const Manifold box = Manifold::Cube(vec3(0.5));
+  const double cubeVolume = 1.5 * 1.5 * 1.5;
+  for (const Manifold& sum :
+       {finned.MinkowskiSum(box), box.MinkowskiSum(finned)})
+    EXPECT_NEAR(sum.Volume(), cubeVolume + 2 * 1.5 * 0.5, 1e-6);
+  EXPECT_NEAR(web.MinkowskiSum(box).Volume(), 2 * cubeVolume + 0.5 * 1.5 * 0.5,
+              1e-6);
+  // Two thin parts can have a thick sum too. All of these extend from y = 0 to
+  // 2, so add up the areas that each pair of parts adds in the XZ plane.
+  const Manifold post = (cube + fine({1e-8, 1, 3})).WithPrecision(1e-6);
+  const double area = 2 * 2 + 2 * 1 + 1 * 2 + (1 * 0.5 + 2 * 1.5);
+  EXPECT_NEAR(finned.MinkowskiSum(post).Volume(), 2 * area, 1e-6);
+}
+
+// The steps of the convolution run in parallel, which must not show.
+TEST(Boolean, MinkowskiSumDeterministic) {
+  const Manifold ball = Manifold::Sphere(1, {32});
+  const Manifold bowl = ball - ball.Translate({0, 0, 0.5});
+  const Manifold tool = bowl.Scale(vec3(0.3)).Rotate(20, 30, 40);
+  const MeshGL64 first = bowl.MinkowskiSum(tool).GetMeshGL64();
+  EXPECT_GT(first.NumTri(), 1000);
+  for (int i = 0; i < 5; ++i) {
+    const MeshGL64 again = bowl.MinkowskiSum(tool).GetMeshGL64();
+    EXPECT_EQ(first.vertProperties, again.vertProperties);
+    EXPECT_EQ(first.triVerts, again.triVerts);
+  }
+}
+
+// Most facets of these are deep inside, where they meet thousands of others.
+TEST(Boolean, MinkowskiSumDeepBowls) {
+  const Manifold ball = Manifold::Sphere(1, {48});
+  const Manifold bowl = ball - ball.Translate({0, 0, 0.5});
+  for (const vec3 angle : {vec3(180, 0, 0), vec3(31, 47, 13)}) {
+    const Manifold tool = bowl.Rotate(angle.x, angle.y, angle.z);
+    const Manifold sum = bowl.MinkowskiSum(tool);
+    EXPECT_EQ(sum.Genus(), 0);
+    // A point is in the sum if the mirrored tool touches the part from there.
+    const Manifold mirrored = tool.Scale(vec3(-1.0));
+    std::vector<vec3> points;
+    for (int i = 0; i < 64; ++i)
+      points.push_back(vec3(i % 4, i / 4 % 4, i / 16) * 1.1 - 1.7);
+    const std::vector<int> winding = sum.WindingNumber(points);
+    for (size_t i = 0; i < points.size(); ++i)
+      EXPECT_EQ(winding[i], !(bowl ^ mirrored.Translate(points[i])).IsEmpty());
+  }
+}
+
+// Many facets are in the same plane as the surface, but not inside.
+TEST(Boolean, MinkowskiSumFlatFaces) {
+  const Manifold ball = Manifold::Sphere(0.4, {16});
+  const Manifold part =
+      (Manifold::Cube({2, 2, 1}, true) - ball.Translate({0.5, 0.5, 0.5}) -
+       ball.Translate({-0.5, -0.5, 0.5}))
+          .Refine(2);
+  const Manifold tool = part.Rotate(180);
+  EXPECT_NEAR(part.MinkowskiSum(tool).Volume(), 32, 1e-9);
+  EXPECT_NEAR(tool.MinkowskiSum(part).Volume(), 32, 1e-9);
+}
+
+// Grows and shrinks random blocks by boxes that often just close a gap. When
+// rounding pulls the two sides of one apart, that leaves two faces on top of
+// each other, which only the area shows.
+TEST(Boolean, MinkowskiClosesGaps) {
+  constexpr int kSize = 36;
+  using Grid = std::vector<char>;
+  const auto at = [&](ivec3 p) { return p.x + kSize * (p.y + kSize * p.z); };
+  const auto forEach = [&](auto f) {
+    for (int z = 0; z < kSize; ++z)
+      for (int y = 0; y < kSize; ++y)
+        for (int x = 0; x < kSize; ++x) f(ivec3(x, y, z));
+  };
+  // Every cell also fills those from lo to hi of it.
+  const auto grow = [&](Grid grid, ivec3 lo, ivec3 hi) {
+    for (const int axis : {0, 1, 2}) {
+      const Grid old = grid;
+      forEach([&](ivec3 p) {
+        if (!old[at(p)]) return;
+        for (int i = lo[axis]; i <= hi[axis]; ++i) {
+          ivec3 q = p;
+          q[axis] += i;
+          if (q[axis] >= 0 && q[axis] < kSize) grid[at(q)] = true;
+        }
+      });
+    }
+    return grid;
+  };
+  const auto invert = [](Grid grid) {
+    for (char& isFull : grid) isFull = !isFull;
+    return grid;
+  };
+
+  const auto scaled = [](Manifold m) { return m.Scale(vec3(0.1)); };
+  const auto turned = [](Manifold m) { return m.Rotate(31, 47, 13); };
+  const auto rounded = [](Manifold m) {
+    return Manifold(m.Scale(vec3(0.1)).GetMeshGL());
+  };
+  const std::vector<std::pair<std::function<Manifold(Manifold)>, double>>
+      frames = {{scaled, 0.1}, {turned, 1}, {rounded, 0.1}};
+
+  std::mt19937 rng(1);
+  const auto random = [&](int n) { return static_cast<int>(rng() % n); };
+  for (int shape = 0; shape < 24; ++shape) {
+    Grid grid(kSize * kSize * kSize, false);
+    std::vector<Manifold> blocks;
+    for (int i = 0; i < 27; ++i) {
+      if (random(3) == 0) continue;
+      const ivec3 corner = 4 * ivec3(i % 3, i / 3 % 3, i / 9) + 12;
+      blocks.push_back(Manifold::Cube(vec3(4)).Translate(vec3(corner)));
+      grid[at(corner)] = true;
+    }
+    grid = grow(grid, ivec3(0), ivec3(3));
+    const Manifold start = Manifold::BatchBoolean(blocks, OpType::Add);
+    std::vector<Manifold> parts;
+    for (const auto& frame : frames) parts.push_back(frame.first(start));
+
+    for (int step = 0; step < 3; ++step) {
+      const ivec3 lo(-random(3), -random(3), -random(3));
+      const ivec3 hi(1 + random(2), 1 + random(2), 1 + random(2));
+      const bool isSum = random(2) == 0;
+      grid = isSum ? grow(grid, lo, hi) : invert(grow(invert(grid), lo, hi));
+      double volume = 0, area = 0;
+      forEach([&](ivec3 p) {
+        volume += grid[at(p)];
+        for (const int axis : {0, 1, 2}) {
+          ivec3 q = p;
+          if (++q[axis] < kSize) area += grid[at(p)] != grid[at(q)];
+        }
+      });
+      if (volume == 0) break;
+      const Manifold tool = Manifold::Cube(vec3(hi - lo)).Translate(vec3(lo));
+      for (size_t i = 0; i < frames.size(); ++i) {
+        const Manifold frameTool = frames[i].first(tool);
+        parts[i] = isSum ? parts[i].MinkowskiSum(frameTool)
+                         : parts[i].MinkowskiDifference(frameTool);
+        const double unit = frames[i].second;
+        EXPECT_NEAR(parts[i].Volume() / std::pow(unit, 3), volume, 1e-3);
+        EXPECT_NEAR(parts[i].SurfaceArea() / std::pow(unit, 2), area, 1e-3)
+            << "shape " << shape << " step " << step << " frame " << i;
+      }
+    }
+  }
+}
+
+// Where planes of the sum cross at a point that is also a corner of it,
+// rounding must not leave two verts.
+TEST(Boolean, MinkowskiSumMergesVerts) {
+  using Points = std::vector<vec3>;
+  const std::vector<std::pair<Points, Points>> parts = {
+      {{{4, 2, 2}, {1, 0, 9}, {1, 4, 8}, {3, 9, 0}},
+       {{1, 10, 9}, {7, 9, 1}, {7, 10, 6}, {9, 8, 5}}},
+      {{{2, 4, 3}, {3, 0, 2}, {4, 4, 7}, {8, 6, 2}},
+       {{1, 9, 5}, {3, 7, 7}, {9, 9, 1}, {8, 7, 8}}},
+      {{{2, 3, 9}, {1, 9, 4}, {0, 8, 5}, {3, 6, 10}},
+       {{1, 5, 4}, {7, 2, 0}, {9, 7, 10}, {7, 10, 6}}}};
+  for (const auto& [first, second] : parts) {
+    const MeshGL64 sum = (Manifold::Hull(first) + Manifold::Hull(second))
+                             .MinkowskiSum(Manifold::Cube(vec3(2), true))
+                             .GetMeshGL64();
+    double shortest = std::numeric_limits<double>::infinity();
+    for (size_t tri = 0; tri < sum.NumTri(); ++tri) {
+      const auto v = sum.GetTriVerts(tri);
+      for (const int i : {0, 1, 2})
+        shortest = std::min(
+            shortest,
+            la::distance(sum.GetVertPos(v[i]), sum.GetVertPos(v[(i + 1) % 3])));
+    }
+    EXPECT_GT(shortest, 1e-3);
+  }
+}
+
+// The test point next to an edge has to end up in the same cell, also at sharp
+// edges and where edges of the tool come to lie right next to it. Otherwise the
+// cavity gets lost.
+TEST(Boolean, MinkowskiSumKeepsCavity) {
+  const Manifold box = Manifold::Cube(vec3(16), true);
+  // Both tools leave a cavity of half the size.
+  const auto check = [&box](const Manifold& cavity, const Manifold& tool) {
+    const Manifold sum = (box - cavity).MinkowskiSum(tool);
+    EXPECT_EQ(sum.Genus(), -1);
+    EXPECT_NEAR(sum.Volume(),
+                box.MinkowskiSum(tool).Volume() - cavity.Volume() / 8, 1e-3);
+  };
+  const Manifold sharp = Manifold::Hull(
+      std::vector<vec3>{{1, -4, -3}, {-2, 4, -2}, {-4, -4, 0}, {0, 2, 3}});
+  check(sharp, sharp.Scale(vec3(-0.5)));
+
+  const Manifold tet = Manifold::Hull(
+      std::vector<vec3>{{-2, -4, -1}, {-1, 0, 3}, {3, -3, -1}, {-1, 4, 1}});
+  const Manifold tool = tet.Scale(vec3(-0.5)) ^ Manifold::Cube(vec3(2), true);
+  check(tet, tool);
+}
+
+// A tool larger than a hole touches the part all around it, so the convolution
+// winds zero times around points that are in the sum.
+TEST(Boolean, MinkowskiSumHoles) {
+  const auto box = [](double size) { return Manifold::Cube(vec3(size), true); };
+  const auto plate = [](int numX, int numY) {
+    std::vector<Manifold> holes;
+    for (int i = 0; i < numX; ++i)
+      for (int j = 0; j < numY; ++j)
+        holes.push_back(Manifold::Cube({1, 1, 3}, true)
+                            .Translate({2 * i + 1.5, 2 * j + 1.5, 0.5}));
+    return Manifold::Cube({2.0 * numX + 1, 2.0 * numY + 1, 1}) -
+           Manifold::BatchBoolean(holes, OpType::Add);
+  };
+  const auto expectSum = [](const Manifold& a, const Manifold& b, double volume,
+                            int genus) {
+    for (const vec3 angle : {vec3(0.0), vec3(10, 20, 30)}) {
+      const Manifold first = a.Rotate(angle.x, angle.y, angle.z);
+      const Manifold second = b.Rotate(angle.x, angle.y, angle.z);
+      for (const Manifold& sum :
+           {first.MinkowskiSum(second), second.MinkowskiSum(first)}) {
+        EXPECT_EQ(sum.Status(), Manifold::Error::NoError);
+        EXPECT_NEAR(sum.Volume(), volume, 1e-10 * volume);
+        EXPECT_EQ(sum.Genus(), genus);
+        EXPECT_EQ(sum.Decompose().size(), 1u);
+      }
+    }
+  };
+  const Manifold ring = plate(1, 1);
+  const Manifold holes = plate(3, 2);
+  expectSum(ring, box(0.5), 1.5 * (3.5 * 3.5 - 0.25), 1);
+  expectSum(ring, box(1), 2 * 4 * 4, 0);
+  expectSum(ring, box(5), 6 * 8 * 8, 0);
+  expectSum(holes, box(0.5), 1.5 * (7.5 * 5.5 - 6 * 0.25), 6);
+  expectSum(holes, box(1.5), 2.5 * 8.5 * 6.5, 0);
+  expectSum(holes, box(9), 10 * 16 * 14, 0);
+  // Both have holes.
+  expectSum(ring, ring, 2 * 6 * 6, 0);
+  expectSum(holes, ring, 2 * 10 * 8, 0);
+  expectSum(ring.Scale(vec3(4.0)), ring.Scale(vec3(0.5)),
+            4.5 * (13.5 * 13.5 - 2.5 * 2.5), 1);
+
+  // The same with a round hole.
+  const Manifold torus =
+      Manifold::Revolve({{{4, 0}, {3, 1}, {2, 0}, {3, -1}}}, {32});
+  EXPECT_EQ(torus.MinkowskiSum(Manifold::Sphere(1.5, {24})).Genus(), 1);
+  const Manifold filled = torus.MinkowskiSum(Manifold::Sphere(2.5, {24}));
+  EXPECT_EQ(filled.Genus(), 0);
+  EXPECT_EQ(filled.WindingNumber({vec3(0.0)})[0], 1);
+}
+
+// Each point of the result is a point of the first solid plus one of the other.
+// It has the properties of the former, so if they are the position, what is
+// left has to be on the other.
+TEST(Boolean, MinkowskiKeepsProperties) {
+  const Manifold box = Manifold::Cube(vec3(2.0), true);
+  const Manifold hollow = box - Manifold::Cube(vec3(1.0), true);
+  const auto setPos = [](double* prop, vec3 pos, const double*) {
+    for (int i : {0, 1, 2}) prop[i] = pos[i];
+    prop[3] = 0.3;
+  };
+  const Manifold tool = Manifold::Cube(vec3(0.2), true);
+  const auto turn = [](const Manifold& m, double x) {
+    const quat q = la::rotation_quat(la::normalize(vec3(1, 2, 3)), x);
+    return m.Transform(mat3x4(la::qmat(q), vec3(0.0)));
+  };
+  for (const Manifold& shape : {box, hollow})
+    for (const double angle : {0.0, 0.7}) {
+      // The other's properties are dropped.
+      const Manifold a = turn(shape.SetProperties(4, setPos), angle);
+      const Manifold b = turn(tool.SetProperties(7, nullptr), angle);
+      for (const bool isSum : {true, false}) {
+        const auto run = [&](const Manifold& first) {
+          return isSum ? first.MinkowskiSum(b) : first.MinkowskiDifference(b);
+        };
+        const Manifold result = run(a);
+        EXPECT_NEAR(result.Volume(), run(turn(shape, angle)).Volume(), 1e-9);
+        const MeshGL64 mesh = turn(result, -angle).GetMeshGL64();
+        ASSERT_EQ(mesh.numProp, 7u);
+        for (size_t tri = 0; tri < mesh.NumTri(); ++tri) {
+          vec3 pos[4] = {}, prop[4] = {};
+          for (int i : {0, 1, 2}) {
+            const double* v =
+                &mesh.vertProperties[mesh.triVerts[3 * tri + i] * 7];
+            pos[i] = {v[0], v[1], v[2]};
+            prop[i] = {v[3], v[4], v[5]};
+            pos[3] += pos[i] / 3.0;
+            prop[3] += prop[i] / 3.0;
+            EXPECT_EQ(v[6], 0.3);
+          }
+          for (int i : {0, 1, 2, 3}) {
+            const double size = la::maxelem(la::abs(prop[i]));
+            EXPECT_NEAR(size, size < 0.75 ? 0.5 : 1, 1e-9);
+            EXPECT_NEAR(la::maxelem(la::abs(pos[i] - prop[i])), 0.1, 1e-9);
+          }
+        }
+      }
+    }
+}
+
+// Rays through a vert of one part go exactly through edges of others.
+TEST(Boolean, MinkowskiSumAlignedParts) {
+  const Manifold box = Manifold::Cube(vec3(0.5));
+  for (const vec3 angle :
+       {vec3(0.0), vec3(90, 0, 0), vec3(180, 0, 0), vec3(0, 90, 0),
+        vec3(0, 180, 0), vec3(0, 0, 90), vec3(0, 0, 180)}) {
+    std::vector<Manifold> parts;
+    for (int i = 0; i < 4; ++i)
+      parts.push_back(
+          Manifold::Cube({7.0 - 2 * i, 1, 1}).Translate({1.0 * i, 0, 2.0 * i}));
+    const Manifold tower = Manifold::BatchBoolean(parts, OpType::Add)
+                               .Rotate(angle.x, angle.y, angle.z);
+    const Manifold sum = tower.MinkowskiSum(box);
+    EXPECT_EQ(sum.Decompose().size(), 4u);
+    double volume = 0;
+    for (const Manifold& part : tower.Decompose()) {
+      const vec3 size = part.BoundingBox().Size() + 0.5;
+      volume += size.x * size.y * size.z;
+    }
+    EXPECT_NEAR(sum.Volume(), volume, 1e-9);
+  }
+}
+
+// Three towers come out of a floor and touch in one point of it, so that a face
+// of the floor gets there three times.
+TEST(Boolean, MinkowskiSumTouchingTowers) {
+  const Manifold tower =
+      Manifold::Hull({{0, 0, 0}, {4, 0, 0}, {0, 4, 0}, {1, 1, 4}});
+  const Manifold floor = Manifold::Cube({64, 64, 8}).Translate({-20, -40, -9});
+  // At the height of the new floor each tower is a triangle of size 5.
+  const std::vector<Manifold> parts = {
+      floor, tower, tower.Translate({-5, 0, 0}), tower.Translate({0, -5, 0})};
+  const Manifold sum =
+      Manifold::BatchBoolean(parts, OpType::Add).MinkowskiSum(tower);
+  std::vector<Manifold> sums;
+  for (const Manifold& part : parts) sums.push_back(part.MinkowskiSum(tower));
+  EXPECT_NEAR(sum.Volume(), Manifold::BatchBoolean(sums, OpType::Add).Volume(),
+              1e-9);
+  EXPECT_EQ(sum.Decompose().size(), 1u);
+  EXPECT_EQ(sum.Genus(), 0);
+}
+
+TEST(Boolean, MinkowskiSumThinCavity) {
+  const Manifold hollow =
+      Manifold::Cube(vec3(3.0), true).WithPrecision(kMinRelativePrecision) -
+      Manifold::Cube({1, 1, 0.5 + 1e-8}, true);
+  const Manifold sum = hollow.MinkowskiSum(Manifold::Cube(vec3(0.5), true));
+  EXPECT_EQ(sum.Decompose().size(), 1u);
+  EXPECT_EQ(sum.Genus(), -1);
+  EXPECT_NEAR(sum.Volume(), 3.5 * 3.5 * 3.5 - 0.25e-8, 1e-12);
+}
+
+TEST(Boolean, MinkowskiSumTinyTool) {
+  // Even a tool below the precision must not lose a self-crossing part.
+  const Manifold cube = Manifold::Cube(vec3(1.0));
+  MeshGL64 mesh = cube.GetMeshGL64();
+  const size_t numVert = mesh.NumVert();
+  const std::vector<uint64_t> triVerts = mesh.triVerts;
+  for (size_t v = 0; v < numVert; ++v)
+    for (int i : {0, 1, 2})
+      mesh.vertProperties.push_back(mesh.vertProperties[v * mesh.numProp + i] +
+                                    0.5);
+  for (const uint64_t v : triVerts) mesh.triVerts.push_back(v + numVert);
+  mesh.runIndex.clear();
+  mesh.runOriginalID.clear();
+  mesh.runTransform.clear();
+  mesh.faceID.clear();
+  const Manifold crossing(mesh);
+  ASSERT_EQ(crossing.Status(), Manifold::Error::NoError);
+  for (const double size : {1e-9, 1e-15, 1e-20})
+    EXPECT_NEAR(crossing.MinkowskiSum(cube.Scale(vec3(size))).Volume(), 1.875,
+                1e-7);
+}
+
+// The faces of the tool are tilted by next to nothing against those of the
+// part, so the result is full of facets that lie almost on top of each other.
+TEST(Boolean, MinkowskiDifferenceAlmostCoplanar) {
+  const auto block = [](vec3 size, vec3 corner) {
+    return Manifold::Cube(size).Translate(corner);
+  };
+  const Manifold part =
+      block({1.5, 0.5, 1.5}, {-1.5, 1, 0.5}) + block({1, 2, 1}, {-1, 1.5, 1});
+  const Manifold tool = block({0.25, 0.5, 0.75}, {-0.75, 0, -0.25}) +
+                        block({0.25, 0.25, 0.25}, {0.75, 0, 0}) +
+                        block({0.25, 1, 0.5}, {-0.25, 0.75, -0.75});
+  const double volume = part.MinkowskiDifference(tool).Volume();
+  EXPECT_NEAR(volume, 0.328125, 1e-9);
+  for (int i = 0; i < 100; ++i) {
+    const vec3 angles(37 * i, 101 * i, 59 * i);
+    const Manifold result =
+        part.Rotate(angles.x, angles.y, angles.z)
+            .MinkowskiDifference(tool.Rotate(angles.x, angles.y, angles.z)
+                                     .Rotate(-9e-11, -4e-11));
+    EXPECT_NEAR(result.Volume(), volume, 1e-6) << i;
+  }
+}
+
 TEST(Boolean, MinkowskiDifferenceEnclosingNonConvexCutter) {
   const Manifold smallBase =
       Manifold::Cube(vec3(1.0), true) +
@@ -1361,6 +1764,159 @@ TEST(Boolean, MinkowskiDifferenceEmptyBase) {
       EXPECT_EQ(result.NumProp(), bases[i].NumProp());
       EXPECT_EQ(result.OriginalID(), bases[i].OriginalID());
     }
+  }
+}
+
+namespace {
+mat3x4 Pose(double angle, double scale, vec3 position) {
+  const double c = scale * std::cos(angle), s = scale * std::sin(angle);
+  return {{c, s, 0}, {-s, c, 0}, {0, 0, scale}, position};
+}
+}  // namespace
+
+TEST(Boolean, SweepLine) {
+  // A U moves along its channel, and then across it.
+  const Manifold tool = Manifold::Cube({3, 1, 2}) -
+                        Manifold::Cube({1, 1, 1}).Translate({1, 0, 1});
+  EXPECT_NEAR(
+      tool.Sweep({Pose(0, 1, vec3(0.0)), Pose(0, 1, {0, 4, 0})}).Volume(),
+      5 * 5, 1e-9);
+  EXPECT_NEAR(
+      tool.Sweep({Pose(0, 1, vec3(0.0)), Pose(0, 1, {4, 0, 0})}).Volume(),
+      7 * 2, 1e-9);
+  EXPECT_NEAR(tool.Sweep({Pose(0, 1, vec3(0.0))}).Volume(), 5, 1e-9);
+  EXPECT_TRUE(tool.Sweep({}).IsEmpty());
+}
+
+TEST(Boolean, SweepTurn) {
+  // A bar that turns around its center makes a disk, but less than a full turn
+  // leaves two notches. All poses cross each other in one spot.
+  const int n = 180;
+  const Manifold bar = Manifold::Cube({2, 0.1, 0.5}, true);
+  std::vector<mat3x4> path;
+  for (int i = 0; i <= n; ++i) path.push_back(Pose(kPi * i / n, 1, vec3(0.0)));
+  const Manifold disk = bar.Sweep(path);
+  EXPECT_EQ(disk.Genus(), 0);
+  EXPECT_NEAR(disk.Volume(), kPi * (1 + 0.05 * 0.05) * 0.5, 1e-3);
+  path.resize(n / 2);
+  EXPECT_LT(bar.Sweep(path).Volume(), 0.6 * disk.Volume());
+
+  // Away from its center it makes a ring.
+  path.clear();
+  for (int i = 0; i <= n; ++i)
+    path.push_back(Pose(
+        2 * kPi * i / n, 1,
+        {3 * std::cos(2 * kPi * i / n), 3 * std::sin(2 * kPi * i / n), 0}));
+  const Manifold ring = bar.Sweep(path);
+  EXPECT_EQ(ring.Genus(), 1);
+  EXPECT_NEAR(ring.Volume(), kPi * (4 * 4 - 2 * 2) * 0.5, 0.1);
+}
+
+// There and back right beside its own track leaves no gap in between, however
+// the coordinates are rounded.
+TEST(Boolean, SweepClosesGaps) {
+  for (int i = 0; i < 50; ++i) {
+    const double length = 3 + 0.1 * i, width = 1 + 0.03 * i;
+    const mat3 turn =
+        la::qmat(la::rotation_quat(la::normalize(vec3(1, 2, 3)), 0.1 * i));
+    const vec3 start = vec3(0.7, 0.3, 0.1) * static_cast<double>(i);
+    std::vector<mat3x4> path;
+    for (const vec3 to : {vec3(0.0), vec3(length, 0, 0), vec3(length, width, 0),
+                          vec3(0, width, 0)})
+      path.push_back(mat3x4(mat3(la::identity), start + turn * to));
+    const Manifold sweep = Manifold::Cube({1, width, 1})
+                               .Transform(mat3x4(turn, vec3(0.0)))
+                               .Sweep(path);
+    const double x = length + 1, y = 2 * width;
+    EXPECT_NEAR(sweep.Volume(), x * y, 1e-9);
+    EXPECT_NEAR(sweep.SurfaceArea(), 2 * (x * y + x + y), 1e-9);
+  }
+}
+
+TEST(Boolean, SweepScale) {
+  const Manifold cube = Manifold::Cube(vec3(1.0), true);
+  // Down to a point: a pyramid on top of half of the cube.
+  const Manifold spike =
+      cube.Sweep({Pose(0, 1, vec3(0.0)), Pose(0, 0, {0, 0, 3.5})});
+  EXPECT_NEAR(spike.Volume(), 1 + 3.0 / 3, 1e-9);
+  // A mirrored pose has no way to it.
+  EXPECT_EQ(
+      cube.Sweep({Pose(0, 1, vec3(0.0)), Pose(0, -1, vec3(0.0))}).Status(),
+      Manifold::Error::InvalidConstruction);
+}
+
+// Each point of the result was on the solid in some pose. It has the properties
+// that the solid has there.
+TEST(Boolean, SweepKeepsProperties) {
+  const Manifold bar =
+      Manifold::Cube({2, 0.1, 0.5}, true)
+          .SetProperties(4, [](double* prop, vec3 pos, const double*) {
+            for (int i : {0, 1, 2}) prop[i] = pos[i];
+            prop[3] = 0.3;
+          });
+  std::vector<mat3x4> line, turn;
+  for (int i = 0; i <= 5; ++i) line.push_back(Pose(0, 1, {0, 0.1 * i * i, 0}));
+  for (int i = 0; i < 120; ++i)
+    turn.push_back(Pose(kPi * i / 180, 1, vec3(0.0)));
+  for (const bool isTurn : {false, true}) {
+    const Manifold sweep = bar.Sweep(isTurn ? turn : line);
+    // A cut must not mix up what is next to it.
+    for (const Manifold& result :
+         {sweep, sweep.TrimByPlane({0.1, 0.2, 1}, 0.03)}) {
+      const MeshGL64 mesh = result.GetMeshGL64();
+      ASSERT_EQ(mesh.numProp, 7u);
+      for (size_t i = 0; i < mesh.vertProperties.size(); i += 7) {
+        const double* v = &mesh.vertProperties[i];
+        const vec3 pos(v[0], v[1], v[2]), prop(v[3], v[4], v[5]);
+        if (v[6] == 0) continue;  // on the cut
+        EXPECT_NEAR(v[6], 0.3, 1e-9);
+        EXPECT_NEAR(la::maxelem(la::abs(prop) - vec3(1, 0.05, 0.25)), 0, 1e-6);
+        EXPECT_NEAR(pos.z, prop.z, 1e-6);
+        if (!isTurn) continue;
+        // Between two poses, points move in a straight line.
+        EXPECT_NEAR(la::length(vec2(pos)), la::length(vec2(prop)), 0.02);
+      }
+    }
+  }
+}
+
+// Solids can overlap themselves a bit, and have tiny pieces inside out. They
+// must not take the whole surface with them.
+TEST(Boolean, SweepInsideOut) {
+  const MeshGL64 mesh = Manifold::Cube(vec3(1.0)).GetMeshGL64();
+  MeshGL64 in;
+  in.numProp = 3;
+  in.vertProperties = mesh.vertProperties;
+  in.triVerts = mesh.triVerts;
+  for (int i = 0; i < 8; ++i) {
+    const MeshGL64 piece = Manifold::Tetrahedron()
+                               .Rotate(20 * i, 50 * i)
+                               .Scale(vec3(1e-5))
+                               .Translate({1, 0.1 * i + 0.1, 0.4})
+                               .GetMeshGL64();
+    const size_t first = in.NumVert();
+    for (const double x : piece.vertProperties) in.vertProperties.push_back(x);
+    for (size_t tri = 0; tri < piece.NumTri(); ++tri)
+      for (int j : {0, 2, 1})
+        in.triVerts.push_back(first + piece.triVerts[3 * tri + j]);
+  }
+  const Manifold cube(in);
+  ASSERT_EQ(cube.Status(), Manifold::Error::NoError);
+  EXPECT_NEAR(cube.Sweep({Pose(0, 1, vec3(0.0))}).Volume(), 1, 1e-6);
+  EXPECT_NEAR(
+      cube.Sweep({Pose(0, 1, vec3(0.0)), Pose(0, 1, {0, 0, 2})}).Volume(), 3,
+      1e-6);
+}
+
+TEST(Boolean, SweepCancelled) {
+  ExecutionContext ctx;
+  ctx.Cancel();
+  const Manifold cube = Manifold::Cube();
+  for (const int n : {1, 100}) {
+    std::vector<mat3x4> path;
+    for (int i = 0; i < n; ++i) path.push_back(Pose(0.02 * i, 1, vec3(0.0)));
+    EXPECT_EQ(cube.WithContext(ctx).Sweep(path).Status(),
+              Manifold::Error::Cancelled);
   }
 }
 

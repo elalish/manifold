@@ -81,6 +81,7 @@ def sphere_batch(points):
 BOUNDS = [-1.2, -1.2, -1.2, 1.2, 1.2, 1.2]
 SQUARE = CrossSection.square((1, 1))
 CUBE = Manifold.cube()
+POSE = [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0]]
 
 # Every public binding name and its category from #2089. A and B entries list
 # (code, call) fixtures that must raise ManifoldError with that code. C entries
@@ -219,6 +220,13 @@ CATEGORIES = {
             (NFV, lambda: CUBE.minkowski_difference(bad())),
         ],
     ),
+    "Manifold.sweep": (
+        D,
+        [
+            (NFV, lambda: bad().sweep([POSE])),
+            (IC, lambda: CUBE.sweep([[[-1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0]]])),
+        ],
+    ),
     "Manifold.with_precision": (D, [(NFV, lambda: bad().with_precision(1e-3))]),
     "Manifold.get_precision": (D, [(NFV, lambda: bad().get_precision())]),
     "Manifold.to_mesh": (B, [(NFV, lambda: bad().to_mesh())]),
@@ -342,6 +350,7 @@ CANCEL = {
     "Manifold.minkowski_difference": [
         lambda ctx: cancelled_tree(ctx).minkowski_difference(CUBE)
     ],
+    "Manifold.sweep": [lambda ctx: cancelled_tree(ctx).sweep([POSE])],
     "Manifold.with_precision": [lambda ctx: cancelled_tree(ctx).with_precision(1e-3)],
     "Manifold.get_precision": [lambda ctx: cancelled_tree(ctx).get_precision()],
     "ExecutionContext.from_mesh": [

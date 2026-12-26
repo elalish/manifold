@@ -929,6 +929,23 @@ impl Manifold {
         Self::from_handle(unsafe { manifold_minkowski_difference(self.ptr, other.ptr) })
     }
 
+    /// The space that this manifold passes through while it moves along a path.
+    ///
+    /// Each pose is an affine transformation like that of
+    /// [`transform`](Self::transform). It can move, turn, scale and shear. A
+    /// scale of zero is fine, but a pose that mirrors gives an invalid manifold.
+    ///
+    /// Between two poses each vertex moves in a straight line, so use enough of
+    /// them for turns. A large face that turns can reach a bit too far, so split
+    /// it with [`refine_to_length`](Self::refine_to_length) first if that
+    /// matters. If it only moves, the result is exact.
+    #[must_use]
+    pub fn sweep(&self, path: &[[f64; 12]]) -> Self {
+        // SAFETY: self.ptr is valid (invariant), path holds 12 numbers for each
+        // pose, and the call returns a new handle.
+        Self::from_handle(unsafe { manifold_sweep(self.ptr, path.as_ptr().cast(), path.len()) })
+    }
+
     /// Project the manifold onto the XY plane, returning 2D polygons.
     #[must_use]
     pub fn project(&self) -> Vec<Vec<[f64; 2]>> {

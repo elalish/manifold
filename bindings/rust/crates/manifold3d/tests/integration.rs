@@ -1119,6 +1119,17 @@ fn minkowski_difference_produces_result() {
     assert!(result.volume() < a.volume());
 }
 
+#[test]
+fn sweep_joins_the_poses_of_a_path() {
+    let cube = Manifold::cube(1.0, 1.0, 1.0, false);
+    let at = |x, y, x_scale| [x_scale, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, x, y, 0.0];
+    let path = [at(0.0, 0.0, 1.0), at(3.0, 0.0, 1.0), at(3.0, 2.0, 1.0)];
+    assert!((cube.sweep(&path).volume() - 6.0).abs() < 1e-9);
+    assert!(cube.sweep(&[]).is_empty());
+    // A mirrored pose has no way to it.
+    assert!(cube.sweep(&[at(0.0, 0.0, -1.0)]).status().is_err());
+}
+
 // ── Extrude with options test ───────────────────────────────────────
 
 #[test]

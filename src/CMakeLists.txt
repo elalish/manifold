@@ -23,6 +23,7 @@ set(
   boolean_result.cpp
   constructors.cpp
   convex_decomposition.cpp
+  convolution.cpp
   cross_section.cpp
   csg_tree.cpp
   edge_op.cpp
@@ -38,17 +39,20 @@ set(
   smoothing.cpp
   sort.cpp
   subdivision.cpp
+  sweep.cpp
   tree2d.cpp
 )
 
 set(
   MANIFOLD_PRIVATE_HDRS
   atomic_compat.h
+  arrangement.h
   boolean2.h
   boolean2_diagnostics.h
   boolean3.h
   collider.h
   csg_tree.h
+  exact.h
   execution_impl.h
   hashtable.h
   impl.h
