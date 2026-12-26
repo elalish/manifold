@@ -41,3 +41,20 @@ export default named;`;
   await evaluate(code);
   cleanup();
 });
+
+test('A script can add an attribute to a model', async () => {
+  const code = `import {Manifold, setMaterial} from 'manifold-cad/manifoldCAD';
+const part = setMaterial(
+    Manifold.sphere(10, 32).calculateNormals(), {attributes: ['NORMAL']});
+const curved = part.calculateCurvature(-1, part.numProp());
+export default setMaterial(curved, {
+  attributes: [...part.listAttributes().map(a => a.name), '_MEAN_CURVATURE'],
+});`;
+  const doc = await evaluate(code);
+  const [primitive] = doc.getRoot().listMeshes()[0].listPrimitives();
+  expect(primitive.listSemantics().sort()).toEqual([
+    'NORMAL', 'POSITION', '_MEAN_CURVATURE'
+  ]);
+  expect(primitive.getAttribute('_MEAN_CURVATURE')!.getType()).toBe('SCALAR');
+  cleanup();
+});

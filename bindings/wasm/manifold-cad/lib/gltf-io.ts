@@ -124,14 +124,17 @@ export function isSkipAttribute(attribute: string): boolean {
 }
 
 /**
- * The number of channels `attribute` takes in a vertex.
+ * The number of channels `attribute` takes in a vertex. An application-specific
+ * attribute that `widths` does not list takes one.
  *
  * @param widths The number of channels of each custom attribute.
  */
 export function attributeWidth(
     attribute: string, widths?: AttributeWidths): number {
   if (isBuiltinAttribute(attribute)) return attributeDefs[attribute].components;
-  const width = isCustomAttribute(attribute) ? widths?.[attribute] : undefined;
+  const width = isCustomAttribute(attribute) ?
+      widths?.[attribute] ?? (attribute.startsWith('_') ? 1 : undefined) :
+      undefined;
   if (width === undefined) {
     throw new Error(attribute + ' is not a recognized attribute.');
   }

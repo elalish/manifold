@@ -26,7 +26,8 @@ import {copyToDocument} from '@gltf-transform/functions';
 import type {Manifold, ManifoldToplevel} from 'manifold-3d';
 
 import {getPropertyResolver} from './export-model.ts';
-import {attributeWidth, isSkipAttribute} from './gltf-io.ts';
+import {attributeWidth, checkAttributeSets, checkRepeatedAttributes, isCustomAttribute, isSkipAttribute} from './gltf-io.ts';
+import type {AttributeWidths, CustomAttribute} from './gltf-io.ts';
 import type {GLTFAttribute, GLTFMaterial} from './gltf-node.ts';
 import {BaseGLTFNode, CrossSectionGLTFNode, GLTFNode} from './gltf-node.ts';
 import {getDocumentByID} from './import-model.ts';
@@ -133,6 +134,11 @@ interface Block {
  * listed as `SKIP_1`. Runs without registered attributes do not affect the
  * result.
  *
+ * The names, without `channel` and `width`, can be passed to
+ * `setMaterial()` as `attributes` to keep this layout. Every run then has
+ * every listed attribute, with the values in its channels: a custom attribute
+ * that a primitive of an imported file did not have is zero there.
+ *
  * @param manifold The manifold to inspect.
  */
 export function listAttributes(manifold: Manifold): VertexAttribute[] {
@@ -225,6 +231,38 @@ export function addAttributeMethods(wasm: ManifoldToplevel) {
 }
 
 /**
+ * The number of channels that the runs of `manifold` give each custom
+ * attribute in `attributes`. An application-specific attribute that no run
+ * has is left out, so it takes one channel.
+ */
+function customWidths(
+    manifold: Manifold, attributes: GLTFAttribute[]): AttributeWidths {
+  const widths: AttributeWidths = {};
+  const custom = attributes.filter(isCustomAttribute);
+  if (custom.length === 0) return widths;
+  for (const id of runIDs(manifold)) {
+    const material = id2material.get(id);
+    for (const attribute of material?.attributes ?? []) {
+      if (!custom.includes(attribute as CustomAttribute)) continue;
+      const width = attributeWidth(attribute, material!.attributeWidths);
+      if (widths[attribute] !== undefined && widths[attribute] !== width) {
+        throw new Error(`Attribute ${attribute} has ${widths[attribute]} and ${
+            width} channels in different parts of this manifold.`);
+      }
+      widths[attribute] = width;
+    }
+  }
+  for (const attribute of custom) {
+    if (widths[attribute] === undefined && !attribute.startsWith('_')) {
+      throw new Error(
+          `${attribute} is not an attribute of this manifold. ` +
+          'Only attributes starting with an underscore can be added.');
+    }
+  }
+  return widths;
+}
+
+/**
  * Return a shallow copy of the input manifold with the given material
  * properties applied. They will be carried along through operations.
  * This uses asOriginal(), which keeps the recorded normals of the operands that
@@ -233,7 +271,19 @@ export function addAttributeMethods(wasm: ManifoldToplevel) {
  * If `material.attributes` is omitted, a shared registered attribute layout,
  * such as one from `importManifold()`, is kept when it matches all runs and
  * the mesh's property count. An explicit list, including `[]`, takes
- * precedence.
+ * precedence. In it, an attribute that the manifold already has, such as one
+ * from `listAttributes()`, keeps its number of channels. A new attribute
+ * whose name starts with an underscore takes one channel:
+ *
+ * ```js
+ * const curved = part.calculateCurvature(-1, part.numProp());
+ * export default setMaterial(curved, {
+ *   attributes: [...part.listAttributes().map(a => a.name), '_MEAN_CURVATURE'],
+ * });
+ * ```
+ *
+ * The list may not give a name twice, and a `TEXCOORD_n` or `COLOR_n` set in
+ * it needs every set of its kind numbered below it, as glTF requires.
  *
  * @param manifold The input object.
  * @param material A set of material properties to apply to this manifold.
@@ -243,17 +293,17 @@ export function setMaterial(
   const shared = material.attributes === undefined ?
       getSharedAttributes(manifold) :
       undefined;
+  if (material.attributes) checkRepeatedAttributes(material.attributes);
+  const widths = shared ? shared.attributeWidths ?? {} :
+                          customWidths(manifold, material.attributes ?? []);
+  if (material.attributes) checkAttributeSets(material.attributes);
   const out = manifold.asOriginal();
-  id2material.set(
-      out.originalID(),
-      shared ? {
-        ...material,
-        attributes: [...shared.attributes!],
-        ...(shared.attributeWidths ?
-                {attributeWidths: {...shared.attributeWidths}} :
-                {})
-      } :
-               material);
+  let registered = material;
+  if (shared) registered = {...registered, attributes: [...shared.attributes!]};
+  if (Object.keys(widths).length > 0) {
+    registered = {...registered, attributeWidths: {...widths}};
+  }
+  id2material.set(out.originalID(), registered);
   return out;
 }
 

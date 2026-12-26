@@ -23,9 +23,10 @@ import {afterEach, beforeAll, expect, test} from 'vitest';
 
 import {fromArrayBuffer, readMesh, toArrayBuffer, writeMesh} from './gltf-io.ts';
 import type {Properties} from './gltf-io.ts';
+import {GLTFNode} from './gltf-node.ts';
 import {cleanup as cleanupImport, importManifold} from './import-model.ts';
-import {cleanup as cleanupMaterials, listAttributes} from './material.ts';
-import {cleanup as cleanupScene} from './scene-builder.ts';
+import {cleanup as cleanupMaterials, listAttributes, setMaterial} from './material.ts';
+import {cleanup as cleanupScene, GLTFNodesToGLTFDoc} from './scene-builder.ts';
 import {getManifoldModule} from './wasm.ts';
 
 beforeAll(async () => {
@@ -373,3 +374,47 @@ test(
         [57, 57]
       ]);
     });
+
+for (const ext of [true, false]) {
+  const kind = ext ? 'EXT_mesh_manifold' : 'a plain mesh';
+
+  test(`Keeping the listed layout declares zeros, with ${kind}`, async () => {
+    const {bytes} = await writeLayouts(threeTetrahedra, ext, tetrahedraLayouts);
+    const part = await importManifold(bytes, {mimetype: glb});
+    const names = listAttributes(part).map(({name}) => name);
+    expect(names).toEqual(['_FLOW', '_HUMID']);
+
+    // Without a new layout, each tetrahedron keeps its own attributes.
+    const exported = async (manifold: typeof part) => {
+      const node = new GLTFNode();
+      node.manifold = manifold;
+      const bytes = await toArrayBuffer(await GLTFNodesToGLTFDoc([node]));
+      await expectValid(bytes);
+      return await meshOf(bytes);
+    };
+    const kept = await exported(part);
+    expect(kept.listPrimitives().map(
+               primitive => primitive.listSemantics().sort()))
+        .toEqual([
+          ['POSITION', '_FLOW'], ['POSITION', '_FLOW'], ['POSITION', '_HUMID']
+        ]);
+
+    // With the listed layout, every tetrahedron has both, and those that did
+    // not have one have zeros there.
+    const merged = await exported(setMaterial(part, {attributes: names}));
+    const [primitive] = merged.listPrimitives();
+    expect(merged.listPrimitives().length).toBe(1);
+    const position = primitive.getAttribute('POSITION')!;
+    const values = [[], [], []] as string[][];
+    for (const vert of new Set(primitive.getIndices()!.getArray()!)) {
+      values[Math.round(position.getElement(vert, [])[0] / 3000)].push([
+        primitive.getAttribute('_FLOW')!.getScalar(vert),
+        primitive.getAttribute('_HUMID')!.getScalar(vert)
+      ].join());
+    }
+    expect(values.map(list => list.sort())).toEqual([
+      ['10,0', '11,0', '12,0', '13,0'], ['104,0', '105,0', '106,0', '107,0'],
+      ['0,18', '0,19', '0,20', '0,21']
+    ]);
+  });
+}

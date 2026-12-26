@@ -22,9 +22,9 @@ import {fromArrayBuffer, readMesh, toArrayBuffer, writeMesh} from './gltf-io.ts'
 import type {Properties} from './gltf-io.ts';
 import {GLTFNode} from './gltf-node.ts';
 import {cleanup as cleanupImport, importManifold} from './import-model.ts';
-import {cleanup as cleanupMaterials, listAttributes} from './material.ts';
+import {cleanup as cleanupMaterials, listAttributes, setMaterial} from './material.ts';
 import {cleanup as cleanupScene, GLTFNodesToGLTFDoc} from './scene-builder.ts';
-import {getManifoldModule} from './wasm.ts';
+import {getManifoldModule, getManifoldModuleSync} from './wasm.ts';
 
 beforeAll(async () => {
   await getManifoldModule();
@@ -494,4 +494,68 @@ test('writeMesh rejects TEXCOORD_n and COLOR_n sets with gaps', () => {
   // Sets that attributeDefs lists are written as they were.
   expect(() => writeSquare({attributes: ['POSITION', 'SKIP_1', 'TEXCOORD_1']}))
       .not.toThrow();
+});
+
+test('setMaterial rejects TEXCOORD_n and COLOR_n sets with gaps', async () => {
+  const part = await importManifold(
+      await cubesGLB([{_FLOW: {width: 1, value: () => 100}}]), {mimetype: glb});
+  expect(() => setMaterial(part, {attributes: ['TEXCOORD_2']}))
+      .toThrowError('TEXCOORD_2 needs TEXCOORD_0');
+  expect(() => setMaterial(part, {attributes: ['TEXCOORD_0', 'TEXCOORD_2']}))
+      .toThrowError('TEXCOORD_2 needs TEXCOORD_1');
+  expect(() => setMaterial(part, {attributes: ['COLOR_1']}))
+      .toThrowError('COLOR_1 needs COLOR_0');
+  expect(() => setMaterial(part, {attributes: ['TEXCOORD_1']}))
+      .toThrowError('TEXCOORD_1 needs TEXCOORD_0');
+
+  // With the sets before it, the layout is kept, and so is the texture set.
+  const named = setMaterial(
+      part, {attributes: ['TEXCOORD_0', 'TEXCOORD_1', 'TEXCOORD_2']});
+  expect(listAttributes(named).slice(0, 3)).toEqual([
+    {name: 'TEXCOORD_0', channel: 3, width: 2},
+    {name: 'TEXCOORD_1', channel: 5, width: 2},
+    {name: 'TEXCOORD_2', channel: 7, width: 2},
+  ]);
+  const out = await exportGLB(named);
+  await expectValid(out);
+  const doc = await fromArrayBuffer(out);
+  const [primitive] = doc.getRoot().listMeshes()[0].listPrimitives();
+  expect(primitive.listSemantics()).toEqual([
+    'POSITION', 'TEXCOORD_0', 'TEXCOORD_1', 'TEXCOORD_2'
+  ]);
+});
+
+test('setMaterial rejects an attribute named twice', async () => {
+  const {Manifold} = getManifoldModuleSync()!;
+  const cube = Manifold.cube().setProperties(2, prop => {
+    prop[0] = 5;
+    prop[1] = 7;
+  });
+  expect(() => setMaterial(cube, {attributes: ['_TEMP', '_TEMP']}))
+      .toThrowError('Attribute _TEMP is given more than once');
+  expect(() => setMaterial(cube, {attributes: ['TEXCOORD_0', 'TEXCOORD_0']}))
+      .toThrowError('Attribute TEXCOORD_0 is given more than once');
+  // SKIP_n may repeat.
+  const skipped = setMaterial(cube, {attributes: ['SKIP_1', 'SKIP_1']});
+  expect(listAttributes(skipped)).toHaveLength(2);
+
+  // Different names in the same channel of different runs are fine.
+  const temp = setMaterial(cube, {attributes: ['_TEMP', 'SKIP_1']});
+  const heat = setMaterial(cube.translate(3, 0, 0), {attributes: ['_HEAT']});
+  const out = await exportGLB(temp.add(heat));
+  await expectValid(out);
+  const doc = await fromArrayBuffer(out);
+  expect(doc.getRoot().listMeshes()[0].listPrimitives().map(
+             primitive => primitive.listSemantics()))
+      .toEqual([['POSITION', '_TEMP'], ['POSITION', '_HEAT']]);
+  cube.delete();
+});
+
+test('A GLTFNode material is checked on export', async () => {
+  const {Manifold} = getManifoldModuleSync()!;
+  const node = new GLTFNode();
+  node.manifold = Manifold.cube().setProperties(2, () => {});
+  node.material = {attributes: ['_TEMP', '_TEMP']};
+  await expect(GLTFNodesToGLTFDoc([node]))
+      .rejects.toThrowError('Attribute _TEMP is given more than once');
 });

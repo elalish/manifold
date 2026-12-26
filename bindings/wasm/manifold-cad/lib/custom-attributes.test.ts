@@ -464,3 +464,96 @@ test('Custom values survive an export with a moved node', async () => {
     expect(at(2)).toBeCloseTo(z, 2);
   }
 });
+
+test('setMaterial adds attributes that start with an underscore', async () => {
+  const part = await importManifold(await validCube(), {mimetype: glb});
+  const curved = part.calculateCurvature(-1, part.numProp());
+  const named = setMaterial(curved, {
+    attributes: [...listAttributes(part).map(a => a.name), '_MEAN_CURVATURE'],
+  });
+  const layout =
+      [...validLayout, {name: '_MEAN_CURVATURE', channel: 20, width: 1}];
+  expect(listAttributes(named)).toEqual(layout);
+  expectValues(named, validLayout);
+
+  // Imported widths, like the three channels of _FOO, are kept.
+  const bytes = await exportGLB(named);
+  expect(
+      (await validator.validateBytes(new Uint8Array(bytes))).issues.numErrors)
+      .toBe(0);
+  const doc = await fromArrayBuffer(bytes);
+  const [primitive] = doc.getRoot().listMeshes()[0].listPrimitives();
+  expect(primitive.getAttribute('_FOO')!.getType()).toBe('VEC3');
+  expect(primitive.getAttribute('_MEAN_CURVATURE')!.getType()).toBe('SCALAR');
+  const again = await importManifold(bytes, {mimetype: glb});
+  expect(listAttributes(again)).toEqual(layout);
+});
+
+test('A new attribute takes one channel', async () => {
+  const {Manifold} = getManifoldModuleSync()!;
+  const radius = 10;
+  const sphere = Manifold.sphere(radius, 64);
+  const curved = sphere.calculateCurvature(-1, 0);
+  const named = setMaterial(curved, {attributes: ['_MEAN_CURVATURE']});
+  expect(listAttributes(named)).toEqual([
+    {name: '_MEAN_CURVATURE', channel: 3, width: 1}
+  ]);
+
+  const doc = await fromArrayBuffer(await exportGLB(named));
+  const [primitive] = doc.getRoot().listMeshes()[0].listPrimitives();
+  const curvature = primitive.getAttribute('_MEAN_CURVATURE')!;
+  expect(curvature.getType()).toBe('SCALAR');
+  // The mean curvature, the sum of the principal curvatures, of a sphere.
+  for (const value of curvature.getArray()!) {
+    expect(value).toBeCloseTo(2 / radius, 2);
+  }
+  sphere.delete();
+  curved.delete();
+});
+
+test('setMaterial adds no other custom attributes', async () => {
+  const {Manifold} = getManifoldModuleSync()!;
+  const cube = Manifold.cube().setProperties(2, () => {});
+  expect(() => setMaterial(cube, {attributes: ['TEXCOORD_2']}))
+      .toThrowError('TEXCOORD_2 is not an attribute of this manifold');
+  // One already there keeps its channels.
+  const part = await importManifold(await validCube(), {mimetype: glb});
+  const named = setMaterial(part, {attributes: ['SKIP_4', '_FOO']});
+  expect(listAttributes(named)).toEqual([
+    {name: 'SKIP_1', channel: 3, width: 1},
+    {name: 'SKIP_1', channel: 4, width: 1},
+    {name: 'SKIP_1', channel: 5, width: 1},
+    {name: 'SKIP_1', channel: 6, width: 1},
+    {name: '_FOO', channel: 7, width: 3},
+    ...Array.from(
+        {length: 10}, (_, i) => ({name: 'SKIP_1', channel: 10 + i, width: 1})),
+  ]);
+  cube.delete();
+});
+
+test('Runs with different attributes in the same channels', async () => {
+  const {Manifold} = getManifoldModuleSync()!;
+  const property = (value: number) => (prop: number[]) => {
+    prop[0] = value;
+  };
+  const a = setMaterial(
+      Manifold.cube().setProperties(1, property(1)), {attributes: ['_A']});
+  const b = setMaterial(
+      Manifold.cube().translate(5, 0, 0).setProperties(1, property(2)),
+      {attributes: ['_B']});
+  const ab = a.add(b);
+  expect(listAttributes(ab)).toEqual([{name: 'SKIP_1', channel: 3, width: 1}]);
+
+  const doc = await fromArrayBuffer(await exportGLB(ab));
+  const primitives = doc.getRoot().listMeshes()[0].listPrimitives();
+  const values = primitives.map(primitive => {
+    const [name] =
+        primitive.listSemantics().filter(semantic => semantic !== 'POSITION');
+    const array = primitive.getAttribute(name)!.getArray()!;
+    const used = Array.from(primitive.getIndices()!.getArray()!, i => array[i]);
+    return [name, new Set(used)];
+  });
+  // Each run is written under its own name, with its own values.
+  expect(values).toEqual([['_A', new Set([1])], ['_B', new Set([2])]]);
+  ab.delete();
+});

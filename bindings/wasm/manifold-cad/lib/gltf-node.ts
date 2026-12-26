@@ -85,6 +85,10 @@ export interface GLTFMaterial {
    * application-specific ones like `_TEMPERATURE`, with as many channels as
    * they have in the file. `manifold.listAttributes()` lists them.
    *
+   * A name that starts with an underscore, such as `_MEAN_CURVATURE`, is
+   * exported as an application-specific attribute of one channel, or of as
+   * many channels as the manifold given to `setMaterial()` already has for it.
+   *
    * When vertex property `COLOR_0` is specified, it will be multiplied
    * against {@link baseColorFactor}.
    *
