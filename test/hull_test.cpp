@@ -533,6 +533,14 @@ TEST(Hull, Degenerate1D) {
   EXPECT_TRUE(hull.IsEmpty());
 }
 
+TEST(Hull, SamePoint) {
+  for (const vec3 point : {vec3(0.0), vec3(1, 2, 3)}) {
+    const Manifold hull = Manifold::Hull(std::vector<vec3>(5, point));
+    EXPECT_EQ(hull.Status(), Manifold::Error::NoError);
+    EXPECT_TRUE(hull.IsEmpty());
+  }
+}
+
 TEST(Hull, NotEnoughPoints) {
   Manifold hull = Manifold::Hull({
       {0.0, 0.0, 0.0},
@@ -562,7 +570,7 @@ TEST(Hull, NonFinite) {
 
 TEST(Hull, CoarseDeterministic) {
   // Coarse precision makes RemoveDegenerates collapse edges, which depends on
-  // the halfedge order QuickHull produces. The hull needs enough halfedges to
+  // the halfedge order of the hull. The hull needs enough halfedges to
   // run in parallel.
   for (const double precision : {1e-3, 1e-2}) {
     const Manifold s = Manifold::Sphere(0.02, {96}).WithPrecision(precision);
@@ -767,5 +775,54 @@ TEST(Hull, RefinedCube) {
     const Manifold hull = input.Hull();
     EXPECT_EQ(hull.NumVert(), 8);
     EXPECT_NEAR(hull.Volume(), 1, 1e-12);
+  }
+}
+
+// Two points are too far apart to be within epsilon of any plane. The point
+// that is farther to the side, but closer than epsilon, should not hide that.
+TEST(Hull, BarelyNotFlat) {
+  const double epsilon = kDefaultRelativePrecision;
+  const std::vector<vec3> points = {{0, 0, 0},
+                                    {1, 0, 0},
+                                    {0, 1, 0},
+                                    {0.3, 0.3, 1.2 * epsilon},
+                                    {0.3, 0.3, -1.2 * epsilon},
+                                    {0.2, 0.4, 0.8 * epsilon}};
+  const Manifold hull = Manifold::Hull(points);
+  EXPECT_EQ(hull.Status(), Manifold::Error::NoError);
+  EXPECT_FALSE(hull.IsEmpty());
+  EXPECT_EQ(hull.Genus(), 0);
+  EXPECT_TRUE(isEveryPointInside(hull, points));
+}
+
+// With rounding errors, the normals of these faces can tilt by more than the
+// width of the needle.
+TEST(Hull, FineNeedle) {
+  for (const double width : {4e-12, 1e-11, 1e-10}) {
+    for (const double degrees : {10, 20, 30, 40, 50}) {
+      SCOPED_TRACE(testing::Message() << width << " " << degrees);
+      const Manifold source = Manifold::Sphere(1, {4})
+                                  .WithPrecision(kMinRelativePrecision)
+                                  .Scale({1, width, width})
+                                  .Rotate(degrees, 2 * degrees, 3 * degrees);
+      const Manifold hull = source.Hull();
+      EXPECT_EQ(hull.NumVert(), 6);
+      EXPECT_EQ(hull.NumTri(), 8);
+      EXPECT_EQ(hull.Genus(), 0);
+    }
+  }
+}
+
+TEST(Hull, ExtremeScales) {
+  for (const double scale : {1e-300, 1e-100, 1e100, 1e300}) {
+    std::vector<vec3> points;
+    for (const double x : {0, 1, 2})
+      for (const double y : {0, 1, 2})
+        for (const double z : {0, 1, 2})
+          points.push_back(scale * vec3(x, y, z));
+    const Manifold hull = Manifold::Hull(points);
+    EXPECT_EQ(hull.Status(), Manifold::Error::NoError);
+    EXPECT_EQ(hull.NumVert(), 8) << scale;
+    EXPECT_EQ(hull.NumTri(), 12) << scale;
   }
 }
