@@ -37,6 +37,43 @@ export declare abstract class BaseGLTFNode {
      */
     rotation?: Vec3 | ((t: number) => Vec3);
     scale?: Vec3 | ((t: number) => Vec3);
+    /**
+     * Operations added by `translate()` and `rotate()`, in order.
+     * Replaced rather than changed, so clones never share additions.
+     * @internal
+     */
+    transforms: ReadonlyArray<{
+        type: 'translate' | 'rotate';
+        value: Vec3 | ((t: number) => Vec3);
+    }>;
+    /**
+     * Move this node, after its `scale`, `rotation`, `translation` and any
+     * earlier `translate()` or `rotate()` calls.
+     *
+     * Pass a function of time to animate the move, as with the `translation`
+     * property.  Calls can be chained, and are applied in the order they are
+     * made, just like `Manifold.translate()` and `Manifold.rotate()`:
+     *
+     * ```js
+     * // Spin a planet on its axis, place it, then orbit it around the origin.
+     * planet.rotate(t => [0, 0, -720 * t])
+     *     .translate([20, 0, 0])
+     *     .rotate(t => [0, 0, 360 * t]);
+     * ```
+     *
+     * @param translation [X, Y, Z], or a function from time to [X, Y, Z].
+     */
+    translate(translation: Vec3 | ((t: number) => Vec3)): this;
+    /**
+     * Rotate this node about the origin of its parent, after its `scale`,
+     * `rotation`, `translation` and any earlier `translate()` or `rotate()`
+     * calls.  Angles are in degrees, applied like the `rotation` property.
+     *
+     * Pass a function of time to animate the rotation.  See `translate()`.
+     *
+     * @param rotation [X, Y, Z] degrees, or a function from time to [X, Y, Z].
+     */
+    rotate(rotation: Vec3 | ((t: number) => Vec3)): this;
     constructor(parent?: BaseGLTFNode);
     get parent(): BaseGLTFNode | undefined;
     /**
