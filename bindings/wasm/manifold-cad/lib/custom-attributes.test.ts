@@ -18,9 +18,11 @@ import * as validator from 'gltf-validator';
 import type {Manifold} from 'manifold-3d';
 import {afterEach, beforeAll, expect, test} from 'vitest';
 
-import {readMesh, toArrayBuffer} from './gltf-io.ts';
+import {fromArrayBuffer, readMesh, toArrayBuffer} from './gltf-io.ts';
+import {GLTFNode} from './gltf-node.ts';
 import {cleanup as cleanupImport, importManifold} from './import-model.ts';
 import {cleanup as cleanupMaterials, listAttributes, setMaterial} from './material.ts';
+import {cleanup as cleanupScene, GLTFNodesToGLTFDoc} from './scene-builder.ts';
 import {getManifoldModule, getManifoldModuleSync} from './wasm.ts';
 
 beforeAll(async () => {
@@ -28,6 +30,7 @@ beforeAll(async () => {
 });
 
 afterEach(() => {
+  cleanupScene();
   cleanupImport();
   cleanupMaterials();
 });
@@ -251,6 +254,53 @@ test('listAttributes keeps names on which the runs agree', async () => {
   for (const m of [plain, both, ab]) m.delete();
 });
 
+/**
+ * Export a manifold as GLB, as ManifoldCAD does.
+ */
+async function exportGLB(manifold: Manifold) {
+  const node = new GLTFNode();
+  node.manifold = manifold;
+  return await toArrayBuffer(await GLTFNodesToGLTFDoc([node]));
+}
+
+test('Custom attributes survive an edit and an export', async () => {
+  const part = await importManifold(await validCube(), {mimetype: glb});
+  // setProperties() counts channels after the position.
+  const temp = validLayout.find(({name}) => name === '_TEMP_C')!.channel - 3;
+  const hotter = part.setProperties(part.numProp(), (newProp, _, oldProp) => {
+    newProp.splice(0, oldProp.length, ...oldProp);
+    newProp[temp] = oldProp[temp] + 100;
+  });
+  const bytes = await exportGLB(hotter);
+  expect(
+      (await validator.validateBytes(new Uint8Array(bytes))).issues.numErrors)
+      .toBe(0);
+
+  // Each attribute is written under its own name, as floats.
+  const doc = await fromArrayBuffer(bytes);
+  const [primitive] = doc.getRoot().listMeshes()[0].listPrimitives();
+  const types = Object.fromEntries(primitive.listSemantics().map(semantic => {
+    const accessor = primitive.getAttribute(semantic)!;
+    return [semantic, [accessor.getType(), accessor.getComponentType()]];
+  }));
+  const {FLOAT} = Accessor.ComponentType;
+  expect(types).toEqual({
+    POSITION: ['VEC3', FLOAT],
+    TEXCOORD_0: ['VEC2', FLOAT],
+    TEXCOORD_1: ['VEC2', FLOAT],
+    COLOR_0: ['VEC3', FLOAT],
+    _TEMP_C: ['SCALAR', FLOAT],
+    _FOO: ['VEC3', FLOAT],
+    TEXCOORD_2: ['VEC2', FLOAT],
+    COLOR_1: ['VEC4', FLOAT],
+  });
+
+  // Read back, the names, channels and values are those of the edit.
+  const again = await importManifold(bytes, {mimetype: glb});
+  expect(listAttributes(again)).toEqual(validLayout);
+  expectValues(again, validLayout, 100);
+});
+
 test('A file without custom attributes reads as before', () => {
   const doc = new Document();
   const buffer = doc.createBuffer();
@@ -367,4 +417,50 @@ test('A moved node moves positions but keeps custom values', async () => {
     [0, 0, 1].forEach((n, i) => expect(at(3 + i)).toBeCloseTo(n, 5));
   }
   expect([...seen].sort()).toEqual([0, 1, 2, 3, 4, 5, 6, 7]);
+});
+
+test('Custom values survive an export with a moved node', async () => {
+  const {bytes} =
+      await movedCubeGLB([10, 0, 0], [0, 0, Math.SQRT1_2, Math.SQRT1_2]);
+  const part = await importManifold(bytes, {mimetype: glb});
+  const before = part.getMesh();
+
+  // translate() and rotate() move the node, not the mesh: a quarter turn about
+  // Z after 5 along X takes (x, y, z) to (-y, x + 5, z).
+  const node = new GLTFNode();
+  node.manifold = part;
+  node.translate([5, 0, 0]).rotate([0, 0, 90]);
+  const out = await toArrayBuffer(await GLTFNodesToGLTFDoc([node]));
+  const {issues} = await validator.validateBytes(new Uint8Array(out));
+  expect(issues.numErrors).toBe(0);
+  const doc = await fromArrayBuffer(out);
+  const meshNode = doc.getRoot().listNodes().find(n => n.getMesh())!;
+  [0, 5, 0].forEach(
+      (t, i) => expect(meshNode.getTranslation()[i]).toBeCloseTo(t, 9));
+  const [primitive] = meshNode.getMesh()!.listPrimitives();
+  const written = primitive.getAttribute('_T')!.getArray()!;
+  expect([...new Set(written)].sort((a, b) => a - b)).toEqual([
+    0.5, 10.5, 20.5, 30.5, 40.5, 50.5, 60.5, 70.5
+  ]);
+
+  const again = await importManifold(out, {mimetype: glb});
+  expect(listAttributes(again)).toEqual(listAttributes(part));
+  const after = again.getMesh();
+  expect(after.numVert).toBe(before.numVert);
+  const byValue = new Map<number, number>();
+  for (let vert = 0; vert < before.numVert; ++vert) {
+    byValue.set(before.vertProperties[vert * before.numProp + 6], vert);
+  }
+  expect(byValue.size).toBe(8);
+  for (let vert = 0; vert < after.numVert; ++vert) {
+    const at = (channel: number) =>
+        after.vertProperties[vert * after.numProp + channel];
+    const source = byValue.get(at(6));
+    expect(source).toBeDefined();
+    const [x, y, z] = before.vertProperties.slice(
+        source! * before.numProp, source! * before.numProp + 3);
+    expect(at(0)).toBeCloseTo(-y, 2);
+    expect(at(1)).toBeCloseTo(x + 5, 2);
+    expect(at(2)).toBeCloseTo(z, 2);
+  }
 });

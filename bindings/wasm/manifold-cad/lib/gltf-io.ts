@@ -172,6 +172,43 @@ function readableSemantics(primitive: GLTFTransform.Primitive): Attribute[] {
 }
 
 /**
+ * Throw if `attributes` names an attribute more than once, which would leave
+ * one of its channels without a name. `SKIP_n` entries may repeat.
+ */
+export function checkRepeatedAttributes(attributes: readonly string[]) {
+  const named = attributes.filter(attribute => !isSkipAttribute(attribute));
+  named.forEach((attribute, i) => {
+    if (named.indexOf(attribute) !== i) {
+      throw new Error(`Attribute ${attribute} is given more than once.`);
+    }
+  });
+}
+
+const setPattern = /^(TEXCOORD|COLOR)_(\d+)$/;
+
+/**
+ * Throw if `attributes` has a TEXCOORD_n or COLOR_n set without every set of
+ * its kind numbered below it, since glTF numbers them from 0 without gaps.
+ *
+ * @param builtin Whether to check the sets in attributeDefs, like
+ *     TEXCOORD_1, as well as custom ones.
+ */
+export function checkAttributeSets(
+    attributes: readonly string[], builtin = true) {
+  for (const attribute of attributes) {
+    const match = setPattern.exec(attribute);
+    if (!match || (!builtin && isBuiltinAttribute(attribute))) continue;
+    for (let set = 0; set < Number(match[2]); ++set) {
+      const lower = `${match[1]}_${set}`;
+      if (!attributes.includes(lower)) {
+        throw new Error(`${attribute} needs ${lower}: glTF numbers ${
+            match[1]}_n sets from 0 without gaps.`);
+      }
+    }
+  }
+}
+
+/**
  * Normal properties occupy the fixed channels immediately after POSITION in a
  * Manifold mesh. Keep every glTF property layout in that order as well.
  */
@@ -345,7 +382,12 @@ export function readMesh(
   const runFlagsArray = Array<number>();
   const runProperties = Array<Properties>();
   if (manifoldPrimitive != null) {
-    const foundAttribute = attributes.map(isSkipAttribute);
+    // The accessor first read for each attribute, which gives every vertex its
+    // values. A primitive with another accessor for it, which
+    // EXT_mesh_manifold does not allow but a file may still have, then gives
+    // its own vertices theirs.
+    const firstAccessor =
+        Array<GLTFTransform.Accessor|undefined>(attributes.length);
     const indexed = primitives.filter((primitive) => {
       if (primitive.getIndices()) return true;
       console.log('Skipping non-indexed primitive ', primitive.getName());
@@ -364,18 +406,17 @@ export function readMesh(
       const attributesIn = readableSemantics(primitive);
 
       attributes.forEach((attributeOut, idx) => {
-        if (foundAttribute[idx]) {
+        if (isSkipAttribute(attributeOut) ||
+            !attributesIn.includes(attributeOut)) {
           return;
         }
-        for (const attributeIn of attributesIn) {
-          if (attributeIn === attributeOut) {
-            foundAttribute[idx] = true;
-            const accessor = primitive.getAttribute(attributeIn)!;
-            writeProperties(
-                vertProperties, accessor, numProp, attributeOffsets[idx],
-                attributeWidth(attributeOut, widths));
-          }
-        }
+        const accessor = primitive.getAttribute(attributeOut)!;
+        if (accessor === firstAccessor[idx]) return;
+        writeProperties(
+            vertProperties, accessor, numProp, attributeOffsets[idx],
+            attributeWidth(attributeOut, widths),
+            firstAccessor[idx] ? indices : undefined);
+        firstAccessor[idx] ??= accessor;
       });
 
       triVerts.set(indices, numTriVert);
@@ -493,7 +534,20 @@ export const debugMeshes = new WeakSet<GLTFTransform.Mesh>();
  *     primitive must use the 'SKIP_*' attributes. This function normalizes
  *     each nonzero emitted NORMAL vector and canonicalizes NORMAL directly
  *     after POSITION. Custom attributes take the number of channels given in
- *     `attributeWidths`, and are not written.
+ *     `attributeWidths`, and are written under their own names as float
+ *     accessors of that many components. Each attribute gets one accessor,
+ *     shared by every primitive that has it, as EXT_mesh_manifold requires,
+ *     even when runs have it in different channels or have different
+ *     attributes in the same channels: each vertex takes its values from the
+ *     channels of the runs whose triangles use it. A custom attribute is zero
+ *     at vertices that only runs without it use; a vertex shared by runs with
+ *     and without it keeps the values of the runs with it. Attributes in
+ *     attributeDefs hold their channels at every vertex, as before, when all
+ *     runs that have them have them in the same channels. Every run must give
+ *     an attribute the same number of channels, and runs that share a vertex
+ *     but have an attribute in different channels must give it the same
+ *     values there. Otherwise this function throws, except that a plain mesh
+ *     then gives each of those channels its own accessor.
  * @param EXT_mesh_manifold If false, emit a plain glTF mesh.  In this case,
  *     the mesh is not required to be fully manifold when written.  Use this
  *     to write explicitly non-manifold meshes, e.g.: CrossSections.
@@ -508,7 +562,8 @@ export function writeMesh(
   }
 
   const mesh = doc.createMesh();
-  writePrimitiveAttributes(doc, mesh, manifoldMesh, id2properties);
+  writePrimitiveAttributes(
+      doc, mesh, manifoldMesh, id2properties, EXT_mesh_manifold);
   if (EXT_mesh_manifold) {
     writeExtMeshManifoldIndices(doc, mesh, manifoldMesh);
   } else {
@@ -528,8 +583,12 @@ export function writeMesh(
  */
 function writePrimitiveAttributes(
     doc: GLTFTransform.Document, mesh: GLTFTransform.Mesh,
-    manifoldMesh: ManifoldMesh, id2properties: Map<number, Properties>) {
-  const attributeUnion = Array<Attribute>();
+    manifoldMesh: ManifoldMesh, id2properties: Map<number, Properties>,
+    shareAccessors: boolean) {
+  // For each attribute slot, its number of channels, the first attribute
+  // found there and the attributes each written under their own name.
+  const slots = Array<{width: number, first: Attribute, names: Attribute[]}>();
+  const primitives = Array<GLTFTransform.Primitive>();
   const primitive2attributes = new Map<GLTFTransform.Primitive, Attribute[]>();
 
   // For each run, create a primitive, set material and collate attributes.
@@ -539,97 +598,205 @@ function writePrimitiveAttributes(
     const primitive = doc.createPrimitive();
 
     const properties = id2properties.get(id);
-    if (properties) {
-      const {material} = properties;
-      // Custom attributes are not written: their channels are skipped.
-      const attributes =
-          normalFirstAttributes(properties.attributes)
-              .map(
-                  attribute => isCustomAttribute(attribute) ?
-                      `SKIP_${
-                          attributeWidth(
-                              attribute, properties.attributeWidths)}` as
-                          Attribute :
-                      attribute);
-      if (attributes.length < 1 || attributes[0] !== 'POSITION')
-        throw new Error('First attribute must be "POSITION".');
+    const attributes: Attribute[] = properties ?
+        normalFirstAttributes(properties.attributes) :
+        ['POSITION'];
+    if (attributes.length < 1 || attributes[0] !== 'POSITION')
+      throw new Error('First attribute must be "POSITION".');
+    // Each name gets one accessor in a primitive, and the sets it writes must
+    // be valid glTF. Sets in attributeDefs are written as they always were.
+    checkRepeatedAttributes(attributes);
+    checkAttributeSets(
+        attributes.filter(attribute => !isSkipAttribute(attribute)), false);
+    if (properties) primitive.setMaterial(properties.material);
+    primitive2attributes.set(primitive, attributes);
 
-      primitive.setMaterial(material);
-      primitive2attributes.set(primitive, attributes);
-
-      attributes.forEach((attribute, i) => {
-        if (i >= attributeUnion.length) {
-          attributeUnion.push(attribute);
-        } else {
-          const size = attributeWidth(attribute);
-          const unionSize = attributeWidth(attributeUnion[i]);
-          if (size != unionSize) {
-            throw new Error(
-                'Attribute sizes do not correspond: ' + attribute + ' and ' +
-                attributeUnion[i]);
-          }
-          if (isSkipAttribute(attributeUnion[i])) {
-            attributeUnion[i] = attribute;
-          }
-        }
-      });
-    } else {
-      primitive2attributes.set(primitive, ['POSITION']);
-      if (attributeUnion.length === 0) attributeUnion.push('POSITION');
-    }
+    attributes.forEach((attribute, i) => {
+      const width = attributeWidth(attribute, properties?.attributeWidths);
+      if (i >= slots.length) {
+        slots.push({width, first: attribute, names: []});
+      } else if (width != slots[i].width) {
+        throw new Error(
+            'Attribute sizes do not correspond: ' + attribute + ' and ' +
+            slots[i].first);
+      }
+      if (isSkipAttribute(attribute)) return;
+      if (!slots[i].names.includes(attribute)) slots[i].names.push(attribute);
+    });
 
     mesh.addPrimitive(primitive);
+    primitives.push(primitive);
   }
 
-  // For each primitive, create accessors for each attribute and populate those
-  // attributes.
-  const numVert = manifoldMesh.numVert;
-  const numProp = manifoldMesh.numProp;
+  const {numVert, numProp, vertProperties, triVerts, runIndex} = manifoldMesh;
+  const offsets = Array<number>();
   let offset = 0;
-  attributeUnion.forEach((attribute, aIdx) => {
-    const def = attributeDefs[attribute as BuiltinAttribute];
-    if (def == null)
-      throw new Error(attribute + ' is not a recognized attribute.');
+  for (const {width, names} of slots) {
+    if (names.length > 0 && offset + width > numProp)
+      throw new Error('Too many attribute channels.');
+    offsets.push(offset);
+    offset += width;
+  }
 
-    if (def.type == null) {
-      offset += def.components;
-      return;
-    }
-
-    const n = def.components;
-    if (offset + n > numProp) throw new Error('Too many attribute channels.');
-
-    const array = new Float32Array(n * numVert);
-    for (let v = 0; v < numVert; ++v) {
-      const normalLength = attribute === 'NORMAL' ?
-          Math.hypot(...manifoldMesh.vertProperties.slice(
-              numProp * v + offset, numProp * v + offset + n)) :
-          1;
-      for (let i = 0; i < n; ++i) {
-        let x = manifoldMesh.vertProperties[numProp * v + offset + i];
-        if (attribute === 'NORMAL' && normalLength > 0) {
-          x /= normalLength;
-        }
-        if (attribute == 'COLOR_0') {
-          x = Math.max(0, Math.min(1, x));
-        }
-        array[n * v + i] = x;
+  // The slots of each attribute, in the order of the first one.
+  const attributeSlots = new Map<Attribute, number[]>();
+  slots.forEach(({names}, slot) => {
+    for (const attribute of names) {
+      const inSlots = attributeSlots.get(attribute);
+      if (inSlots) {
+        inSlots.push(slot);
+      } else {
+        attributeSlots.set(attribute, [slot]);
       }
     }
-
-    const accessor = doc.createAccessor(attribute)
-                         .setBuffer(buffer)
-                         .setType(def.type)
-                         .setArray(array);
-
-    for (const primitive of mesh.listPrimitives()) {
-      const attributes = primitive2attributes.get(primitive)!;
-      if (attributes.length > aIdx && !isSkipAttribute(attributes[aIdx])) {
-        primitive.setAttribute(attribute, accessor);
-      }
-    }
-    offset += n;
   });
+
+  const sameValues = (vert: number, a: number, b: number, n: number) => {
+    for (let i = 0; i < n; ++i) {
+      const x = vertProperties[numProp * vert + offsets[a] + i];
+      const y = vertProperties[numProp * vert + offsets[b] + i];
+      if (x !== y && !(Number.isNaN(x) && Number.isNaN(y))) return false;
+    }
+    return true;
+  };
+
+  // Whether the triangles of some run use each vertex.
+  let usedVerts: Uint8Array|undefined;
+  const isUsed = (vert: number) => {
+    if (!usedVerts) {
+      usedVerts = new Uint8Array(numVert);
+      for (const v of triVerts) usedVerts[v] = 1;
+    }
+    return usedVerts[vert] === 1;
+  };
+
+  // An accessor of `attribute` over every vertex, each read from the channels
+  // of the slot `slotOf` gives it, or zero where that is -1.
+  const createAccessor =
+      (attribute: Attribute, n: number, slotOf: (vert: number) => number) => {
+        const array = new Float32Array(n * numVert);
+        const isColor = /^COLOR_\d+$/.test(attribute);
+        for (let v = 0; v < numVert; ++v) {
+          const slot = slotOf(v);
+          if (slot < 0) continue;
+          const start = numProp * v + offsets[slot];
+          const normalLength = attribute === 'NORMAL' ?
+              Math.hypot(...vertProperties.slice(start, start + n)) :
+              1;
+          for (let i = 0; i < n; ++i) {
+            let x = vertProperties[start + i];
+            if (attribute === 'NORMAL' && normalLength > 0) {
+              x /= normalLength;
+            }
+            if (isColor) {
+              x = Math.max(0, Math.min(1, x));
+            }
+            array[n * v + i] = x;
+          }
+        }
+        return doc.createAccessor(attribute)
+            .setBuffer(buffer)
+            .setType(accessorType(attribute, n))
+            .setArray(array);
+      };
+
+  for (const [attribute, inSlots] of attributeSlots) {
+    const n = slots[inSlots[0]].width;
+    for (const slot of inSlots) {
+      const width = slots[slot].width;
+      if (width !== n) {
+        throw new Error(`Attribute ${attribute} has ${n} channel${
+            n === 1 ? '' : 's'} in one run and ${
+            width} in another. Only one width per attribute can be written.`);
+      }
+    }
+
+    // A custom attribute is zero at the vertices that only runs without it
+    // use, rather than holding whatever those runs have in its channels.
+    // Vertices that no run uses keep the channels of its first slot.
+    const custom = isCustomAttribute(attribute);
+    if (inSlots.length === 1 && !custom) {
+      const accessor = createAccessor(attribute, n, () => inSlots[0]);
+      for (const primitive of primitives) {
+        if (primitive2attributes.get(primitive)![inSlots[0]] === attribute) {
+          primitive.setAttribute(attribute, accessor);
+        }
+      }
+      continue;
+    }
+
+    // Each vertex takes the slot of the runs with this attribute that use it,
+    // which must agree on its values there if the slots differ.
+    const vertSlot = new Int32Array(numVert).fill(-1);
+    let conflict: {vert: number, a: number, b: number}|null = null;
+    for (const [run, primitive] of primitives.entries()) {
+      const slot = primitive2attributes.get(primitive)!.indexOf(attribute);
+      if (slot < 0) continue;
+      for (let i = runIndex[run]; i < runIndex[run + 1] && !conflict; ++i) {
+        const vert = triVerts[i];
+        const other = vertSlot[vert];
+        if (other < 0) {
+          vertSlot[vert] = slot;
+        } else if (other !== slot && !sameValues(vert, other, slot, n)) {
+          conflict = {vert, a: other, b: slot};
+        }
+      }
+      if (conflict) break;
+    }
+
+    if (!conflict) {
+      const accessor = createAccessor(
+          attribute, n,
+          vert => vertSlot[vert] >= 0 ? vertSlot[vert] :
+              custom && isUsed(vert)  ? -1 :
+                                        inSlots[0]);
+      for (const primitive of primitives) {
+        if (primitive2attributes.get(primitive)!.includes(attribute)) {
+          primitive.setAttribute(attribute, accessor);
+        }
+      }
+    } else if (shareAccessors) {
+      const {vert, a, b} = conflict;
+      throw new Error(`Attribute ${attribute} is in channel ${
+          offsets[a]} of one run and channel ${
+          offsets[b]} of another, which share vertex ${
+          vert} with different values there. EXT_mesh_manifold needs one accessor per attribute, so this mesh cannot be written with it.`);
+    } else {
+      // A plain mesh may give each slot its own accessor.
+      for (const slot of inSlots) {
+        const inSlot = new Uint8Array(numVert);
+        for (const [run, primitive] of primitives.entries()) {
+          if (primitive2attributes.get(primitive)![slot] !== attribute)
+            continue;
+          for (let i = runIndex[run]; i < runIndex[run + 1]; ++i) {
+            inSlot[triVerts[i]] = 1;
+          }
+        }
+        const accessor = createAccessor(
+            attribute, n,
+            vert => !custom || inSlot[vert] || !isUsed(vert) ? slot : -1);
+        for (const primitive of primitives) {
+          if (primitive2attributes.get(primitive)![slot] === attribute) {
+            primitive.setAttribute(attribute, accessor);
+          }
+        }
+      }
+    }
+  }
+}
+
+/**
+ * The glTF accessor type of an attribute with `width` channels.
+ */
+function accessorType(
+    attribute: Attribute, width: number): GLTFTransform.GLTF.AccessorType {
+  const type = isBuiltinAttribute(attribute) ?
+      attributeDefs[attribute].type :
+      Object.keys(elementWidths).find(type => elementWidths[type] === width);
+  if (type == null) {
+    throw new Error(`${attribute} cannot be written with ${width} channels.`);
+  }
+  return type as GLTFTransform.GLTF.AccessorType;
 }
 
 function writeExtMeshManifoldIndices(
@@ -758,9 +925,14 @@ export async function loadTexture(texture: GLTFTransform.Texture, uri: string) {
   texture.setImage(new Uint8Array(await blob.arrayBuffer()));
 }
 
+/**
+ * Copy `accessor` into the channels from `offset`, for all of its vertices or
+ * only for `verts`.
+ */
 function writeProperties(
     vertProperties: Float32Array, accessor: GLTFTransform.Accessor,
-    numProp: number, offset: number, components: number) {
+    numProp: number, offset: number, components: number,
+    verts?: ArrayLike<number>) {
   const array = accessor.getArray()!;
   const size = accessor.getElementSize();
   // An accessor can be wider than its channels here: glTF allows RGBA for
@@ -772,13 +944,18 @@ function writeProperties(
   }
   const normalized = accessor.getNormalized();
   const componentType = accessor.getComponentType();
-  for (let i = 0; i < numVert; ++i) {
+  const write = (i: number) => {
     for (let j = 0; j < numComponents; ++j) {
       const value = array[i * size + j];
       vertProperties[numProp * i + offset + j] = normalized ?
           GLTFTransform.MathUtils.decodeNormalizedInt(value, componentType) :
           value;
     }
+  };
+  if (verts) {
+    for (let k = 0; k < verts.length; ++k) write(verts[k]);
+  } else {
+    for (let i = 0; i < numVert; ++i) write(i);
   }
 }
 

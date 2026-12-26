@@ -16,7 +16,7 @@
 // vertices of that primitive, with EXT_mesh_manifold as in a plain mesh.
 
 import {Document} from '@gltf-transform/core';
-import type {GLTF} from '@gltf-transform/core';
+import type {GLTF, Mesh} from '@gltf-transform/core';
 import * as validator from 'gltf-validator';
 import type {Mesh as ManifoldMesh, MeshOptions} from 'manifold-3d';
 import {afterEach, beforeAll, expect, test} from 'vitest';
@@ -256,3 +256,120 @@ test('Absent COLOR_0 keeps its accessor values, as before', async () => {
   expect(flat(runValues(read, 2, 3, 3)))
       .toEqual(color.slice(24).map(x => Math.fround(x)));
 });
+
+/**
+ * Write `manifoldMesh` with a primitive per run, laid out as `layouts`, whose
+ * application-specific attributes have one channel each, and read it back.
+ */
+async function writeLayouts(
+    manifoldMesh: ManifoldMesh, ext: boolean,
+    layouts: Properties['attributes'][]) {
+  const doc = new Document();
+  const mesh = writeMesh(
+      doc, manifoldMesh,
+      new Map(
+          layouts.map((attributes, run) => [manifoldMesh.runOriginalID[run], {
+                        material: null,
+                        attributes,
+                        attributeWidths: Object.fromEntries(
+                            attributes.filter(name => name.startsWith('_'))
+                                .map(name => [name, 1]))
+                      }])),
+      ext);
+  doc.createScene().addChild(doc.createNode().setMesh(mesh));
+  const bytes = await toArrayBuffer(doc);
+  await expectValid(bytes);
+  return {bytes, mesh: await meshOf(bytes)};
+}
+
+/**
+ * The values of the one-channel attribute `name` that each primitive of
+ * `mesh` has, at the vertices that primitive uses, in the order of the
+ * vertices, or null where the primitive does not have it.
+ */
+function primitiveValues(mesh: Mesh, name: string) {
+  return mesh.listPrimitives().map(primitive => {
+    const accessor = primitive.getAttribute(name);
+    if (!accessor) return null;
+    return [...new Set(primitive.getIndices()!.getArray()!)]
+        .sort((a, b) => a - b)
+        .map(vert => accessor.getScalar(vert));
+  });
+}
+
+// The layouts that put _FLOW in the first channel of the first tetrahedron
+// and in the second channel of the second one, and only _HUMID in the third.
+const tetrahedraLayouts: Properties['attributes'][] = [
+  ['POSITION', '_FLOW', 'SKIP_1'], ['POSITION', 'SKIP_1', '_FLOW'],
+  ['POSITION', '_HUMID', 'SKIP_1']
+];
+
+for (const ext of [true, false]) {
+  const kind = ext ? 'EXT_mesh_manifold' : 'a plain mesh';
+
+  test(
+      `writeMesh writes zeros where runs lack an attribute, with ${kind}`,
+      async () => {
+        const {bytes, mesh} =
+            await writeLayouts(threeTetrahedra, ext, tetrahedraLayouts);
+        const [a, b, c] = mesh.listPrimitives();
+        const flow = a.getAttribute('_FLOW')!;
+        expect(b.getAttribute('_FLOW') === flow).toBe(true);
+        expect(c.getAttribute('_FLOW')).toBeNull();
+        const humid = c.getAttribute('_HUMID')!;
+        expect(a.getAttribute('_HUMID')).toBeNull();
+        expect(b.getAttribute('_HUMID')).toBeNull();
+        // Every vertex is in the accessors: the third tetrahedron's _FLOW
+        // and the first two's _HUMID are zero, not the other attribute.
+        expect(Array.from(flow.getArray()!)).toEqual([
+          10, 11, 12, 13, 104, 105, 106, 107, 0, 0, 0, 0
+        ]);
+        expect(Array.from(humid.getArray()!)).toEqual([
+          0, 0, 0, 0, 0, 0, 0, 0, 18, 19, 20, 21
+        ]);
+
+        const read = readMesh(mesh)!;
+        expect(flat(runValues(read, 0, 3))).toEqual([10, 11, 12, 13]);
+        expect(flat(runValues(read, 1, 3))).toEqual([104, 105, 106, 107]);
+        expect(flat(runValues(read, 2, 3))).toEqual([0, 0, 0, 0]);
+        expect(flat(runValues(read, 0, 4))).toEqual([0, 0, 0, 0]);
+        expect(flat(runValues(read, 2, 4))).toEqual([18, 19, 20, 21]);
+
+        const part = await importManifold(bytes, {mimetype: glb});
+        const {numProp, numVert, vertProperties} = part.getMesh();
+        const third =
+            Array.from({length: numVert}, (_, vert) => vert)
+                .filter(vert => vertProperties[numProp * vert] > 5000);
+        expect(third.map(vert => vertProperties[numProp * vert + 3])).toEqual([
+          0, 0, 0, 0
+        ]);
+      });
+}
+
+test(
+    'writeMesh keeps a vertex shared with a run that has the attribute',
+    async () => {
+      const layouts: Properties['attributes'][] =
+          [['POSITION', '_F'], ['POSITION', '_G']];
+      for (const ext of [true, false]) {
+        const {mesh} = await writeLayouts(splitCube, ext, layouts);
+        const [side, rest] = mesh.listPrimitives();
+        // The x = 0 side's vertices 0, 3, 4 and 7, which the rest of the
+        // cube uses too, keep _F; the other vertices have zero.
+        expect(Array.from(side.getAttribute('_F')!.getArray()!)).toEqual([
+          50, 0, 0, 53, 54, 0, 0, 57
+        ]);
+        expect(Array.from(rest.getAttribute('_G')!.getArray()!)).toEqual([
+          50, 51, 52, 53, 54, 55, 56, 57
+        ]);
+        expect(primitiveValues(mesh, '_F')).toEqual([[50, 53, 54, 57], null]);
+      }
+
+      // With EXT_mesh_manifold, each vertex is read once, with both.
+      const {mesh} = await writeLayouts(splitCube, true, layouts);
+      const read = readMesh(mesh)!;
+      expect(runValues(read, 1, 3, 2)).toEqual([
+        [50, 50], [0, 51], [0, 52], [53, 53], [54, 54], [0, 55], [0, 56],
+        [57, 57]
+      ]);
+    });
