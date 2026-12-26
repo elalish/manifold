@@ -23,7 +23,7 @@ import {Accessor, Animation, AnimationSampler, Document, Mesh as GLTFMesh, Node}
 import type {Manifold, Mesh, Vec3} from 'manifold-3d';
 
 import {BaseGLTFNode} from './gltf-node.ts';
-import {cross, dot, euler2quat, normalize, subtract} from './math.ts';
+import {cross, dot, euler2quat, multiplyQuat, normalize, type Quat, subtract} from './math.ts';
 
 /**
  * @hidden
@@ -102,7 +102,8 @@ let weightsAccessor: Accessor;
 let weightsSampler: AnimationSampler;
 let hasAnimation: boolean;
 function validateMotion(
-    value: unknown, type: 'translation'|'rotation'|'scale',
+    value: unknown,
+    type: 'translation'|'rotation'|'scale'|'translate()'|'rotate()',
     node: BaseGLTFNode): Vec3 {
   if (!Array.isArray(value) || value.length !== 3 ||
       ![0, 1, 2].every(
@@ -170,6 +171,128 @@ export function addMotion(
   hasAnimation = true;
 
   return initialMotion;
+}
+
+// The animation's x in [0, 1] for frame i, eased for ping-pong.
+function frameTime(i: number, nFrames: number) {
+  const x = i / (nFrames - 1);
+  return animationMode !== 'ping-pong' ? x :
+                                         (1 - Math.cos(x * 2 * Math.PI)) / 2;
+}
+
+function addChannel(
+    doc: Document, node: BaseGLTFNode, out: Node,
+    path: 'translation'|'rotation', frames: Float32Array<ArrayBuffer>) {
+  const framesAccessor =
+      doc.createAccessor(node.name + ' ' + path + ' frames')
+          .setBuffer(doc.getRoot().listBuffers()[0])
+          .setArray(frames)
+          .setType(
+              path === 'rotation' ? Accessor.Type.VEC4 : Accessor.Type.VEC3);
+  const sampler = doc.createAnimationSampler()
+                      .setInput(timesAccessor)
+                      .setOutput(framesAccessor)
+                      .setInterpolation('LINEAR');
+  const channel = doc.createAnimationChannel()
+                      .setTargetPath(path)
+                      .setTargetNode(out)
+                      .setSampler(sampler);
+  animation.addSampler(sampler);
+  animation.addChannel(channel);
+  hasAnimation = true;
+}
+
+// Rotate v by the unit quaternion q.
+function rotateVec3(q: Quat, v: Vec3): Vec3 {
+  const [x, y, z, w] = q;
+  const tx = 2 * (y * v[2] - z * v[1]);
+  const ty = 2 * (z * v[0] - x * v[2]);
+  const tz = 2 * (x * v[1] - y * v[0]);
+  return [
+    v[0] + w * tx + y * tz - z * ty,
+    v[1] + w * ty + z * tx - x * tz,
+    v[2] + w * tz + x * ty - y * tx,
+  ];
+}
+
+/**
+ * Does this node move over time?
+ * @internal
+ */
+export function isAnimated(node: BaseGLTFNode) {
+  return typeof node.translation === 'function' ||
+      typeof node.rotation === 'function' || typeof node.scale === 'function' ||
+      node.transforms.some(op => typeof op.value === 'function');
+}
+
+// The node's translation and rotation at time t, with its translate() and
+// rotate() calls applied after the translation and rotation properties.
+// Composing translations and rotations always leaves a translation and a
+// rotation, which is all glTF can store besides scale.
+function composeAt(node: BaseGLTFNode, t: number): [Vec3, Quat] {
+  const at = (motion: Vec3|((t: number) => Vec3)) =>
+      typeof motion === 'function' ? motion(t) : motion;
+  let translation: Vec3 = node.translation == null ?
+      [0, 0, 0] :
+      validateMotion(at(node.translation), 'translation', node);
+  let rotation: Quat = node.rotation == null ?
+      [0, 0, 0, 1] :
+      euler2quat(validateMotion(at(node.rotation), 'rotation', node));
+  for (const op of node.transforms) {
+    if (op.type === 'translate') {
+      const v = validateMotion(at(op.value), 'translate()', node);
+      translation =
+          [translation[0] + v[0], translation[1] + v[1], translation[2] + v[2]];
+    } else {
+      const q = euler2quat(validateMotion(at(op.value), 'rotate()', node));
+      translation = rotateVec3(q, translation);
+      rotation = multiplyQuat(q, rotation);
+    }
+  }
+  return [translation, rotation];
+}
+
+/**
+ * Write a node's translation and rotation, including its translate() and
+ * rotate() calls, sampling every frame if any of them move.
+ * Returns the values at the start of the animation.
+ *
+ * @internal
+ */
+export function addComposedMotion(
+    doc: Document, node: BaseGLTFNode, out: Node): [Vec3, Quat] {
+  const moves = (motion: unknown) => typeof motion === 'function';
+  if (!moves(node.translation) && !moves(node.rotation) &&
+      !node.transforms.some(op => moves(op.value))) {
+    return composeAt(node, 0);
+  }
+
+  const nFrames = timesAccessor.getCount();
+  const translations = new Float32Array(3 * nFrames);
+  const rotations = new Float32Array(4 * nFrames);
+  let previous: Quat|null = null;
+  for (let i = 0; i < nFrames; ++i) {
+    const [translation, rotation] = composeAt(node, frameTime(i, nFrames));
+    // q and -q are the same rotation; keep neighbours in the same hemisphere
+    // so interpolation takes the short way round.
+    if (previous &&
+        previous.reduce((sum, v, j) => sum + v * rotation[j], 0) < 0) {
+      for (let j = 0; j < 4; ++j) rotation[j] = -rotation[j];
+    }
+    previous = rotation;
+    translations.set(translation, 3 * i);
+    rotations.set(rotation, 4 * i);
+  }
+
+  const changes = (frames: Float32Array<ArrayBuffer>, n: number) =>
+      frames.some((v, j) => Math.abs(v - frames[j % n]) > 1e-7);
+  if (changes(translations, 3)) {
+    addChannel(doc, node, out, 'translation', translations);
+  }
+  if (changes(rotations, 4)) {
+    addChannel(doc, node, out, 'rotation', rotations);
+  }
+  return composeAt(node, 0);
 }
 
 /**

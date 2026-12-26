@@ -27,7 +27,7 @@ import {Document, Extension, Material, Node, type Property, PropertyType} from '
 import {copyToDocument, dedup, unpartition} from '@gltf-transform/functions';
 import type {CrossSection, Manifold, Vec2, Vec3} from 'manifold-3d';
 
-import {addAnimationToDoc, addMotion, cleanup as cleanupAnimation, cleanupAnimationInDoc, getMorph, morphEnd, morphStart, setMorph} from './animation.ts';
+import {addAnimationToDoc, addComposedMotion, addMotion, cleanup as cleanupAnimation, cleanupAnimationInDoc, getMorph, isAnimated, morphEnd, morphStart, setMorph} from './animation.ts';
 import {cleanup as cleanupDebug, getDebugGLTFMesh, getMaterialByID, isGhosting, realMaterials, recordRealMaterials} from './debug.ts'
 import {cleanup as cleanupExport, getPropertyResolver} from './export-model.ts';
 import type {Properties} from './gltf-io.ts';
@@ -71,6 +71,17 @@ function log(...args: any[]) {
 
 function applyTransformation(
     doc: Document, sourceNode: BaseGLTFNode, targetNode: Node) {
+  if (sourceNode.transforms.length) {
+    // translate() and rotate() calls fold into one translation and rotation.
+    const [pos, rot] = addComposedMotion(doc, sourceNode, targetNode);
+    targetNode.setTranslation(pos).setRotation(rot);
+    const scale = addMotion(doc, 'scale', sourceNode, targetNode);
+    if (scale != null) {
+      targetNode.setScale(scale);
+    }
+    return;
+  }
+
   // Animation Motion
   const pos = addMotion(doc, 'translation', sourceNode, targetNode);
   if (pos != null) {
@@ -88,10 +99,7 @@ function applyTransformation(
   }
 }
 
-function hasAnimatedTransform(node: BaseGLTFNode) {
-  return typeof node.translation === 'function' ||
-      typeof node.rotation === 'function' || typeof node.scale === 'function';
-}
+const hasAnimatedTransform = isAnimated;
 
 /**
  * Fold a detached static transform chain into its leaf when its local
