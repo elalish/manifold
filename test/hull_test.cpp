@@ -826,3 +826,54 @@ TEST(Hull, ExtremeScales) {
     EXPECT_EQ(hull.NumTri(), 12) << scale;
   }
 }
+
+// Each corner takes the properties of the triangle there that faces most like
+// the hull.
+TEST(Hull, KeepsProperties) {
+  const Manifold cube = Manifold::Cube(vec3(2), true);
+  // The corner that is cut off gets a triangle that isn't on the part.
+  const Manifold part =
+      (cube - Manifold::Cube(vec3(2)).Translate({0.1, 0.3, 0.6}))
+          .CalculateNormals(0)
+          .SetProperties(7, [](double* prop, vec3 pos, const double* normal) {
+            for (const int i : {0, 1, 2}) {
+              prop[i] = normal[i];
+              prop[3 + i] = pos[i];
+            }
+            prop[6] = normal[0] + 2 * normal[1] + 3 * normal[2];
+          });
+  // The other cube has no properties.
+  for (const Manifold& hull :
+       {part.Hull(), Manifold::Hull({cube.Translate({5, 0, 0}), part})}) {
+    const MeshGL64 mesh = hull.GetMeshGL64();
+    ASSERT_EQ(mesh.numProp, 10);
+    const bool isAlone = hull.NumVert() == 10;
+    int numWithout = 0;
+    for (size_t run = 0; run + 1 < mesh.runIndex.size(); ++run) {
+      for (size_t t = mesh.runIndex[run] / 3; t < mesh.runIndex[run + 1] / 3;
+           ++t) {
+        const auto v = mesh.GetTriVerts(t);
+        const vec3 v0 = mesh.GetVertPos(v[0]);
+        const vec3 normal = la::normalize(
+            la::cross(mesh.GetVertPos(v[1]) - v0, mesh.GetVertPos(v[2]) - v0));
+        const int axis = la::argmax(la::abs(normal));
+        if (!mesh.HasNormals(run)) ++numWithout;
+        for (const int i : {0, 1, 2}) {
+          const vec3 pos = mesh.GetVertPos(v[i]);
+          const double* prop = &mesh.vertProperties[10 * v[i] + 3];
+          const bool isPart = pos.x < 2;
+          for (const int j : {0, 1, 2}) {
+            EXPECT_NEAR(prop[j], mesh.HasNormals(run) ? normal[j] : 0, 1e-12);
+            EXPECT_EQ(prop[3 + j], isPart ? pos[j] : 0);
+          }
+          if (isAlone) {
+            EXPECT_EQ(prop[6], std::copysign(axis + 1, normal[axis]));
+          }
+        }
+      }
+    }
+    EXPECT_EQ(numWithout, isAlone ? 1 : 10);
+  }
+  // A flat part has no hull.
+  EXPECT_TRUE(part.Scale({1, 1, 0}).Hull().IsEmpty());
+}

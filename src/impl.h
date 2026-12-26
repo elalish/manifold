@@ -268,7 +268,8 @@ struct Manifold::Impl {
               ExecutionContext::Impl* ctx = nullptr);
 
   // hull.cpp
-  void Hull(VecView<const vec3> vertPos, ExecutionContext::Impl* ctx = nullptr);
+  void Hull(VecView<const vec3> vertPos, ExecutionContext::Impl* ctx = nullptr,
+            const std::vector<std::shared_ptr<const Impl>>& inputs = {});
 
   // minkowski.cpp
   Manifold Minkowski(const Impl& other, bool inset,

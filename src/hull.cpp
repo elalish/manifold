@@ -81,6 +81,11 @@ struct Farthest {
   }
 };
 
+// This is the quickhull algorithm of Barber, Dobkin and Huhdanpaa,
+// https://doi.org/10.1145/235815.235821. It replaces the implementation by
+// Antti Kuukka, https://github.com/akuukka/quickhull, which Manifold used
+// before and which this one has learned from.
+//
 // The convex hull starts as a tetrahedron and grows by one point at a time.
 // Each point outside is in the list of one face that it is above, and the next
 // point is the farthest one in the list of some face. All faces that it is
@@ -95,8 +100,9 @@ struct Farthest {
 class ConvexHull {
  public:
   ConvexHull(VecView<const vec3> points, double precision);
-  void Output(VecView<const vec3> points, Halfedges& halfedge,
-              Vec<vec3>& vertPos) const;
+  // Returns which point each vert is.
+  Vec<int> Output(VecView<const vec3> points, Halfedges& halfedge,
+                  Vec<vec3>& vertPos) const;
 
  private:
   struct Face {
@@ -354,8 +360,9 @@ void ConvexHull::AddPoint(int first) {
   SortOrphans();
 }
 
-void ConvexHull::Output(VecView<const vec3> points, Halfedges& halfedge,
-                        Vec<vec3>& vertPos) const {
+Vec<int> ConvexHull::Output(VecView<const vec3> points, Halfedges& halfedge,
+                            Vec<vec3>& vertPos) const {
+  Vec<int> vert2point;
   Vec<int> newVert(points.size(), -1);
   Vec<int> newFace(faces_.size());
   int numFace = 0;
@@ -367,6 +374,7 @@ void ConvexHull::Output(VecView<const vec3> points, Halfedges& halfedge,
       if (newVert[vert] >= 0) continue;
       newVert[vert] = static_cast<int>(vertPos.size());
       vertPos.push_back(points[vert]);
+      vert2point.push_back(vert);
     }
   }
   halfedge.resize_nofill(3 * numFace);
@@ -379,6 +387,71 @@ void ConvexHull::Output(VecView<const vec3> points, Halfedges& halfedge,
       halfedge.Set(edge++, vert, 3 * newFace[pair / 3] + pair % 3, vert);
     }
   }
+  return vert2point;
+}
+
+// Each corner takes the properties that its vert has in the inputs. If they
+// differ between the triangles there, it takes those of the one that faces most
+// like the hull. The points are the verts of all inputs, one after the other.
+void CopyProperties(
+    const std::vector<std::shared_ptr<const Manifold::Impl>>& inputs,
+    const Vec<int>& vert2point, Manifold::Impl& hull) {
+  size_t numProp = 0;
+  for (const auto& input : inputs)
+    numProp = std::max(numProp, input->NumProp());
+  if (numProp == 0 || hull.IsEmpty()) return;
+
+  std::vector<int> firstPoint;  // of each input
+  Vec<int> pointEdge;
+  for (const auto& input : inputs) {
+    const int first = static_cast<int>(pointEdge.size());
+    firstPoint.push_back(first);
+    pointEdge.resize(first + input->NumVert(), -1);
+    for (size_t edge = 0; edge < input->halfedge_.size(); ++edge)
+      pointEdge[first + input->halfedge_.Start(edge)] = static_cast<int>(edge);
+  }
+
+  hull.numProp_ = numProp;
+  hull.properties_.resize(numProp * hull.halfedge_.size(), 0);
+  hull.meshRelation_.meshIDtransform[0] = {0};
+  hull.meshRelation_.meshIDtransform[1] = {0, la::identity, false, true};
+  for_each_n(
+      autoPolicy(hull.NumTri(), 1e3), countAt(0), hull.NumTri(), [&](int tri) {
+        const vec3 normal = hull.faceNormal_[tri];
+        // Whether the triangle is on the surface of an input with normals.
+        bool keepNormals = true;
+        std::array<bool, 3> hasNormals;
+        for (const int i : {0, 1, 2}) {
+          const int edge = 3 * tri + i;
+          hull.halfedge_.SetProp(edge, edge);
+          const int point = vert2point[hull.halfedge_.Start(edge)];
+          const auto next =
+              std::upper_bound(firstPoint.begin(), firstPoint.end(), point);
+          const Manifold::Impl& input = *inputs[next - firstPoint.begin() - 1];
+          int best = -1;
+          double maxDot = -2;
+          input.ForVert(pointEdge[point], [&](int e) {
+            const double dot = la::dot(normal, input.faceNormal_[e / 3]);
+            if (dot <= maxDot) return;
+            maxDot = dot;
+            best = e;
+          });
+          const size_t num = input.NumProp();
+          for (size_t p = 0; p < num; ++p)
+            hull.properties_[numProp * edge + p] =
+                input.properties_[num * input.halfedge_.Prop(best) + p];
+          hasNormals[i] =
+              Manifold::Impl::TriHasNormals(input.meshRelation_, best / 3);
+          keepNormals = keepNormals && hasNormals[i] && maxDot > 1 - 1e-9;
+        }
+        hull.meshRelation_.triRef[tri].meshID = keepNormals;
+        if (keepNormals) return;
+        for (const int i : {0, 1, 2})
+          for (const int p : {0, 1, 2})
+            if (hasNormals[i])
+              hull.properties_[numProp * (3 * tri + i) + p] = 0;
+      });
+  hull.DedupePropVerts();
 }
 }  // namespace
 
@@ -389,11 +462,15 @@ namespace manifold {
  * of the hull can be left out. If all points are within epsilon of a plane, the
  * result is empty.
  *
+ * If the points are the verts of some inputs, one input after the other, the
+ * result gets the properties of those.
+ *
  * Cancellation is only observed before and after building the hull, and in
  * SortGeometry.
  */
-void Manifold::Impl::Hull(VecView<const vec3> vertPos,
-                          ExecutionContext::Impl* ctx) {
+void Manifold::Impl::Hull(
+    VecView<const vec3> vertPos, ExecutionContext::Impl* ctx,
+    const std::vector<std::shared_ptr<const Impl>>& inputs) {
   if (vertPos.empty()) return;
   if (IsCancelled(ctx)) {
     MakeEmpty(Error::Cancelled);
@@ -404,7 +481,8 @@ void Manifold::Impl::Hull(VecView<const vec3> vertPos,
     MakeEmpty(Error::NonFiniteVertex);
     return;
   }
-  ConvexHull(vertPos, relPrecision_).Output(vertPos, halfedge_, vertPos_);
+  const Vec<int> vert2point =
+      ConvexHull(vertPos, relPrecision_).Output(vertPos, halfedge_, vertPos_);
   if (IsCancelled(ctx)) {
     MakeEmpty(Error::Cancelled);
     return;
@@ -412,6 +490,7 @@ void Manifold::Impl::Hull(VecView<const vec3> vertPos,
   CalculateBBox();
   InitializeOriginal();
   SetFaceAndVertNormals();
+  CopyProperties(inputs, vert2point, *this);
   // Removing degenerates is not needed, since points close to the hull have
   // been left out. It could also fold the hull if that is only a few epsilon
   // thick.
