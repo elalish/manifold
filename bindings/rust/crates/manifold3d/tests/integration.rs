@@ -2177,6 +2177,18 @@ fn decompose_parts_are_independent() {
     assert_relative_eq!(parts[1].volume(), 125.0, epsilon = 1.0);
 }
 
+#[test]
+fn convex_decomposition() {
+    let l_shape = &Manifold::cube(2.0, 2.0, 1.0, false)
+        - &Manifold::cube(2.0, 2.0, 2.0, false).translate(1.0, 1.0, -0.5);
+    let pieces = l_shape.convex_decomposition(0.0);
+    assert_eq!(pieces.len(), 2);
+    let volume: f64 = pieces.iter().map(Manifold::volume).sum();
+    assert_relative_eq!(volume, 3.0, epsilon = 1e-6);
+    assert_eq!(l_shape.convex_decomposition(10.0).len(), 1);
+    assert!(Manifold::empty().convex_decomposition(0.0).is_empty());
+}
+
 // ── Remaining coverage: batch_hull ─────────────────────────────────────
 
 #[test]

@@ -158,6 +158,7 @@ EMSCRIPTEN_BINDINGS(whatever) {
       .function("_Slice", &Manifold::Slice)
       .function("_Project", &Manifold::Project)
       .function("_Hull", select_overload<Manifold() const>(&Manifold::Hull))
+      .function("_ConvexDecomposition", &Manifold::ConvexDecomposition)
       .function("_GetMeshJS", &js::GetMeshJS)
       .function("_GetMesh64JS", &js::GetMesh64JS)
       .function("_Refine", &Manifold::Refine)
