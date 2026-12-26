@@ -5,6 +5,7 @@
   {"name": "Rounded Frame", "file": "rounded-frame.mjs"},
   {"name": "Heart", "file": "heart.mjs"},
   {"name": "Scallop", "file": "scallop.mjs"},
+  {"name": "Refine Before Warping", "file": "refine-before-warping.mjs"},
   {"name": "Torus Knot", "file": "torus-knot.mjs"},
   {"name": "Menger Sponge", "file": "menger-sponge.mjs"},
   {"name": "Stretchy Bracelet", "file": "stretchy-bracelet.mjs"},

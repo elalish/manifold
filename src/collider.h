@@ -227,9 +227,10 @@ struct FindCollision {
   using Local = typename Recorder::Local;
 
   void operator()(const int queryIdx) {
-    auto query = f(queryIdx);
+    // A reference lets the recorder shrink the query during the search.
+    const auto& query = f(queryIdx);
 
-    if constexpr (std::is_same_v<std::remove_cv_t<decltype(query)>, Box>) {
+    if constexpr (std::is_same_v<decltype(query), const Box&>) {
       if (query.min.x == std::numeric_limits<double>::infinity()) return;
     }
 
@@ -382,6 +383,25 @@ class Collider {
     for_each_n(autoPolicy(NumInternal(), 1e3), countAt(0), NumLeaves(),
                collider_internal::BuildInternalBoxes(
                    {internalNodes_, counter, nodeParent_, leafBB, &rootBox_}));
+  }
+
+  // Expands the bounds of a leaf and its ancestors to include box.
+  void ExpandLeaf(int leaf, const Box& box) {
+    using namespace collider_internal;
+    rootBox_ = rootBox_.Union(box);
+    if (internalNodes_.empty()) return;
+    internalNodes_.MakeUnique();
+    int node = Leaf2Node(leaf);
+    int encoded = ~leaf;
+    do {
+      node = nodeParent_[node];
+      const int internal = Node2Internal(node);
+      InternalNode& n = internalNodes_[internal];
+      Box& childBox = n.childBox[n.child[1] == encoded];
+      if (childBox.Contains(box)) return;
+      childBox = childBox.Union(box);
+      encoded = internal;
+    } while (node != kRoot);
   }
 
   void Transform(const mat3x4& transform) {

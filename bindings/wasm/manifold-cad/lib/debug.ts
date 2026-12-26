@@ -20,11 +20,11 @@
  * @category Modelling
  */
 
-import {Document} from '@gltf-transform/core';
+import {Document, Mesh as GLTFMesh, Primitive} from '@gltf-transform/core';
 import type {Manifold, Mesh} from 'manifold-3d';
 
 import type {Properties} from './gltf-io.ts';
-import {writeMesh} from './gltf-io.ts';
+import {debugMeshes, writeMesh} from './gltf-io.ts';
 import type {GLTFMaterial} from './gltf-node.ts';
 import {getCachedMaterial, getMaterialByID as getOriginalMaterialByID} from './material.ts';
 
@@ -94,6 +94,34 @@ const getDebugMaterialByID = (id: number):
 export const getMaterialByID = (id: number): GLTFMaterial|undefined =>
     ghost ? GHOST : getOriginalMaterialByID(id);
 
+/**
+ * The materials that `only()` replaced with the ghost material, by primitive,
+ * so exports for printing can keep the real colors.  Tracked here rather than
+ * in the glTF, so the GLB is unchanged.
+ * @internal
+ */
+export const realMaterials = new WeakMap<Primitive, GLTFMaterial>();
+
+/**
+ * Whether `only()` is ghosting the model.
+ * @internal
+ */
+export const isGhosting = () => ghost;
+
+/**
+ * While `only()` ghosts the model, record the real material of each run's
+ * primitive.
+ * @internal
+ */
+export function recordRealMaterials(
+    mesh: GLTFMesh, manifoldMesh: Mesh, backupMaterial: GLTFMaterial) {
+  if (!ghost) return;
+  mesh.listPrimitives().forEach((primitive, run) => {
+    const id = manifoldMesh.runOriginalID![run];
+    realMaterials.set(primitive, getOriginalMaterialByID(id) || backupMaterial);
+  });
+}
+
 const debug = (manifold: Manifold, map: Map<number, Mesh>) => {
   let result = manifold.asOriginal();
   map.set(result.originalID(), result.getMesh());
@@ -145,9 +173,10 @@ export const getDebugGLTFMesh =
         const material = getDebugMaterialByID(id) || backupMaterial;
         id2properties.get(id)!.material = getCachedMaterial(doc, material);
 
-        const debugNode = doc.createNode('debug')
-                              .setMesh(writeMesh(doc, debugMesh, id2properties))
-                              .setMatrix(manifoldMesh.transform(run));
+        const mesh = writeMesh(doc, debugMesh, id2properties);
+        debugMeshes.add(mesh);
+        const debugNode = doc.createNode('debug').setMesh(mesh).setMatrix(
+            manifoldMesh.transform(run));
         debugNodes.push(debugNode);
       }
       return debugNodes;

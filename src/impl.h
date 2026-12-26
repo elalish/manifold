@@ -471,10 +471,9 @@ Manifold::Impl::Impl(const MeshGLP<Precision, I>& meshGL,
     }
   }
 
-  halfedgeTangent_.resize_nofill(meshGL.halfedgeTangent.size() / 4);
-  for (size_t i = 0; i < halfedgeTangent_.size(); ++i) {
-    for (const int j : {0, 1, 2, 3})
-      halfedgeTangent_[i][j] = meshGL.halfedgeTangent[4 * i + j];
+  const bool hasInputTangents = !meshGL.halfedgeTangent.empty();
+  if (hasInputTangents) {
+    halfedgeTangent_.reserve(meshGL.triVerts.size());
   }
 
   Vec<TriRef> triRef;
@@ -574,6 +573,15 @@ Manifold::Impl::Impl(const MeshGLP<Precision, I>& meshGL,
       if (triRef.size() > 0) {
         meshRelation_.triRef.push_back(triRef[i]);
       }
+      if (hasInputTangents) {
+        for (const size_t j : {0, 1, 2}) {
+          const size_t base = 4 * (3 * i + j);
+          halfedgeTangent_.push_back({meshGL.halfedgeTangent[base],
+                                      meshGL.halfedgeTangent[base + 1],
+                                      meshGL.halfedgeTangent[base + 2],
+                                      meshGL.halfedgeTangent[base + 3]});
+        }
+      }
     }
   }
 
@@ -589,6 +597,10 @@ Manifold::Impl::Impl(const MeshGLP<Precision, I>& meshGL,
   // we need to split pinched verts before calculating vertex normals, because
   // the algorithm doesn't work with pinched verts
   CleanupTopology();
+  if (!halfedgeTangent_.empty() &&
+      halfedgeTangent_.size() != halfedge_.size()) {
+    halfedgeTangent_.clear();
+  }
   ADVANCE_PHASE_OR_RETURN(ctx);
 
   DedupePropVerts();

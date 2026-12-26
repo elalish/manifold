@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import {expect, suite, test} from 'vitest';
+import {expect, suite, test, vi} from 'vitest';
 
 import {bundleCode} from './bundler.ts';
 import * as worker from './worker.ts';
@@ -67,5 +67,26 @@ suite('Bundler', () => {
     const files = {[path]: 'export const url = import.meta.url;'};
     const code = `import {url} from ${JSON.stringify(path)}; export {url};`;
     await expect(bundleCode(code, {files})).resolves.toBeTypeOf('string');
+  });
+
+  test('Names a missing file imported with a top-level await', async () => {
+    const code = `const value = await import('./missing');` +
+        `export default value;`;
+    await expect(bundleCode(code))
+        .rejects.toThrow('Could not resolve "./missing"');
+  });
+
+  test('Fetches a failing import once with a top-level await', async () => {
+    const fetch =
+        vi.spyOn(globalThis, 'fetch')
+            .mockImplementation(async () => new Response('', {status: 404}));
+    try {
+      const code = `import value from 'https://example.com/missing.js';` +
+          `export default await value;`;
+      await expect(bundleCode(code)).rejects.toThrow('HTTP 404');
+      expect(fetch).toHaveBeenCalledTimes(1);
+    } finally {
+      fetch.mockRestore();
+    }
   });
 });

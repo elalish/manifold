@@ -107,13 +107,44 @@ if (unversionedLink ||
 }
 // Links name the site root, where this editor is.
 const siteRoot = new URL('./', window.location.href);
-// Whether a run started on this page, even if it has since ended.
-let ranOnThisPage = false;
+
+// Resolves when the first run has loaded its files. Files the first model does
+// not need wait for it, as they would only slow down the ones it does need.
+let endFirstLoad;
+const firstLoad = new Promise(resolve => {
+  endFirstLoad = resolve;
+});
+// The ones for editing wait no longer than until the user starts to edit.
+let startEditing;
+const editing = new Promise(resolve => {
+  startEditing = resolve;
+});
+firstLoad.then(startEditing);
+
+// The files the runtimes' workers load, which the page has no record of.
+const workerFiles = new Set([esbuildWasmUrl]);
+
+// What a first visit loads before the service worker takes over is not in its
+// cache. Fetch it again, now through the service worker. The browser still has
+// these files, so they are not downloaded twice.
+function cacheLoadedFiles() {
+  const fetched = new Set();
+  const fetchAgain = name => {
+    const {href} = new URL(name, window.location.href);
+    if (fetched.has(href) || !href.startsWith(siteRoot.href)) return;
+    fetched.add(href);
+    fetch(href).catch(() => {});
+  };
+  workerFiles.forEach(fetchAgain);
+  new PerformanceObserver(list => {
+    for (const {name, workerStart} of list.getEntries()) {
+      // A file with a workerStart came through the service worker.
+      if (!workerStart) fetchAgain(name);
+    }
+  }).observe({type: 'resource', buffered: true});
+}
 
 if (navigator.serviceWorker) {
-  // Read now: clients.claim() can give this page a controller while it
-  // registers, though what it loaded so far did not go through the cache.
-  const controlledAtStart = navigator.serviceWorker.controller != null;
   const params = new URLSearchParams(window.location.search);
   const disableServiceWorker = params.has('no-sw');
   const isLocalhost = window.location.hostname === 'localhost' ||
@@ -141,35 +172,26 @@ if (navigator.serviceWorker) {
     // redirect registration into /assets.
     const serviceWorkerUrl =
         new URL('./service-worker.js', window.location.href);
-    navigator.serviceWorker
-        .register(serviceWorkerUrl, {scope: './', updateViaCache: 'none'})
-        .then(async registration => {
-          await navigator.serviceWorker.ready;
-          if (!controlledAtStart) {
-            const key = 'manifoldcad-sw-controller-refresh';
-            if (!window.sessionStorage.getItem(key)) {
-              // One-time marker for this tab to avoid a reload loop.
-              window.sessionStorage.setItem(key, '1');
-              // The reload can cut a run short with an error it did not
-              // cause, so the reloaded page runs it again. The page keeps
-              // running until it unloads, so a run can still start.
-              window.addEventListener('pagehide', () => {
-                if (ranOnThisPage) {
-                  window.localStorage.setItem('ManifoldCADsafe', 'true');
-                }
-              }, {once: true});
-              window.location.reload();
-              return;
-            }
-          } else {
-            window.sessionStorage.removeItem(
-                'manifoldcad-sw-controller-refresh');
-          }
-          registration.update();
-        })
-        .catch(error => {
-          console.error('Service worker registration failed:', error);
-        });
+    const register = () =>
+        navigator.serviceWorker
+            .register(serviceWorkerUrl, {scope: './', updateViaCache: 'none'})
+            .then(async registration => {
+              await navigator.serviceWorker.ready;
+              registration.update();
+            })
+            .catch(error => {
+              console.error('Service worker registration failed:', error);
+            });
+    if (navigator.serviceWorker.controller) {
+      register();
+    } else {
+      // A first visit. Installing the service worker downloads the app shell.
+      // Another tab's can take over earlier, while this one is still loading.
+      navigator.serviceWorker.addEventListener(
+          'controllerchange', () => firstLoad.then(cacheLoadedFiles),
+          {once: true});
+      firstLoad.then(register);
+    }
   }
 }
 
@@ -591,10 +613,17 @@ function saveCurrent() {
     const currentName = currentFileElement.textContent;
     if (!exampleFunctions.get(currentName)) {
       if (unsavedEdits) {
+        // The code was written on this runtime, so the two are saved together.
         setScript(currentName, editor.getValue());
         unsavedEdits = false;
+        setScriptRuntime(currentName, recordedRuntime(currentName));
+      } else if (
+          getScript(currentName) != null &&
+          window.localStorage.getItem(runtimePrefix + currentName) == null) {
+        // A script saved before runtimes were recorded keeps the one it opened
+        // on. An existing record stays, as another tab may have changed it.
+        setScriptRuntime(currentName, recordedRuntime(currentName));
       }
-      setScriptRuntime(currentName, recordedRuntime(currentName));
     }
   }
 };
@@ -612,6 +641,18 @@ function syncCurrentEditVisibility(scriptName) {
 }
 
 let resetCamera = true;
+
+// Trigger auto-typings resolution without changing the script
+// text or adding an undo history entry.
+function touchModel(model) {
+  for (let line = 1; line <= model.getLineCount(); line++) {
+    if (model.getLineLength(line) > 0) {
+      const range = new monaco.Range(line, 1, line, 2);
+      model.applyEdits([{range, text: model.getValueInRange(range)}]);
+      return;
+    }
+  }
+}
 
 function switchTo(scriptName) {
   if (editor) {
@@ -639,10 +680,15 @@ function switchTo(scriptName) {
         poster.textContent = 'Run to see this model';
       }
 
-      // Either editor.setValue() or model.setValue() will trigger
-      // onDidChangeModelContent.  This will cause some UI updates, but will
-      // also get monaco-editor-auto-typings to update types.
-      model.setValue(code);
+      // Only call model.setValue() when the code actually changes.
+      // This avoids unnecessary UI resets while still triggering
+      // onDidChangeModelContent so monaco-editor-auto-typings updates types.
+      if (model.getValue() !== code) {
+        model.setValue(code);
+      } else {
+        touchModel(model);
+      }
+
       unsavedEdits = false;
     } finally {
       switchingModel = null;
@@ -826,6 +872,7 @@ function initializeRun(run = autoExecute) {
     runButton.click();
   } else {
     poster.textContent = 'Auto-run disabled';
+    endFirstLoad();
   }
 }
 
@@ -888,8 +935,8 @@ function useRuntime(
   // The old worker made these, and they went with it.
   threeMFRequest = null;
   clearOutput();
-  // At startup the viewer may not be defined yet, with nothing to hide.
-  mv.showPoster?.();
+  // At startup there is no old model to hide.
+  if (runtimeVersion) mv.showPoster();
   heldScript = null;
   runtimeVersion = version;
   try {
@@ -996,6 +1043,7 @@ async function setRuntime(version, name = null) {
   requestedVersion = null;
   // A rename in progress finishes first.
   if (currentFileElement.isContentEditable) currentFileElement.onblur();
+  const pickedRuntime = name == null;
   name ??= currentFileElement.textContent;
   try {
     saveCurrent();
@@ -1007,6 +1055,8 @@ async function setRuntime(version, name = null) {
     return;
   }
   useRuntime(loaded);
+  // A runtime picked for a saved script is its runtime from now on.
+  if (pickedRuntime && getScript(name) != null) setScriptRuntime(name, version);
   switchTo(
       exampleFunctions.has(name) || getScript(name) != null ?
           name :
@@ -1049,8 +1099,9 @@ async function createEditor() {
     ensureMonacoEditingLoaded(),
   ]);
   self.MonacoEnvironment = {
-    getWorker: (_, label) => {
+    getWorker: async (_, label) => {
       if (label === 'typescript' || label === 'javascript') {
+        await editing;
         return new tsWorker();
       } else {
         return new editorWorker();
@@ -1154,21 +1205,17 @@ async function createEditor() {
     return autoTypingsPromise;
   };
 
-  let enhancementsStarted = false;
-  const startEnhancements = () => {
-    if (enhancementsStarted) return;
-    enhancementsStarted = true;
+  // Start fetching enhancements once the first run has its files, or on first
+  // interaction so suggestions are ready when the user begins typing.
+  editing.then(() => {
     // Start downloads in background; don't block editor interactivity.
     ensureMonacoContributionsLoaded().catch(error => {
       console.error('Failed to load Monaco contributions:', error);
     });
     ensureAutoTypings();
-  };
-  // Start fetching enhancements ASAP (non-blocking), and also on first
-  // interaction so suggestions are ready when the user begins typing.
-  setTimeout(startEnhancements, 0);
-  editor.onDidFocusEditorText(() => startEnhancements());
-  editor.onDidType(() => startEnhancements());
+  });
+  editor.onDidFocusEditorText(() => startEditing());
+  editor.onDidType(() => startEditing());
 
   // Without a saved current name, the first example.
   let currentName = exampleFunctions.keys().next().value;
@@ -1250,7 +1297,11 @@ async function createEditor() {
     runButton.disabled = false;
   });
 
+  // On a first visit the viewer already has this script's model.
+  if (mv.src) output.name = openName;
   switchTo(openName);
+  // Once it shows, the first run keeps the view.
+  resetCamera = !mv.loaded;
   // Otherwise the address keeps what was asked for, so a reload tries again.
   if (runtimeFailed && !heldScript) {
     history.replaceState(
@@ -1272,7 +1323,11 @@ createEditor().then(
       initializeRun(autoExecute && canRun);
     },
     error => {
+      // Keep the model of a first visit from covering the message.
+      mv.reveal = 'manual';
+      mv.showPoster();
       poster.textContent = `Could not load the editor: ${error.message}`;
+      endFirstLoad();
     });
 
 async function initializeAutoTypings(showTypeIndicator) {
@@ -1743,6 +1798,8 @@ function disableCancel() {
 }
 
 function finishRun() {
+  runLoading = false;
+  endFirstLoad();
   disableCancel();
   showPendingLines();
   const log = consoleElement.textContent;
@@ -1767,6 +1824,8 @@ let threeMFRequest = null;
 // The script the latest run was started for.
 let runName = null;
 let runCode = null;
+// Whether the latest run is still loading what it needs, such as esbuild.wasm.
+let runLoading = false;
 
 function clearOutput() {
   if (output.glbURL) URL.revokeObjectURL(output.glbURL);
@@ -1792,6 +1851,7 @@ function updateThreeMFButton() {
 // Start a runtime's worker. Resolves to it once it is ready, or rejects if it
 // fails to load.
 function startWorker(runtime) {
+  workerFiles.add(runtime.manifoldWasm);
   const worker = new Worker(runtime.worker, {type: 'module'});
   return new Promise((resolve, reject) => {
     const fail = message => {
@@ -1831,6 +1891,14 @@ function restartWorker() {
 
 function onWorkerMessage(e) {
   const message = e.data;
+
+  // A run's first message comes when its script is about to start. Only now can
+  // the script hang or crash the page, which must not start it again then.
+  if (runLoading) {
+    runLoading = false;
+    setScript('safe', 'false');
+    endFirstLoad();
+  }
 
   // The worker makes a 3MF in one step, so its answer comes before that of
   // anything asked after it. If the 3MF fails, the model is still good.
@@ -1933,9 +2001,8 @@ function onWorkerMessage(e) {
 }
 
 async function run() {
-  ranOnThisPage = true;
   saveCurrent();
-  setScript('safe', 'false');
+  runLoading = true;
   enableCancel();
   updateThreeMFButton();
   clearConsole();

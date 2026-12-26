@@ -13,6 +13,7 @@
 // limitations under the License.
 
 import {resolve} from 'node:path';
+import {runInNewContext} from 'node:vm';
 import * as stackTraceParser from 'stacktrace-parser';
 import {beforeEach, expect, suite, test} from 'vitest';
 
@@ -194,6 +195,38 @@ suite('Build a model with the worker', () => {
     let code = await bundleFile(filepath);
     const ev = async () => await worker.evaluate(code, {doNotBundle: true});
     await expect(ev()).resolves.toBeDefined();
+  });
+
+  test('Thrown values that are not Errors become the message', async () => {
+    const values = {
+      '\'some text\'': 'some text',
+      'null': 'null',
+      'undefined': 'undefined',
+      '42': '42',
+      '{code: 1}': '{"code":1}',
+      '{toJSON: () => undefined}': '[object Object]',
+      '(() => { const o = {}; o.o = o; return o; })()': '[object Object]',
+    };
+    for (const [value, message] of Object.entries(values)) {
+      for (const model
+               of [`throw ${value};\n`,
+                   `export default () => { throw ${value}; };\n`]) {
+        const files = {'./model': model};
+        await expect(worker.evaluate(model, {filename: 'model', files}))
+            .rejects.toMatchObject(
+                {name: 'Error', message, manifoldStack: `Error: ${message}`});
+      }
+    }
+  });
+
+  test('Errors from another realm keep their name and message', async () => {
+    (globalThis as any).otherRealmError =
+        runInNewContext('new TypeError("elsewhere")');
+    const code = 'throw globalThis.otherRealmError;\n';
+    await expect(worker.evaluate(code, {
+      doNotBundle: true
+    })).rejects.toMatchObject({name: 'TypeError', message: 'elsewhere'});
+    delete (globalThis as any).otherRealmError;
   });
 
   test('Bundler exceptions should be wrapped', async () => {

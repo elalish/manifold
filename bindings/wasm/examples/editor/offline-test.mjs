@@ -76,8 +76,11 @@ const firstExampleOf = version =>
 // such as `First v3` or `First alpha`.
 function startServer() {
   const sockets = new Set();
+  // The files asked for, in order.
+  const requested = [];
   let offline = false;
   let renamed = false;
+  let held = null;
   const server = createServer(async (request, response) => {
     if (offline === 'stall') return;
     if (offline === 'drop') {
@@ -92,6 +95,8 @@ function startServer() {
     }
     let name = url.pathname.slice(prefix.length);
     if (name === '' || name.endsWith('/')) name += 'index.html';
+    requested.push(name);
+    if (held && name.endsWith(held)) return;
     const file = resolve(dist, name);
     if (relative(dist, file).startsWith('..')) {
       response.writeHead(403);
@@ -126,11 +131,16 @@ function startServer() {
   return new Promise(resolveServer => server.listen(0, '127.0.0.1', () => {
     resolveServer({
       origin: `http://${host}:${server.address().port}`,
+      requested,
       setOffline: mode => {
         offline = mode;
       },
       renameMenus: on => {
         renamed = on;
+      },
+      // Never answer requests for this file, until called with null.
+      hold: file => {
+        held = file;
       },
       stop: () => new Promise(resolveStop => {
         for (const socket of sockets) socket.destroy();
@@ -175,7 +185,8 @@ async function settle(page, previous) {
     const viewer = document.querySelector('#viewer').src;
     if (button.classList.contains('cancel')) return false;
     if (poster === 'Error') return 'error';
-    if (viewer && viewer !== previous) return 'done';
+    // A first visit shows a model before its run is done.
+    if (viewer?.startsWith('blob:') && viewer !== previous) return 'done';
     return false;
   }, {timeout: 60000, polling: 100}, previous);
   return result.jsonValue();
@@ -311,17 +322,32 @@ async function newPage(context) {
   return page;
 }
 
-// Open the site in a new profile. The editor reloads itself once to come
-// under its service worker. The first page can have a controller before it
-// reloads, so wait for the reloaded one.
+// Open the site in a new profile, and wait until the service worker has taken
+// over and stored every file loaded before it did.
 async function firstVisit(page) {
   await page.goto(site, {waitUntil: 'domcontentloaded', timeout: 30000});
-  await page.waitForFunction(
-      () => navigator.serviceWorker.controller &&
-          performance.getEntriesByType('navigation')[0]?.type === 'reload' &&
-          !sessionStorage.getItem('manifoldcad-sw-controller-refresh'),
-      {timeout: 30000});
   await waitForEditor(page);
+  await page.waitForFunction(async site => {
+    if (!navigator.serviceWorker.controller) return false;
+    const stored = new Set();
+    for (const key of await caches.keys()) {
+      for (const {url} of await (await caches.open(key)).keys()) {
+        stored.add(url);
+      }
+    }
+    const loaded = performance.getEntriesByType('resource')
+                       .map(({name}) => name)
+                       .filter(name => name.startsWith(site));
+    // The runtime's worker loads these, so the page may have no entry yet.
+    const wasm = ['manifold.wasm', 'esbuild.wasm'];
+    return loaded.every(name => stored.has(name)) &&
+        wasm.every(name => [...stored].some(url => url.endsWith(name)));
+  }, {timeout: 30000, polling: 100}, site);
+  check(
+      await page.evaluate(
+          () => performance.getEntriesByType('navigation')[0].type) ===
+          'navigate',
+      'a first visit reloaded itself');
 }
 
 const server = await startServer();
@@ -341,6 +367,45 @@ const browser = await puppeteer.launch({
 try {
   const page = await newPage(browser.defaultBrowserContext());
   await firstVisit(page);
+  // The files the first model needs come before the ones it does not.
+  const place = name => server.requested.findIndex(file => file.includes(name));
+  for (const later of ['ts.worker-', 'editor.all.js', 'service-worker.js']) {
+    check(
+        place('esbuild.wasm') < place(later),
+        `a first visit loaded ${later} before esbuild.wasm`);
+  }
+  // The first example's model comes before all of them, and shows before the
+  // example can run. The run then makes the same model, and keeps the view.
+  check(
+      place('first-model.glb') < place('runtime/'),
+      'a first visit loaded its runtime before the first model');
+  const earlyContext = await browser.createBrowserContext();
+  const early = await newPage(earlyContext);
+  server.hold('esbuild.wasm');
+  await open(early, site + '?no-sw');
+  await waitForEditor(early);
+  const shown = async () => {
+    await early.waitForFunction(
+        () => document.querySelector('#viewer').modelIsVisible,
+        {timeout: 30000});
+    return early.$eval(
+        '#viewer',
+        viewer => `${viewer.getDimensions()} from ${viewer.getCameraOrbit()}`);
+  };
+  await shown();
+  await early.$eval('#viewer', viewer => {
+    viewer.cameraOrbit = '1rad 1rad auto';
+    viewer.jumpCameraToGoal();
+  });
+  const firstModel = await shown();
+  server.hold(null);
+  // The run still waits for the file held, so start over.
+  await early.click('#compile.cancel');
+  check(await run(early) === 'done', 'a first visit did not run its script');
+  check(
+      await shown() === firstModel,
+      `the first run changed ${firstModel} to ${await shown()}`);
+  await earlyContext.close();
   check(
       !(await consoleNotes(page)).includes('retired'),
       'the newest release says it will be retired');
@@ -462,11 +527,54 @@ export default Manifold.cube([12, 8, 4]);
   const savedCode = () => page.evaluate(
       name => localStorage.getItem('ManifoldCAD' + name), newName);
   check(await savedCode() === editedCode, 'the edit was not saved');
+  // The first tab then picks another runtime for the script.
+  const savedRuntime = async () => (await storedRuntimes(page))[newName];
+  const staleRuntime = await runtimeOf(staleTab);
+  const chosenRuntime = staleRuntime === 'alpha' ? '4' : 'alpha';
+  check(
+      await pick(page, chosenRuntime) === 'done',
+      'the edited script did not run after a runtime switch');
+  check(
+      await savedRuntime() === chosenRuntime,
+      'the newer runtime choice was not saved');
   await staleTab.goto('about:blank');
-  await staleTab.close();
   check(
       await savedCode() === editedCode,
       'an unedited second tab overwrote the saved edit when it closed');
+  check(
+      await savedRuntime() === chosenRuntime,
+      'an unedited second tab overwrote the runtime choice when it closed');
+  // An address naming the earlier runtime, like an old bookmark, opens the
+  // script there for that visit. Running it unchanged keeps the newer choice,
+  // but saving an edit saves the runtime the edit ran on.
+  await staleTab.bringToFront();
+  await open(
+      staleTab,
+      `${site}#v=${staleRuntime}&${encodeURIComponent(newName)}`);
+  await waitForEditor(staleTab);
+  check(
+      await current(staleTab) === newName &&
+          await runtimeOf(staleTab) === staleRuntime,
+      'an address naming a runtime did not open the script on it');
+  check(
+      await settle(staleTab, '') === 'done',
+      'the script did not run from an address naming a runtime');
+  check(
+      await savedRuntime() === chosenRuntime,
+      'running an unedited script from an old address changed its runtime');
+  const staleEdit = `${editedCode}// edited on ${staleRuntime}\n`;
+  await staleTab.evaluate(
+      code => window.monaco.editor.getEditors()[0].setValue(code), staleEdit);
+  check(await run(staleTab) === 'done', 'the edit did not run');
+  check(
+      await savedCode() === staleEdit &&
+          await savedRuntime() === staleRuntime,
+      'a saved edit did not keep the runtime it ran on');
+  await staleTab.close();
+  await page.bringToFront();
+  check(
+      await pick(page, staleRuntime) === 'done',
+      'the edited script did not run back on its initial runtime');
 
   // Start a run and edit the same script in one turn so the worker can't
   // finish before the edit.
@@ -1191,6 +1299,41 @@ export default node;`);
   server.setOffline(false);
   await firstContext.close();
   server.renameMenus(false);
+
+  // A reload while a run still loads its files is not the script's fault, so
+  // the script runs again.
+  const slowContext = await browser.createBrowserContext();
+  const slowVisitor = await newPage(slowContext);
+  server.hold('esbuild.wasm');
+  await open(
+      slowVisitor,
+      site + '?no-sw#v=alpha&' +
+          encodeURIComponent('waits<code>' + scripts.good));
+  await slowVisitor.waitForSelector('#compile.cancel', {timeout: 30000});
+  server.hold(null);
+  await slowVisitor.reload({waitUntil: 'domcontentloaded', timeout: 15000});
+  await waitForEditor(slowVisitor);
+  const poster = () =>
+      slowVisitor.$eval('#poster', poster => poster.textContent.trim());
+  check(
+      await poster() !== 'Auto-run disabled' &&
+          await settle(slowVisitor, '') === 'done',
+      `a reload while loading left "${await poster()}"`);
+  // A script that already started and hangs does not run again.
+  await open(
+      slowVisitor,
+      site + '?no-sw#v=alpha&' +
+          encodeURIComponent('hangs<code>' + scripts.slow));
+  await slowVisitor.waitForFunction(
+      () => document.querySelector('#console-log')
+                .textContent.includes('Bundling code took'),
+      {timeout: 30000});
+  await slowVisitor.reload({waitUntil: 'domcontentloaded', timeout: 15000});
+  await waitForEditor(slowVisitor);
+  check(
+      await poster() === 'Auto-run disabled',
+      `a reload of a script that hangs left "${await poster()}"`);
+  await slowContext.close();
 
   // Offline, a runtime never used says so and the editor stays put.
   const context = await browser.createBrowserContext();

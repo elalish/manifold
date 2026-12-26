@@ -16,43 +16,44 @@
 // https://github.com/akuukka/quickhull
 
 /*
+ * QuickHull, after Barber, Dobkin and Huhdanpaa, "The Quickhull Algorithm for
+ * Convex Hulls" (1996).
+ *
  * INPUT:  a list of points in 3D space (for example, vertices of a 3D mesh)
  *
- * OUTPUT: a ConvexHull object which provides vertex and index buffers of the
- *generated convex hull as a triangle mesh.
- *
- *
+ * OUTPUT: the halfedges and vertices of their convex hull as a triangle mesh.
  *
  * The implementation is thread-safe if each thread is using its own QuickHull
- *object.
- *
+ * object.
  *
  * SUMMARY OF THE ALGORITHM:
- *         - Create initial simplex (tetrahedron) using extreme points. We have
- *four faces now and they form a convex mesh M.
- *         - For each point, assign them to the first face for which they are on
- *the positive side of (so each point is assigned to at most one face). Points
- *inside the initial tetrahedron are left behind now and no longer affect the
- *calculations.
- *         - Add all faces that have points assigned to them to Face Stack.
- *         - Iterate until Face Stack is empty:
- *              - Pop topmost face F from the stack
- *              - From the points assigned to F, pick the point P that is
- *farthest away from the plane defined by F.
- *              - Find all faces of M that have P on their positive side. Let us
- *call these the "visible faces".
- *              - Because of the way M is constructed, these faces are
- *connected. Solve their horizon edge loop.
- *				- "Extrude to P": Create new faces by connecting
- *P with the points belonging to the horizon edge. Add the new faces to M and
- *remove the visible faces from M.
- *              - Each point that was assigned to visible faces is now assigned
- *to at most one of the newly created faces.
- *              - Those new faces that have points assigned to them are added to
- *the top of Face Stack.
- *          - M is now the convex hull.
+ *  - Create a tetrahedron from four points that are far apart. Its four faces
+ *    form a convex mesh M. If all points are within epsilon of a plane, there
+ *    is no hull.
+ *  - Assign each point outside of M to one of the faces that it is above. Leave
+ *    out points that are inside of M or within epsilon of it. They no longer
+ *    affect the calculations.
+ *  - Add all faces that have points assigned to them to a queue.
+ *  - Until the queue is empty:
+ *     - Take the next face F from the queue. Skip it if it is no longer in M.
+ *     - From the points assigned to F, pick the point P that is farthest from
+ *       its plane.
+ *     - Find all faces of M that P is above. Let us call these the "visible
+ *       faces". They are connected, and their border is a single loop of
+ *       edges, the horizon.
+ *     - Replace the visible faces by new ones that connect each edge of the
+ *       horizon with P.
+ *     - Assign each point of the visible faces to one of the new faces that it
+ *       is above, or leave it out as before.
+ *     - Add those new faces that have points assigned to them to the queue.
+ *  - M is now the convex hull.
  *
- * */
+ * ROBUSTNESS:
+ * Whether a point is above a face is decided exactly, on points rounded to a
+ * fine grid. So M is always closed and convex on that grid, and no special
+ * cases are needed for narrow or nearly coplanar faces. Epsilon only decides
+ * which points can be left out.
+ */
 #pragma once
 #include <array>
 #include <deque>
@@ -280,20 +281,17 @@ class QuickHull {
   // it was above before: if it is not above any of them, then it is inside.
   void addPointToFaces(VecView<const size_t> faceIndices, size_t pointIndex);
 
-  // This will create HalfedgeMesh from which we create the ConvexHull object
-  // that buildMesh function returns
+  // Grow the initial tetrahedron into the hull.
   void createConvexHalfedgeMesh();
 
  public:
-  // This function assumes that the pointCloudVec data resides in memory in the
-  // following format: x_0,y_0,z_0,x_1,y_1,z_1,...
+  // The points are not copied, so they have to outlive this object.
   QuickHull(VecView<const vec3> pointCloudVec)
       : originalVertexData(VecView(pointCloudVec)) {}
 
-  // Computes convex hull for a given point cloud. Params: eps: minimum distance
-  // to a plane to consider a point being on positive side of it (for a point
-  // cloud with scale 1) Returns: Convex hull of the point cloud as halfEdge
-  // vector and vertex vector
+  // Returns the halfedges and vertices of the convex hull, or nothing if the
+  // points are too flat. Points within eps of the hull can be left out. It is
+  // relative to the largest coordinate.
   std::pair<SharedVec<Halfedge>, Vec<vec3>> buildMesh(
       double eps = defaultEps());
 };

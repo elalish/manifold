@@ -23,7 +23,7 @@ import {Accessor, Animation, AnimationSampler, Document, Mesh as GLTFMesh, Node}
 import type {Manifold, Mesh, Vec3} from 'manifold-3d';
 
 import {BaseGLTFNode} from './gltf-node.ts';
-import {euler2quat} from './math.ts';
+import {cross, dot, euler2quat, normalize, subtract} from './math.ts';
 
 /**
  * @hidden
@@ -221,6 +221,64 @@ export function morphStart(manifoldMesh: Mesh, morph?: Morph):
       return inputPositions;
     }
 
+function getVec3(array: ArrayLike<number>, vert: number) {
+  const offset = 3 * vert;
+  return [array[offset], array[offset + 1], array[offset + 2]] as Vec3;
+}
+
+/**
+ * A vertex is split wherever a property changes, such as the color. Map its
+ * copies with the same normal to one of them, so the surface stays smooth.
+ */
+function sharedNormals(mesh: Mesh, normals: ArrayLike<number>) {
+  const shared = Uint32Array.from({length: mesh.numVert}, (_, i) => i);
+  const normal2vert = new Map<string, number>();
+  mesh.mergeFromVert.forEach((from, i) => {
+    const to = mesh.mergeToVert[i];
+    for (const vert of [to, from]) {
+      // Transforms can change the last digits.
+      const normal = getVec3(normals, vert).map(x => Math.round(1000 * x));
+      const key = [to, ...normal].join();
+      shared[vert] = normal2vert.get(key) ?? vert;
+      normal2vert.set(key, shared[vert]);
+    }
+  });
+  return shared;
+}
+
+/**
+ * The angle-weighted normals of calculateNormals(), for any positions. Where
+ * the triangles have collapsed, the fallback stays.
+ */
+function surfaceNormals(
+    triVerts: Uint32Array, shared: Uint32Array, positions: ArrayLike<number>,
+    fallback: ArrayLike<number>) {
+  const sums = new Float64Array(positions.length);
+  for (let tri = 0; tri < triVerts.length; tri += 3) {
+    const a = getVec3(positions, triVerts[tri]);
+    const b = getVec3(positions, triVerts[tri + 1]);
+    const c = getVec3(positions, triVerts[tri + 2]);
+    const edges = [subtract(b, a), subtract(c, b), subtract(a, c)];
+    const normal = cross(edges[0], edges[1]);
+    const length = Math.sqrt(dot(normal, normal));
+    if (length === 0) continue;
+    for (let i = 0; i < 3; ++i) {
+      const angle = Math.atan2(length, -dot(edges[i], edges[(i + 2) % 3]));
+      const offset = 3 * shared[triVerts[tri + i]];
+      for (let j = 0; j < 3; ++j) {
+        sums[offset + j] += angle * normal[j] / length;
+      }
+    }
+  }
+
+  const normals = new Float32Array(fallback);
+  shared.forEach((from, vert) => {
+    const sum = getVec3(sums, from);
+    if (dot(sum, sum) > 0) normals.set(normalize(sum), 3 * vert);
+  });
+  return normals;
+}
+
 /**
  *
  * @internal
@@ -234,6 +292,7 @@ export function morphEnd(
 
   mesh.setWeights([0]);
 
+  const restPositions = inputPositions.slice();
   if (morph.end) {
     for (let i = 0; i < manifoldMesh.numVert; ++i) {
       const pos = inputPositions.slice(3 * i, 3 * (i + 1)) as Vec3;
@@ -266,6 +325,39 @@ export function morphEnd(
         doc.createPrimitiveTarget().setAttribute('POSITION', morphAccessor);
     primitive.addTarget(morphTarget);
   });
+
+  // The normals have to follow the surface, or the shading stays behind. All
+  // primitives that have them share one accessor.
+  const smooth = mesh.listPrimitives().filter(p => p.getAttribute('NORMAL'));
+  if (smooth.length === 0) {
+    return;
+  }
+  const accessor = smooth[0].getAttribute('NORMAL')!;
+  const normals = accessor.getArray()!;
+  const startPositions = smooth[0].getAttribute('POSITION')!.getArray()!;
+  const {triVerts} = manifoldMesh;
+  const shared = sharedNormals(manifoldMesh, normals);
+  const rest = surfaceNormals(triVerts, shared, restPositions, normals);
+  const start = morph.start ?
+      surfaceNormals(triVerts, shared, startPositions, rest) :
+      rest;
+  const end =
+      morph.end ? surfaceNormals(triVerts, shared, inputPositions, rest) : rest;
+
+  // Only add what the surface turns, so where nothing moves nothing changes.
+  const startNormals = new Float32Array(normals);
+  for (let i = 0; i < manifoldMesh.numVert; ++i) {
+    const turn = subtract(getVec3(rest, i), getVec3(start, i));
+    startNormals.set(normalize(subtract(getVec3(normals, i), turn)), 3 * i);
+  }
+  accessor.setArray(startNormals);
+  const morphNormals = doc.createAccessor(mesh.getName() + ' morph normals')
+                           .setBuffer(doc.getRoot().listBuffers()[0])
+                           .setArray(end.map((x, i) => x - start[i]))
+                           .setType(Accessor.Type.VEC3);
+  for (const primitive of smooth) {
+    primitive.listTargets()[0].setAttribute('NORMAL', morphNormals);
+  }
 }
 
 /**

@@ -259,7 +259,24 @@ export async function evaluate(
     if (typeof result === 'function') {
       result = await result();
     }
-  } catch (error: any) {
+  } catch (thrown: any) {
+    // A script can throw any value, not only an Error.  Check for a message
+    // rather than instanceof, which fails for an Error from another realm.
+    let error = thrown;
+    if (typeof thrown?.message !== 'string') {
+      let text: string|undefined;
+      try {
+        if (typeof thrown === 'object' && thrown !== null) {
+          text = JSON.stringify(thrown);
+        }
+        text ??= String(thrown);
+      } catch {
+        text = Object.prototype.toString.call(thrown);
+      }
+      error = new Error(text);
+      // The value has no stack of its own.  Keep the worker's frames out.
+      error.stack = error.toString();
+    }
     // "According to step 12 of
     // https://tc39.es/ecma262/#sec-createdynamicfunction, the Function
     // constructor always prefixes the source with additional 2 lines."
@@ -267,8 +284,18 @@ export async function evaluate(
     const stacktrace = getSourceMappedStackTrace(bundled, error, -2);
     let newError: RuntimeError|null = null;
 
+    // Only suggest an import for the exact name that is missing, not for any
+    // export whose name appears in it, like `Manifold` in `myManifold`.
+    // V8 and Firefox say "x is not defined", Safari "Can't find variable: x".
+    const undefinedName =
+        error.message
+            .match(/^(\S+) is not defined|^Can't find variable: (\S+)/)
+            ?.slice(1)
+            .find(Boolean);
     const missing =
-        Object.keys(toplevelImport).find((x: string) => error.message.match(x));
+        undefinedName && Object.hasOwn(toplevelImport, undefinedName) ?
+        undefinedName :
+        undefined;
     if (error.name === 'ReferenceError' && missing) {
       newError = new RuntimeError(
           error,
