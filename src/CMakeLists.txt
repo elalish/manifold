@@ -22,6 +22,7 @@ set(
   boolean3.cpp
   boolean_result.cpp
   constructors.cpp
+  convex_decomposition.cpp
   cross_section.cpp
   csg_tree.cpp
   edge_op.cpp

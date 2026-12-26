@@ -69,49 +69,62 @@ jobs:
         tag: v1.17.0
     - uses: ilammy/msvc-dev-cmd@v1
 
-    - name: Build the static and the shared library
+    - name: Build the static library
       shell: bash
       run: |
-        for shared in OFF ON; do
-          cmake . \
-            -DCMAKE_BUILD_TYPE=Release \
-            -DBUILD_SHARED_LIBS=$shared \
-            -DMANIFOLD_STRICT=ON \
-            -DMANIFOLD_USE_BUILTIN_TBB=ON \
-            -DMANIFOLD_DEBUG=ON \
-            -DMANIFOLD_ASSERT=ON \
-            -DMANIFOLD_PAR=${{matrix.parallelization}} \
-            -DFETCHCONTENT_SOURCE_DIR_TBB=tbb \
-            -DFETCHCONTENT_SOURCE_DIR_NANOBIND=nanobind \
-            -DFETCHCONTENT_SOURCE_DIR_GOOGLETEST=gtest \
-            -A x64 -B build-shared-$shared
-          cmake --build build-shared-$shared --target ALL_BUILD --config Release
-        done
-    - name: Test dll location
+        cmake . \
+          -DCMAKE_BUILD_TYPE=Release \
+          -DBUILD_SHARED_LIBS=OFF \
+          -DMANIFOLD_STRICT=ON \
+          -DMANIFOLD_USE_BUILTIN_TBB=ON \
+          -DMANIFOLD_DEBUG=ON \
+          -DMANIFOLD_ASSERT=ON \
+          -DMANIFOLD_PAR=${{matrix.parallelization}} \
+          -DBUILD_GMOCK=OFF \
+          -DFETCHCONTENT_SOURCE_DIR_TBB=tbb \
+          -DFETCHCONTENT_SOURCE_DIR_NANOBIND=nanobind \
+          -DFETCHCONTENT_SOURCE_DIR_GOOGLETEST=gtest \
+          -A x64 -B build
+        cmake --build build --target ALL_BUILD --config Release
+    - &test-windows
+      name: Test
       shell: bash
+      env:
+        # Without TBB a test uses one core, so run four processes. The 16 shards
+        # keep the few slow tests from landing in the same one.
+        GTEST_TOTAL_SHARDS: ${{ matrix.parallelization == 'OFF' && 16 || 1 }}
       run: |
-        ls ./build-shared-ON/lib/Release
-        [ -f ./build-shared-ON/lib/Release/manifold.dll ]
-        [ -f ./build-shared-ON/lib/Release/manifoldc.dll ]
-    - name: Test
-      shell: bash
-      run: |
-        for shared in OFF ON; do
-          cp ./build-shared-$shared/lib/Release/* ./build-shared-$shared/bin/Release
-          ./build-shared-$shared/bin/Release/manifold_test.exe
-        done
+        cp ./build/lib/Release/* ./build/bin/Release
+        seq 0 $((GTEST_TOTAL_SHARDS - 1)) | xargs -P 4 -I{} \
+          env GTEST_SHARD_INDEX={} ./build/bin/Release/manifold_test.exe
     - name: Export determinism meshes
       if: matrix.parallelization == 'OFF'
       shell: bash
       env:
         MANIFOLD_OBJ_HEX_FLOAT: 1
-      run: bash ./scripts/export_determinism_meshes.sh build-shared-OFF/bin/Release ./manifold_test.exe meshes-windows
+      run: bash ./scripts/export_determinism_meshes.sh build/bin/Release ./manifold_test.exe meshes-windows
     - name: Upload determinism meshes (Windows)
       if: matrix.parallelization == 'OFF'
       uses: actions/upload-artifact@v7
       with:
         name: meshes-windows
         path: meshes-windows/
+    # In the same directory, so that only the libraries are compiled again. The
+    # static manifold.lib has the import library's name, so remove it first.
+    - name: Build the shared library
+      shell: bash
+      run: |
+        rm -r build/lib build/bin
+        cmake -DBUILD_SHARED_LIBS=ON build
+        cmake --build build --target ALL_BUILD --config Release
+    - name: Test dll location
+      shell: bash
+      run: |
+        ls ./build/lib/Release
+        [ -f ./build/lib/Release/manifold.dll ]
+        [ -f ./build/lib/Release/manifoldc.dll ]
+    - *test-windows
+
   build:
     name: ${{matrix.name}}
     needs: changes
@@ -677,6 +690,11 @@ jobs:
     needs: changes
     if: needs.changes.outputs.core == 'true'
     uses: ./.github/workflows/tsan.yml
+    with:
+      # Pushes and the full-ci label run every test.
+      skip-slow: >-
+        ${{ github.event_name == 'pull_request' &&
+            !contains(github.event.pull_request.labels.*.name, 'full-ci') }}
 
   check_format:
     needs: changes

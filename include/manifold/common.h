@@ -242,7 +242,7 @@ struct RayHit {
  *
  * Attach to a Manifold via Manifold::WithContext(ctx); the next *eager* op
  * invoked on the result (Status, WithPrecision, GetPrecision, Refine /
- * RefineToLength / RefineToTolerance, Hull, MinkowskiSum /
+ * RefineToLength / RefineToTolerance, Hull, ConvexDecomposition, MinkowskiSum /
  * MinkowskiDifference) snapshots the ctx and reports progress and observes
  * cancellation through it. Safe to read/write from any thread.
  *
@@ -267,6 +267,7 @@ struct RayHit {
  * Cancellation granularity varies by op: Boolean trees check between
  * sub-booleans and between the phases inside each one; Hull checks at the
  * boundaries of its main phases (after building the hull and after sorting);
+ * ConvexDecomposition checks between its rounds of cuts and before each merge;
  * Minkowski checks per face of the first input and per internal BatchBoolean
  * batch.
  *

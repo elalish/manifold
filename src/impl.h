@@ -271,6 +271,10 @@ struct Manifold::Impl {
   void Hull(VecView<const vec3> vertPos, ExecutionContext::Impl* ctx = nullptr,
             const std::vector<std::shared_ptr<const Impl>>& inputs = {});
 
+  // convex_decomposition.cpp
+  std::vector<Manifold> ConvexDecomposition(
+      double tolerance, ExecutionContext::Impl* ctx = nullptr) const;
+
   // minkowski.cpp
   Manifold Minkowski(const Impl& other, bool inset,
                      ExecutionContext::Impl* ctx = nullptr) const;

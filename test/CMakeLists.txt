@@ -33,6 +33,7 @@ set(
   sdf_test.cpp
   smooth_test.cpp
   hull_test.cpp
+  convex_decomposition_test.cpp
   samples_test.cpp
   boolean_complex_test.cpp
   cross_section_test.cpp
