@@ -1314,8 +1314,8 @@ TEST(Boolean, MinkowskiSumFlatFaces) {
 TEST(Boolean, MinkowskiClosesGaps) {
   constexpr int kSize = 36;
   using Grid = std::vector<char>;
-  const auto at = [](ivec3 p) { return p.x + kSize * (p.y + kSize * p.z); };
-  const auto forEach = [](auto f) {
+  const auto at = [&](ivec3 p) { return p.x + kSize * (p.y + kSize * p.z); };
+  const auto forEach = [&](auto f) {
     for (int z = 0; z < kSize; ++z)
       for (int y = 0; y < kSize; ++y)
         for (int x = 0; x < kSize; ++x) f(ivec3(x, y, z));
