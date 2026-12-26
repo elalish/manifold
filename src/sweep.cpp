@@ -22,6 +22,8 @@
 // last pose, and the silhouettes in between.
 //
 // All verts are rounded to a common grid first, so every decision is exact.
+// They also move outward by a quarter of the precision, so that no gap stays
+// where the path passes right beside itself. The result moves back.
 
 namespace {
 using namespace manifold;
@@ -35,24 +37,33 @@ class PathSweep : public Arrangement {
         numVert_(in.NumVert()),
         numTri_(in.NumTri()),
         numStep_(path.size() - 1),
-        pos_(path.size() * numVert_) {
+        pos_(path.size() * numVert_),
+        move_(pos_.size()) {
     const auto policy = autoPolicy(pos_.size());
     for_each_n(policy, countAt(0_uz), pos_.size(), [&](size_t i) {
       pos_[i] = path[i / numVert_] * vec4(in.vertPos_[i % numVert_], 1.0);
     });
     Box box;
     for (const vec3& p : pos_) box.Union(p);
-    SetGrid(box.Size() / 2.0);
+    step_ = in.relPrecision_ * box.Scale() / 4;
+    SetGrid(box.Size() / 2.0 + 4 * step_);
     const auto round = [](double x) { return std::round(x); };
     offset_ = la::apply(round, box.Center() / grid_) * grid_;
+    int numTilted;
+    const Vec<vec3> outward = Outward(in, numTilted);
     for_each_n(policy, countAt(0_uz), pos_.size(), [&](size_t i) {
-      pos_[i] = la::apply(round, (pos_[i] - offset_) / grid_);
+      const vec3 move = mat3(path[i / numVert_]) * outward[i % numVert_];
+      move_[i] = la::apply(round, step_ * move / grid_);
+      pos_[i] = la::apply(round, (pos_[i] - offset_) / grid_) + move_[i];
     });
   }
 
  private:
   size_t numVert_, numTri_, numStep_;
-  Vec<vec3> pos_;  // of each vert in each pose, integers
+  Vec<vec3> pos_;   // of each vert in each pose, integers
+  Vec<vec3> move_;  // how much of it is not in the input
+
+  vec3 MoveOf(const Point& p) const override { return move_[p.a]; }
 
   // A triangle with its verts in ascending order, so that neighbors split the
   // side they share in the same way.
@@ -91,8 +102,8 @@ class PathSweep : public Arrangement {
         {a0, a1, a2, b2}, {a0, a1, b1, b2}, {a0, b0, b1, b2}};
     // The two that have the lower and upper half of each side of the prism.
     constexpr int kSide[3][2] = {{1, 2}, {0, 1}, {0, 2}};
-    const auto corner = [&](size_t step, const Sorted& s, int i) {
-      return pos_[(step + i / 3) * numVert_ + s.v[i % 3]];
+    const auto vert = [&](size_t step, const Sorted& s, int i) -> int {
+      return (step + i / 3) * numVert_ + s.v[i % 3];
     };
     const auto prop = [&](const Sorted& s, int i) {
       return in_.halfedge_.Prop(s.start[i % 3]);
@@ -105,7 +116,7 @@ class PathSweep : public Arrangement {
                  for (int k : {0, 1, 2}) {
                    vec3 p[4];
                    for (int j : {0, 1, 2, 3})
-                     p[j] = corner(i / numTri_, s, kTet[k][j]);
+                     p[j] = pos_[vert(i / numTri_, s, kTet[k][j])];
                    const int sign = Orient(p[0], p[1], p[2], p[3]);
                    enters[3 * i + k] = sign == (s.isTurned ^ (k == 1) ? -1 : 1);
                  }
@@ -131,12 +142,16 @@ class PathSweep : public Arrangement {
             const auto add = [&](int k, int p, int q, int r) {
               if (!isIn(step, tri, k)) return;
               if (s.isTurned ^ (k == 1)) std::swap(q, r);
-              AddPolygon(
-                  {3,
-                   {corner(step, s, p), corner(step, s, q), corner(step, s, r)},
-                   {},
-                   {{prop(s, p), prop(s, q), prop(s, r)}, s.tri}},
-                  out);
+              Polygon facet = {3};
+              facet.source.tri = s.tri;
+              const int corner[3] = {p, q, r};
+              for (int j : {0, 1, 2}) {
+                const int v = vert(step, s, corner[j]);
+                facet.corner[j] = pos_[v];
+                facet.verts[j] = {v, 0};
+                facet.source.prop[j] = prop(s, corner[j]);
+              }
+              AddPolygon(facet, out);
             };
             const auto side = [&](int i, bool isUpper) {
               const int pair = in_.halfedge_.Pair(s.side[i]);
@@ -171,7 +186,9 @@ class PathSweep : public Arrangement {
       Polygon p = {3, {}};
       p.source.tri = tri;
       for (int i : {0, 1, 2}) {
-        p.corner[i] = pos_[in_.halfedge_.Start(3 * tri + i)];
+        const int v = in_.halfedge_.Start(3 * tri + i);
+        p.corner[i] = pos_[v];
+        p.verts[i] = {v, 0};
         p.source.prop[i] = in_.halfedge_.Prop(3 * tri + i);
       }
       AddPolygon(p, first);

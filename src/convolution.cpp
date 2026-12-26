@@ -134,39 +134,6 @@ class Convolution : public Arrangement {
     return A_.move[sum.a] + B_.move[sum.b];
   }
 
-  // A way for each vert that moves the planes around it outward by one. Where
-  // that can't be all of them, it is those of flat faces with several
-  // triangles, since their parts would cross each other if they tilt.
-  static Vec<vec3> Outward(const Impl& in, int& numTilted) {
-    const auto isSame = [&](int tri0, int tri1) {
-      return la::dot(in.faceNormal_[tri0], in.faceNormal_[tri1]) > 1 - 1e-9;
-    };
-    Vec<char> isFlat(in.NumTri(), false);
-    for (size_t e = 0; e < in.halfedge_.size(); ++e)
-      if (isSame(e / 3, in.halfedge_.Pair(e) / 3)) isFlat[e / 3] = true;
-    std::vector<std::vector<Target>> planes(in.NumVert());
-    for (size_t e = 0; e < in.halfedge_.size(); ++e) {
-      const vec3 n = in.faceNormal_[e / 3];
-      planes[in.halfedge_.Start(e)].push_back({n, n, isFlat[e / 3] ? 1 : 1e-3});
-    }
-    Vec<vec3> out(in.NumVert());
-    numTilted = 0;
-    for (size_t v = 0; v < in.NumVert(); ++v) {
-      // Not too far at sharp corners.
-      constexpr double kMax = 4;
-      for (const double minAngle : {1e-3, 0.3}) {
-        ToPlanes to = {in.vertNormal_[v], {}};
-        to.Go(planes[v], minAngle);
-        out[v] = to.pos;
-        if (la::length(out[v]) <= kMax) break;
-      }
-      if (!(la::length(out[v]) <= kMax)) out[v] = in.vertNormal_[v];
-      for (const Target& plane : planes[v])
-        numTilted += std::abs(la::dot(plane.normal, out[v]) - 1) > 1e-6;
-    }
-    return out;
-  }
-
   Operand Load(const Impl& in, const Vec<vec3>& outward) {
     Operand out;
     const vec3 middle = in.bBox_.Center();

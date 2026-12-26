@@ -1763,6 +1763,27 @@ TEST(Boolean, SweepTurn) {
   EXPECT_NEAR(ring.Volume(), kPi * (4 * 4 - 2 * 2) * 0.5, 0.1);
 }
 
+// There and back right beside its own track leaves no gap in between, however
+// the coordinates are rounded.
+TEST(Boolean, SweepClosesGaps) {
+  for (int i = 0; i < 50; ++i) {
+    const double length = 3 + 0.1 * i, width = 1 + 0.03 * i;
+    const mat3 turn =
+        la::qmat(la::rotation_quat(la::normalize(vec3(1, 2, 3)), 0.1 * i));
+    const vec3 start = vec3(0.7, 0.3, 0.1) * static_cast<double>(i);
+    std::vector<mat3x4> path;
+    for (const vec3 to : {vec3(0.0), vec3(length, 0, 0), vec3(length, width, 0),
+                          vec3(0, width, 0)})
+      path.push_back(mat3x4(mat3(la::identity), start + turn * to));
+    const Manifold sweep = Manifold::Cube({1, width, 1})
+                               .Transform(mat3x4(turn, vec3(0.0)))
+                               .Sweep(path);
+    const double x = length + 1, y = 2 * width;
+    EXPECT_NEAR(sweep.Volume(), x * y, 1e-9);
+    EXPECT_NEAR(sweep.SurfaceArea(), 2 * (x * y + x + y), 1e-9);
+  }
+}
+
 TEST(Boolean, SweepScale) {
   const Manifold cube = Manifold::Cube(vec3(1.0), true);
   // Down to a point: a pyramid on top of half of the cube.
