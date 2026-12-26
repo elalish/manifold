@@ -34,7 +34,7 @@ jobs:
     # this job runs for a change to any of them.
     - name: Script tests
       run: |
-        pip install pytest
+        pip install pytest pyyaml
         python -m pytest scripts
     - uses: psf/black@stable
       with:

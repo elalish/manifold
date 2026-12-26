@@ -160,11 +160,11 @@ class Manifold {
   /// Returns a copy of this Manifold with the given ExecutionContext attached.
   /// The attachment is consumed only by `Status()`, `WithPrecision()` and
   /// `GetPrecision()` (for deferred CSG trees) and the eager ops (`Refine` /
-  /// `RefineToLength` / `RefineToTolerance`, `Hull`, `MinkowskiSum` /
-  /// `MinkowskiDifference`); those snapshot the ctx and report progress /
-  /// observe cancellation through it. Other queries that force evaluation
-  /// (`Volume`, `GetMeshGL`, `BoundingBox`, etc.) do not currently observe
-  /// attached ctx.
+  /// `RefineToLength` / `RefineToTolerance`, `Hull`, `ConvexDecomposition`,
+  /// `MinkowskiSum` / `MinkowskiDifference`); those snapshot the ctx and report
+  /// progress / observe cancellation through it. Other queries that force
+  /// evaluation (`Volume`, `GetMeshGL`, `BoundingBox`, etc.) do not currently
+  /// observe attached ctx.
   ///
   /// Every other op that returns a Manifold ignores any attached ctx and
   /// produces a result with no attached ctx. That includes the deferred ops
@@ -284,6 +284,7 @@ class Manifold {
   Manifold Hull() const;
   static Manifold Hull(const std::vector<Manifold>& manifolds);
   static Manifold Hull(const std::vector<vec3>& points);
+  std::vector<Manifold> ConvexDecomposition(double tolerance = 0) const;
   ///@}
 
   /** @name I/O

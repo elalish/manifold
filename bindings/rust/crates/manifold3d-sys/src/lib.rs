@@ -795,6 +795,14 @@ unsafe extern "C" {
     /// Compute the convex hull of a set of 3D points.
     pub fn manifold_hull_pts(ps: *const ManifoldVec3, length: usize) -> *mut ManifoldManifold;
 
+    /// Split a manifold into convex pieces that together fill the same space.
+    /// `tolerance` is how far they may extend beyond its surface, or 0 for an
+    /// exact decomposition.
+    pub fn manifold_convex_decomposition(
+        m: *const ManifoldManifold,
+        tolerance: f64,
+    ) -> *mut ManifoldManifoldVec;
+
     // ── Transforms ──────────────────────────────────────────────────────
 
     pub fn manifold_translate(
@@ -955,7 +963,7 @@ unsafe extern "C" {
     pub fn manifold_error_string(error: ManifoldError) -> *const c_char;
     /// Returns a copy of `m` with `ctx` attached. Only `manifold_status`,
     /// `manifold_with_precision`, `manifold_get_precision` and the eager ops (`manifold_refine*`, `manifold_hull`,
-    /// `manifold_minkowski_sum`, `manifold_minkowski_difference`) observe it.
+    /// `manifold_convex_decomposition`, `manifold_minkowski_sum`, `manifold_minkowski_difference`) observe it.
     /// Other ops ignore it and return results with no attached context.
     /// Copies keep the attachment.
     pub fn manifold_with_context(

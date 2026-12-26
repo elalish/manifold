@@ -172,6 +172,10 @@ CATEGORIES = {
     "Manifold.remove_degenerates": (A, [(NFV, lambda: bad().remove_degenerates())]),
     "Manifold.as_original": (A, [(NFV, lambda: bad().as_original())]),
     "Manifold.decompose": (A, [(NFV, lambda: bad().decompose())]),
+    "Manifold.convex_decomposition": (
+        A,
+        [(NFV, lambda: bad().convex_decomposition())],
+    ),
     "Manifold.split": (
         A,
         [

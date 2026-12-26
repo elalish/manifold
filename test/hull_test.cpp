@@ -12,6 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+#include <cmath>
 #include <utility>
 
 #include "gtest/gtest.h"
@@ -37,8 +38,13 @@ bool isMeshConvex(Manifold hullManifold, double epsilon = 0.0000001) {
     vec3 v1 = mesh.GetVertPos(tri[1]);
     vec3 v2 = mesh.GetVertPos(tri[2]);
 
-    // Compute the normal of the triangle
-    vec3 normal = la::normalize(la::cross(v1 - v0, v2 - v0));
+    // Compute the normal of the triangle, unless it is too narrow to have one
+    vec3 normal = la::cross(v1 - v0, v2 - v0);
+    const double longest =
+        std::max(la::distance(v0, v1),
+                 std::max(la::distance(v1, v2), la::distance(v2, v0)));
+    if (la::length(normal) < epsilon * longest) continue;
+    normal = la::normalize(normal);
 
     // Check all other vertices
     for (size_t i = 0; i < numVert; ++i) {
@@ -691,5 +697,75 @@ TEST(Hull, NearCoplanarHorizonRemainsConvex) {
                 1e-6 * scale * scale * scale);
     EXPECT_TRUE(isMeshConvex(hull, 2e-6 * scale));
     EXPECT_TRUE(isEveryPointInside(hull, scaled, 2e-6 * scale));
+  }
+}
+
+// The faces on both sides of a thin cloud are nearly parallel, and those around
+// its rim are narrow, so rounding errors can easily fold or split the hull or
+// leave out points (#2295).
+TEST(Hull, ThinClouds) {
+  std::vector<vec3> random;
+  for (int i = 1; i <= 300; ++i) {
+    random.push_back({std::fmod(i * 0.6180339887498949, 1.0),
+                      std::fmod(i * 0.7548776662466927, 1.0),
+                      std::fmod(i * 0.5698402909980532, 1.0)});
+  }
+  std::vector<vec3> grid, disk;
+  for (const vec3& p : random) {
+    grid.push_back({std::floor(9 * p.x) / 8, std::floor(9 * p.y) / 8, p.z});
+    disk.push_back({cosd(360 * p.x), sind(360 * p.x), p.z});
+  }
+  for (const std::vector<vec3>& cloud : {random, grid, disk}) {
+    for (const double thickness : {3e-7, 5e-7, 1e-6, 1e-5, 1e-4}) {
+      for (const double degrees : {0, 34}) {
+        SCOPED_TRACE(testing::Message() << thickness << " " << degrees);
+        std::vector<vec3> points;
+        for (const vec3& p : cloud) {
+          const double z = thickness * p.z;
+          points.push_back({cosd(degrees) * p.x - sind(degrees) * z, p.y,
+                            sind(degrees) * p.x + cosd(degrees) * z});
+        }
+        const Manifold hull = Manifold::Hull(points);
+        ASSERT_EQ(hull.Status(), Manifold::Error::NoError);
+        EXPECT_GT(hull.Volume(), 0);
+        EXPECT_EQ(hull.Genus(), 0);
+        EXPECT_EQ(hull.Decompose().size(), 1);
+        EXPECT_TRUE(isMeshConvex(hull));
+
+        const std::vector<int> winding = hull.WindingNumber(points);
+        const std::vector<RayHit> nearest = hull.NearestPoint(points);
+        for (size_t i = 0; i < points.size(); ++i) {
+          if (winding[i] == 1) continue;
+          EXPECT_LE(nearest[i].distance, 1.001 * hull.GetEpsilon());
+        }
+      }
+    }
+  }
+}
+
+// Each point is less than epsilon farther from the axis than the one before it,
+// but together they are far enough from it to have a hull.
+TEST(Hull, Needle) {
+  std::vector<vec3> points = {{1, 0, 0}, {0, 0, 0}};
+  for (int i = 0; i <= 100; ++i) {
+    const double radius = 5e-8 * i;
+    points.push_back({0.5, radius * cosd(137.5 * i), radius * sind(137.5 * i)});
+  }
+  const Manifold hull = Manifold::Hull(points);
+  EXPECT_EQ(hull.Genus(), 0);
+  EXPECT_TRUE(isMeshConvex(hull));
+  // A bit less than two cones with a radius of 5e-6.
+  const double cones = kPi * 25e-12 / 3;
+  EXPECT_GT(hull.Volume(), 0.8 * cones);
+  EXPECT_LT(hull.Volume(), cones);
+}
+
+// Points in the middle of the edges and faces should not end up in the hull.
+TEST(Hull, RefinedCube) {
+  const Manifold cube = Manifold::Cube().Refine(20);
+  for (const Manifold& input : {cube, cube.Rotate(12, 34, 56)}) {
+    const Manifold hull = input.Hull();
+    EXPECT_EQ(hull.NumVert(), 8);
+    EXPECT_NEAR(hull.Volume(), 1, 1e-12);
   }
 }

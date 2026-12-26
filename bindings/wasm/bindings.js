@@ -586,6 +586,13 @@ Module.setup = function() {
     return checkedManifolds(result);
   };
 
+  Module.Manifold.prototype.convexDecomposition = function(tolerance = 0) {
+    const vec = this._ConvexDecomposition(tolerance);
+    const result = fromVec(vec);
+    vec.delete();
+    return checkedManifolds(result);
+  };
+
   Module.Manifold.prototype.boundingBox = function() {
     checkInput(this);
     const result = this._boundingBox();
