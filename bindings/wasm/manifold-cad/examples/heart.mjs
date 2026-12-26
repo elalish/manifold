@@ -38,7 +38,7 @@ const func = (v) => {
   v[2] *= r;
 };
 
-const ball = Manifold.sphere(1, 200);
+const ball = Manifold.sphere(1, 200).calculateNormals();
 
 const heart = ball.warp(func);
 const box = heart.boundingBox();
@@ -49,6 +49,9 @@ const node = new GLTFNode();
 node.manifold = ball;
 node.scale = [scale, scale, scale];
 node.translation = [0, 0, scale];
+node.material = {
+  attributes: ['NORMAL']  // Render with smooth normals shading.
+};
 
 setAnimationDuration(5);  // seconds
 setAnimationMode('ping-pong');
