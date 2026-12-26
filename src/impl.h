@@ -277,6 +277,10 @@ struct Manifold::Impl {
   // minkowski.cpp
   Manifold Minkowski(const Impl& other, bool inset,
                      ExecutionContext::Impl* ctx = nullptr) const;
+
+  // convolution.cpp
+  void Convolve(const Impl& a, const Impl& b, bool isSweep,
+                ExecutionContext::Impl* ctx);
 };
 
 extern Mutex dump_lock;

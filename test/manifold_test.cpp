@@ -1027,22 +1027,38 @@ TEST(Manifold, AsOriginalMixedNormalsKept) {
 }
 
 TEST(Manifold, MinkowskiKeepsNormals) {
-  // Minkowski unions the input with hulls that have no normals and calls
-  // AsOriginal(0), so only the input's surviving triangles keep their normals.
+  // Faces of the input that only move keep their normals. The others are not on
+  // the input, so they have none.
   const Manifold nonConvex =
       (Manifold::Cube(vec3(2), true) - Manifold::Sphere(0.75, {8}))
           .CalculateNormals();
   const Manifold ball = Manifold::Sphere(0.1, {8});
-  const MeshGL sum = nonConvex.MinkowskiSum(ball).GetMeshGL();
-  ASSERT_EQ(sum.NumRun(), 2u);
-  EXPECT_TRUE(sum.HasNormals(0));
-  EXPECT_FALSE(sum.HasNormals(1));
-  // Erosion keeps none of the input's triangles, so nothing records normals.
-  const MeshGL difference = nonConvex.MinkowskiDifference(ball).GetMeshGL();
-  ASSERT_EQ(difference.NumRun(), 1u);
-  EXPECT_FALSE(difference.HasNormals(0));
-  for (const MeshGL* gl : {&sum, &difference})
-    for (float x : gl->vertProperties) EXPECT_TRUE(std::isfinite(x));
+  for (const Manifold& result :
+       {nonConvex.MinkowskiSum(ball), nonConvex.MinkowskiDifference(ball)}) {
+    const MeshGL64 mesh = result.GetMeshGL64();
+    ASSERT_EQ(mesh.NumRun(), 2u);
+    EXPECT_TRUE(mesh.HasNormals(0));
+    EXPECT_FALSE(mesh.HasNormals(1));
+    for (size_t tri = 0; tri < mesh.NumTri(); ++tri) {
+      vec3 pos[3], normal[3];
+      for (int i : {0, 1, 2}) {
+        const size_t v = mesh.triVerts[3 * tri + i] * mesh.numProp;
+        for (int j : {0, 1, 2}) {
+          pos[i][j] = mesh.vertProperties[v + j];
+          normal[i][j] = mesh.vertProperties[v + 3 + j];
+        }
+      }
+      const vec3 face =
+          la::normalize(la::cross(pos[1] - pos[0], pos[2] - pos[0]));
+      for (const vec3& n : normal) {
+        if (3 * tri < mesh.runIndex[1]) {
+          EXPECT_GT(la::dot(n, face), 0.8);
+        } else {
+          EXPECT_EQ(n, vec3(0.0));
+        }
+      }
+    }
+  }
 }
 
 TEST(Manifold, ComposeMixedNormalsPerMeshID) {
