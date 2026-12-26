@@ -47,12 +47,14 @@ struct Operand {
     int halfedge;
     bool isConvex;
   };
-  std::vector<vec3> pos;   // integers
-  std::vector<vec3> move;  // how much of pos is not in the input
-  double margin = 4;       // that covers moves and rounding
-  std::vector<ivec3> tri;
-  std::vector<Edge> edge;
-  std::vector<int> vertEdge;  // a halfedge that starts at each vert
+  Vec<vec3> pos;      // integers
+  Vec<vec3> move;     // how much of pos is not in the input
+  double margin = 4;  // that covers moves and rounding
+  Vec<ivec3> tri;
+  Vec<Edge> edge;
+  Vec<int> vertEdge;  // a halfedge that starts at each vert
+  Vec<int> part;      // one vert of the connected part of each vert
+  Vec<int> partVert;  // those verts
   vec3 offset;
   vec3 grid;
   double max = 0;
@@ -91,38 +93,30 @@ class Convolution : public Arrangement {
 
   // Whether an operand is free of self-intersections and winds once around its
   // inside. Then only facets that face outward can be on the boundary.
-  bool IsSolid(const Operand& P, const Impl& impl) const {
-    Convolution own(*this);
+  bool IsSolid(const Operand& P, const Impl& impl) {
     Vec<Outline> polygon;
     for (const ivec3& t : P.tri)
       polygon.push_back({3, {P.pos[t[0]], P.pos[t[1]], P.pos[t[2]]}});
-    own.SetFacets(polygon);
-    if (own.facets_.size() != P.tri.size()) return false;
-    own.SortFacets();
-    own.CrossFacets();
-    if (!own.refs_.empty()) return false;
-    const std::vector<int> part = PartOfVert(impl);
-    std::map<int, double> volume;
+    SetFacets(polygon);
+    SortFacets();
+    CrossFacets();
+    const bool isSimple = facets_.size() == P.tri.size() && refs_.empty();
+    // This was only about the operand.
+    points_.clear();
+    segs_.clear();
+    refs_.clear();
+    inserts_.clear();
+    equal_.clear();
+    if (!isSimple) return false;
+    std::vector<double> volume(P.part.size());
     for (const ivec3& t : P.tri)
-      volume[part[t[0]]] +=
+      volume[P.part[t[0]]] +=
           la::dot(la::cross(P.pos[t[0]], P.pos[t[1]]), P.pos[t[2]]);
-    for (const auto& v : volume) {
-      const int outside = Winding(P, impl, P.pos[v.first], [&](int tri) {
-        return part[P.tri[tri][0]] != v.first;
-      });
-      if (outside != (v.second > 0 ? 0 : 1)) return false;
+    for (int v : P.partVert) {
+      const int outside = Winding(P, impl, P.pos[v], v);
+      if (outside != (volume[v] > 0 ? 0 : 1)) return false;
     }
     return true;
-  }
-
-  static std::vector<int> PartOfVert(const Impl& m) {
-    DisjointSets sets(m.NumVert());
-    for (size_t e = 0; e < m.halfedge_.size(); ++e)
-      if (m.halfedge_.IsForward(e))
-        sets.unite(m.halfedge_.Start(e), m.halfedge_.End(e));
-    std::vector<int> part(m.NumVert());
-    for (size_t v = 0; v < part.size(); ++v) part[v] = sets.find(v);
-    return part;
   }
 
  private:
@@ -163,10 +157,12 @@ class Convolution : public Arrangement {
       out.tri.push_back({in.halfedge_.Start(3 * t),
                          in.halfedge_.Start(3 * t + 1),
                          in.halfedge_.Start(3 * t + 2)});
+    DisjointSets parts(in.NumVert());
     out.vertEdge.resize(in.NumVert());
     for (int e = 0; e < static_cast<int>(in.halfedge_.size()); ++e) {
       out.vertEdge[in.halfedge_.Start(e)] = e;
       if (!in.halfedge_.IsForward(e)) continue;
+      parts.unite(in.halfedge_.Start(e), in.halfedge_.End(e));
       out.edge.push_back({in.halfedge_.Start(e), in.halfedge_.End(e),
                           in.halfedge_.End(NextHalfedge(e)),
                           in.halfedge_.End(NextHalfedge(in.halfedge_.Pair(e))),
@@ -176,6 +172,10 @@ class Convolution : public Arrangement {
       edge.isConvex = Sign(Dot(Cross(ToInt(out.pos[edge.b] - a),
                                      ToInt(out.pos[edge.o0] - a)),
                                ToInt(out.pos[edge.o1] - a))) < 0;
+    }
+    for (int v = 0; v < static_cast<int>(in.NumVert()); ++v) {
+      out.part.push_back(parts.find(v));
+      if (out.part[v] == v) out.partVert.push_back(v);
     }
     return out;
   }
@@ -379,8 +379,6 @@ class Convolution : public Arrangement {
   void MakeFacets() override {
     A_.isSolid = !isSweep_ && IsSolid(A_, a_);
     B_.isSolid = IsSolid(B_, b_);
-    partVertA_ = PartVerts(a_);
-    partVertB_ = PartVerts(b_);
     Vec<Outline> polygon;
     using Part = std::vector<Outline>;
     const auto add = [&](size_t n, size_t work, auto f) {
@@ -406,7 +404,7 @@ class Convolution : public Arrangement {
     InChunks<size_t>(
         order_.size(), 16, [&](size_t begin, size_t end, size_t& last) {
           size_t num = 0;
-          ForNear(order_[(begin + end) / 2], [&num](int) { ++num; });
+          ForNearFacet(order_[(begin + end) / 2], [&num](int) { ++num; });
           if (num < kMany) return;
           for (size_t i = begin; i < end; ++i) {
             Facet& F = facets_[order_[i]];
@@ -483,20 +481,19 @@ class Convolution : public Arrangement {
   }
 
   // Whether test is true for a triangle of an operand that is near this one.
-  template <typename F>
-  bool AnyNear(const std::array<vec3, 3>& tri, double distance,
-               const Operand& P, const Impl& impl, F test) const {
+  using Triangle = std::array<vec3, 3>;
+  bool AnyNear(const Triangle& tri, double distance, const Operand& P,
+               const Impl& impl,
+               FunctionRef<bool(const Triangle&, const Triangle&)> test) const {
     Box query;
     for (const vec3& v : tri) query.Union(v * grid_ + P.offset);
     query.min -= (distance + P.margin) * grid_;
     query.max += (distance + P.margin) * grid_;
     bool isTrue = false;
-    auto record = [&](int, int i) {
+    ForNear(impl.collider_, query, [&](int i) {
       const ivec3& t = P.tri[i];
       isTrue = isTrue || test(tri, {P.pos[t[0]], P.pos[t[1]], P.pos[t[2]]});
-    };
-    auto recorder = MakeSimpleRecorder(record);
-    impl.collider_.Collisions(recorder, [&](int) { return query; }, 1, false);
+    });
     return isTrue;
   }
 
@@ -529,61 +526,47 @@ class Convolution : public Arrangement {
   // touches A.
   bool IsInSolid(vec3 p) const override {
     bool doTouch = false;
-    auto record = [&](int, int i) {
-      const ivec3& t = A_.tri[i];
-      doTouch = doTouch ||
-                AnyNear({p - A_.pos[t[0]], p - A_.pos[t[1]], p - A_.pos[t[2]]},
-                        0, B_, b_, DoTouch);
-    };
-    auto recorder = MakeSimpleRecorder(record);
     const vec3 margin = (A_.margin + B_.margin) * grid_;
     const vec3 center = p * grid_ + A_.offset + B_.offset;
     const Box box(center - b_.bBox_.max - margin,
                   center - b_.bBox_.min + margin);
-    a_.collider_.Collisions(recorder, [&](int) { return box; }, 1, false);
+    ForNear(a_.collider_, box, [&](int i) {
+      const ivec3& t = A_.tri[i];
+      doTouch = doTouch ||
+                AnyNear({p - A_.pos[t[0]], p - A_.pos[t[1]], p - A_.pos[t[2]]},
+                        0, B_, b_, &DoTouch);
+    });
     if (doTouch) return true;
     // Otherwise one can still contain a part of the other.
     if (!isSweep_)
-      for (int v : partVertB_)
+      for (int v : B_.partVert)
         if (IsInside(A_, a_, p - B_.pos[v])) return true;
-    for (int v : partVertA_)
+    for (int v : A_.partVert)
       if (IsInside(B_, b_, p - A_.pos[v])) return true;
     return false;
   }
 
   // How often an operand winds around a point of the grid, by an exact count of
   // the triangles above it. PointWinding would take what is closer than epsilon
-  // for a tie.
-  template <typename F>
-  static int Winding(const Operand& P, const Impl& impl, vec3 point, F useTri) {
+  // for a tie. Leaves out the part of the vert own.
+  static int Winding(const Operand& P, const Impl& impl, vec3 point,
+                     int own = -1) {
     const vec3 grid = P.grid;
     const vec3 world = point * grid + P.offset;
     Box query(world - P.margin * grid, world + P.margin * grid);
     query.max.z = std::numeric_limits<double>::infinity();
     int winding = 0;
-    auto record = [&](int, int tri) {
-      if (!useTri(tri)) return;
+    ForNear(impl.collider_, query, [&](int tri) {
+      if (P.part[P.tri[tri][0]] == own) return;
       Vec3<Int<1>> v[3];
       for (int i : {0, 1, 2}) v[i] = ToInt(P.pos[P.tri[tri][i]] - point);
       winding += CrossingAbove(v);
-    };
-    auto recorder = MakeSimpleRecorder(record);
-    impl.collider_.Collisions(recorder, [&](int) { return query; }, 1, false);
+    });
     return winding;
   }
 
   static bool IsInside(const Operand& P, const Impl& impl, vec3 point) {
-    return Winding(P, impl, point, [](int) { return true; }) > 0;
-  }
-
-  std::vector<int> partVertA_, partVertB_;
-
-  static std::vector<int> PartVerts(const Impl& m) {
-    const std::vector<int> part = PartOfVert(m);
-    std::vector<int> verts;
-    for (size_t v = 0; v < part.size(); ++v)
-      if (part[v] == static_cast<int>(v)) verts.push_back(v);
-    return verts;
+    return Winding(P, impl, point) > 0;
   }
 };
 }  // namespace

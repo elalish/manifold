@@ -83,7 +83,7 @@ class PathSweep : public Arrangement {
     const auto vert = [&](int edge) { return in_.halfedge_.Start(edge); };
     s.isTurned = (vert(e[0]) > vert(e[1])) ^ (vert(e[1]) > vert(e[2])) ^
                  (vert(e[0]) > vert(e[2]));
-    std::sort(e, e + 3, [&](int a, int b) { return vert(a) < vert(b); });
+    SortBy(e, e + 3, [&](int a, int b) { return vert(a) < vert(b); });
     for (int i : {0, 1, 2}) s.v[i] = vert(e[i]);
     // Of two corners, the side starts at the one before the other.
     const auto between = [](int a, int b) {
@@ -203,15 +203,13 @@ class PathSweep : public Arrangement {
     Box query(point, point);
     query.max.z = std::numeric_limits<double>::infinity();
     int winding = 0;
-    auto record = [&](int, int i) {
+    ForNear(collider_, query, [&](int i) {
       const int f = order_[i];
       Vec3<Int<1>> v[3];
       for (int j : {0, 1, 2})
         v[j] = ToInt(Value(points_[facets_[f].vert[j]].pos) - point);
       winding += count_[f] * CrossingAbove(v);
-    };
-    auto recorder = MakeSimpleRecorder(record);
-    collider_.Collisions(recorder, [&](int) { return query; }, 1, false);
+    });
     // It is negative where the solid is inside out. Leave that out as well.
     return winding != 0;
   }

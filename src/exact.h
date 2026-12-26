@@ -24,7 +24,7 @@ namespace manifold {
  */
 template <int N>
 struct Int {
-  uint64_t w[N] = {};  // Two's complement, lowest word first.
+  uint64_t w[N];  // Two's complement, lowest word first.
 
   Int() = default;
   Int(int64_t x) {
@@ -63,54 +63,81 @@ inline uint64_t MulAdd(uint64_t a, uint64_t b, uint64_t c, uint64_t& carry) {
 #endif
 }
 
+// These take any number of words, so that all widths can share their code. For
+// the WASM bundle they do, while others are faster with a copy for each.
+#ifdef __EMSCRIPTEN__
+#define SHARED __attribute__((noinline)) inline
+#else
+#define SHARED inline
+#endif
+
+// x = a + b, or a - b, for n words.
+SHARED void AddWords(const uint64_t* a, const uint64_t* b, int n, bool isMinus,
+                     uint64_t* x) {
+  uint64_t carry = isMinus;
+  for (int i = 0; i < n; ++i)
+    x[i] = MulAdd(isMinus ? ~b[i] : b[i], 1, a[i], carry);
+}
+
+// x = a * b, which has n + m words.
+SHARED void MulWords(const uint64_t* a, int n, const uint64_t* b, int m,
+                     uint64_t* x) {
+  for (int i = 0; i < n + m; ++i) x[i] = 0;
+  for (int i = 0; i < n; ++i) {
+    uint64_t carry = 0;
+    for (int j = 0; j < m; ++j) x[i + j] = MulAdd(a[i], b[j], x[i + j], carry);
+    x[i + m] = carry;
+  }
+  // The words were read as unsigned, which is 2^(64 n) too much if negative.
+  if (static_cast<int64_t>(a[n - 1]) < 0) AddWords(x + n, b, m, true, x + n);
+  if (static_cast<int64_t>(b[m - 1]) < 0) AddWords(x + m, a, n, true, x + m);
+}
+
+SHARED int SignOfWords(const uint64_t* a, int n) {
+  if (static_cast<int64_t>(a[n - 1]) < 0) return -1;
+  for (int i = 0; i < n; ++i)
+    if (a[i]) return 1;
+  return 0;
+}
+
+// Not for negative ones.
+SHARED double WordsToDouble(const uint64_t* a, int n) {
+  double x = 0;
+  for (int i = n - 1; i >= 0; --i) x = x * 0x1p64 + static_cast<double>(a[i]);
+  return x;
+}
+#undef SHARED
+
 template <int N>
-Int<N> operator+(Int<N> a, const Int<N>& b) {
-  uint64_t carry = 0;
-  for (int i = 0; i < N; ++i) a.w[i] = MulAdd(b.w[i], 1, a.w[i], carry);
-  return a;
+Int<N> operator+(const Int<N>& a, const Int<N>& b) {
+  Int<N> x;
+  AddWords(a.w, b.w, N, false, x.w);
+  return x;
 }
 
 template <int N>
-Int<N> operator-(Int<N> a, const Int<N>& b) {
-  uint64_t carry = 1;
-  for (int i = 0; i < N; ++i) a.w[i] = MulAdd(~b.w[i], 1, a.w[i], carry);
-  return a;
+Int<N> operator-(const Int<N>& a, const Int<N>& b) {
+  Int<N> x;
+  AddWords(a.w, b.w, N, true, x.w);
+  return x;
 }
 
 template <int N, int M>
 Int<N + M> operator*(const Int<N>& a, const Int<M>& b) {
   Int<N + M> x;
-  for (int i = 0; i < N; ++i) {
-    uint64_t carry = 0;
-    for (int j = 0; j < M; ++j)
-      x.w[i + j] = MulAdd(a.w[i], b.w[j], x.w[i + j], carry);
-    x.w[i + M] = carry;
-  }
-  // The words were read as unsigned, which is 2^(64 N) too much if negative.
-  const auto fix = [&x](const uint64_t* y, int size, int shift) {
-    uint64_t carry = 1;
-    for (int i = 0; i < size; ++i)
-      x.w[shift + i] = MulAdd(~y[i], 1, x.w[shift + i], carry);
-  };
-  if (a.IsNegative()) fix(b.w, M, N);
-  if (b.IsNegative()) fix(a.w, N, M);
+  MulWords(a.w, N, b.w, M, x.w);
   return x;
 }
 
 template <int N>
 int Sign(const Int<N>& a) {
-  if (a.IsNegative()) return -1;
-  for (uint64_t x : a.w)
-    if (x) return 1;
-  return 0;
+  return SignOfWords(a.w, N);
 }
 
 template <int N>
 double ToDouble(const Int<N>& a) {
-  if (a.IsNegative()) return -ToDouble(Int<N>() - a);
-  double x = 0;
-  for (int i = N - 1; i >= 0; --i) x = x * 0x1p64 + static_cast<double>(a.w[i]);
-  return x;
+  return a.IsNegative() ? -WordsToDouble((Int<N>() - a).w, N)
+                        : WordsToDouble(a.w, N);
 }
 
 /**
