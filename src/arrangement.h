@@ -1845,7 +1845,17 @@ class Arrangement {
       for (size_t v = numVert; v < pos.size(); ++v)
         point.push_back(first[v] < numVert ? point[first[v]] : -1);
     }
-    if (step_ > 0) MoveBack(out, point);
+    if (step_ > 0) {
+      MoveBack(out, point);
+      // Verts that the moves pulled apart can meet again only now.
+      const auto isShort = [&](size_t e) {
+        return out.halfedge_.Valid(e) &&
+               la::distance(out.vertPos_[out.halfedge_.Start(e)],
+                            out.vertPos_[out.halfedge_.End(e)]) < out.epsilon_;
+      };
+      if (std::any_of(countAt(0_uz), countAt(out.halfedge_.size()), isShort))
+        out.RemoveDegenerates();
+    }
     if (hasProp) AddProperties(out);
     out.RemoveUnreferencedVerts();
     out.SortGeometry();

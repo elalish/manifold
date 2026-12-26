@@ -1683,10 +1683,12 @@ function updateOrientationGrid() {
   grid.add(gridPlane);
 
   if (minorGeometry) {
+    // Many lines would add up to a dark floor, so they get lighter.
+    const opacity = 0.4 * Math.min(1, 10 / numMinor);
     const minorLines = new LineSegments(minorGeometry, new LineBasicMaterial({
                                           color: 0,
                                           transparent: true,
-                                          opacity: 0.4,
+                                          opacity,
                                           depthWrite: false,
                                           toneMapped: false,
                                         }));

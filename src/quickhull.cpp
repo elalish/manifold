@@ -21,7 +21,6 @@
 #include <cmath>
 #include <cstddef>
 #include <limits>
-#include <unordered_map>
 
 #include "execution_impl.h"
 #include "impl.h"
@@ -199,57 +198,6 @@ std::array<int, 3> MeshBuilder::getVertexIndicesOfFace(const Face& f) const {
   he = &halfedges[index];
   v[2] = he->endVert;
   return v;
-}
-
-HalfEdgeMesh::HalfEdgeMesh(const MeshBuilder& builderObject,
-                           const VecView<vec3>& vertexData) {
-  std::unordered_map<size_t, size_t> faceMapping;
-  std::unordered_map<size_t, size_t> halfEdgeMapping;
-  std::unordered_map<size_t, size_t> vertexMapping;
-
-  size_t i = 0;
-  for (const auto& face : builderObject.faces) {
-    if (!face.isDisabled()) {
-      halfEdgeIndexFaces.emplace_back(static_cast<size_t>(face.he));
-      faceMapping[i] = halfEdgeIndexFaces.size() - 1;
-
-      const auto heIndices = builderObject.getHalfEdgeIndicesOfFace(face);
-      for (const auto heIndex : heIndices) {
-        const auto vertexIndex = builderObject.halfedges[heIndex].endVert;
-        if (vertexMapping.count(vertexIndex) == 0) {
-          vertices.push_back(vertexData[vertexIndex]);
-          vertexMapping[vertexIndex] = vertices.size() - 1;
-        }
-      }
-    }
-    i++;
-  }
-
-  i = 0;
-  for (const auto& halfEdge : builderObject.halfedges) {
-    if (halfEdge.pairedHalfedge != -1) {
-      halfedges.push_back({halfEdge.endVert, halfEdge.pairedHalfedge,
-                           builderObject.halfedgeToFace[i]});
-      halfedgeToFace.push_back(builderObject.halfedgeToFace[i]);
-      halfedgeNext.push_back(builderObject.halfedgeNext[i]);
-      halfEdgeMapping[i] = halfedges.size() - 1;
-    }
-    i++;
-  }
-
-  for (auto& halfEdgeIndexFace : halfEdgeIndexFaces) {
-    DEBUG_ASSERT(halfEdgeMapping.count(halfEdgeIndexFace) == 1, logicErr,
-                 "invalid halfedge mapping");
-    halfEdgeIndexFace = halfEdgeMapping[halfEdgeIndexFace];
-  }
-
-  for (size_t i = 0; i < halfedges.size(); i++) {
-    auto& he = halfedges[i];
-    halfedgeToFace[i] = faceMapping[halfedgeToFace[i]];
-    he.pairedHalfedge = halfEdgeMapping[he.pairedHalfedge];
-    halfedgeNext[i] = halfEdgeMapping[halfedgeNext[i]];
-    he.endVert = vertexMapping[he.endVert];
-  }
 }
 
 /*
@@ -484,9 +432,8 @@ void QuickHull::createConvexHalfedgeMesh() {
 
       auto horizonEdgeVertexIndices =
           mesh.getVertexIndicesOfHalfEdge(mesh.halfedges[AB]);
-      size_t A, B, C;
+      size_t A, C;
       A = horizonEdgeVertexIndices[0];
-      B = horizonEdgeVertexIndices[1];
       C = activePointIndex;
 
       const size_t newFaceIndex = mesh.addFace();
@@ -748,7 +695,6 @@ void QuickHull::addPointToFaces(VecView<const size_t> faceIndices,
 // Subdivide.
 void Manifold::Impl::Hull(VecView<const vec3> vertPos,
                           ExecutionContext::Impl* ctx) {
-  size_t numVert = vertPos.size();
   // empty hull
   if (vertPos.empty()) return;
   if (IsCancelled(ctx)) {

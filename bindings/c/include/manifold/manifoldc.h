@@ -162,6 +162,11 @@ ManifoldPolygons* manifold_project(const ManifoldManifold* m);
 ManifoldManifold* manifold_hull(const ManifoldManifold* m);
 ManifoldManifold* manifold_batch_hull(const ManifoldManifoldVec* ms);
 ManifoldManifold* manifold_hull_pts(const ManifoldVec3* ps, size_t length);
+// Splits the manifold into convex pieces that together fill the same space.
+// tolerance: how far they may extend beyond its surface, which gives fewer
+// pieces for curved shapes; pass 0 for an exact decomposition.
+ManifoldManifoldVec* manifold_convex_decomposition(const ManifoldManifold* m,
+                                                   double tolerance);
 
 // Manifold Transformations
 
@@ -241,7 +246,8 @@ const char* manifold_error_string(ManifoldError error);
 // Returns a copy of the manifold with the given ExecutionContext attached.
 // Only manifold_status, manifold_with_precision, manifold_get_precision and
 // the eager ops (the manifold_refine* family, manifold_hull,
-// manifold_minkowski_sum and manifold_minkowski_difference) observe it,
+// manifold_convex_decomposition, manifold_minkowski_sum and
+// manifold_minkowski_difference) observe it,
 // reporting progress and cancellation through it. Other queries that force
 // evaluation, such as manifold_volume or manifold_get_meshgl, do not. Every
 // other op that returns a manifold ignores the attached ctx and returns a

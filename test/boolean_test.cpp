@@ -1442,6 +1442,33 @@ TEST(Boolean, MinkowskiClosesGaps) {
   }
 }
 
+// Where planes of the sum cross at a point that is also a corner of it,
+// rounding must not leave two verts.
+TEST(Boolean, MinkowskiSumMergesVerts) {
+  using Points = std::vector<vec3>;
+  const std::vector<std::pair<Points, Points>> parts = {
+      {{{4, 2, 2}, {1, 0, 9}, {1, 4, 8}, {3, 9, 0}},
+       {{1, 10, 9}, {7, 9, 1}, {7, 10, 6}, {9, 8, 5}}},
+      {{{2, 4, 3}, {3, 0, 2}, {4, 4, 7}, {8, 6, 2}},
+       {{1, 9, 5}, {3, 7, 7}, {9, 9, 1}, {8, 7, 8}}},
+      {{{2, 3, 9}, {1, 9, 4}, {0, 8, 5}, {3, 6, 10}},
+       {{1, 5, 4}, {7, 2, 0}, {9, 7, 10}, {7, 10, 6}}}};
+  for (const auto& [first, second] : parts) {
+    const MeshGL64 sum = (Manifold::Hull(first) + Manifold::Hull(second))
+                             .MinkowskiSum(Manifold::Cube(vec3(2), true))
+                             .GetMeshGL64();
+    double shortest = std::numeric_limits<double>::infinity();
+    for (size_t tri = 0; tri < sum.NumTri(); ++tri) {
+      const auto v = sum.GetTriVerts(tri);
+      for (const int i : {0, 1, 2})
+        shortest = std::min(
+            shortest,
+            la::distance(sum.GetVertPos(v[i]), sum.GetVertPos(v[(i + 1) % 3])));
+    }
+    EXPECT_GT(shortest, 1e-3);
+  }
+}
+
 // A tool larger than a hole touches the part all around it, so the convolution
 // winds zero times around points that are in the sum.
 TEST(Boolean, MinkowskiSumHoles) {
