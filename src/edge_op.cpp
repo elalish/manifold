@@ -374,16 +374,13 @@ void Manifold::Impl::SwapEdge(int edge, double a) {
   if (numProp > 0) {
     const int propIdx0 = halfedge_.Prop(tri1edge[0]);
     const int propIdx1 = halfedge_.Prop(tri1edge[1]);
+    const int midProp = halfedge_.Prop(tri0edge[2]);
+    const bool isContinuous = halfedge_.Prop(tri0edge[0]) == propIdx1 &&
+                              halfedge_.Prop(tri0edge[1]) == propIdx0;
     halfedge_.SetProp(tri0edge[1], halfedge_.Prop(tri1edge[0]));
     halfedge_.SetProp(tri0edge[0], halfedge_.Prop(tri1edge[2]));
-    if (propIdx0 == halfedge_.PropEnd(halfedge_.Pair(tri0edge[1]))) {
-      const int midProp = halfedge_.Prop(halfedge_.Pair(tri0edge[1]));
+    if (isContinuous) {
       halfedge_.SetProp(tri1edge[0], midProp);
-      halfedge_.SetProp(tri0edge[2], midProp);
-    } else if (propIdx1 == halfedge_.Prop(halfedge_.Pair(tri1edge[0]))) {
-      const int midProp = halfedge_.PropEnd(halfedge_.Pair(tri1edge[0]));
-      halfedge_.SetProp(tri1edge[0], midProp);
-      halfedge_.SetProp(tri0edge[2], midProp);
     } else {
       const int newProp = properties_.size() / numProp;
       for (int p = 0; p < numProp; ++p) {
