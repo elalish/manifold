@@ -1154,6 +1154,14 @@ class Arrangement {
     DisjointSets sets(points_.size());
     for_each(autoPolicy(equal_.size()), equal_.begin(), equal_.end(),
              [&](const IntPair& e) { sets.unite(e.first, e.second); });
+    // It takes the exact numbers to see that points are equal, so remember it.
+    const auto compare = [&](int p, int q, int axis) {
+      const int sign = Sign(points_[p].pos[axis] - points_[q].pos[axis]);
+      if (sign != 0 || sets.find(p) == sets.find(q)) return sign;
+      const int exact = Compare(p, q, axis);
+      if (exact == 0) sets.unite(p, q);
+      return exact;
+    };
     for_each_n(policy, countAt(0_uz), num, [&](size_t seg) {
       const Segment& s = segs_[seg];
       int* const begin = chain_.data() + chainStart_[seg];
@@ -1163,14 +1171,17 @@ class Arrangement {
       for (size_t i = chainStart_[seg] - 2 * seg;
            i < chainStart_[seg + 1] - 2 * (seg + 1); ++i)
         if (end[-1] != inserts_[i].second) *end++ = inserts_[i].second;
+      if (end - begin > 2) {
+        for (int* p = begin; p < end; ++p) *p = sets.find(*p);
+        std::sort(begin, end);
+        end = std::unique(begin, end);
+        int flip;
+        const int axis = MainAxis(s, flip);
+        SortBy(begin, end,
+               [&](int p, int q) { return flip * compare(p, q, axis) < 0; });
+        for (int* p = begin + 1; p < end; ++p) compare(p[-1], p[0], axis);
+      }
       chainEnd_[seg] = end - chain_.data();
-      if (end - begin == 2) return;
-      int flip;
-      const int axis = MainAxis(s, flip);
-      SortBy(begin, end,
-             [&](int p, int q) { return flip * Compare(p, q, axis) < 0; });
-      for (int* p = begin + 1; p < end; ++p)
-        if (Compare(p[-1], p[0], axis) == 0) sets.unite(p[-1], p[0]);
     });
     // Keep the lowest, since sums are exact and come first.
     same_.resize_nofill(points_.size());
