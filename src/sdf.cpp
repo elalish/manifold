@@ -891,6 +891,9 @@ Manifold Manifold::LevelSet(std::function<double(vec3)> sdf, Box bounds,
  * are strictly above the requested level or all are strictly below it.
  * Return false if unsure or if the box touches the level. An empty callback
  * uses the ordinary LevelSet sampling path.
+ * Skipping a box that intersects the surface can silently omit geometry.
+ * If LevelSet detects inconsistent crossings, it returns an empty Manifold
+ * with InvalidConstruction status.
  * When canParallel is true, both range and sdf may be called concurrently
  * and must be thread-safe. Set it to false to run both on the calling thread.
  *
@@ -1063,6 +1066,15 @@ void Manifold::Impl::CreateLevelSet(
   ADVANCE_PHASE_OR_RETURN(ctx);
   triVerts.resize(index[0]);
 
+  // A bad range query can skip a crossing and leave a triangle without
+  // an edge vertex. Check before using its index in vertOld2New.
+  if (useSparse &&
+      !all_of(triVerts.begin(), triVerts.end(),
+              [](const ivec3& tri) { return la::minelem(tri) >= 0; })) {
+    MakeEmpty(Error::InvalidConstruction);
+    return;
+  }
+
   {
     const int numVert = vertPos.size();
     Vec<int> vertNew2Old(numVert);
@@ -1103,6 +1115,11 @@ void Manifold::Impl::CreateLevelSet(
   // sibling ops; its contract then requires a cancel check before its
   // partial-on-cancel output feeds an unconditional consumer.
   CreateHalfedges(triVerts);
+  // Missing triangles can also leave unpaired edges even with valid indices.
+  if (useSparse && !IsManifold()) {
+    MakeEmpty(Error::InvalidConstruction);
+    return;
+  }
   CleanupTopology();
   RemoveUnreferencedVerts();
   CalculateBBox();

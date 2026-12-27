@@ -615,6 +615,23 @@ TEST(SDF, RangeQuerySphere) {
   }
 }
 
+TEST(SDF, RangeQueryMissedCrossing) {
+  const Box bounds(vec3(-2), vec3(2));
+  const auto sphere = [](vec3 p) { return 1 - la::length(p); };
+  const auto check = [&](double scale, double edgeLength) {
+    SCOPED_TRACE(::testing::Message() << scale << ", " << edgeLength);
+    const auto range = [&](const Box& box) {
+      // Underestimate the box radius so some skipped boxes cut the sphere.
+      return std::abs(sphere(box.Center())) > scale * la::length(box.Size());
+    };
+    const auto result = Manifold::LevelSet(sphere, range, bounds, edgeLength);
+    EXPECT_EQ(result.Status(), Manifold::Error::InvalidConstruction);
+    EXPECT_TRUE(result.IsEmpty());
+  };
+  check(0.3, 0.1);     // Missing edge vertex.
+  check(0.35, 0.125);  // Valid indices, but unpaired edges.
+}
+
 TEST(SDF, RangeQueryThinGrid) {
   // Only one tile along x. Splitting y and z must not duplicate
   // or drop boxes along the unsplit axis.
