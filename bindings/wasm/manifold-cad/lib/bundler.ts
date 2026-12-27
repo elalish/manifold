@@ -22,8 +22,10 @@
  */
 
 import resolve from '@jridgewell/resolve-uri';
+import convert from 'convert-source-map';
 import * as esbuild from 'esbuild-wasm';
 import MagicString from 'magic-string';
+import {transform} from 'sucrase';
 
 import {BundlerError, FetchError} from './error.ts';
 import {fetchWithRetry, isNode} from './util.ts';
@@ -63,6 +65,29 @@ export interface BundlerOptions {
   resolveDir?: string;
 }
 
+const ManifoldCADExportMatch = /^manifold-(3d|cad)\/manifoldCAD(.ts|.js)?$/;
+const manifoldCADExportNames = [
+  // Manifold classes.
+  'Mesh', 'Mesh64', 'Manifold', 'ManifoldError', 'CrossSection',
+  'MIN_RELATIVE_PRECISION',
+  // Manifold methods.
+  'triangulate', 'segmentsFor', 'forDivisions', 'version',
+
+  // Scene builder exports.
+  'show', 'only', 'setMaterial',
+  // GLTFNode and utilities.
+  'GLTFNode', 'getGLTFNodes', 'resetGLTFNodes', 'VisualizationGLTFNode',
+  'CrossSectionGLTFNode',
+  // Import
+  'importModel', 'importManifold',
+  // Animation.
+  'getAnimationDuration', 'getAnimationFPS', 'getAnimationMode',
+  'setMorphStart', 'setMorphEnd',
+
+  // ManifoldCAD specific exports.
+  'isManifoldCAD'
+];
+
 const insertMetaData =
     (text: string, sourceUrl?: string, source?: string) => {
       if (sourceUrl) {
@@ -100,28 +125,6 @@ export const esbuildManifoldPlugin = (options: BundlerOptions = {}):
     // models working.
     const manifoldCADExportURLMatch =
         /manifold-(3d|cad)(@[0-9.]+)?\/manifoldCAD/
-    const ManifoldCADExportMatch = /^manifold-(3d|cad)\/manifoldCAD(.ts|.js)?$/
-    const manifoldCADExportNames = [
-      // Manifold classes.
-      'Mesh', 'Mesh64', 'Manifold', 'ManifoldError', 'CrossSection',
-      'MIN_RELATIVE_PRECISION',
-      // Manifold methods.
-      'triangulate', 'segmentsFor', 'forDivisions', 'version',
-
-      // Scene builder exports.
-      'show', 'only', 'setMaterial',
-      // GLTFNode and utilities.
-      'GLTFNode', 'getGLTFNodes', 'resetGLTFNodes', 'VisualizationGLTFNode',
-      'CrossSectionGLTFNode',
-      // Import
-      'importModel', 'importManifold',
-      // Animation.
-      'getAnimationDuration', 'getAnimationFPS', 'getAnimationMode',
-      'setMorphStart', 'setMorphEnd',
-
-      // ManifoldCAD specific exports.
-      'isManifoldCAD'
-    ];
 
     if (isNode()) {
       // We only need to check against the local manifoldCAD context on disk if
@@ -303,6 +306,74 @@ export const esbuildManifoldPlugin = (options: BundlerOptions = {}):
   },
 });
 
+const AsyncFunction = Object.getPrototypeOf(async function() {}).constructor;
+
+/**
+ * Prepare a model that needs nothing but manifoldCAD.  There is nothing to
+ * bundle then, only types to remove, so it doesn't have to wait for the 13 MB
+ * of esbuild.
+ *
+ * @returns null if the model needs esbuild.  That includes any model with an
+ * error, as esbuild is better at explaining it.
+ */
+export function transpileCode(
+    code: string, filename: string = '<stdin>'): string|null {
+  // Sucrase leaves out namespaces, and nothing below would stop at a dynamic
+  // import or at a return outside of a function.  `_out` is used below.
+  if (/\b(namespace|module)\s+[\w.]+\s*{|\bimport\s*\(|^return\b|\b_out\b/m
+          .test(code)) {
+    return null;
+  }
+  try {
+    const filePath = encodeURI(filename);
+    const {code: js, sourceMap} = transform(code, {
+      transforms: ['typescript'],
+      disableESTransforms: true,
+      filePath,
+      sourceMapOptions: {compiledFilename: filePath}
+    });
+
+    // Blank out the import, and catch the default export.  Nothing moves, so
+    // the source map stays right.
+    const names: string[] = [];
+    const model =
+        js.replace(
+              /^import\s*{([^}]*)}\s*from\s*(['"])(.*?)\2/gm,
+              (statement, list, _quote, path) => {
+                if (!ManifoldCADExportMatch.test(path)) return statement;
+                names.push(
+                    ...list.split(',').map((name: string) => name.trim()));
+                return statement.replace(/./g, ' ');
+              })
+            .replace(
+                /^export default (?!\s*(async\s+)?function\b|\s*class\b)/m,
+                '_out.default = ');
+    if (!names.every(
+            name => !name ||
+                manifoldCADExportNames.includes(name.split(/\s/)[0]))) {
+      return null;
+    }
+
+    // Like esbuild's, the result runs in strict mode.  The block keeps the
+    // names of the model apart from those of the worker, such as `module`.
+    // Each `;` in the source map skips a line before the model.
+    const imports = names.join().replace(/\s+as\s+/g, ':');
+    const map = {...sourceMap, mappings: `;;${sourceMap!.mappings}`};
+    const transpiled = [
+      '"use strict";',
+      `const _out = module.exports, {${imports}} = _manifold_cad_top_level; {`,
+      model, '}', convert.fromObject(map).toComment()
+    ].join('\n');
+
+    // This throws if there is an error that Sucrase didn't notice, or anything
+    // left that needs esbuild, such as another import.
+    new AsyncFunction(transpiled);
+    return transpiled;
+  } catch {
+    return null;
+  }
+}
+
 let esbuild_initialized: boolean = false;
 const getEsbuildConfig =
     async(options: BundlerOptions = {}): Promise<esbuild.BuildOptions> => {
@@ -438,6 +509,9 @@ export const bundleFile =
 
 export const bundleCode =
     async(code: string, options: BundlerOptions = {}): Promise<string> => {
+  const transpiled = transpileCode(code, options.filename);
+  if (transpiled != null) return transpiled;
+
   let resolveDir: string|undefined;
   let sourceUrl = `file://${options.filename}`;
   if (isNode() && options.filename) {

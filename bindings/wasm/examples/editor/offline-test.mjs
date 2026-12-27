@@ -406,6 +406,20 @@ try {
       await shown() === firstModel,
       `the first run changed ${firstModel} to ${await shown()}`);
   await earlyContext.close();
+  // A model that needs nothing but manifoldCAD runs without esbuild.wasm. Every
+  // release so far waits for it.
+  const simpleContext = await browser.createBrowserContext();
+  const simple = await newPage(simpleContext);
+  server.hold('esbuild.wasm');
+  await open(
+      simple,
+      `${site}?no-sw#v=alpha&` +
+          encodeURIComponent(`Shared<code>${scripts.good}`));
+  check(
+      await settle(simple, '') === 'done',
+      'a shared model did not run without esbuild.wasm');
+  server.hold(null);
+  await simpleContext.close();
   check(
       !(await consoleNotes(page)).includes('retired'),
       'the newest release says it will be retired');
