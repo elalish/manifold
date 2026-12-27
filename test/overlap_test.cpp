@@ -479,7 +479,6 @@ TEST(Overlap, Models) {
   const Manifold right = ReadTestOBJ("Generic_Twin_7863.1.t0_right.obj");
   Check(Soup().Add(left).Add(right).Get());
 }
-#endif
 
 // Hundreds of its triangles are thinner than the precision, so their planes can
 // point anywhere. No vert must be pulled onto them. These points are more than
@@ -499,6 +498,7 @@ TEST(Overlap, Needles) {
     EXPECT_NEAR(Winding(after, p), Winding(before, p) > 0.5 ? 1 : 0, 1e-3);
   }
 }
+#endif
 
 TEST(Overlap, ErrorsAndCancel) {
   const Manifold cube = Manifold::Cube();
