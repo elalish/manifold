@@ -53,6 +53,11 @@ Manifold Manifold::Impl::Minkowski(const Impl& other, bool inset,
     for (const vec3& v : vertPos_)
       for (const vec3& w : other.vertPos_) verts.push_back(v + w);
     sum->Hull(verts);
+    // A vert on an edge makes a triangle that is too flat to have a normal.
+    if (sum->NumDegenerateTris() > 0) {
+      sum->RemoveDegenerates();
+      sum->SortGeometry();
+    }
   } else {
     sum->Convolve(*this, other, inset, ctx);
   }
