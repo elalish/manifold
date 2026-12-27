@@ -1138,8 +1138,15 @@ async function createEditor() {
 
   monaco.languages.typescript.typescriptDefaults.setCompilerOptions({
     target: monaco.languages.typescript.ScriptTarget.ESNext,
+    // Scripts are ES modules: they can use import.meta and top-level await.
+    module: monaco.languages.typescript.ModuleKind.ESNext,
     allowNonTsExtensions: true,
   });
+  // Scripts import each other, so the type checker needs every script, not
+  // just the one it is checking. Otherwise an import of a script it has not
+  // seen yet, like a helper listed after the script that uses it, is flagged
+  // as missing.
+  monaco.languages.typescript.typescriptDefaults.setEagerModelSync(true);
 
   // A runtime that cannot load, such as offline when it was never used, gives
   // way to the last one picked, then each release from the newest, then alpha,

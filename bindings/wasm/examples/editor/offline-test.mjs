@@ -1470,6 +1470,33 @@ export default node;`);
   server.setOffline(false);
   await context.close();
 
+  // Working scripts get no type errors: not for import.meta, and not for an
+  // import of a script that loads after the one importing it.
+  const checker = await newPage(browser.defaultBrowserContext());
+  await open(checker, site);
+  await checker.evaluate(() => {
+    localStorage.setItem(
+        'ManifoldCADa main',
+        `import {size} from './z helper';\n` +
+            `export default size + import.meta.url.length;\n`);
+    localStorage.setItem('ManifoldCADz helper', 'export const size = 10;\n');
+  });
+  await open(checker, site);
+  await waitForEditor(checker);
+  await choose(checker, 'a main');
+  await new Promise(done => setTimeout(done, 5000));
+  const typeErrors = await checker.evaluate(
+      () => monaco.editor.getModelMarkers({})
+                .filter(
+                    marker => marker.severity === monaco.MarkerSeverity.Error &&
+                        /a main|z helper|Import Model|Gear Bearing/.test(
+                            decodeURIComponent(marker.resource.path)))
+                .map(marker => marker.message));
+  check(
+      typeErrors.length === 0,
+      `working scripts have type errors: ${typeErrors}`);
+  await checker.close();
+
   console.log('PASS runtimes, links, exports, cancel and offline use');
 } catch (error) {
   console.log(pageLog.slice(-40).join('\n'));
