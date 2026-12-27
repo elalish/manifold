@@ -1274,7 +1274,7 @@ async function createEditor() {
     if (switchingModel === editor.getModel()) return;
 
     // monaco-editor-auto-typings loaded types.  Do nothing.
-    if (autoTypings?.isResolving && e.changes.isFlush) {
+    if (autoTypings?.isResolving && e.isFlush) {
       return;
     }
 
