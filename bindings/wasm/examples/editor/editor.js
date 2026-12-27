@@ -798,6 +798,9 @@ function startRenameCurrentScript() {
   selection.addRange(range);
 
   function finishRename(revert = false) {
+    // Ending the edit below blurs the label, which would finish the rename a
+    // second time, even after Escape.
+    currentFileElement.onblur = null;
     const input = currentFileElement.textContent.trim();
     const shouldRename = !revert && input && input !== oldName;
     const newName = shouldRename ? uniqueName(input) : oldName;
@@ -809,7 +812,11 @@ function startRenameCurrentScript() {
       setScript('currentName', newName);
       removeScript(oldName);
       setScript(newName, code);
-      setScriptRuntime(newName, recordedRuntime(oldName));
+      // Another tab may have changed the saved runtime, so keep that one.
+      setScriptRuntime(
+          newName,
+          window.localStorage.getItem(runtimePrefix + oldName) ??
+              recordedRuntime(oldName));
       setScriptRuntime(oldName, null);
       if (heldScript?.name === oldName) heldScript.name = newName;
       if (output.name === oldName) output.name = newName;
