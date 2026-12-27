@@ -14,6 +14,7 @@
 
 #include "boolean3.h"
 
+#include <atomic>
 #include <limits>
 #include <unordered_set>
 
@@ -812,6 +813,63 @@ Boolean3::Boolean3(const Manifold::Impl& inP, const Manifold::Impl& inQ,
     intersections.Print("Intersections (total)");
   }
 #endif
+}
+
+// Whether the surface crosses itself by more than epsilon_. Unlike
+// IsSelfIntersecting, this finds triangles that share a vert and cross.
+bool Manifold::Impl::IsOverlapping() const {
+  ZoneScoped;
+  if (IsEmpty()) return false;
+  // Whether an edge crosses a face that it doesn't touch with one of its ends,
+  // up to rounding: the ends are on both sides of the face, and the edge passes
+  // all sides of it on the same side.
+  const double rounding = kMinRelativePrecision * bBox_.Scale();
+  const auto isCrossing = [this, rounding](int edge, int tri) {
+    const vec3 start = vertPos_[halfedge_.Start(edge)];
+    const vec3 along = vertPos_[halfedge_.End(edge)] - start;
+    vec3 v[3];
+    for (const int i : {0, 1, 2}) {
+      v[i] = vertPos_[halfedge_.Start(3 * tri + i)] - start;
+      if (la::length(v[i]) <= epsilon_ || la::length(v[i] - along) <= epsilon_)
+        return false;
+    }
+    const vec3 normal = SafeNormalize(la::cross(v[1] - v[0], v[2] - v[0]));
+    const double h0 = la::dot(normal, v[0]);
+    const double h1 = h0 - la::dot(normal, along);
+    if (std::min(h0, h1) > rounding || std::max(h0, h1) < -rounding ||
+        std::max(std::abs(h0), std::abs(h1)) <= epsilon_)
+      return false;
+    vec3 side;
+    for (const int i : {0, 1, 2})
+      side[i] =
+          la::dot(SafeNormalize(la::cross(along, v[Next3(i)] - v[i])), v[i]);
+    return la::minelem(side) >= -rounding || la::maxelem(side) <= rounding;
+  };
+  // The Boolean decides the ties. If the surface doesn't cross itself, it puts
+  // the solid just inside of its exact copy, except at saddle-shaped verts.
+  const double tol = TieTol(*this, *this);
+  const Moved mP = Moved::P(*this, tol, false);
+  const Moved mQ = Moved::Q(*this, tol);
+  const Kernel11<false> k11{*this, *this, mP, mQ};
+  Kernel12<false, true> edgeOfP{*this, *this, {*this, *this, mP, mQ}, k11};
+  Kernel12<false, false> edgeOfQ{*this, *this, {*this, *this, mQ, mP}, k11};
+  std::atomic<bool> found(false);
+  auto recorderf = [&](int edge, int tri) {
+    if (!found && isCrossing(edge, tri) &&
+        (std::isfinite(edgeOfP(edge, tri).second.x) ||
+         std::isfinite(edgeOfQ(edge, tri).second.x)))
+      found = true;
+  };
+  auto recorder = MakeSimpleRecorder(recorderf);
+  auto f = [&](int i) {
+    const vec3 start = vertPos_[halfedge_.Start(i)];
+    const vec3 end = vertPos_[halfedge_.End(i)];
+    return halfedge_.IsForward(i) ? Box(la::min(start, end) - 2 * tol,
+                                        la::max(start, end) + 2 * tol)
+                                  : Box();
+  };
+  collider_.Collisions<false>(recorder, f, halfedge_.size());
+  return found;
 }
 
 Vec<int> Manifold::Impl::PointWinding(VecView<const vec3> points) const {

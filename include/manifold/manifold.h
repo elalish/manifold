@@ -127,6 +127,8 @@ class Manifold {
   static Manifold Revolve(const Polygons& crossSection,
                           CircularQuality quality = {},
                           double revolveDegrees = 360.0f);
+  static Manifold Loft(const std::vector<Polygons>& profiles,
+                       const std::vector<mat3x4>& poses);
   ///@}
 
   enum class Error {

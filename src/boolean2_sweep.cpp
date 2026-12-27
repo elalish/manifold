@@ -112,6 +112,9 @@ enum class Side : uint8_t { UNDER, OVER, ON, ENDS };
 // lone clockwise contour (w == -1) as well as a counter-clockwise one.
 // NonZero fills both signs at every nonzero magnitude.
 bool IsInside(WindRule rule, int64_t w) {
+  // Rounded, since the winding of the first can be negative.
+  const int64_t second = (w + kSecondMult / 2) >> 16;
+  const int64_t first = w - second * kSecondMult;
   switch (rule) {
     case WindRule::Add:
       return w > 0;
@@ -121,6 +124,12 @@ bool IsInside(WindRule rule, int64_t w) {
       return w % 2 != 0;
     case WindRule::NonZero:
       return w != 0;
+    case WindRule::OnlyFirst:
+      return first > 0 && second <= 0;
+    case WindRule::OnlySecond:
+      return first <= 0 && second > 0;
+    case WindRule::Both:
+      return first > 0 && second > 0;
   }
   return false;
 }
