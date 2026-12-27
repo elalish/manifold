@@ -67,7 +67,7 @@ suite('Bundler', () => {
         // (issue #2429).
         const imp = `import {Manifold} from 'manifold-3d/manifoldCAD';\n`;
         await expect(worker.evaluate(
-                   imp + 'size = 50; export default Manifold.cube(1);'))
+                         imp + 'size = 50; export default Manifold.cube(1);'))
             .rejects.toThrow('size is not defined');
         await expect(
             worker.evaluate(imp + 'export default Manifold.cube(size);'))
