@@ -37,7 +37,7 @@ manifold__loft__profiles__poses:
   the poses, and by less than 90 degrees for each step.
   If the numbers of contours differ, or the sides would cross, a step connects
   the profiles where they overlap, seen along its direction. Parts with nothing
-  on the other side end halfway. This is not possible if the plane of one
+  on the other side end on the way. This is not possible if the plane of one
   profile cuts through the other, which raises ManifoldError with code
   InvalidConstruction.
   A pose with a scale of zero makes a tip. A step within a plane adds nothing,

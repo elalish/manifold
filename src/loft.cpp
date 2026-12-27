@@ -29,10 +29,12 @@
 // programming, like in Fuchs, Kedem and Uselton, "Optimal surface
 // reconstruction from planar contours" (1977). A band can cross itself.
 //
-// Blend() works for any two profiles. It overlays them in 2D, and makes the
+// Overlay works for any two profiles. It overlays them in 2D, and makes the
 // sides a height field over the places where only one of them is, like in
 // Barequet and Sharir, "Piecewise-linear interpolation between polygonal
-// slices" (1996). So the sides can't cross while the planes are parallel.
+// slices" (1996). So the sides can't cross while the planes are parallel. If
+// this would leave a narrow connection next to a hole, the step first goes to
+// both profiles together, and from there to the other one.
 
 namespace {
 using namespace manifold;
@@ -389,6 +391,306 @@ class View {
   vec3 plane_[2];  // the height of each along axis z_
 };
 
+// The step between two profiles that are laid over each other in a view
+class Overlay {
+ public:
+  Vec<vec3> pos;
+  Vec<ivec3> tris;
+
+  // The edges of the second profile have the multiplicity kSecondMult.
+  Overlay(const std::vector<vec2>& verts, const std::vector<EdgeM>& edges,
+          const View& view)
+      : view_(view) {
+    const double eps = InferEps({verts}, {});
+    const auto region = [&](WindRule rule) {
+      const OverlapResult r = RemoveOverlaps2D(verts, edges, eps, false, rule);
+      return AddLoops(r.verts, r.edges);
+    };
+    const Loops both = region(WindRule::Both);
+    const Loops only0 = region(WindRule::OnlyFirst);
+    const Loops only1 = region(WindRule::OnlySecond);
+    const Loops first = Join(both, only0);
+    const Loops second = Join(both, only1);
+    const Loops all = Join(first, only1);
+    if (!IsLoose(both, first, second, all)) {
+      AddVerts();
+      AddLayer(0, both, only0, only1);
+      return;
+    }
+    // First from one profile to both of them together, and then to the other.
+    // So the solid never gets thinner than the profiles. A gap that's enclosed,
+    // but not in a hole of one of them, would become a tunnel, so it's filled.
+    const auto isAtNewGap = [&](const std::vector<int>& loop) {
+      return IsInOutline(loop, all) && !IsInOutline(loop, first) &&
+             !IsInOutline(loop, second);
+    };
+    Loops filled;
+    std::remove_copy_if(all.begin(), all.end(), std::back_inserter(filled),
+                        isAtNewGap);
+    const Loops rest0 = Join(filled, first, true);
+    const Loops rest1 = Join(filled, second, true);
+    numLayer_ = 2;
+    AddVerts();
+    AddLayer(0, first, {}, rest0);
+    AddLayer(1, second, rest1, {});
+  }
+
+ private:
+  // Outlines of a region as the indices of their points, counter-clockwise
+  // around what is inside
+  using Loops = std::vector<std::vector<int>>;
+  using Edges = std::set<std::pair<int, int>>;
+
+  const View& view_;
+  int numLayer_ = 1;
+  std::vector<vec2> point_;
+  std::map<std::pair<double, double>, int> pointOf_;
+
+  Loops AddLoops(const std::vector<vec2>& verts,
+                 const std::vector<OutEdge>& edges) {
+    Loops loops;
+    for (const SimplePolygon& poly : OutEdgesToPolygons(verts, edges)) {
+      loops.push_back({});
+      for (const vec2& p : poly) {
+        const auto it =
+            pointOf_.insert({{p.x, p.y}, static_cast<int>(point_.size())});
+        if (it.second) point_.push_back(p);
+        loops.back().push_back(it.first->second);
+      }
+    }
+    return loops;
+  }
+
+  // Edges in opposite directions cancel.
+  static void AddEdges(Edges& edges, const Loops& loops, bool flip = false) {
+    for (const auto& loop : loops) {
+      for (size_t i = 0; i < loop.size(); ++i) {
+        int v0 = loop[i];
+        int v1 = loop[i + 1 < loop.size() ? i + 1 : 0];
+        if (flip) std::swap(v0, v1);
+        if (edges.erase({v1, v0}) == 0) edges.insert({v0, v1});
+      }
+    }
+  }
+
+  // Two regions next to each other as one, or a region without a part of it
+  Loops Join(const Loops& a, const Loops& b, bool subtract = false) {
+    Edges edges;
+    AddEdges(edges, a);
+    AddEdges(edges, b, subtract);
+    std::vector<OutEdge> out;
+    for (const auto& e : edges) out.push_back({e.first, e.second});
+    return AddLoops(std::vector<vec2>(point_), out);
+  }
+
+  // Twice the area, negative for a hole
+  double Area(const std::vector<int>& loop) const {
+    double area = 0;
+    for (size_t i = 2; i < loop.size(); ++i)
+      area += la::cross(point_[loop[i - 1]] - point_[loop[0]],
+                        point_[loop[i]] - point_[loop[0]]);
+    return area;
+  }
+
+  // Whether the overlap connects the profiles in more ways than needed, and one
+  // of them is narrow. Between two connections there's a hole.
+  bool IsLoose(const Loops& both, const Loops& first, const Loops& second,
+               const Loops& all) const {
+    struct Size {
+      int numPiece = 0;
+      double area = 0;
+      double least = std::numeric_limits<double>::infinity();
+    };
+    const auto measure = [this](const Loops& loops) {
+      Size size;
+      for (const auto& loop : loops) {
+        const double area = Area(loop);
+        size.area += area;
+        if (area <= 0) continue;
+        ++size.numPiece;
+        size.least = std::min(size.least, area);
+      }
+      return size;
+    };
+    const Size overlap = measure(both);
+    const Size a = measure(first);
+    const Size b = measure(second);
+    // As a part of the smaller profile. Without this limit, no step would have
+    // a tunnel that's not in a hole of the profiles, but more of them would
+    // bulge in the middle.
+    constexpr double kNarrow = 0.25;
+    return overlap.numPiece + measure(all).numPiece > a.numPiece + b.numPiece &&
+           overlap.least < kNarrow * std::min(a.area, b.area);
+  }
+
+  // Whether the empty side of this loop is inside of an outer loop of a region
+  bool IsInOutline(const std::vector<int>& loop, const Loops& region) const {
+    const vec2 p = (point_[loop[0]] + point_[loop[1]]) / 2.0;
+    for (const auto& outline : region) {
+      if (Area(outline) < 0) continue;
+      bool isInside = false;
+      int v0 = outline.back();
+      for (const int v1 : outline) {
+        // An outline is around its other side.
+        if (v0 == loop[0] && v1 == loop[1]) {
+          isInside = false;
+          break;
+        }
+        const vec2 a = point_[v0];
+        const vec2 b = point_[v1];
+        if ((a.y > p.y) != (b.y > p.y) &&
+            (la::cross(b - a, p - a) > 0) == (b.y > a.y))
+          isInside = !isInside;
+        v0 = v1;
+      }
+      if (isInside) return true;
+    }
+    return false;
+  }
+
+  // Each point has a vert in each plane, from the first to the last.
+  void AddVerts() {
+    for (const vec2& p : point_)
+      for (int i = 0; i <= numLayer_; ++i)
+        pos.push_back(view_.Lift(p, static_cast<double>(i) / numLayer_));
+  }
+
+  // Goes from one region to another in one layer. In here, point i has the
+  // verts 2 * i in the lower plane and 2 * i + 1 in the upper one.
+  void AddLayer(int layer, const Loops& both, const Loops& only0,
+                const Loops& only1) {
+    const int numFlat = 2 * point_.size();
+    const auto vert = [&](int v) {
+      return v < numFlat ? v / 2 * (numLayer_ + 1) + layer + v % 2
+                         : v + (numLayer_ - 1) * (numFlat / 2);
+    };
+    // The layers share the verts of the plane between them, without a face.
+    const bool hasFace[2] = {layer == 0, layer == numLayer_ - 1};
+    const auto add = [&](int v0, int v1, int v2, bool flip) {
+      if (v0 != v1 && v1 != v2 && v2 != v0)
+        tris.push_back(flip ? ivec3(vert(v0), vert(v2), vert(v1))
+                            : ivec3(vert(v0), vert(v1), vert(v2)));
+    };
+    Edges edgesBoth, edgesOnly;
+    AddEdges(edgesBoth, both);
+    AddEdges(edgesOnly, only0);
+    AddEdges(edgesOnly, only1);
+    // The side is straight where the outlines are the same.
+    for (const auto& e : edgesBoth) {
+      if (edgesOnly.count({e.second, e.first})) continue;
+      add(2 * e.first, 2 * e.second, 2 * e.second + 1, false);
+      add(2 * e.first, 2 * e.second + 1, 2 * e.first + 1, false);
+    }
+    PolygonsIdx flat;
+    for (const auto& loop : both) {
+      flat.push_back({});
+      for (const int i : loop) flat.back().push_back({point_[i], 2 * i});
+    }
+    for (const ivec3& t : TriangulateIdx(flat)) {
+      if (hasFace[0]) add(t[0], t[1], t[2], true);
+      if (hasFace[1]) add(t[0] + 1, t[1] + 1, t[2] + 1, false);
+    }
+    for (const int plane : {0, 1}) {
+      PolygonsIdx sloped;
+      for (const auto& loop : plane == 0 ? only0 : only1) {
+        // The outline of the other profile is in the other plane. At a point
+        // of both, the outline goes straight up or down.
+        sloped.push_back({});
+        const int n = loop.size();
+        const auto planeOf = [&](int i) {
+          return edgesBoth.count({loop[(i + 1) % n], loop[i]}) ? 1 - plane
+                                                               : plane;
+        };
+        for (int i = 0; i < n; ++i) {
+          const int before = planeOf(i > 0 ? i - 1 : n - 1);
+          const int after = planeOf(i);
+          sloped.back().push_back({point_[loop[i]], 2 * loop[i] + before});
+          if (before != after)
+            sloped.back().push_back({point_[loop[i]], 2 * loop[i] + after});
+        }
+      }
+      if (!sloped.empty()) AddSlopes(layer, plane, hasFace[plane], sloped, add);
+    }
+  }
+
+  // Closes a region where only one of the profiles is, with slopes on one
+  // side, and with a flat face in its plane on the other.
+  template <typename F>
+  void AddSlopes(int layer, int plane, bool hasFace, const PolygonsIdx& polys,
+                 const F& add) {
+    HalfedgeTriangulation tri = TriangulateIdxHalfedges(polys, -1, true);
+    SwapFlatEdges(tri, point_);
+    // An edge that still connects verts in the same plane gets another vert in
+    // between, away from the plane. So the solid is only in the plane where the
+    // profile is.
+    const int firstMiddle =
+        pos.size() - (numLayer_ - 1) * static_cast<int>(point_.size());
+    std::vector<vec2> middle;
+    const auto addMiddle = [&](const vec2& p) {
+      middle.push_back(p);
+      return firstMiddle + static_cast<int>(middle.size()) - 1;
+    };
+    std::map<int, int> middleOf;
+    const int contourEnd = tri.contourEnd;
+    const int numHalfedge = tri.halfedges.size();
+    for (int edge = contourEnd; edge < numHalfedge; edge += 3) {
+      int v[3];
+      for (const int i : {0, 1, 2}) v[i] = tri.halfedges[edge + i].startVert;
+      if (hasFace)
+        add(v[0] / 2 * 2 + plane, v[1] / 2 * 2 + plane, v[2] / 2 * 2 + plane,
+            plane == 0);
+      std::vector<int> ring;
+      int center = v[0];
+      for (const int i : {0, 1, 2}) {
+        ring.push_back(v[i]);
+        const int pair = tri.halfedges[edge + i].pairedHalfedge;
+        const int end = v[Next3(i)];
+        if (pair < contourEnd || (v[i] ^ end) & 1) continue;
+        const auto it = middleOf.insert({std::min(edge + i, pair), 0});
+        if (it.second)
+          it.first->second =
+              addMiddle((point_[v[i] / 2] + point_[end / 2]) / 2.0);
+        center = it.first->second;
+        ring.push_back(center);
+      }
+      const bool isFlat = !((v[0] ^ v[1]) & 1 || (v[0] ^ v[2]) & 1);
+      if (ring.size() == 6 || (ring.size() == 3 && isFlat))
+        center = addMiddle(
+            (point_[v[0] / 2] + point_[v[1] / 2] + point_[v[2] / 2]) / 3.0);
+      for (size_t i = 0; i < ring.size(); ++i)
+        add(center, ring[i], ring[i + 1 < ring.size() ? i + 1 : 0], plane == 1);
+    }
+
+    // The height depends on the distance to the outline of each profile. If one
+    // is missing or far away, it's half at most.
+    std::vector<vec2> distance(middle.size());
+    for_each_n(autoPolicy(middle.size() * numHalfedge, 1e5), countAt(0_uz),
+               middle.size(), [&](size_t i) {
+                 vec2 d(std::numeric_limits<double>::infinity());
+                 for (int e = 0; e < contourEnd; ++e) {
+                   const Halfedge& h = tri.halfedges[e];
+                   if ((h.startVert ^ h.endVert) & 1) continue;
+                   const vec2 p = middle[i] - point_[h.startVert / 2];
+                   const vec2 side =
+                       point_[h.endVert / 2] - point_[h.startVert / 2];
+                   const double sq = la::dot(side, side);
+                   const double along =
+                       sq > 0 ? la::clamp(la::dot(p, side) / sq, 0.0, 1.0) : 0;
+                   double& least = d[h.startVert & 1];
+                   least = std::min(least, la::length(p - along * side));
+                 }
+                 distance[i] = d;
+               });
+    double most = 0;
+    for (const vec2& d : distance) most = std::max(most, la::minelem(d));
+    for (size_t i = 0; i < middle.size(); ++i) {
+      const vec2 d = la::min(distance[i], vec2(most));
+      const double part = d[0] > 0 ? d[0] / (d[0] + d[1]) : 0.0;
+      pos.push_back(view_.Lift(middle[i], (layer + part) / numLayer_));
+    }
+  }
+};
+
 class Lofter {
  public:
   Lofter(const std::vector<Polygons>& profiles,
@@ -599,8 +901,8 @@ class Lofter {
   // other. Where both are, it goes straight from plane to plane. Where only one
   // is, the solid ends at a height between them, which is linear from one
   // outline to the other. An outline with nothing on the other side slopes up
-  // to half the height. So this is a height field that can't cross itself, as
-  // long as the planes don't meet inside of the profiles. If they do, this
+  // to a height on the way. So this is a height field that can't cross itself,
+  // as long as the planes don't meet inside of the profiles. If they do, this
   // returns false.
   bool AddBlend(size_t k, std::vector<Manifold>& out) const {
     Rect box;
@@ -632,168 +934,10 @@ class Lofter {
     if (in.empty()) return true;
     if (!std::isfinite(most - least) || (least < -epsilon_ && most > epsilon_))
       return false;
-    const std::shared_ptr<Impl> solid = Blend(in, edges, view);
+    Overlay overlay(in, edges, view);
+    const std::shared_ptr<Impl> solid = Finish(overlay.pos, overlay.tris);
     AddIfNotFlat(solid, out);
     return solid->status_ == Manifold::Error::NoError;
-  }
-
-  static std::shared_ptr<Impl> Blend(const std::vector<vec2>& in,
-                                     const std::vector<EdgeM>& edges,
-                                     const View& view) {
-    const double eps = InferEps({in}, {});
-    // Point i becomes the verts 2 * i in the first plane and 2 * i + 1 in the
-    // second.
-    std::vector<vec2> point;
-    std::map<std::pair<double, double>, int> pointOf;
-    using Loops = std::vector<std::vector<int>>;
-    const auto regionOf = [&](WindRule rule) {
-      const OverlapResult r = RemoveOverlaps2D(in, edges, eps, false, rule);
-      Loops loops;
-      for (const SimplePolygon& poly : OutEdgesToPolygons(r.verts, r.edges)) {
-        loops.push_back({});
-        for (const vec2& p : poly) {
-          const auto it =
-              pointOf.insert({{p.x, p.y}, static_cast<int>(point.size())});
-          if (it.second) point.push_back(p);
-          loops.back().push_back(it.first->second);
-        }
-      }
-      return loops;
-    };
-    const Loops both = regionOf(WindRule::Both);
-    const Loops only[2] = {regionOf(WindRule::OnlyFirst),
-                           regionOf(WindRule::OnlySecond)};
-    using Edges = std::set<std::pair<int, int>>;
-    const auto addEdges = [](Edges& set, const Loops& loops) {
-      for (const auto& loop : loops)
-        for (size_t i = 0; i < loop.size(); ++i)
-          set.insert({loop[i], loop[i + 1 < loop.size() ? i + 1 : 0]});
-    };
-    Edges edgesBoth, edgesOnly;
-    addEdges(edgesBoth, both);
-    for (const Loops& loops : only) addEdges(edgesOnly, loops);
-
-    Vec<vec3> pos;
-    Vec<ivec3> tris;
-    for (const vec2& p : point)
-      for (const double plane : {0, 1}) pos.push_back(view.Lift(p, plane));
-    const auto add = [&](int v0, int v1, int v2, bool flip) {
-      if (v0 != v1 && v1 != v2 && v2 != v0)
-        tris.push_back(flip ? ivec3(v0, v2, v1) : ivec3(v0, v1, v2));
-    };
-    // The side is straight where the outlines are the same.
-    for (const auto& e : edgesBoth) {
-      if (edgesOnly.count({e.second, e.first})) continue;
-      add(2 * e.first, 2 * e.second, 2 * e.second + 1, false);
-      add(2 * e.first, 2 * e.second + 1, 2 * e.first + 1, false);
-    }
-    PolygonsIdx flat;
-    for (const auto& loop : both) {
-      flat.push_back({});
-      for (const int i : loop) flat.back().push_back({point[i], 2 * i});
-    }
-    for (const ivec3& t : TriangulateIdx(flat)) {
-      add(t[0], t[1], t[2], true);
-      add(t[0] + 1, t[1] + 1, t[2] + 1, false);
-    }
-    for (const int plane : {0, 1}) {
-      PolygonsIdx sloped;
-      for (const auto& loop : only[plane]) {
-        // The outline of the other profile is in the other plane. At a point
-        // of both, the outline goes straight up or down.
-        sloped.push_back({});
-        const int n = loop.size();
-        const auto planeOf = [&](int i) {
-          return edgesBoth.count({loop[(i + 1) % n], loop[i]}) ? 1 - plane
-                                                               : plane;
-        };
-        for (int i = 0; i < n; ++i) {
-          const int before = planeOf(i > 0 ? i - 1 : n - 1);
-          const int after = planeOf(i);
-          sloped.back().push_back({point[loop[i]], 2 * loop[i] + before});
-          if (before != after)
-            sloped.back().push_back({point[loop[i]], 2 * loop[i] + after});
-        }
-      }
-      if (!sloped.empty()) AddSlopes(plane, sloped, point, view, pos, add);
-    }
-    return Finish(pos, tris);
-  }
-
-  // Closes a region where only one of the profiles is, with a flat face in its
-  // plane, and with slopes on the other side.
-  template <typename F>
-  static void AddSlopes(int plane, const PolygonsIdx& polys,
-                        const std::vector<vec2>& point, const View& view,
-                        Vec<vec3>& pos, const F& add) {
-    HalfedgeTriangulation tri = TriangulateIdxHalfedges(polys, -1, true);
-    SwapFlatEdges(tri, point);
-    // An edge that still connects verts in the same plane gets another vert in
-    // between, away from the plane. So the solid is only in the plane where the
-    // profile is.
-    const int firstMiddle = pos.size();
-    std::vector<vec2> middle;
-    const auto addMiddle = [&](const vec2& p) {
-      middle.push_back(p);
-      return firstMiddle + static_cast<int>(middle.size()) - 1;
-    };
-    std::map<int, int> middleOf;
-    const int contourEnd = tri.contourEnd;
-    const int numHalfedge = tri.halfedges.size();
-    for (int edge = contourEnd; edge < numHalfedge; edge += 3) {
-      int v[3];
-      for (const int i : {0, 1, 2}) v[i] = tri.halfedges[edge + i].startVert;
-      add(v[0] / 2 * 2 + plane, v[1] / 2 * 2 + plane, v[2] / 2 * 2 + plane,
-          plane == 0);
-      std::vector<int> ring;
-      int center = v[0];
-      for (const int i : {0, 1, 2}) {
-        ring.push_back(v[i]);
-        const int pair = tri.halfedges[edge + i].pairedHalfedge;
-        const int end = v[Next3(i)];
-        if (pair < contourEnd || (v[i] ^ end) & 1) continue;
-        const auto it = middleOf.insert({std::min(edge + i, pair), 0});
-        if (it.second)
-          it.first->second =
-              addMiddle((point[v[i] / 2] + point[end / 2]) / 2.0);
-        center = it.first->second;
-        ring.push_back(center);
-      }
-      const bool isFlat = !((v[0] ^ v[1]) & 1 || (v[0] ^ v[2]) & 1);
-      if (ring.size() == 6 || (ring.size() == 3 && isFlat))
-        center = addMiddle(
-            (point[v[0] / 2] + point[v[1] / 2] + point[v[2] / 2]) / 3.0);
-      for (size_t i = 0; i < ring.size(); ++i)
-        add(center, ring[i], ring[i + 1 < ring.size() ? i + 1 : 0], plane == 1);
-    }
-
-    // The height depends on the distance to the outline of each profile. If one
-    // is missing or far away, it's half at most.
-    std::vector<vec2> distance(middle.size());
-    for_each_n(autoPolicy(middle.size() * numHalfedge, 1e5), countAt(0_uz),
-               middle.size(), [&](size_t i) {
-                 vec2 d(std::numeric_limits<double>::infinity());
-                 for (int e = 0; e < contourEnd; ++e) {
-                   const Halfedge& h = tri.halfedges[e];
-                   if ((h.startVert ^ h.endVert) & 1) continue;
-                   const vec2 p = middle[i] - point[h.startVert / 2];
-                   const vec2 side =
-                       point[h.endVert / 2] - point[h.startVert / 2];
-                   const double sq = la::dot(side, side);
-                   const double along =
-                       sq > 0 ? la::clamp(la::dot(p, side) / sq, 0.0, 1.0) : 0;
-                   double& least = d[h.startVert & 1];
-                   least = std::min(least, la::length(p - along * side));
-                 }
-                 distance[i] = d;
-               });
-    double most = 0;
-    for (const vec2& d : distance) most = std::max(most, la::minelem(d));
-    for (size_t i = 0; i < middle.size(); ++i) {
-      const vec2 d = la::min(distance[i], vec2(most));
-      pos.push_back(
-          view.Lift(middle[i], d[0] > 0 ? d[0] / (d[0] + d[1]) : 0.0));
-    }
   }
 
   static std::shared_ptr<Impl> Finish(const Vec<vec3>& pos, Vec<ivec3>& tris) {
@@ -840,7 +984,7 @@ namespace manifold {
  *
  * If the numbers of contours differ, or the sides would cross, a step connects
  * the profiles where they overlap, seen along its direction. Parts with nothing
- * on the other side end halfway. This is not possible if the plane of one
+ * on the other side end on the way. This is not possible if the plane of one
  * profile cuts through the other, which gives an empty Manifold with
  * InvalidConstruction status.
  *

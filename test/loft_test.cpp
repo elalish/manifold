@@ -197,6 +197,36 @@ TEST(Loft, OtherNumberOfContours) {
   EXPECT_EQ(CheckStep({Circle(40, 1)}, legs, Up(0), tilted).Genus(), 0);
 }
 
+TEST(Loft, NarrowConnections) {
+  // The profiles overlap in several small places, with gaps between them that
+  // must not become tunnels.
+  const SimplePolygon t = {{2, 0}, {3, 0}, {3, 4}, {5, 4},
+                           {5, 5}, {0, 5}, {0, 4}, {2, 4}};
+  const SimplePolygon h = {{0, 0}, {1, 0}, {1, 2}, {4, 2}, {4, 0}, {5, 0},
+                           {5, 5}, {4, 5}, {4, 3}, {1, 3}, {1, 5}, {0, 5}};
+  const auto check = [](const Polygons& a, const Polygons& b, int genus) {
+    const Manifold loft = CheckStep(a, b, Up(0), Up(2));
+    EXPECT_EQ(loft.Genus(), genus);
+    EXPECT_EQ(loft.Decompose().size(), 1);
+    // It's never thinner than the smaller profile.
+    for (int i = 1; i < 20; ++i)
+      EXPECT_GE(Area(loft.Slice(0.1 * i)), std::min(Area(a), Area(b)) - 1e-9);
+  };
+  check({t}, {h}, 0);
+  check({h}, {t}, 0);
+
+  // The gap between two brackets has a part of the first profile inside.
+  const SimplePolygon left = {{0, 0}, {3, 0}, {3, 1}, {1, 1},
+                              {1, 4}, {3, 4}, {3, 5}, {0, 5}};
+  SimplePolygon right;
+  for (const vec2& p : left) right.push_back(vec2(5.5, 5) - p);
+  check({left, Scaled(kSquare, 0.25, {2.75, 2.5})}, {right}, 0);
+
+  // A bar leaves the two halves of a hole open.
+  const Polygons ring = {kSquare, Reversed(Scaled(kSquare, 0.5))};
+  check(ring, {{{-2, -0.2}, {2, -0.2}, {2, 0.2}, {-2, 0.2}}}, 2);
+}
+
 TEST(Loft, SidesThatWouldCross) {
   // Three arms to the right, and three arms up
   const SimplePolygon comb = {{0, 0}, {5, 0}, {5, 1}, {1, 1}, {1, 2}, {5, 2},

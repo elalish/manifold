@@ -893,8 +893,8 @@ impl Manifold {
     ///
     /// If the numbers of contours differ, or the sides would cross, a step
     /// connects the profiles where they overlap, seen along its direction. Parts
-    /// with nothing on the other side end halfway. This is not possible if the
-    /// plane of one profile cuts through the other. That gives an invalid
+    /// with nothing on the other side end on the way. This is not possible if
+    /// the plane of one profile cuts through the other. That gives an invalid
     /// manifold (check [`status`](Self::status)), and so do fewer than two
     /// profiles.
     ///
