@@ -664,15 +664,22 @@ TEST(Utils, AtomicRefMutatorsAreConst) {
   EXPECT_EQ(value, 7);
 }
 
-TEST(Utils, RadixSortIndicesByKeyMatchesStableSort) {
+TEST(Utils, RadixSortByKeyMatchesStableSort) {
   auto check = [](const std::vector<uint32_t>& keys,
                   const std::vector<int>& initialOrder) {
     std::vector<int> expected = initialOrder;
     std::stable_sort(expected.begin(), expected.end(),
                      [&keys](int a, int b) { return keys[a] < keys[b]; });
-    std::vector<int> actual = initialOrder;
-    collider_internal::RadixSortIndicesByKey(actual, keys);
-    EXPECT_EQ(actual, expected);
+    auto keyFn = [&keys](int idx) { return keys[idx]; };
+    for (ExecutionPolicy policy :
+         {ExecutionPolicy::Seq, ExecutionPolicy::Par}) {
+      std::vector<int> actual = initialOrder;
+      manifold::radix_sort(policy, actual.begin(), actual.end(), keyFn);
+      EXPECT_EQ(actual, expected);
+    }
+    std::vector<int> autoActual = initialOrder;
+    manifold::radix_sort(autoActual.begin(), autoActual.end(), keyFn);
+    EXPECT_EQ(autoActual, expected);
   };
 
   auto iotaOrder = [](size_t n) {
@@ -681,9 +688,10 @@ TEST(Utils, RadixSortIndicesByKeyMatchesStableSort) {
     return order;
   };
 
-  // Boundary sizes around the std::stable_sort threshold (128).
+  // Boundary sizes around the std::stable_sort threshold (128) and above
+  // kSeqThreshold (1e4) to exercise parallel merge when MANIFOLD_PAR=ON.
   for (size_t n : {size_t(0), size_t(1), size_t(127), size_t(128), size_t(257),
-                   size_t(4099)}) {
+                   size_t(4099), size_t(20003)}) {
     std::vector<uint32_t> keys(n);
     uint32_t state = 0x12345678u + static_cast<uint32_t>(n);
     for (size_t i = 0; i < n; ++i) {
@@ -693,24 +701,37 @@ TEST(Utils, RadixSortIndicesByKeyMatchesStableSort) {
     check(keys, iotaOrder(n));
   }
 
-  // Already-sorted, all-equal, single-digit-varying, and reversed-order ties.
+  // Already-sorted, all-equal, single-byte-varying (odd pass count -> copy
+  // back from aux), and reversed-order ties (including parallel size).
   constexpr size_t kN = 512;
-  std::vector<uint32_t> sorted(kN), equal(kN, 42u), lowOnly(kN), highOnly(kN),
-      midOnly(kN), tied(kN);
+  std::vector<uint32_t> sorted(kN), equal(kN, 42u), b0Only(kN), b1Only(kN),
+      b2Only(kN), b3Only(kN), tied(kN);
   for (size_t i = 0; i < kN; ++i) {
     sorted[i] = static_cast<uint32_t>(i * 7);
-    lowOnly[i] = static_cast<uint32_t>((kN - 1 - i) & 0x7FFu);
-    midOnly[i] = static_cast<uint32_t>(((kN - 1 - i) & 0x7FFu) << 11);
-    highOnly[i] = static_cast<uint32_t>(((kN - 1 - i) & 0x3FFu) << 22);
+    b0Only[i] = static_cast<uint32_t>((kN - 1 - i) & 0xFFu);
+    b1Only[i] = static_cast<uint32_t>(((kN - 1 - i) & 0xFFu) << 8);
+    b2Only[i] = static_cast<uint32_t>(((kN - 1 - i) & 0xFFu) << 16);
+    b3Only[i] = static_cast<uint32_t>(((kN - 1 - i) & 0xFFu) << 24);
     tied[i] = (i % 5 == 0) ? 0xFFFFFFFFu : static_cast<uint32_t>(i % 7);
   }
   check(sorted, iotaOrder(kN));
   check(equal, iotaOrder(kN));
-  check(lowOnly, iotaOrder(kN));
-  check(midOnly, iotaOrder(kN));
-  check(highOnly, iotaOrder(kN));
+  check(b0Only, iotaOrder(kN));
+  check(b1Only, iotaOrder(kN));
+  check(b2Only, iotaOrder(kN));
+  check(b3Only, iotaOrder(kN));
 
   std::vector<int> nonIdentity = iotaOrder(kN);
   std::reverse(nonIdentity.begin(), nonIdentity.end());
   check(tied, nonIdentity);
+
+  constexpr size_t kParN = 20000;
+  std::vector<uint32_t> parTied(kParN);
+  for (size_t i = 0; i < kParN; ++i) {
+    parTied[i] = (i % 11 == 0) ? 0xFFFFFFFFu
+                               : static_cast<uint32_t>((i * 2654435761u) % 13);
+  }
+  std::vector<int> parOrder = iotaOrder(kParN);
+  std::reverse(parOrder.begin(), parOrder.end());
+  check(parTied, parOrder);
 }

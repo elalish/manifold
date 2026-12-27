@@ -196,7 +196,8 @@ void MergeMeshGLP(MeshGLP<Precision, I>& mesh, Precision requestedTolerance) {
   Vec<int> vertNew2Old(numOpenVert);
   sequence(vertNew2Old.begin(), vertNew2Old.end());
 
-  collider_internal::RadixSortIndicesByKey(vertNew2Old, vertMorton);
+  radix_sort(vertNew2Old.begin(), vertNew2Old.end(),
+             [&vertMorton](int idx) { return vertMorton[idx]; });
 
   Permute(vertMorton, vertNew2Old);
   Permute(vertBox, vertNew2Old);
@@ -326,7 +327,8 @@ void Manifold::Impl::SortVerts(ExecutionContext::Impl* ctx) {
   Vec<int> vertNew2Old(numVert);
   sequence(vertNew2Old.begin(), vertNew2Old.end());
 
-  collider_internal::RadixSortIndicesByKey(vertNew2Old, vertMorton);
+  radix_sort(vertNew2Old.begin(), vertNew2Old.end(),
+             [&vertMorton](int idx) { return vertMorton[idx]; });
 
   ReindexVerts(vertNew2Old, numVert, ctx);
   if (IsCancelled(ctx)) return;
@@ -480,7 +482,8 @@ void Manifold::Impl::SortFaces(Vec<Box>& faceBox, Vec<uint32_t>& faceMorton,
   Vec<int> faceNew2Old(NumTri());
   sequence(faceNew2Old.begin(), faceNew2Old.end());
 
-  collider_internal::RadixSortIndicesByKey(faceNew2Old, faceMorton);
+  radix_sort(faceNew2Old.begin(), faceNew2Old.end(),
+             [&faceMorton](int idx) { return faceMorton[idx]; });
 
   // Tris were flagged for removal with pairedHalfedge = -1 and assigned kNoCode
   // to sort them to the end, which allows them to be removed.

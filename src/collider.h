@@ -13,10 +13,7 @@
 // limitations under the License.
 
 #pragma once
-#include <algorithm>
 #include <cmath>
-#include <cstdint>
-#include <vector>
 
 #include "execution_impl.h"
 #include "manifold/common.h"
@@ -323,63 +320,6 @@ constexpr inline uint32_t SpreadBits3(uint32_t v) {
   v = 0xC30C30C3u & (v * 0x00000011u);
   v = 0x49249249u & (v * 0x00000005u);
   return v;
-}
-
-// Stable LSD radix sort (11-11-10 bits) ordering `order` by ascending uint32_t
-// `keys[idx]`. Matches `std::stable_sort` identically for any initial `order`.
-template <typename OrderVec, typename KeyVec>
-inline void RadixSortIndicesByKey(OrderVec& order, const KeyVec& keys) {
-  const size_t n = order.size();
-  if (n < 128) {
-    std::stable_sort(order.begin(), order.end(),
-                     [&keys](int a, int b) { return keys[a] < keys[b]; });
-    return;
-  }
-  constexpr size_t kB0 = 2048;
-  constexpr size_t kB1 = 2048;
-  constexpr size_t kB2 = 1024;
-  // Allocate counts on the heap so caller stacks stay small.
-  std::vector<uint32_t> counts(kB0 + kB1 + kB2, 0);
-  uint32_t* const c0 = counts.data();
-  uint32_t* const c1 = c0 + kB0;
-  uint32_t* const c2 = c1 + kB1;
-  bool sorted = true;
-  uint32_t prev = keys[order[0]];
-  for (size_t i = 0; i < n; ++i) {
-    const uint32_t k = keys[order[i]];
-    if (k < prev) sorted = false;
-    prev = k;
-    c0[k & 0x7FFu]++;
-    c1[(k >> 11) & 0x7FFu]++;
-    c2[k >> 22]++;
-  }
-  if (sorted) return;
-
-  auto runPass = [&](uint32_t* c, size_t numBuckets, int shift, uint32_t mask,
-                     int*& src, int*& dst) {
-    uint32_t sum = 0;
-    for (size_t b = 0; b < numBuckets; ++b) {
-      if (c[b] == n) return;
-      const uint32_t cnt = c[b];
-      c[b] = sum;
-      sum += cnt;
-    }
-    for (size_t i = 0; i < n; ++i) {
-      const int idx = src[i];
-      dst[c[(keys[idx] >> shift) & mask]++] = idx;
-    }
-    std::swap(src, dst);
-  };
-
-  std::vector<int> tmp(n);
-  int* src = order.data();
-  int* dst = tmp.data();
-  runPass(c0, kB0, 0, 0x7FFu, src, dst);
-  runPass(c1, kB1, 11, 0x7FFu, src, dst);
-  runPass(c2, kB2, 22, 0x3FFu, src, dst);
-  if (src != order.data()) {
-    std::copy(tmp.begin(), tmp.end(), order.begin());
-  }
 }
 }  // namespace collider_internal
 
