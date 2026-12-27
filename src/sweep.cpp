@@ -39,6 +39,7 @@ class PathSweep : public Arrangement {
         numStep_(path.size() - 1),
         pos_(path.size() * numVert_),
         move_(pos_.size()) {
+    canCancel_ = true;
     const auto policy = autoPolicy(pos_.size());
     for_each_n(policy, countAt(0_uz), pos_.size(), [&](size_t i) {
       pos_[i] = path[i / numVert_] * vec4(in.vertPos_[i % numVert_], 1.0);

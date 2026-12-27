@@ -307,6 +307,9 @@ class Arrangement {
   vec3 grid_;
   vec3 offset_ = vec3(0.0);
   double step_ = 0;  // how far planes were moved outward
+  // Whether facets in one place that face opposite ways cancel each other.
+  // Otherwise the solid is on both sides of them.
+  bool canCancel_ = false;
   ExecutionContext::Impl* ctx_;
 
   Vec<Point> points_;
@@ -1415,24 +1418,21 @@ class Arrangement {
     };
     if (sorted.size() > 2) SortBy(sorted, before);
 
-    // Facets at the same angle act as one, seen from both sides.
+    // Facets at the same angle act as one. The lowest one stands for all that
+    // face the same way.
     struct Sheet {
-      int half;
-      bool hasUp, hasDown;
+      int up = -1, down = -1;
+      int numUp = 0, numDown = 0;
     };
     std::vector<Sheet> sheets;
     for (size_t i = 0; i < sorted.size(); ++i) {
       const int h = list[sorted[i]];
-      const bool isNew = i == 0 || before(sorted[i - 1], sorted[i]);
-      if (isNew) sheets.push_back({h, false, false});
+      if (i == 0 || before(sorted[i - 1], sorted[i])) sheets.push_back({});
       Sheet& s = sheets.back();
-      (isUp(h) ? s.hasUp : s.hasDown) = true;
-      if (h != s.half) {
-        // The lowest facet stands for all.
-        const int drop = half_[h].facet < half_[s.half].facet ? s.half : h;
-        half_[drop].isInner = true;
-        s.half = drop == h ? s.half : h;
-      }
+      int& lowest = isUp(h) ? s.up : s.down;
+      (isUp(h) ? s.numUp : s.numDown) += count_[half_[h].facet];
+      if (lowest < 0 || half_[h].facet < half_[lowest].facet) lowest = h;
+      half_[h].isInner = true;
     }
     // The sheet where a solid ends goes with the one where it starts again,
     // like a pair of brackets. Other pairs can be between them if something is
@@ -1441,15 +1441,14 @@ class Arrangement {
     std::vector<int> open;
     for (size_t i = 0; i < 2 * sheets.size(); ++i) {
       const Sheet& s = sheets[i % sheets.size()];
-      const bool isFirst = i < sheets.size();
-      if (isFirst) half_[s.half].isInner = true;
-      if (s.hasUp && s.hasDown) continue;
-      if (s.hasUp) {
-        if (isFirst) open.push_back(s.half);
-      } else if (!open.empty() && half_[s.half].pair < 0) {
-        half_[s.half].pair = open.back();
-        half_[open.back()].pair = s.half;
-        half_[s.half].isInner = half_[open.back()].isInner = false;
+      if (canCancel_ ? s.numUp == s.numDown : s.up >= 0 && s.down >= 0)
+        continue;
+      if (s.numUp > s.numDown) {
+        if (i < sheets.size()) open.push_back(s.up);
+      } else if (!open.empty() && half_[s.down].pair < 0) {
+        half_[s.down].pair = open.back();
+        half_[open.back()].pair = s.down;
+        half_[s.down].isInner = half_[open.back()].isInner = false;
         open.pop_back();
       }
     }

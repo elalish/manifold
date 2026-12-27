@@ -1845,6 +1845,44 @@ TEST(Boolean, SweepScale) {
       Manifold::Error::InvalidConstruction);
 }
 
+// In a flat pose the bottom and top are in one place. They cancel each other,
+// but not what else is there.
+TEST(Boolean, SweepFlat) {
+  const auto pose = [](double height, double z) {
+    return mat3x4({1, 0, 0}, {0, 1, 0}, {0, 0, height}, {0, 0, z});
+  };
+  const Manifold cube = Manifold::Cube();
+  for (const int n : {1, 2, 3}) {
+    std::vector<mat3x4> path(n, pose(0, 0));
+    EXPECT_NEAR(cube.Sweep(path).Volume(), 0, 1e-9);
+    path.push_back(pose(1, 1));
+    EXPECT_NEAR(cube.Sweep(path).Volume(), 2, 1e-9);
+    path.push_back(pose(0, 3));
+    EXPECT_NEAR(cube.Sweep(path).Volume(), 3, 1e-9);
+  }
+  // Steps of different heights
+  const Manifold stairs = cube + Manifold::Cube({1, 1, 2}).Translate({1, 0, 0});
+  EXPECT_NEAR(stairs.Sweep({pose(0, 0), pose(0, 0), pose(1, 0)}).Volume(), 3,
+              1e-9);
+}
+
+// Rounding can turn a flat pose inside out.
+TEST(Boolean, SweepFlatTilted) {
+  const Manifold cube = Manifold::Cube(vec3(1.0), true);
+  for (int i = 0; i < 100; ++i) {
+    // The axis goes from any direction to almost straight up.
+    const vec3 axis = la::normalize(vec3(std::cos(i), std::sin(i), 1) *
+                                    vec3(vec2(std::pow(0.8, i)), 1));
+    const mat3 flat = mat3(la::identity) - la::outerprod(axis, axis);
+    const mat3 turn = la::qmat(la::rotation_quat(vec3(0, 0, 1), axis));
+    const Manifold tool = cube.Transform(mat3x4(turn, vec3(0.0)));
+    const Manifold sweep =
+        tool.Sweep({mat3x4(flat, vec3(0.0)), mat3x4(flat, 2.0 * axis)});
+    EXPECT_EQ(sweep.Status(), Manifold::Error::NoError);
+    EXPECT_NEAR(sweep.Volume(), 2, 1e-9);
+  }
+}
+
 // Each point of the result was on the solid in some pose. It has the properties
 // that the solid has there.
 TEST(Boolean, SweepKeepsProperties) {
