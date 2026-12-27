@@ -196,8 +196,8 @@ TEST(CrossSection, Centroid) {
     expectNear(plate.Scale({-s, s}).Centroid(),
                {-s * centroid.x, s * centroid.y}, 1e-14 * s);
   // Far away, only the last digits of the coordinates are lost.
-  const vec2 far(1048576, -4194304);
-  expectNear(plate.Translate(far).Centroid(), far + centroid, 1e-9);
+  const vec2 offset(1048576, -4194304);
+  expectNear(plate.Translate(offset).Centroid(), offset + centroid, 1e-9);
   // It is the same as the centroid of the extrusion.
   const vec3 extruded = Manifold::Extrude(plate.ToPolygons(), 2).Centroid();
   expectNear(extruded.xy(), centroid, 1e-14);

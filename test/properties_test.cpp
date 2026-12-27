@@ -80,9 +80,10 @@ TEST(Properties, Centroid) {
 TEST(Properties, CentroidFar) {
   // The verts of the small cone are exact here, so only the last digit of the
   // coordinates may be lost.
-  const vec3 far(1048576, -2097152, 4194304);
+  const vec3 offset(1048576, -2097152, 4194304);
   const Manifold cone = Manifold::Cylinder(1.0 / 64, 1.0 / 128, 0, {4});
-  ExpectNear(cone.Translate(far).Centroid(), far + vec3(0, 0, 1.0 / 256), 1e-9);
+  ExpectNear(cone.Translate(offset).Centroid(), offset + vec3(0, 0, 1.0 / 256),
+             1e-9);
 }
 
 TEST(Properties, CentroidTransform) {
