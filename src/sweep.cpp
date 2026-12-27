@@ -29,34 +29,36 @@ namespace {
 using namespace manifold;
 using namespace manifold::arrangement;
 
+// All poses in one list. The verts of each are at its size times its number.
+struct SweepPath {
+  VecView<const vec3> pos;
+  VecView<const vec3> outward;  // the way of each vert that Outward() gives
+};
+
 class PathSweep : public Arrangement {
  public:
-  PathSweep(const Impl& in, const std::vector<mat3x4>& path,
-            ExecutionContext::Impl* ctx)
+  using Arrangement::Outward;
+
+  PathSweep(const Impl& in, const SweepPath& path, ExecutionContext::Impl* ctx)
       : Arrangement(in, ctx),
         numVert_(in.NumVert()),
         numTri_(in.NumTri()),
-        numStep_(path.size() - 1),
-        pos_(path.size() * numVert_),
+        numStep_(path.pos.size() / numVert_ - 1),
+        pos_(path.pos.size()),
         move_(pos_.size()) {
     canCancel_ = true;
-    const auto policy = autoPolicy(pos_.size());
-    for_each_n(policy, countAt(0_uz), pos_.size(), [&](size_t i) {
-      pos_[i] = path[i / numVert_] * vec4(in.vertPos_[i % numVert_], 1.0);
-    });
     Box box;
-    for (const vec3& p : pos_) box.Union(p);
+    for (const vec3& p : path.pos) box.Union(p);
     step_ = in.relPrecision_ * box.Scale() / 4;
     SetGrid(box.Size() / 2.0 + 4 * step_);
     const auto round = [](double x) { return std::round(x); };
     offset_ = la::apply(round, box.Center() / grid_) * grid_;
-    int numTilted;
-    const Vec<vec3> outward = Outward(in, numTilted);
-    for_each_n(policy, countAt(0_uz), pos_.size(), [&](size_t i) {
-      const vec3 move = mat3(path[i / numVert_]) * outward[i % numVert_];
-      move_[i] = la::apply(round, step_ * move / grid_);
-      pos_[i] = la::apply(round, (pos_[i] - offset_) / grid_) + move_[i];
-    });
+    for_each_n(
+        autoPolicy(pos_.size()), countAt(0_uz), pos_.size(), [&](size_t i) {
+          move_[i] = la::apply(round, step_ * path.outward[i] / grid_);
+          pos_[i] =
+              la::apply(round, (path.pos[i] - offset_) / grid_) + move_[i];
+        });
   }
 
  private:
@@ -215,6 +217,40 @@ class PathSweep : public Arrangement {
     return winding != 0;
   }
 };
+
+Impl SweepAlong(const Impl& in, const SweepPath& path,
+                ExecutionContext::Impl* ctx) {
+  // Most paths are below this. Above it, the parts and their union are faster.
+  constexpr double kMaxNear = 64;
+  const size_t numVert = in.NumVert();
+  const size_t numPose = path.pos.size() / numVert;
+  Impl sweep;
+  sweep.relPrecision_ = in.relPrecision_;
+  if (PathSweep(in, path, ctx)
+          .Run(sweep, numPose > 2 ? kMaxNear
+                                  : std::numeric_limits<double>::infinity()))
+    return sweep;
+  // A solid that turns in place has all of its poses in one spot. Then what is
+  // hidden inside has to go before there is too much of it.
+  const size_t middle = numPose / 2;
+  Impl half[2];
+  for_each_n(ExecutionPolicy::Par, countAt(0), 2, [&](int i) {
+    const size_t begin = i == 0 ? 0 : middle * numVert;
+    const size_t end = i == 0 ? (middle + 1) * numVert : path.pos.size();
+    half[i] = SweepAlong(in,
+                         {path.pos.view(begin, end - begin),
+                          path.outward.view(begin, end - begin)},
+                         ctx);
+  });
+  // Both count their faces from zero, and equal numbers would let them merge.
+  if (in.NumProp() > 0) {
+    int numFace = 0;
+    for (const TriRef& ref : half[0].meshRelation_.triRef)
+      numFace = std::max(numFace, ref.faceID + 1);
+    for (TriRef& ref : half[1].meshRelation_.triRef) ref.faceID += numFace;
+  }
+  return Boolean3(half[0], half[1], OpType::Add, ctx).Result(OpType::Add);
+}
 }  // namespace
 
 namespace manifold {
@@ -224,30 +260,53 @@ namespace manifold {
  */
 Manifold::Impl Manifold::Impl::Sweep(const std::vector<mat3x4>& path,
                                      ExecutionContext::Impl* ctx) const {
-  // Most paths are below this. Above it, the parts and their union are faster.
-  constexpr double kMaxNear = 64;
-  Impl sweep;
-  sweep.relPrecision_ = relPrecision_;
-  if (PathSweep(*this, path, ctx)
-          .Run(sweep, path.size() > 2
-                          ? kMaxNear
-                          : std::numeric_limits<double>::infinity()))
-    return sweep;
-  // A solid that turns in place has all of its poses in one spot. Then what is
-  // hidden inside has to go before there is too much of it.
-  const auto middle = path.begin() + path.size() / 2;
-  Impl half[2];
-  for_each_n(ExecutionPolicy::Par, countAt(0), 2, [&](int i) {
-    half[i] = i == 0 ? Sweep({path.begin(), middle + 1}, ctx)
-                     : Sweep({middle, path.end()}, ctx);
+  const size_t numVert = NumVert();
+  int numTilted;
+  const Vec<vec3> outward = PathSweep::Outward(*this, numTilted);
+  Vec<vec3> pos(path.size() * numVert), out(pos.size());
+  for_each_n(autoPolicy(pos.size()), countAt(0_uz), pos.size(), [&](size_t i) {
+    const mat3x4& pose = path[i / numVert];
+    pos[i] = pose * vec4(vertPos_[i % numVert], 1.0);
+    out[i] = mat3(pose) * outward[i % numVert];
   });
-  // Both count their faces from zero, and equal numbers would let them merge.
-  if (NumProp() > 0) {
-    int numFace = 0;
-    for (const TriRef& ref : half[0].meshRelation_.triRef)
-      numFace = std::max(numFace, ref.faceID + 1);
-    for (TriRef& ref : half[1].meshRelation_.triRef) ref.faceID += numFace;
+  return SweepAlong(*this, {pos, out}, ctx);
+}
+
+/**
+ * The same, but warpFunc gives the poses, at times from zero to one.
+ */
+Manifold::Impl Manifold::Impl::Sweep(
+    int numSteps, std::function<void(vec3&, double)> warpFunc,
+    ExecutionContext::Impl* ctx) const {
+  const size_t numVert = NumVert();
+  Impl pose = *this;
+  Vec<vec3> pos((numSteps + 1_uz) * numVert), out(pos.size());
+  for (int step = 0; step <= numSteps; ++step) {
+    if (IsCancelled(ctx)) return pose;
+    const double time = static_cast<double>(step) / numSteps;
+    Box box;
+    for (size_t v = 0; v < numVert; ++v) {
+      vec3& p = pose.vertPos_[v] = vertPos_[v];
+      warpFunc(p, time);
+      box.Union(p);
+    }
+    // Rounding can turn a flat pose over, but its volume stays tiny.
+    constexpr double kFlat = 1e-12;
+    const bool isFinite = pose.IsFinite();
+    if (!isFinite ||
+        pose.GetProperty(Property::Volume) <
+            -kFlat * box.Scale() * pose.GetProperty(Property::SurfaceArea)) {
+      pose.MakeEmpty(isFinite ? Error::InvalidConstruction
+                              : Error::NonFiniteVertex);
+      return pose;
+    }
+    pose.SetFaceAndVertNormals();
+    int numTilted;
+    const Vec<vec3> outward = PathSweep::Outward(pose, numTilted);
+    std::copy(pose.vertPos_.begin(), pose.vertPos_.end(),
+              pos.begin() + step * numVert);
+    std::copy(outward.begin(), outward.end(), out.begin() + step * numVert);
   }
-  return Boolean3(half[0], half[1], OpType::Add, ctx).Result(OpType::Add);
+  return SweepAlong(*this, {pos, out}, ctx);
 }
 }  // namespace manifold

@@ -1130,6 +1130,28 @@ fn sweep_joins_the_poses_of_a_path() {
     assert!(cube.sweep(&[at(0.0, 0.0, -1.0)]).status().is_err());
 }
 
+#[test]
+fn sweep_warp_gives_each_vertex_its_own_way() {
+    let cube = Manifold::cube(1.0, 1.0, 1.0, false);
+    // The top moves, but the bottom stays.
+    let sweep = cube.sweep_warp(2, |x, y, z, time| [x + 2.0 * z * time, y, z]);
+    assert!((sweep.volume() - 2.0).abs() < 1e-9);
+    assert!(cube.sweep_warp(0, |x, y, z, _| [x, y, z]).status().is_err());
+}
+
+#[test]
+#[cfg_attr(
+    panic = "abort",
+    ignore = "needs unwinding: with panic=abort a panic ends the process"
+)]
+fn sweep_warp_callback_panic_resumes_after_ffi() {
+    let cube = Manifold::cube(1.0, 1.0, 1.0, false);
+    let result = std::panic::catch_unwind(|| {
+        let _ = cube.sweep_warp(2, |_, _, _, _| panic!("sweep panic"));
+    });
+    assert_panic_message(result, "sweep panic");
+}
+
 // ── Extrude with options test ───────────────────────────────────────
 
 #[test]

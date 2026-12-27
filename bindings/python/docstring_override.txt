@@ -25,6 +25,21 @@ manifold__warp_batch__warp_func:
   :param warp_func: A function that takes multiple vertex positions as an
   ndarray[n, 3] and returns the new vertex positions. The result should have the
   same shape as the input.
+manifold__sweep__num_steps__warp_func:
+  The space that this manifold passes through while it changes its shape.
+  The function gives each vert its own way, so that a solid can bend, twist or
+  turn into another one while it moves. It is called for each vert at the times
+  0, 1 / num_steps, ..., 1. In between each vert moves in a straight line, so
+  use enough steps, and split large faces with refine_to_length() first.
+  Each point of the result has the properties of the point that came there,
+  without normals.
+  As with warp(), it is up to the user to choose a function that doesn't make
+  the solid overlap itself at any time. Parts that are inside out there count
+  as space that it passes through.
+  :param num_steps: The number of steps, at least one.
+  :param warp_func: A function that takes the original vertex position and the
+  time from 0 to 1, and returns the new position. A solid that is inside out at
+  one of the times raises an error with InvalidConstruction status.
 manifold__convex_decomposition__tolerance:
   Split this manifold into convex pieces, by cutting it along planes through
   its concave edges. The pieces do not overlap and together fill the same

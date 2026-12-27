@@ -385,6 +385,23 @@ TEST(CBIND, warp_translation) {
   free(context);
 }
 
+TEST(CBIND, sweep_warp) {
+  // The top moves, but the bottom stays.
+  double slope = 2;
+  ManifoldVec3 (*lean)(double, double, double, double, void*) =
+      [](double x, double y, double z, double time, void* ctx) {
+        return ManifoldVec3{x + *static_cast<double*>(ctx) * z * time, y, z};
+      };
+  ManifoldManifold* cube = manifold_cube(1., 1., 1., 0);
+  ManifoldManifold* sweep = manifold_sweep_warp(cube, 2, lean, &slope);
+  EXPECT_NEAR(manifold_volume(sweep), 2, 1e-9);
+  ManifoldManifold* none = manifold_sweep_warp(cube, 0, lean, &slope);
+  EXPECT_EQ(manifold_status(none), MANIFOLD_INVALID_CONSTRUCTION);
+  manifold_delete_manifold(cube);
+  manifold_delete_manifold(sweep);
+  manifold_delete_manifold(none);
+}
+
 struct BatchCalls {
   int calls = 0;
   size_t count = 0;

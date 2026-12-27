@@ -348,25 +348,28 @@ Module.setup = function() {
 
   // Manifold methods
 
+  // Lets func change a point. It also gets what else C++ passes.
+  const pointCallback = func => state => function(vec3Ptr, ...args) {
+    if (state.failed) return;
+    try {
+      const x = getValue(vec3Ptr, 'double');
+      const y = getValue(vec3Ptr + 8, 'double');
+      const z = getValue(vec3Ptr + 16, 'double');
+      const vert = [x, y, z];
+      func(vert, ...args);
+      setValue(vec3Ptr, vert[0], 'double');
+      setValue(vec3Ptr + 8, vert[1], 'double');
+      setValue(vec3Ptr + 16, vert[2], 'double');
+    } catch (error) {
+      // Return normally so C++ can destroy its local allocations.
+      state.failed = true;
+      state.failure = error;
+    }
+  };
+
   Module.Manifold.prototype.warp = function(func) {
-    const out = withCallback(state => function(vec3Ptr) {
-      if (state.failed) return;
-      try {
-        const x = getValue(vec3Ptr, 'double');
-        const y = getValue(vec3Ptr + 8, 'double');
-        const z = getValue(vec3Ptr + 16, 'double');
-        const vert = [x, y, z];
-        func(vert);
-        setValue(vec3Ptr, vert[0], 'double');
-        setValue(vec3Ptr + 8, vert[1], 'double');
-        setValue(vec3Ptr + 16, vert[2], 'double');
-      } catch (error) {
-        // Return normally so C++ can destroy its local allocations.
-        state.failed = true;
-        state.failure = error;
-      }
-    }, 'vi', pointer => this._Warp(pointer));
-    return checkedManifold(out);
+    return checkedManifold(withCallback(
+        pointCallback(func), 'vi', pointer => this._Warp(pointer)));
   };
 
   Module.Manifold.prototype.warpBatch = function(func) {
@@ -405,7 +408,12 @@ Module.setup = function() {
     };
   }
 
-  Module.Manifold.prototype.sweep = function(path) {
+  Module.Manifold.prototype.sweep = function(path, func) {
+    if (func) {
+      return checkedManifold(withCallback(
+          pointCallback(func), 'vid',
+          pointer => this._SweepWarp(path, pointer)));
+    }
     for (const pose of path) checkMatrixSize(pose, 16);
     return checkedManifold(this._Sweep(path.flatMap(pose => [...pose])));
   };

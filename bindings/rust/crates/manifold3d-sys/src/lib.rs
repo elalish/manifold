@@ -761,6 +761,18 @@ unsafe extern "C" {
         n_poses: usize,
     ) -> *mut ManifoldManifold;
 
+    /// Like [`manifold_sweep`], but `fun` gives each vertex its own way, so
+    /// that the manifold can change its shape. It gets the position and the
+    /// time, and is called for each at time 0, 1 / `num_steps`, ..., 1.
+    pub fn manifold_sweep_warp(
+        m: *const ManifoldManifold,
+        num_steps: c_int,
+        fun: Option<
+            unsafe extern "C" fn(f64, f64, f64, f64, *mut std::ffi::c_void) -> ManifoldVec3,
+        >,
+        ctx: *mut std::ffi::c_void,
+    ) -> *mut ManifoldManifold;
+
     // ── Plane operations ────────────────────────────────────────────────
 
     /// Split a manifold into two halves along a plane.

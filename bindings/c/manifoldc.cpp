@@ -296,6 +296,17 @@ ManifoldManifold* manifold_sweep(const ManifoldManifold* m, const double* path,
   return to_c(new Manifold(from_c(m)->Sweep(poses)));
 }
 
+ManifoldManifold* manifold_sweep_warp(const ManifoldManifold* m, int num_steps,
+                                      ManifoldVec3 (*fun)(double x, double y,
+                                                          double z, double time,
+                                                          void* ctx),
+                                      void* ctx) {
+  const auto warp = [fun, ctx](vec3& v, double time) {
+    v = from_c(fun(v.x, v.y, v.z, time, ctx));
+  };
+  return to_c(new Manifold(from_c(m)->Sweep(num_steps, warp)));
+}
+
 ManifoldPolygons* manifold_slice(const ManifoldManifold* m, double height) {
   auto poly = from_c(m)->Slice(height);
   return to_c(new Polygons(poly));

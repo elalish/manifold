@@ -149,6 +149,17 @@ suite('Manifold Bindings', () => {
     expect(() => cube.sweep([[1, 2, 3] as unknown as Mat4])).toThrow(TypeError);
   });
 
+  test('sweep gives each vert its own way', () => {
+    const {Manifold} = manifoldModule;
+    const cube = Manifold.cube();
+    // The top moves, but the bottom stays.
+    const lean = cube.sweep(2, (vert, time) => {
+      vert[0] += 2 * vert[2] * time;
+    });
+    expect(lean.volume()).toBeCloseTo(2);
+    expect(() => cube.sweep(0, () => {})).toThrow('InvalidConstruction');
+  });
+
   test('asOriginal assigns distinct IDs by default', () => {
     const {Manifold} = manifoldModule;
     const first = Manifold.cube().asOriginal();

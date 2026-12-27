@@ -1229,6 +1229,41 @@ Manifold Manifold::Sweep(const std::vector<mat3x4>& path) const {
 }
 
 /**
+ * The space that this manifold passes through while it changes its shape.
+ *
+ * The function gives each vert its own way, so that a solid can bend, twist or
+ * turn into another one while it moves. It is called for each vert at the times
+ * 0, 1 / numSteps, ..., 1. In between each vert moves in a straight line, so
+ * use enough steps, and split large faces with RefineToLength() first.
+ *
+ * Each point of the result has the properties of the point that came there,
+ * without normals.
+ *
+ * As with Warp(), it is up to the user to choose a function that doesn't make
+ * the solid overlap itself at any time. Parts that are inside out there count
+ * as space that it passes through.
+ *
+ * @param numSteps The number of steps, at least one.
+ * @param warpFunc A function that modifies a given vertex position. It also
+ * gets the time from 0 to 1. A solid that is inside out at one of the times
+ * gives an empty Manifold with InvalidConstruction status.
+ */
+Manifold Manifold::Sweep(int numSteps,
+                         std::function<void(vec3&, double)> warpFunc) const {
+  auto ctx = AtomicLoadShared(&ctx_);
+  auto impl = GetCsgLeafNode(ctx.get()).GetImpl();
+  if (impl->status_ != Error::NoError) return PropagateStatus(impl->status_);
+  if (numSteps < 1) return Invalid();
+  auto result = std::make_shared<Impl>();
+  result->relPrecision_ = impl->relPrecision_;
+  if (!impl->IsEmpty()) {
+    *result = impl->Sweep(numSteps, warpFunc, ctx.get());
+    if (IsCancelled(ctx.get())) return PropagateStatus(Error::Cancelled);
+  }
+  return Manifold(result);
+}
+
+/**
  * Subtract the sweep of the other manifold across this manifold's surface.
  * This corresponds to the morphological erosion of the manifold. The result has
  * the properties of this manifold in the same way as a MinkowskiSum.

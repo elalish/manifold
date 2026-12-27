@@ -946,6 +946,73 @@ impl Manifold {
         Self::from_handle(unsafe { manifold_sweep(self.ptr, path.as_ptr().cast(), path.len()) })
     }
 
+    /// The space that this manifold passes through while it changes its shape.
+    ///
+    /// The closure receives `(x, y, z, time)` and returns `[x', y', z']`. It
+    /// gives each vertex its own way, so that a solid can bend, twist or turn
+    /// into another one while it moves. It is called for each vertex at the
+    /// times 0, 1 / `num_steps`, ..., 1. In between each vertex moves in a
+    /// straight line, so use enough steps, and split large faces with
+    /// [`refine_to_length`](Self::refine_to_length) first.
+    ///
+    /// As with [`warp`](Self::warp), it is up to the user to choose a function
+    /// that doesn't make the solid overlap itself at any time. Parts that are
+    /// inside out there count as space that it passes through. A solid that is
+    /// inside out at one of the times gives an invalid manifold, and so does a
+    /// `num_steps` below one.
+    #[must_use]
+    pub fn sweep_warp<F>(&self, num_steps: i32, f: F) -> Self
+    where
+        F: FnMut(f64, f64, f64, f64) -> [f64; 3],
+    {
+        struct Context<F> {
+            f: F,
+            panic: Option<PanicPayload>,
+        }
+
+        unsafe extern "C" fn trampoline<F>(
+            x: f64,
+            y: f64,
+            z: f64,
+            time: f64,
+            ctx: *mut std::ffi::c_void,
+        ) -> ManifoldVec3
+        where
+            F: FnMut(f64, f64, f64, f64) -> [f64; 3],
+        {
+            // SAFETY: ctx was created from a &mut Context below and is valid
+            // for the duration of the manifold_sweep_warp call, which runs one
+            // callback at a time.
+            let ctx = unsafe { &mut *(ctx as *mut Context<F>) };
+            let mut point = [x, y, z];
+            if ctx.panic.is_none() {
+                let f = std::panic::AssertUnwindSafe(|| (ctx.f)(x, y, z, time));
+                // Unwinding through C is UB, so the panic waits for its return.
+                match std::panic::catch_unwind(f) {
+                    Ok(result) => point = result,
+                    Err(payload) => ctx.panic = Some(payload),
+                }
+            }
+            let [x, y, z] = point;
+            ManifoldVec3 { x, y, z }
+        }
+
+        let mut ctx = Context { f, panic: None };
+        let ctx_ptr = &mut ctx as *mut Context<F> as *mut std::ffi::c_void;
+        // SAFETY: self.ptr is valid (invariant). The trampoline and ctx are
+        // valid for the duration of this call, and upstream runs the callback
+        // before returning. The call returns a new handle.
+        let ptr = owned(unsafe {
+            manifold_sweep_warp(self.ptr, num_steps, Some(trampoline::<F>), ctx_ptr)
+        });
+        if let Some(payload) = ctx.panic.take() {
+            // SAFETY: ptr came from the call above and is not returned.
+            unsafe { manifold_delete_manifold(ptr) };
+            std::panic::resume_unwind(payload);
+        }
+        Self { ptr }
+    }
+
     /// Project the manifold onto the XY plane, returning 2D polygons.
     #[must_use]
     pub fn project(&self) -> Vec<Vec<[f64; 2]>> {

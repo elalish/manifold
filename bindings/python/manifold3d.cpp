@@ -655,6 +655,17 @@ NB_MODULE(manifold3d, m) {
           },
           nb::arg("path"), manifold__sweep__path, release_gil())
       .def(
+          "sweep",
+          [](const Manifold& self, int numSteps,
+             std::function<vec3(vec3, double)> warp_func) {
+            return Check(
+                self.Sweep(numSteps, [&warp_func](vec3& v, double time) {
+                  v = warp_func(v, time);
+                }));
+          },
+          nb::arg("num_steps"), nb::arg("warp_func"),
+          manifold__sweep__num_steps__warp_func)
+      .def(
           "slice",
           [](const Manifold& self, double height) {
             return CrossSection(Check(self).Slice(height));

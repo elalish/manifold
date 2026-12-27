@@ -154,6 +154,13 @@ ManifoldManifold* manifold_minkowski_difference(const ManifoldManifold* a,
 // Each pose has 12 numbers, in the order of manifold_transform.
 ManifoldManifold* manifold_sweep(const ManifoldManifold* m, const double* path,
                                  size_t n_poses);
+// Like manifold_sweep, but fun gives each vertex its own way, so that m can
+// change its shape. It is called for each at time 0, 1 / num_steps, ..., 1.
+ManifoldManifold* manifold_sweep_warp(const ManifoldManifold* m, int num_steps,
+                                      ManifoldVec3 (*fun)(double x, double y,
+                                                          double z, double time,
+                                                          void* ctx),
+                                      void* ctx);
 
 // 3D to 2D
 
@@ -250,7 +257,7 @@ const char* manifold_error_string(ManifoldError error);
 // Only manifold_status, manifold_with_precision, manifold_get_precision and
 // the eager ops (the manifold_refine* family, manifold_hull,
 // manifold_convex_decomposition, manifold_minkowski_sum,
-// manifold_minkowski_difference and manifold_sweep) observe it,
+// manifold_minkowski_difference and manifold_sweep*) observe it,
 // reporting progress and cancellation through it. Other queries that force
 // evaluation, such as manifold_volume or manifold_get_meshgl, do not. Every
 // other op that returns a manifold ignores the attached ctx and returns a

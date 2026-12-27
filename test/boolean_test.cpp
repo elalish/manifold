@@ -1946,6 +1946,70 @@ TEST(Boolean, SweepInsideOut) {
       1e-6);
 }
 
+// Each vert goes its own way.
+TEST(Boolean, SweepWarp) {
+  const Manifold cube = Manifold::Cube().SetProperties(
+      3, [](double* prop, vec3 pos, const double*) {
+        for (int i : {0, 1, 2}) prop[i] = pos[i];
+      });
+  // The top moves, but the bottom stays.
+  const Manifold lean =
+      cube.Sweep(2, [](vec3& v, double time) { v.x += 2 * v.z * time; });
+  EXPECT_NEAR(lean.Volume(), 2, 1e-9);
+  const MeshGL64 mesh = lean.GetMeshGL64();
+  ASSERT_EQ(mesh.numProp, 6u);
+  for (size_t i = 0; i < mesh.vertProperties.size(); i += 6)
+    for (int j : {1, 2})
+      EXPECT_NEAR(mesh.vertProperties[i + j], mesh.vertProperties[i + j + 3],
+                  1e-9);
+
+  // A ball grows into a cube, which moves on and becomes flat.
+  const Manifold ball = Manifold::Sphere(1, CircularQuality{32});
+  const auto grow = [](vec3& v, double time) {
+    v *= la::lerp(1.0, 1 / la::maxelem(la::abs(v)), time);
+  };
+  const auto move = [&](vec3& v, double time) {
+    grow(v, std::min(2 * time, 1.0));
+    if (time <= 0.5) return;
+    v.z = v.z * (2 - 2 * time) + 6 * time - 3;
+  };
+  const double volume = ball.Warp([&](vec3& v) { grow(v, 1); }).Volume();
+  EXPECT_GT(volume, 7.5);
+  EXPECT_NEAR(ball.Sweep(5, grow).Volume(), volume, 1e-9);
+  const Manifold moved = ball.Sweep(20, move);
+  EXPECT_NEAR(moved.BoundingBox().max.z, 3, 1e-9);
+  EXPECT_NEAR(moved.Volume(), 4 * 4, 0.1);
+}
+
+// It makes no difference who moves the verts.
+TEST(Boolean, SweepWarpPoses) {
+  const Manifold tool = Manifold::Cube({3, 1, 2}) -
+                        Manifold::Cube({1, 1, 1}).Translate({1, 0, 1});
+  const auto pose = [](double time) {
+    return Pose(time, 1 + time, {4 * time, time * time, 0});
+  };
+  std::vector<mat3x4> path;
+  for (int i = 0; i <= 10; ++i) path.push_back(pose(i / 10.0));
+  const Manifold sweep = tool.Sweep(path);
+  const Manifold same = tool.Sweep(
+      10, [&](vec3& v, double time) { v = pose(time) * vec4(v, 1); });
+  EXPECT_NEAR(sweep.Volume(), same.Volume(), 1e-9);
+  EXPECT_NEAR(sweep.SurfaceArea(), same.SurfaceArea(), 1e-9);
+}
+
+TEST(Boolean, SweepWarpErrors) {
+  const Manifold cube = Manifold::Cube();
+  const auto stay = [](vec3&, double) {};
+  EXPECT_EQ(cube.Sweep(0, stay).Status(), Manifold::Error::InvalidConstruction);
+  EXPECT_NEAR(cube.Sweep(1, stay).Volume(), 1, 1e-9);
+  EXPECT_TRUE(Manifold().Sweep(1, stay).IsEmpty());
+  const auto mirror = [](vec3& v, double time) { v.x *= 1 - 2 * time; };
+  EXPECT_EQ(cube.Sweep(1, mirror).Status(),
+            Manifold::Error::InvalidConstruction);
+  const auto divide = [](vec3& v, double time) { v.x /= 1 - time; };
+  EXPECT_EQ(cube.Sweep(1, divide).Status(), Manifold::Error::NonFiniteVertex);
+}
+
 TEST(Boolean, SweepCancelled) {
   ExecutionContext ctx;
   ctx.Cancel();
@@ -1954,6 +2018,8 @@ TEST(Boolean, SweepCancelled) {
     std::vector<mat3x4> path;
     for (int i = 0; i < n; ++i) path.push_back(Pose(0.02 * i, 1, vec3(0.0)));
     EXPECT_EQ(cube.WithContext(ctx).Sweep(path).Status(),
+              Manifold::Error::Cancelled);
+    EXPECT_EQ(cube.WithContext(ctx).Sweep(n, [](vec3&, double) {}).Status(),
               Manifold::Error::Cancelled);
   }
 }
