@@ -2002,7 +2002,7 @@ Testing Hooks</h2></td></tr>
         </tr>
       </table>
 </div><div class="memdoc">
-<p>Compute the convex hull of this manifold. </p>
+<p>Compute the convex hull of this manifold. Its vertices keep their properties. If those differ between the triangles at a vertex, each triangle of the hull gets the ones of the triangle that faces most like it. Triangles that are not on the surface of this manifold have no normals. </p>
 
 </div>
 </div>
@@ -2029,7 +2029,7 @@ Testing Hooks</h2></td></tr>
 </table>
 </div><div class="memdoc">
 <p>Compute the convex hull enveloping a set of manifolds. If the input list is empty (or all input manifolds are empty), returns a default-constructed <a class="el" href="classmanifold_1_1_manifold.html" title="This library&#39;s internal representation of an oriented, 2-manifold, triangle mesh - a simple boundary-...">Manifold</a> with no attached <a class="el" href="classmanifold_1_1_execution_context.html" title="Observe and control a long-running Manifold evaluation.">ExecutionContext</a> (no source operand to inherit from).</p>
-<p>The result uses the smallest relative precision among the non-empty inputs.</p>
+<p>The result uses the smallest relative precision among the non-empty inputs. It has the most properties that any input has, and those that the others lack are zero there.</p>
 <dl class="params"><dt>Parameters</dt><dd>
   <table class="params">
     <tr><td class="paramname">manifolds</td><td>A vector of manifolds over which to compute a convex hull. </td></tr>
