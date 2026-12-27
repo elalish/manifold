@@ -288,6 +288,9 @@ class Arrangement {
   virtual void MakeFacets() = 0;
   // Whether a point of the grid is in the solid.
   virtual bool IsInSolid(vec3 point) const = 0;
+  // How often the surface winds around a point of the grid. Only where facets
+  // can cancel.
+  virtual int Winding(vec3) const { return 0; }
   // Can set the number of corners to zero, for facets that are not needed.
   virtual void DropCovered() {}
   // How far a corner of a facet was moved.
@@ -328,6 +331,10 @@ class Arrangement {
   Vec<Half> half_;
   int numLoop_ = 0;
   Vec<char> keepLoop_;
+  // The winding in front of a loop that stands for a sheet of several levels.
+  static constexpr int kNoFront = std::numeric_limits<int>::min();
+  static constexpr int kUntested = kNoFront + 1;
+  Vec<int> front_;
 
   // -------------------------------------------------------------- Parallel
 
@@ -617,10 +624,12 @@ class Arrangement {
     return h;
   }
 
-  // Replace a position that is worse than a few grid steps.
+  // How far a position can be from its exact place, in grid steps.
+  static constexpr double kMaxError = 64;
+
+  // Replace a position that is worse than that.
   void Refine(Point& p) const {
-    constexpr double maxError = 64;
-    if (p.pos.x.e < maxError && p.pos.y.e < maxError && p.pos.z.e < maxError)
+    if (p.pos.x.e < kMaxError && p.pos.y.e < kMaxError && p.pos.z.e < kMaxError)
       return;
     const Homogeneous h = Exact(p);
     const Approx w = Rounded(h.w);
@@ -1377,20 +1386,109 @@ class Arrangement {
              [&](int a, int b) {
                return ends(a) != ends(b) ? ends(a) < ends(b) : a < b;
              });
-      for (int i = begin[v]; i < begin[v + 1];) {
-        const int first = i;
-        while (i < begin[v + 1] && ends(order[i]) == ends(order[first])) ++i;
-        PairAround(&order[first], i - first);
-      }
     });
+    const auto forEdges = [&](ExecutionPolicy how,
+                              FunctionRef<void(const int*, int)> f) {
+      for_each_n(how, countAt(0_uz), numPoint, [&](size_t v) {
+        for (int i = begin[v]; i < begin[v + 1];) {
+          const int first = i;
+          while (i < begin[v + 1] && ends(order[i]) == ends(order[first])) ++i;
+          f(&order[first], i - first);
+        }
+      });
+    };
+    front_.resize(0);
+    front_.resize(numLoop_, kNoFront);
+    if (canCancel_) {
+      // A sheet that counts twice or more is the boundary of as many levels,
+      // and at most one of them is kept: the one with nothing in front. So
+      // those need the winding before they pair, from a point next to them.
+      std::vector<std::atomic<bool>> isMulti(numLoop_);
+      forEdges(policy, [&](const int* list, int num) {
+        for (const Sheet& s : SheetsAround(list, num))
+          if (std::abs(s.Net()) > 1) isMulti[half_[s.Lowest()].loop] = true;
+      });
+      Vec<int> tested;  // for FrontOf
+      bool isMissing = false;
+      for (int h = 0; h < static_cast<int>(half_.size()); ++h) {
+        const int loop = half_[h].loop;
+        if (!isMulti[loop]) continue;
+        if (tested.empty()) tested.resize(numLoop_, kUntested);
+        front_[loop] = FrontOf(h, tested);
+        isMissing |= front_[loop] == kNoFront;
+      }
+      // Where they have no room for a point, another sheet around one of their
+      // edges can have it. Count on from there.
+      if (isMissing)
+        forEdges(ExecutionPolicy::Seq, [&](const int* list, int num) {
+          if (std::any_of(list, list + num, [&](int h) {
+                const int loop = half_[h].loop;
+                return isMulti[loop] && front_[loop] == kNoFront;
+              }))
+            CountAround(SheetsAround(list, num), tested);
+        });
+    }
+    forEdges(policy, [&](const int* list, int num) { PairAround(list, num); });
   }
 
-  // The halves around one edge.
-  void PairAround(const int* list, int num) {
-    if (num == 1) {
-      half_[list[0]].isInner = true;
+  // The winding in front of the loop of a half, from a point next to the
+  // longest half of it that has one, or kNoFront. Tests each loop only once.
+  int FrontOf(int h, Vec<int>& tested) const {
+    int& front = tested[half_[h].loop];
+    if (front != kUntested) return front;
+    front = kNoFront;
+    std::vector<std::pair<double, int>> tries;
+    int i = h;
+    do {
+      const double length = la::distance(Value(points_[half_[i].end].pos),
+                                         Value(points_[half_[i].start].pos));
+      if (length > 16 * kDistance) tries.push_back({-length, i});
+      i = half_[i].next;
+    } while (i != h);
+    std::sort(tries.begin(), tries.end());
+    for (const auto& item : tries) {
+      vec3 p;
+      if (!PointOutside(item.second, p)) continue;
+      front = Winding(p);
+      break;
+    }
+    return front;
+  }
+
+  // Facets at the same angle around an edge act as one. The lowest one stands
+  // for all that face the same way.
+  struct Sheet {
+    int up = -1, down = -1;  // halves
+    int numUp = 0, numDown = 0;
+    int Net() const { return numUp - numDown; }
+    int Lowest() const { return numUp > numDown ? up : down; }
+  };
+
+  // Sets the front of all sheets of several levels around an edge, if that of
+  // any sheet there is known.
+  void CountAround(const std::vector<Sheet>& sheets, Vec<int>& tested) {
+    const size_t num = sheets.size();
+    for (size_t i = 0; i < num; ++i) {
+      if (sheets[i].Net() == 0) continue;
+      int winding = FrontOf(sheets[i].Lowest(), tested);
+      if (winding == kNoFront) continue;
+      // The front of a sheet that is up is after it, else before it.
+      winding -= std::min(sheets[i].Net(), 0);
+      for (size_t j = 1; j <= num; ++j) {
+        const Sheet& s = sheets[(i + j) % num];
+        const int before = winding;
+        winding -= s.Net();
+        if (std::abs(s.Net()) < 2) continue;
+        const int loop = half_[s.Lowest()].loop;
+        front_[loop] = tested[loop] = s.Net() > 0 ? winding : before;
+      }
       return;
     }
+  }
+
+  // The sheets around one edge, counter-clockwise. A single half has none.
+  std::vector<Sheet> SheetsAround(const int* list, int num) const {
+    if (num == 1) return {};
     // Look along the first half. Halves in that direction have their outside
     // on the counter-clockwise side, the others on the clockwise side.
     const int h0 = list[0];
@@ -1418,12 +1516,6 @@ class Arrangement {
     };
     if (sorted.size() > 2) SortBy(sorted, before);
 
-    // Facets at the same angle act as one. The lowest one stands for all that
-    // face the same way.
-    struct Sheet {
-      int up = -1, down = -1;
-      int numUp = 0, numDown = 0;
-    };
     std::vector<Sheet> sheets;
     for (size_t i = 0; i < sorted.size(); ++i) {
       const int h = list[sorted[i]];
@@ -1432,24 +1524,51 @@ class Arrangement {
       int& lowest = isUp(h) ? s.up : s.down;
       (isUp(h) ? s.numUp : s.numDown) += count_[half_[h].facet];
       if (lowest < 0 || half_[h].facet < half_[lowest].facet) lowest = h;
-      half_[h].isInner = true;
     }
+    return sheets;
+  }
+
+  // Pairs the halves around one edge.
+  void PairAround(const int* list, int num) {
+    for (int i = 0; i < num; ++i) half_[list[i]].isInner = true;
+    const std::vector<Sheet> sheets = SheetsAround(list, num);
     // The sheet where a solid ends goes with the one where it starts again,
     // like a pair of brackets. Other pairs can be between them if something is
     // inside out there. The second time around finds the pairs with the first
     // sheet between them. What is left faces something solid.
-    std::vector<int> open;
+    //
+    // A sheet whose winding in front is known has one bracket for each level,
+    // the lowest innermost. Only the level with nothing in front has its half,
+    // so that the others pair with nothing and stay inner.
+    std::vector<int> open;                    // halves, or -1
+    std::vector<int> done(sheets.size(), 0);  // levels of each that are closed
     for (size_t i = 0; i < 2 * sheets.size(); ++i) {
       const Sheet& s = sheets[i % sheets.size()];
       if (canCancel_ ? s.numUp == s.numDown : s.up >= 0 && s.down >= 0)
         continue;
-      if (s.numUp > s.numDown) {
-        if (i < sheets.size()) open.push_back(s.up);
-      } else if (!open.empty() && half_[s.down].pair < 0) {
-        half_[s.down].pair = open.back();
-        half_[open.back()].pair = s.down;
-        half_[s.down].isInner = half_[open.back()].isInner = false;
+      const bool isUp = s.numUp > s.numDown;
+      const int h = s.Lowest();
+      const int front = front_[half_[h].loop];
+      DEBUG_ASSERT(!canCancel_ || std::abs(s.Net()) < 2 || front != kNoFront,
+                   logicErr,
+                   "Arrangement: a wall that counts twice or more has no known "
+                   "winding in front");
+      const int levels = front == kNoFront ? 1 : std::abs(s.Net());
+      const int kept = front == kNoFront ? 0 : -front;
+      if (isUp) {
+        if (i >= sheets.size()) continue;
+        for (int level = levels - 1; level >= 0; --level)
+          open.push_back(level == kept ? h : -1);
+        continue;
+      }
+      for (int& level = done[i % sheets.size()];
+           level < levels && !open.empty(); ++level) {
+        const int other = open.back();
         open.pop_back();
+        if (level != kept || other < 0) continue;
+        half_[h].pair = other;
+        half_[other].pair = h;
+        half_[h].isInner = half_[other].isInner = false;
       }
     }
   }
@@ -1652,7 +1771,10 @@ class Arrangement {
                  for (; begin < end; std::pop_heap(begin, end--, isLess)) {
                    vec3 p;
                    if (!PointOutside(*begin, p)) continue;
-                   keepSet[samples[first[i]].first] = !IsInSolid(p);
+                   // A paired half of a sheet of several levels is at the level
+                   // with nothing in front. The point is in front of them all.
+                   keepSet[samples[first[i]].first] =
+                       front_[half_[*begin].loop] != kNoFront || !IsInSolid(p);
                    return;
                  }
                });
@@ -1900,7 +2022,12 @@ class Arrangement {
     faceEdge.push_back(faceHalfedge.size());
     if (faceHalfedge.empty()) return;
     out.CalculateBBox();
+    // Faces can have detail below epsilon, which the triangulation would fold
+    // if it took that for the error of their corners.
+    const double epsilon = out.epsilon_;
+    out.epsilon_ = std::min(epsilon, kMaxError * la::maxelem(grid_));
     out.Face2Tri(faceEdge, faceHalfedge, halfedgeRef);
+    out.epsilon_ = epsilon;
     out.meshRelation_.originalID = 0;
     out.meshRelation_.meshIDtransform[0] = {0};
     out.meshRelation_.meshIDtransform[1] = {0, la::identity, false, true};

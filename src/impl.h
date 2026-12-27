@@ -284,8 +284,10 @@ struct Manifold::Impl {
                 ExecutionContext::Impl* ctx);
 
   // sweep.cpp
-  Impl Sweep(const std::vector<mat3x4>& path,
-             ExecutionContext::Impl* ctx) const;
+  // PROTOTYPE (overlap removal): without the outward move the result is the
+  // input's own solid on the grid.
+  Impl Sweep(const std::vector<mat3x4>& path, ExecutionContext::Impl* ctx,
+             bool isMoved = true) const;
 };
 
 extern Mutex dump_lock;

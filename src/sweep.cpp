@@ -32,7 +32,7 @@ using namespace manifold::arrangement;
 class PathSweep : public Arrangement {
  public:
   PathSweep(const Impl& in, const std::vector<mat3x4>& path,
-            ExecutionContext::Impl* ctx)
+            ExecutionContext::Impl* ctx, bool isMoved)
       : Arrangement(in, ctx),
         numVert_(in.NumVert()),
         numTri_(in.NumTri()),
@@ -46,7 +46,7 @@ class PathSweep : public Arrangement {
     });
     Box box;
     for (const vec3& p : pos_) box.Union(p);
-    step_ = in.relPrecision_ * box.Scale() / 4;
+    step_ = isMoved ? in.relPrecision_ * box.Scale() / 4 : 0;
     SetGrid(box.Size() / 2.0 + 4 * step_);
     const auto round = [](double x) { return std::round(x); };
     offset_ = la::apply(round, box.Center() / grid_) * grid_;
@@ -192,15 +192,35 @@ class PathSweep : public Arrangement {
         p.verts[i] = {v, 0};
         p.source.prop[i] = in_.halfedge_.Prop(3 * tri + i);
       }
+      if (numStep_ == 0) {
+        const auto start = p.corner.begin();
+        const auto turn = std::min_element(start, start + 3) - start;
+        const auto rotate = [turn](auto& a) {
+          std::rotate(a.begin(), a.begin() + turn, a.begin() + 3);
+        };
+        rotate(p.corner);
+        rotate(p.verts);
+        rotate(p.source.prop);
+      }
       AddOutline(p, first);
     }
+    // All ids follow from the order of the facets, and what is equal goes by
+    // id. With one pose they are in order of position, starting from the lowest
+    // corner, so that the order of the input changes neither positions nor
+    // numbering. It does choose the properties of equal triangles: those of the
+    // first.
+    if (numStep_ == 0)
+      manifold::stable_sort(first.begin(), first.end(),
+                            [](const Outline& a, const Outline& b) {
+                              return a.corner < b.corner;
+                            });
     Join(polygon, std::vector<Part>{first});
     Join(polygon, parts);
     SetFacets(polygon);
   }
 
   // Counts the facets above the point.
-  bool IsInSolid(vec3 point) const override {
+  int Winding(vec3 point) const override {
     Box query(point, point);
     query.max.z = std::numeric_limits<double>::infinity();
     int winding = 0;
@@ -211,9 +231,11 @@ class PathSweep : public Arrangement {
         v[j] = ToInt(Value(points_[facets_[f].vert[j]].pos) - point);
       winding += count_[f] * CrossingAbove(v);
     });
-    // It is negative where the solid is inside out. Leave that out as well.
-    return winding != 0;
+    return winding;
   }
+
+  // It is negative where the solid is inside out. Leave that out as well.
+  bool IsInSolid(vec3 point) const override { return Winding(point) != 0; }
 };
 }  // namespace
 
@@ -223,12 +245,15 @@ namespace manifold {
  * The space that this solid, which is not empty, passes through.
  */
 Manifold::Impl Manifold::Impl::Sweep(const std::vector<mat3x4>& path,
-                                     ExecutionContext::Impl* ctx) const {
+                                     ExecutionContext::Impl* ctx,
+                                     bool isMoved) const {
   // Most paths are below this. Above it, the parts and their union are faster.
   constexpr double kMaxNear = 64;
   Impl sweep;
   sweep.relPrecision_ = relPrecision_;
-  if (PathSweep(*this, path, ctx)
+  // The move sets the tolerance otherwise.
+  if (!isMoved) sweep.epsilon_ = epsilon_;
+  if (PathSweep(*this, path, ctx, isMoved)
           .Run(sweep, path.size() > 2
                           ? kMaxNear
                           : std::numeric_limits<double>::infinity()))
