@@ -289,8 +289,9 @@ bool LSB_radix_sort(T* input, T* tmp, SizeType n, const Key& key = {},
 // LSB radix sort with merge
 template <typename T, typename SizeType, typename Key = IdentityKey>
 struct SortedRange {
-  T *input, *tmp;
-  const Key* key;
+  // TBB can read these pointers in the split constructor while operator() runs.
+  T *const input, *const tmp;
+  const Key* const key;
   SizeType offset = 0, length = 0;
   bool inTmp = false;
 
@@ -299,22 +300,18 @@ struct SortedRange {
       : input(input), tmp(tmp), key(key), offset(offset), length(length) {}
   SortedRange(SortedRange<T, SizeType, Key>& r, tbb::split)
       : input(r.input), tmp(r.tmp), key(r.key) {}
-  // FIXME: no idea why thread sanitizer reports data race here
-#if defined(__has_feature)
-#if __has_feature(thread_sanitizer)
-  __attribute__((no_sanitize("thread")))
-#endif
-#endif
-  void
-  operator()(const tbb::blocked_range<SizeType>& range) {
+  void operator()(const tbb::blocked_range<SizeType>& range) {
     SortedRange<T, SizeType, Key> rhs(input, tmp, key, range.begin(),
                                       range.end() - range.begin());
     rhs.inTmp = LSB_radix_sort(input + rhs.offset, tmp + rhs.offset, rhs.length,
                                *key, true);
-    if (length == 0)
-      *this = rhs;
-    else
+    if (length == 0) {
+      offset = rhs.offset;
+      length = rhs.length;
+      inTmp = rhs.inTmp;
+    } else {
       join(rhs);
+    }
   }
   bool swapBuffer() const {
     T *src = input, *target = tmp;
