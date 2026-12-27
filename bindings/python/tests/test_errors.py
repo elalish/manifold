@@ -227,6 +227,7 @@ CATEGORIES = {
             (IC, lambda: CUBE.sweep([[[-1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0]]])),
         ],
     ),
+    "Manifold.remove_overlaps": (D, [(NFV, lambda: bad().remove_overlaps())]),
     "Manifold.with_precision": (D, [(NFV, lambda: bad().with_precision(1e-3))]),
     "Manifold.get_precision": (D, [(NFV, lambda: bad().get_precision())]),
     "Manifold.to_mesh": (B, [(NFV, lambda: bad().to_mesh())]),
@@ -351,6 +352,7 @@ CANCEL = {
         lambda ctx: cancelled_tree(ctx).minkowski_difference(CUBE)
     ],
     "Manifold.sweep": [lambda ctx: cancelled_tree(ctx).sweep([POSE])],
+    "Manifold.remove_overlaps": [lambda ctx: cancelled_tree(ctx).remove_overlaps()],
     "Manifold.with_precision": [lambda ctx: cancelled_tree(ctx).with_precision(1e-3)],
     "Manifold.get_precision": [lambda ctx: cancelled_tree(ctx).get_precision()],
     "ExecutionContext.from_mesh": [

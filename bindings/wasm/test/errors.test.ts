@@ -192,6 +192,11 @@ const CATEGORIES: Record<string, Entry> = {
     cancel: ctx => lazy().withContext(ctx).sweep(
         [[1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]])
   },
+  'Manifold.removeOverlaps': {
+    cat: 'D',
+    call: () => bad().removeOverlaps(),
+    cancel: ctx => lazy().withContext(ctx).removeOverlaps()
+  },
   'Manifold.withPrecision': {
     cat: 'D',
     call: () => bad().withPrecision(1e-3),

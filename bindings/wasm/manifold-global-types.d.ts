@@ -171,9 +171,10 @@ export type ErrorStatus = 'NoError'|'NonFiniteVertex'|'NotManifold'|
  * Manifold via Manifold.withContext(); the next eager op invoked on the
  * result (status(), withPrecision(), getPrecision(), one of the refine*
  * family, hull(), convexDecomposition(), minkowskiSum() /
- * minkowskiDifference(), or sweep()) snapshots the ctx and reports progress /
- * observes cancellation through it. Deferred ops (Boolean, transforms, batch
- * ops) ignore any attached ctx. Safe to read/write from any thread/worker.
+ * minkowskiDifference(), sweep(), or removeOverlaps()) snapshots the ctx and
+ * reports progress / observes cancellation through it. Deferred ops (Boolean,
+ * transforms, batch ops) ignore any attached ctx. Safe to read/write from any
+ * thread/worker.
  *
  * Cancellation is permanent for a Manifold: once cancelled and detected,
  * the Manifold's status becomes 'Cancelled' and stays 'Cancelled'. The eager

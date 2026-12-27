@@ -128,6 +128,11 @@ def sweep_case(ctx):
     return lambda: m.sweep(path)
 
 
+def remove_overlaps_case(ctx):
+    m = evaluated(sponge().refine(4)).with_context(ctx)
+    return lambda: m.remove_overlaps()
+
+
 def hull_case(ctx):
     m = evaluated(Manifold.sphere(1, 600)).with_context(ctx)
     return lambda: m.hull()
@@ -170,6 +175,7 @@ def level_set_case(ctx):
         minkowski_sum_case,
         minkowski_difference_case,
         sweep_case,
+        remove_overlaps_case,
         hull_case,
         from_mesh_case,
         from_mesh64_case,

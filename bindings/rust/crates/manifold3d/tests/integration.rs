@@ -1130,6 +1130,19 @@ fn sweep_joins_the_poses_of_a_path() {
     assert!(cube.sweep(&[at(0.0, 0.0, -1.0)]).status().is_err());
 }
 
+#[test]
+fn remove_overlaps_after_a_warp() {
+    // Drags one corner of a cube through the opposite one.
+    let poked = Manifold::cube(1.0, 1.0, 1.0, true).warp(|x, y, z| {
+        if x > 0.0 && y > 0.0 && z > 0.0 {
+            [-1.0; 3]
+        } else {
+            [x, y, z]
+        }
+    });
+    assert!((poked.remove_overlaps().volume() - 0.25).abs() < 1e-9);
+}
+
 // ── Extrude with options test ───────────────────────────────────────
 
 #[test]

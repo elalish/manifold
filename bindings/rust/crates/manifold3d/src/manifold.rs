@@ -946,6 +946,24 @@ impl Manifold {
         Self::from_handle(unsafe { manifold_sweep(self.ptr, path.as_ptr().cast(), path.len()) })
     }
 
+    /// Resolves the places where this manifold overlaps itself, for example
+    /// after a [`warp`](Self::warp) or because the input mesh already does.
+    ///
+    /// The surface is closed, even if it crosses itself, so it winds around each
+    /// point a whole number of times. The result is the space where that number
+    /// is positive: parts that overlap or contain each other become one solid.
+    /// Parts that are inside out take away from the others, and vanish where
+    /// there is nothing to take. Solids that only touch in an edge or a vertex
+    /// stay apart, as separate components.
+    ///
+    /// Without any overlaps, the result is this manifold, unchanged. Faces that
+    /// touch within the precision are joined, as in a boolean.
+    #[must_use]
+    pub fn remove_overlaps(&self) -> Self {
+        // SAFETY: self.ptr is valid (invariant), and the call returns a new handle.
+        Self::from_handle(unsafe { manifold_remove_overlaps(self.ptr) })
+    }
+
     /// Project the manifold onto the XY plane, returning 2D polygons.
     #[must_use]
     pub fn project(&self) -> Vec<Vec<[f64; 2]>> {

@@ -123,7 +123,7 @@ test('collects chained CrossSection member results', () => {
   expectCollected();
 });
 
-test('collects batch warp, Minkowski and sweep results', () => {
+test('collects batch warp, Minkowski, sweep and overlap results', () => {
   const cube = remember(module.Manifold.cube(2));
   const tool = remember(module.Manifold.cube());
   const warped = remember(cube.warpBatch(vertices => {
@@ -133,10 +133,12 @@ test('collects batch warp, Minkowski and sweep results', () => {
   const difference = remember(cube.minkowskiDifference(tool));
   const sweep =
       remember(cube.sweep([[1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 3, 0, 0, 1]]));
+  const clean = remember(sweep.removeOverlaps());
   expect(warped.boundingBox().min[0]).toBe(1);
   expect(sum.volume()).toBeCloseTo(27);
   expect(difference.volume()).toBeCloseTo(1);
   expect(sweep.boundingBox().min[0]).toBe(3);
+  expect(clean.volume()).toBeCloseTo(8);
   expectCollected();
 });
 
