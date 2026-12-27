@@ -29,6 +29,7 @@
 #include <algorithm>
 #include <numeric>
 #include <type_traits>
+#include <vector>
 
 namespace manifold {
 
@@ -347,13 +348,12 @@ void radix_sort(ExecutionPolicy policy, T* input, SizeTy n,
                 const Key& key = {}) {
 #if (MANIFOLD_PAR == 1)
   if (policy == ExecutionPolicy::Par) {
-    T* aux = new T[n];
+    std::vector<T> aux(n);
     SizeTy blockSize = std::max(n / tbb::this_task_arena::max_concurrency() / 4,
                                 static_cast<SizeTy>(kSeqThreshold / sizeof(T)));
-    SortedRange<T, SizeTy, Key> result(input, aux, &key);
+    SortedRange<T, SizeTy, Key> result(input, aux.data(), &key);
     tbb::parallel_reduce(tbb::blocked_range<SizeTy>(0, n, blockSize), result);
-    if (result.inTmp) copy(aux, aux + n, input);
-    delete[] aux;
+    if (result.inTmp) copy(aux.data(), aux.data() + n, input);
     return;
   }
 #else
@@ -364,11 +364,10 @@ void radix_sort(ExecutionPolicy policy, T* input, SizeTy n,
       })) {
     return;
   }
-  T* aux = new T[n];
-  if (LSB_radix_sort<false>(input, aux, n, key, false)) {
-    std::copy(aux, aux + n, input);
+  std::vector<T> aux(n);
+  if (LSB_radix_sort<false>(input, aux.data(), n, key, false)) {
+    std::copy(aux.begin(), aux.end(), input);
   }
-  delete[] aux;
 }
 
 #if (MANIFOLD_PAR == 1)
