@@ -2015,13 +2015,15 @@ class Arrangement {
     }
     if (step_ > 0) {
       MoveBack(out, point);
-      // Verts that the moves pulled apart can meet again only now.
+      // Verts that the moves pulled apart can meet again only now. That can
+      // also make a triangle flat, which leaves it without a normal.
       const auto isShort = [&](size_t e) {
         return out.halfedge_.Valid(e) &&
                la::distance(out.vertPos_[out.halfedge_.Start(e)],
                             out.vertPos_[out.halfedge_.End(e)]) < out.epsilon_;
       };
-      if (std::any_of(countAt(0_uz), countAt(out.halfedge_.size()), isShort))
+      if (out.NumDegenerateTris() > 0 ||
+          std::any_of(countAt(0_uz), countAt(out.halfedge_.size()), isShort))
         out.RemoveDegenerates();
     }
   }

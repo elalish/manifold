@@ -296,19 +296,9 @@ class Overlaps : public Arrangement {
       r = {old.meshID, old.originalID, old.faceID, r.triID};
     }
     Clean(out, point);
-    if (step_ > 0) {
-      // Normals of thin triangles are too inexact, so take those of the planes
-      // that the verts went back to. That can have made a triangle flat.
-      for_each_n(autoPolicy(out.NumTri(), 1e4), countAt(0_uz), out.NumTri(),
-                 [&](size_t tri) {
-                   out.faceNormal_[tri] =
-                       UnmovedPlane(out.meshRelation_.triRef[tri].triID).normal;
-                 });
-      if (out.NumDegenerateTris() > 0) out.RemoveDegenerates();
-      out.CalculateVertNormals();
-    }
     for (TriRef& r : out.meshRelation_.triRef)
       r.triID = triRef[source(r)].triID;
+    if (step_ > 0) out.SetFaceAndVertNormals();
     out.RemoveUnreferencedVerts();
     out.SortGeometry(ctx_);
     out.IncrementMeshIDs();
