@@ -33,7 +33,7 @@ set(
   minkowski.cpp
   polygon.cpp
   properties.cpp
-  quickhull.cpp
+  hull.cpp
   sdf.cpp
   smoothing.cpp
   sort.cpp
@@ -56,7 +56,6 @@ set(
   mesh_fixes.h
   parallel.h
   polygon_internal.h
-  quickhull.h
   shared.h
   svd.h
   tree2d.h

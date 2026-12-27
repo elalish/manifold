@@ -267,8 +267,9 @@ struct Manifold::Impl {
   void Refine(std::function<int(vec3, vec4, vec4)>, bool = false,
               ExecutionContext::Impl* ctx = nullptr);
 
-  // quickhull.cpp
-  void Hull(VecView<const vec3> vertPos, ExecutionContext::Impl* ctx = nullptr);
+  // hull.cpp
+  void Hull(VecView<const vec3> vertPos, ExecutionContext::Impl* ctx = nullptr,
+            const std::vector<std::shared_ptr<const Impl>>& inputs = {});
 
   // convex_decomposition.cpp
   std::vector<Manifold> ConvexDecomposition(

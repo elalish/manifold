@@ -998,12 +998,12 @@ TEST(Context, ManifoldContextEveryOpDropsAttachment) {
 }
 
 // Eager Hull observes attached ctx -- a pre-cancelled ctx aborts the
-// post-pass that runs after QuickHull's buildMesh, returning a Cancelled
+// post-pass that runs after the hull is built, returning a Cancelled
 // result rather than a finished hull.
 TEST(Context, ManifoldContextCancelMidHull) {
   ExecutionContext ctx;
   ctx.Cancel();
-  // Non-trivial input so the post-buildMesh path is reached.
+  // Non-trivial input so the post-pass is reached.
   Manifold sphere = Manifold::Sphere(1.0, {64}).WithContext(ctx);
   Manifold hull = sphere.Hull();
   EXPECT_EQ(hull.Status(), Manifold::Error::Cancelled);
@@ -1025,14 +1025,14 @@ TEST(Context, ManifoldContextCancelMidMinkowski) {
 
 // Concurrent cancel mid-Hull: spawn a thread that fires cancel a short
 // delay after the main thread launches a Hull on a non-trivial input.
-// Cancel can fire at either the post-buildMesh checkpoint or inside
+// Cancel can fire at either the checkpoint after building the hull or inside
 // SortGeometry's per-phase checks; either way the result is Cancelled.
 //
 // MANIFOLD_PAR guard: same as the other concurrent tests -- requires
 // std::thread.
 #if MANIFOLD_PAR == 1
 TEST(Context, ManifoldContextCancelConcurrentHull) {
-  // High-resolution sphere so QuickHull + SortGeometry have measurable
+  // High-resolution sphere so the hull and SortGeometry have measurable
   // work to do.
   Manifold sphere = Manifold::Sphere(1.0, {256});
 
