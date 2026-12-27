@@ -65,12 +65,13 @@ suite('Bundler', () => {
       async () => {
         // An implicit global from one model must not be visible to the next
         // (issue #2429).
-        const imp = `import {Manifold} from 'manifold-3d/manifoldCAD';\n`;
-        await expect(worker.evaluate(
-                         imp + 'size = 50; export default Manifold.cube(1);'))
+        const run = async (code: string) => {
+          await worker.evaluate(
+              `import {Manifold} from 'manifold-3d/manifoldCAD';\n${code}`);
+        };
+        await expect(run('size = 50; export default Manifold.cube(1);'))
             .rejects.toThrow('size is not defined');
-        await expect(
-            worker.evaluate(imp + 'export default Manifold.cube(size);'))
+        await expect(run('export default Manifold.cube(size);'))
             .rejects.toThrow('size is not defined');
       });
 
