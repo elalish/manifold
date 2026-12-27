@@ -12,10 +12,9 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-#include "disjoint_sets.h"
+#include "csg_tree.h"
 #include "execution_impl.h"
 #include "impl.h"
-#include "parallel.h"
 
 namespace manifold {
 
@@ -27,222 +26,50 @@ namespace manifold {
  */
 Manifold Manifold::Impl::Minkowski(const Impl& other, bool inset,
                                    ExecutionContext::Impl* ctx) const {
-  // Helper to short-circuit on cancel. Cancellation is observed both at
-  // the boundaries between hull/Boolean phases and inside each
-  // BatchBoolean (via the same ctx threaded into GetCsgLeafNode, which
-  // routes into Boolean3's existing cancel checks). The per-hull work
-  // itself is currently not interrupted -- granularity inside a batch
-  // is "one hull call."
   auto cancelled = [] {
     auto impl = std::make_shared<Impl>();
     impl->status_ = Error::Cancelled;
     return Manifold(impl);
   };
-  // Build a BatchBoolean and force ctx-observed evaluation so an
-  // attached cancel fires inside Boolean3 rather than after the whole
-  // batch completes.
-  auto evalBatch = [ctx](std::vector<Manifold>&& items, OpType op) {
-    Manifold tree = Manifold::BatchBoolean(items, op);
-    // Trigger lazy eval with ctx. The returned leaf may have
-    // status_=Cancelled if cancel fired mid-Boolean; the caller still
-    // pushes it into composedHulls and the outer cancel check catches
-    // it.
-    tree.GetCsgLeafNode(ctx);
-    return tree;
-  };
   if (IsCancelled(ctx)) return cancelled();
 
-  // The result has the finer precision of the two operands, including an
-  // empty result. A non-empty result ignores an empty operand.
+  // The result has the finer precision of the two operands, including an empty
+  // result.
   const double relPrecision = std::min(relPrecision_, other.relPrecision_);
 
-  // Eroding an empty base must not return the other operand.
-  if (inset && IsEmpty()) {
+  // An empty operand changes nothing.
+  if (IsEmpty() || other.IsEmpty()) {
     auto result = std::make_shared<Impl>(*this);
-    result->relPrecision_ = relPrecision;
+    if (IsEmpty()) result->relPrecision_ = relPrecision;
     return Manifold(result);
   }
 
-  const Impl* aImpl = this;
-  const Impl* bImpl = &other;
-
-  bool aConvex = aImpl->IsConvex();
-  bool bConvex = bImpl->IsConvex();
-
-  constexpr size_t BATCH_SIZE = 1000;
-
-  // Only the sum is commutative; erosion must preserve the first operand.
-  if (!inset && aConvex && !bConvex) {
-    std::swap(aImpl, bImpl);
-    std::swap(aConvex, bConvex);
-  }
-
-  // Early-exit if either input is empty
-  if (bImpl->IsEmpty()) {
-    std::shared_ptr<Impl> result = std::make_shared<Impl>(*aImpl);
-    if (aImpl->IsEmpty()) result->relPrecision_ = relPrecision;
-    return Manifold(result);
-  }
-  // The hulls use the finer precision, so the Booleans that combine them do
-  // too.
-  auto hull = [relPrecision](const std::vector<vec3>& pts) {
-    auto impl = std::make_shared<Impl>();
-    impl->relPrecision_ = relPrecision;
-    impl->Hull(VecView<const vec3>(pts));
-    return Manifold(impl);
-  };
-
-  std::vector<Manifold> composedHulls;
-  // Reserve for face batches; component seeds may require additional space.
-  size_t numBatches = (aImpl->NumTri() + BATCH_SIZE - 1) / BATCH_SIZE;
-  composedHulls.reserve(1 + numBatches);
-  if (inset) {
-    composedHulls.push_back(Manifold(std::make_shared<Impl>(*aImpl)));
-  } else if (!aConvex && bConvex) {
-    // A translated by any point of B belongs to A + B; unshifted A may not.
-    Manifold a(std::make_shared<Impl>(*aImpl));
-    composedHulls.push_back(a.Translate(bImpl->vertPos_[0]));
-  }
-  if (!aConvex && !bConvex) {
-    // Face-pair sweeps do not fill components contained inside the other
-    // operand. Seed at a vertex of each boundary component, including cavity
-    // surfaces, so the sweep contains the initial volume as well as its walls.
-    auto addSeeds = [&composedHulls, inset](const Impl& source,
-                                            const Impl& shape) {
-      DisjointSets components(source.NumVert());
-      for (size_t edge = 0; edge < source.halfedge_.size(); ++edge) {
-        if (source.halfedge_.IsForward(edge)) {
-          components.unite(source.halfedge_.Start(edge),
-                           source.halfedge_.End(edge));
-        }
-      }
-      Manifold base(std::make_shared<Impl>(shape));
-      // Like the cutting hulls, erosion seeds must not add cutter properties.
-      if (inset && base.NumProp() > 0) base = base.SetProperties(0, nullptr);
-      for (size_t vert = 0; vert < source.NumVert(); ++vert) {
-        if (components.find(vert) == vert) {
-          composedHulls.push_back(base.Translate(source.vertPos_[vert]));
-        }
-      }
-    };
-    // Erosion sweeps B over A's boundary; only the sum is symmetric.
-    if (!inset) addSeeds(*bImpl, *aImpl);
-    addSeeds(*aImpl, *bImpl);
-  }
-
-  // Convex-Convex Minkowski: Very Fast
-  if (!inset && aConvex && bConvex) {
-    const VecView<vec3> verts = bImpl->vertPos_;
-    std::vector<vec3> simpleHull;
-    simpleHull.reserve(verts.size() * aImpl->vertPos_.size());
-    for (const vec3& vertex : aImpl->vertPos_) {
-      auto t = [vertex](vec3 v) { return v + vertex; };
-      simpleHull.insert(simpleHull.end(), TransformIterator(verts.begin(), t),
-                        TransformIterator(verts.end(), t));
-    }
-    composedHulls.push_back(hull(simpleHull));
-    // Hull each A face with all B vertices when B is convex. For erosion,
-    // convex A also permits this: A eroded by B equals A eroded by B's hull.
-  } else if (bConvex || (inset && aConvex)) {
-    const size_t numTri = aImpl->NumTri();
-    const VecView<vec3> verts = bImpl->vertPos_;
-
-    // do it in batches of 1000 meshes
-    for (size_t offset = 0; offset < numTri; offset += BATCH_SIZE) {
-      if (IsCancelled(ctx)) return cancelled();
-      size_t numIter = std::min(numTri - offset, BATCH_SIZE);
-      std::vector<Manifold> newHulls(numIter);
-      for_each_n(autoPolicy(numIter, 100), countAt(0), numIter,
-                 [&newHulls, &aImpl, &verts, &hull, offset](const int iter) {
-                   std::vector<vec3> simpleHull;
-                   for (int i : {0, 1, 2}) {
-                     const int edge = ((offset + iter) * 3) + i;
-                     const auto vertex =
-                         aImpl->vertPos_[aImpl->halfedge_.Start(edge)];
-                     auto t = [vertex](vec3 v) { return v + vertex; };
-                     simpleHull.insert(simpleHull.end(),
-                                       TransformIterator(verts.begin(), t),
-                                       TransformIterator(verts.end(), t));
-                   }
-                   newHulls[iter] = hull(simpleHull);
-                 });
-      composedHulls.push_back(evalBatch(std::move(newHulls), OpType::Add));
-    }
-    // Non-Convex - Non-Convex Minkowski: Very Slow
-    // Process A faces sequentially with periodic batch reduction to balance
-    // memory usage and performance.
+  auto sum = std::make_shared<Impl>();
+  sum->relPrecision_ = relPrecision;
+  if (!inset && NumProp() == 0 && IsConvex() && other.IsConvex()) {
+    // A single hull is faster than the convolution, but has no properties.
+    Vec<vec3> verts;
+    verts.reserve(NumVert() * other.NumVert());
+    for (const vec3& v : vertPos_)
+      for (const vec3& w : other.vertPos_) verts.push_back(v + w);
+    sum->Hull(verts);
   } else {
-    const size_t numTriA = aImpl->NumTri();
-    const size_t numTriB = bImpl->NumTri();
-
-    // Reduce accumulated results after this many A faces to limit memory
-    constexpr size_t REDUCE_THRESHOLD = 200;
-
-    // Accumulated per-A-face results (periodically reduced)
-    std::vector<Manifold> accumulated;
-    accumulated.reserve(std::min(numTriA, REDUCE_THRESHOLD));
-
-    // Process each A face sequentially
-    for (size_t aFace = 0; aFace < numTriA; ++aFace) {
-      if (IsCancelled(ctx)) return cancelled();
-      vec3 a1 = aImpl->vertPos_[aImpl->halfedge_.Start((aFace * 3) + 0)];
-      vec3 a2 = aImpl->vertPos_[aImpl->halfedge_.Start((aFace * 3) + 1)];
-      vec3 a3 = aImpl->vertPos_[aImpl->halfedge_.Start((aFace * 3) + 2)];
-      vec3 nA = aImpl->faceNormal_[aFace];
-
-      // Create hulls for all B faces paired with this A face (parallel)
-      std::vector<Manifold> faceHulls(numTriB);
-
-      for_each_n(
-          autoPolicy(numTriB, 100), countAt(0), numTriB, [&](const int bFace) {
-            // Tolerance for detecting coplanar faces (skip degenerate hull
-            // cases)
-            constexpr double kCoplanarTol = 1e-12;
-            vec3 nB = bImpl->faceNormal_[bFace];
-            double dotSame = linalg::dot(nA, nB);
-            double dotOpp = linalg::dot(nA, -nB);
-            const bool coplanar = (std::abs(dotSame - 1.0) < kCoplanarTol) ||
-                                  (std::abs(dotOpp - 1.0) < kCoplanarTol);
-            if (coplanar) return;
-
-            vec3 b1 = bImpl->vertPos_[bImpl->halfedge_.Start((bFace * 3) + 0)];
-            vec3 b2 = bImpl->vertPos_[bImpl->halfedge_.Start((bFace * 3) + 1)];
-            vec3 b3 = bImpl->vertPos_[bImpl->halfedge_.Start((bFace * 3) + 2)];
-            faceHulls[bFace] =
-                hull({a1 + b1, a1 + b2, a1 + b3, a2 + b1, a2 + b2, a2 + b3,
-                      a3 + b1, a3 + b2, a3 + b3});
-          });
-
-      // Collect non-empty hulls for this A face
-      std::vector<Manifold> validFaceHulls;
-      for (auto& hull : faceHulls) {
-        if (!hull.IsEmpty()) {
-          validFaceHulls.push_back(std::move(hull));
-        }
-      }
-
-      if (!validFaceHulls.empty()) {
-        accumulated.push_back(
-            evalBatch(std::move(validFaceHulls), OpType::Add));
-      }
-
-      // Periodically reduce to limit memory usage
-      if (accumulated.size() >= REDUCE_THRESHOLD) {
-        Manifold reduced = evalBatch(std::move(accumulated), OpType::Add);
-        accumulated.clear();
-        accumulated.push_back(std::move(reduced));
-      }
-    }
-
-    // Final merge of remaining accumulated results
-    if (!accumulated.empty()) {
-      composedHulls.push_back(evalBatch(std::move(accumulated), OpType::Add));
-    }
+    sum->Convolve(*this, other, inset, ctx);
   }
   if (IsCancelled(ctx)) return cancelled();
-  return evalBatch(std::move(composedHulls),
-                   inset ? manifold::OpType::Subtract : manifold::OpType::Add)
-      .AsOriginal(0);
+  Manifold result(sum);
+  if (inset) {
+    // Verts within flat faces can keep the Boolean from removing all slivers.
+    auto part = std::make_shared<Impl>(*this);
+    part->InitializeOriginal(0);
+    part->SetFaceAndVertNormals();
+    part->RemoveDegenerates();
+    part->SortGeometry();
+    result = Manifold(part) - result;
+    result.GetCsgLeafNode(ctx);
+    if (IsCancelled(ctx)) return cancelled();
+  }
+  return result.AsOriginal(0);
 }
 
 }  // namespace manifold

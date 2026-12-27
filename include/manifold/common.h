@@ -268,8 +268,7 @@ struct RayHit {
  * sub-booleans and between the phases inside each one; Hull checks at the
  * boundaries of its main phases (after building the hull and after sorting);
  * ConvexDecomposition checks between its rounds of cuts and before each merge;
- * Minkowski checks per face of the first input and per internal BatchBoolean
- * batch.
+ * Minkowski checks between and inside of its main phases.
  *
  * Example: cancel a long-running BatchBoolean from an observer thread.
  * @code
