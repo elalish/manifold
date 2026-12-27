@@ -125,6 +125,20 @@ struct Negate {
   T operator()(T v) const { return -v; }
 };
 
+// Kahan summation
+template <typename T>
+struct KahanSum {
+  T value = T(0.0);
+  T compensation = T(0.0);
+
+  void operator+=(T x) {
+    const T t = value + x;
+    compensation += (value - t) + x;
+    value = t;
+  }
+  T Sum() const { return value + compensation; }
+};
+
 /**
  * Determines if the three points are wound counter-clockwise, clockwise, or
  * colinear within the specified tolerance.

@@ -837,6 +837,25 @@ TEST(CBIND, extrude) {
   manifold_delete_polygons(polys);
 }
 
+TEST(CBIND, centroid) {
+  ManifoldManifold* cube = manifold_cube(1, 2, 3, 0);
+  const ManifoldVec3 center = manifold_centroid(cube);
+  EXPECT_DOUBLE_EQ(center.x, 0.5);
+  EXPECT_DOUBLE_EQ(center.y, 1);
+  EXPECT_DOUBLE_EQ(center.z, 1.5);
+  ManifoldManifold* empty = manifold_empty();
+  EXPECT_TRUE(std::isnan(manifold_centroid(empty).x));
+
+  ManifoldCrossSection* square = manifold_cross_section_square(1, 2, 0);
+  const ManifoldVec2 center2 = manifold_cross_section_centroid(square);
+  EXPECT_DOUBLE_EQ(center2.x, 0.5);
+  EXPECT_DOUBLE_EQ(center2.y, 1);
+
+  manifold_delete_manifold(cube);
+  manifold_delete_manifold(empty);
+  manifold_delete_cross_section(square);
+}
+
 TEST(CBIND, convex_decomposition) {
   ManifoldManifold* outer = manifold_cube(2, 2, 1, 0);
   ManifoldManifold* cube = manifold_cube(2, 2, 2, 0);

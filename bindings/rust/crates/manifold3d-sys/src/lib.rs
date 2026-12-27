@@ -985,6 +985,8 @@ unsafe extern "C" {
     pub fn manifold_num_tri(m: *const ManifoldManifold) -> usize;
     pub fn manifold_num_prop(m: *const ManifoldManifold) -> usize;
     pub fn manifold_volume(m: *const ManifoldManifold) -> f64;
+    /// The centroid of the volume, or NaN if `m` is empty or has no volume.
+    pub fn manifold_centroid(m: *const ManifoldManifold) -> ManifoldVec3;
     pub fn manifold_surface_area(m: *const ManifoldManifold) -> f64;
     /// The relative precision of `m` times its bounding box scale, or -1 if
     /// `m` is empty.
@@ -1392,6 +1394,8 @@ unsafe extern "C" {
     // ── CrossSection queries ────────────────────────────────────────────
 
     pub fn manifold_cross_section_area(cs: *const ManifoldCrossSection) -> f64;
+    /// The centroid of the area, or NaN if `cs` is empty or has no area.
+    pub fn manifold_cross_section_centroid(cs: *const ManifoldCrossSection) -> ManifoldVec2;
     pub fn manifold_cross_section_winding_number(
         cs: *const ManifoldCrossSection,
         x: f64,

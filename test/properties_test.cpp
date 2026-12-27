@@ -35,6 +35,98 @@ TEST(Properties, Measurements) {
   EXPECT_FLOAT_EQ(cube.SurfaceArea(), 6.0);
 }
 
+namespace {
+void ExpectNear(vec3 a, vec3 b, double precision) {
+  for (const int i : {0, 1, 2}) EXPECT_NEAR(a[i], b[i], precision);
+}
+
+// A unit cube, and a bigger or equal one beside it that is inside out.
+Manifold CubeAndInverse(double size) {
+  const Manifold both =
+      Manifold::Cube() + Manifold::Cube(vec3(size)).Translate({5, 0, 0});
+  const MeshGL64 in = both.GetMeshGL64();
+  MeshGL64 out;
+  out.vertProperties = in.vertProperties;
+  out.triVerts = in.triVerts;
+  for (size_t tri = 0; tri < in.NumTri(); ++tri)
+    if (in.GetVertPos(in.triVerts[3 * tri]).x > 2)
+      std::swap(out.triVerts[3 * tri], out.triVerts[3 * tri + 1]);
+  return Manifold(out);
+}
+}  // namespace
+
+TEST(Properties, Centroid) {
+  ExpectNear(Manifold::Cube({1, 2, 3}).Centroid(), {0.5, 1, 1.5}, 1e-15);
+  const std::vector<vec3> corner = {{0, 0, 0}, {4, 0, 0}, {0, 4, 0}, {0, 0, 4}};
+  ExpectNear(Manifold::Hull(corner).Centroid(), {1, 1, 1}, 1e-15);
+  // A cone's centroid is at a quarter of its height, and that of a half ball at
+  // 3/8 of its radius.
+  ExpectNear(Manifold::Cylinder(8, 3, 0).Centroid(), {0, 0, 2}, 1e-14);
+  const Manifold half = Manifold::Sphere(8, {512}).TrimByPlane({0, 0, 1}, 0);
+  ExpectNear(half.Centroid(), {0, 0, 3}, 1e-3);
+  // An L from boxes that overlap in a corner. The union isn't evaluated yet.
+  const Manifold l = Manifold::Cube({3, 1, 1}) + Manifold::Cube({1, 2, 1});
+  ExpectNear(l.Centroid(), {1.25, 0.75, 0.5}, 1e-15);
+  // A cube of volume 8 with a cavity of volume 1.
+  const Manifold cavity =
+      Manifold::Cube(vec3(2)) - Manifold::Cube().Translate(vec3(0.25));
+  ExpectNear(cavity.Centroid(), vec3((8 - 0.75) / 7), 1e-15);
+  // Separate parts of volumes 1 and 8.
+  const Manifold parts =
+      Manifold::Cube() + Manifold::Cube(vec3(2)).Translate({9, 0, 0});
+  ExpectNear(parts.Centroid(), {80.5 / 9, 8.5 / 9, 8.5 / 9}, 1e-14);
+}
+
+TEST(Properties, CentroidFar) {
+  // The verts of the small cone are exact here, so only the last digit of the
+  // coordinates may be lost.
+  const vec3 far(1048576, -2097152, 4194304);
+  const Manifold cone = Manifold::Cylinder(1.0 / 64, 1.0 / 128, 0, {4});
+  ExpectNear(cone.Translate(far).Centroid(), far + vec3(0, 0, 1.0 / 256), 1e-9);
+}
+
+TEST(Properties, CentroidTransform) {
+  const Manifold part = Manifold::Cube({3, 1, 1}) + Manifold::Sphere(1, {16});
+  const vec3 centroid = part.Centroid();
+  // Turned, sheared, mirrored and moved.
+  mat3x4 m = {{0.5, 2, 1}, {-1, 0.3, 0.7}, {0.2, 1, -2}, {10, 20, 30}};
+  ExpectNear(part.Transform(m).Centroid(), m * vec4(centroid, 1), 1e-13);
+  m[0] = -m[0];
+  ExpectNear(part.Transform(m).Centroid(), m * vec4(centroid, 1), 1e-13);
+  for (const double s : {1e-150, 1e-90, 1e-9, 1e90, 1e150})
+    ExpectNear(part.Scale(vec3(s)).Centroid(), s * centroid, 1e-14 * s);
+}
+
+TEST(Properties, CentroidThin) {
+  // A plate and a rod, turned so that no coordinate is exact.
+  const Manifold cube = Manifold::Cube(vec3(1));
+  for (const vec3 size : {vec3(1, 1, 1e-9), vec3(1, 1e-5, 1e-5)}) {
+    const Manifold thin = cube.Scale(size).Rotate(10, 20, 30);
+    ExpectNear(thin.Centroid(), thin.BoundingBox().Center(), 1e-6);
+  }
+}
+
+TEST(Properties, CentroidWithoutVolume) {
+  auto expectNaN = [](const Manifold& solid) {
+    const vec3 centroid = solid.Centroid();
+    for (const int i : {0, 1, 2}) EXPECT_TRUE(std::isnan(centroid[i]));
+  };
+  expectNaN(Manifold());
+  expectNaN(Manifold::Cube() - Manifold::Cube(vec3(2)));
+  const Manifold invalid = Manifold::Cube(vec3(-1));
+  EXPECT_NE(invalid.Status(), Manifold::Error::NoError);
+  expectNaN(invalid);
+  expectNaN(Manifold::Cube().Scale(vec3(0.0)));
+  // Rounding gives some of the flat ones a tiny volume.
+  for (const double degrees : {0, 10, 20, 30, 40}) {
+    expectNaN(Manifold::Sphere(1, {32}).Scale({1, 1, 0}).Rotate(
+        degrees, 2 * degrees, 3 * degrees));
+    expectNaN(CubeAndInverse(1).Rotate(degrees, 2 * degrees, 3 * degrees));
+  }
+  // Volumes of 1 and -8 count with their sign.
+  ExpectNear(CubeAndInverse(2).Centroid(), {47.5 / 7, 7.5 / 7, 7.5 / 7}, 1e-14);
+}
+
 TEST(Properties, BooleanBarycentricWeightsRemainFinite) {
   const double height = std::sqrt(3.0);
   const Manifold prism =
