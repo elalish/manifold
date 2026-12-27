@@ -232,9 +232,18 @@ void Manifold::Impl::SetFaceAndVertNormals() {
   faceNormal_.resize(numTri);
   for_each_n(autoPolicy(numTri), countAt(0), numTri, [this](int tri) {
     if (!halfedge_.Valid(3 * tri)) return;
-    const vec3 v = vertPos_[halfedge_.Start(3 * tri)];
-    const vec3 n = cross(vertPos_[halfedge_.End(3 * tri)] - v,
-                         vertPos_[halfedge_.End(3 * tri + 1)] - v);
+    const vec3 v[3] = {vertPos_[halfedge_.Start(3 * tri)],
+                       vertPos_[halfedge_.End(3 * tri)],
+                       vertPos_[halfedge_.End(3 * tri + 1)]};
+    vec3 n = la::cross(v[1] - v[0], v[2] - v[0]);
+    // The cross product of a thin triangle has few correct digits. Making it
+    // square to the longest edge keeps the whole triangle in its plane.
+    vec3 edge = v[1] - v[0];
+    for (const vec3& e : {v[2] - v[1], v[0] - v[2]})
+      if (la::length2(e) > la::length2(edge)) edge = e;
+    const double len2 = la::length2(edge);
+    if (la::length2(n) < 1e-8 * len2 * len2)
+      n -= la::dot(n, edge) / len2 * edge;
     faceNormal_[tri] = SafeNormalize(n);
   });
 
