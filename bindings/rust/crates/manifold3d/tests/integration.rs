@@ -974,6 +974,21 @@ fn revolve_angle_rules() {
     assert!(Manifold::revolve(&cs, 64, 0.0).status().is_err());
 }
 
+// ── Loft test ───────────────────────────────────────────────────────
+
+#[test]
+fn loft_passes_through_its_profiles() {
+    let square = CrossSection::square(2.0, 2.0, true);
+    let at = |z, s| [s, 0.0, 0.0, 0.0, s, 0.0, 0.0, 0.0, s, 0.0, 0.0, z];
+    let volume = |profiles: &[_]| Manifold::loft(profiles).volume();
+    assert!((volume(&[(&square, at(0.0, 1.0)), (&square, at(3.0, 1.0))]) - 12.0).abs() < 1e-9);
+    assert!((volume(&[(&square, at(0.0, 1.0)), (&square, at(3.0, 0.0))]) - 4.0).abs() < 1e-9);
+    let circle = CrossSection::circle(1.0, 32);
+    let loft = Manifold::loft(&[(&circle, at(0.0, 1.0)), (&square, at(1.0, 1.0))]);
+    assert_eq!(loft.genus(), 0);
+    assert!(Manifold::loft(&[(&square, at(0.0, 1.0))]).status().is_err());
+}
+
 // ── Query tests ─────────────────────────────────────────────────────
 
 #[test]

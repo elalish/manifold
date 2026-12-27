@@ -875,6 +875,15 @@ Module.setup = function() {
         polygons, cs => cs.revolve(quality, revolveDegrees));
   };
 
+  Module.Manifold.loft = function(profiles, poses) {
+    for (const pose of poses) checkMatrixSize(pose, 16);
+    const v = new Module.Vector_crossSection();
+    for (const p of profiles) withCrossSection(p, cs => v.push_back(cs));
+    const man = Module._Loft(v, poses.flatMap(pose => [...pose]));
+    v.delete();
+    return checkedManifold(man);
+  };
+
   Module.Manifold.reserveIDs = function(n) {
     return Module._ReserveIDs(n);
   };

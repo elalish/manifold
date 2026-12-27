@@ -946,6 +946,16 @@ unsafe extern "C" {
         revolve_degrees: f64,
     ) -> *mut ManifoldManifold;
 
+    /// Create a 3D manifold that passes through a series of 2D polygon sets.
+    ///
+    /// Each profile has a pose of 12 numbers, in the order of
+    /// [`manifold_transform`].
+    pub fn manifold_loft(
+        profiles: *const *const ManifoldPolygons,
+        poses: *const f64,
+        n_profiles: usize,
+    ) -> *mut ManifoldManifold;
+
     /// Decompose a manifold into its connected components.
     pub fn manifold_decompose(m: *const ManifoldManifold) -> *mut ManifoldManifoldVec;
 

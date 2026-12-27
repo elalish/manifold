@@ -105,6 +105,7 @@ CATEGORIES = {
             (IC, lambda: Manifold.revolve(SQUARE, revolve_degrees=NAN)),
         ],
     ),
+    "Manifold.loft": (A, [(IC, lambda: Manifold.loft([SQUARE], []))]),
     "Manifold.level_set": (
         A,
         [

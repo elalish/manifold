@@ -876,6 +876,51 @@ impl Manifold {
         Self { ptr }
     }
 
+    /// A solid that passes through a series of cross-sections in space, like a
+    /// wing through its sections.
+    ///
+    /// Each profile comes with its pose, an affine transformation like that of
+    /// [`transform`](Self::transform).
+    ///
+    /// Each step from one profile to the next has straight sides, so a curve
+    /// needs enough profiles. The result is the union of all steps: a path can
+    /// cross itself, and is closed if it ends where it starts.
+    ///
+    /// The profiles can have different numbers of vertices. Contours are paired
+    /// by their center and size, and vertices by their place and the direction
+    /// of the outline. This only looks at the 2D coordinates, so to twist the
+    /// solid, turn the poses, and by less than 90 degrees for each step.
+    ///
+    /// If the numbers of contours differ, or the sides would cross, a step
+    /// connects the profiles where they overlap, seen along its direction. Parts
+    /// with nothing on the other side end halfway. This is not possible if the
+    /// plane of one profile cuts through the other. That gives an invalid
+    /// manifold (check [`status`](Self::status)), and so do fewer than two
+    /// profiles.
+    ///
+    /// A pose with a scale of zero makes a tip. A step within a plane adds
+    /// nothing, so it can be used for a sudden change.
+    #[must_use]
+    pub fn loft(profiles: &[(&CrossSection, [f64; 12])]) -> Self {
+        let mut polygons = Vec::with_capacity(profiles.len());
+        let mut poses = Vec::with_capacity(12 * profiles.len());
+        for (cross_section, pose) in profiles {
+            // SAFETY: cross_section.ptr is valid for the call, and the call returns a new handle.
+            let ptr = owned(unsafe { manifold_cross_section_to_polygons(cross_section.ptr) });
+            polygons.push(ptr.cast_const());
+            poses.extend_from_slice(pose);
+        }
+        // SAFETY: both arrays are valid for the call, with one handle and 12
+        // numbers for each profile, and the call returns a new handle.
+        let ptr =
+            owned(unsafe { manifold_loft(polygons.as_ptr(), poses.as_ptr(), polygons.len()) });
+        for poly_ptr in polygons {
+            // SAFETY: poly_ptr is valid and no longer needed.
+            unsafe { manifold_delete_polygons(poly_ptr.cast_mut()) };
+        }
+        Self { ptr }
+    }
+
     /// Extrude with full control over slicing, twist, and scale.
     ///
     /// `scale_x` and `scale_y` scale the top relative to the bottom. A height

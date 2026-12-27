@@ -837,6 +837,26 @@ TEST(CBIND, extrude) {
   manifold_delete_polygons(polys);
 }
 
+TEST(CBIND, loft) {
+  ManifoldVec2 square[] = {{-1, -1}, {1, -1}, {1, 1}, {-1, 1}};
+  ManifoldVec2 point[] = {{0, 0}};
+  ManifoldSimplePolygon* simple[] = {manifold_simple_polygon(square, 4),
+                                     manifold_simple_polygon(point, 1)};
+  ManifoldPolygons* profiles[] = {manifold_polygons(&simple[0], 1),
+                                  manifold_polygons(&simple[0], 1),
+                                  manifold_polygons(&simple[1], 1)};
+  // Along x, with a tip at the end
+  const double poses[] = {0, 1, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0,  //
+                          0, 1, 0, 0, 0, 1, 1, 0, 0, 3, 0, 0,  //
+                          0, 1, 0, 0, 0, 1, 1, 0, 0, 6, 0, 0};
+  ManifoldManifold* loft = manifold_loft(profiles, poses, 3);
+  EXPECT_EQ(manifold_status(loft), MANIFOLD_NO_ERROR);
+  EXPECT_NEAR(manifold_volume(loft), 12 + 4, 1e-9);
+  manifold_delete_manifold(loft);
+  for (ManifoldPolygons* profile : profiles) manifold_delete_polygons(profile);
+  for (ManifoldSimplePolygon* s : simple) manifold_delete_simple_polygon(s);
+}
+
 TEST(CBIND, convex_decomposition) {
   ManifoldManifold* outer = manifold_cube(2, 2, 1, 0);
   ManifoldManifold* cube = manifold_cube(2, 2, 2, 0);

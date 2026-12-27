@@ -274,6 +274,19 @@ Manifold Transform(Manifold& manifold, const val& mat) {
   return manifold.Transform(matrix);
 }
 
+Manifold Loft(const std::vector<CrossSection>& profiles, const val& poses) {
+  std::vector<Polygons> polygons;
+  for (const CrossSection& profile : profiles)
+    polygons.push_back(profile.ToPolygons());
+  std::vector<double> array = convertJSArrayToNumberVector<double>(poses);
+  std::vector<mat3x4> matrices(array.size() / 16);
+  for (size_t i = 0; i < matrices.size(); ++i)
+    for (const int col : {0, 1, 2, 3})
+      for (const int row : {0, 1, 2})
+        matrices[i][col][row] = array[i * 16 + col * 4 + row];
+  return Manifold::Loft(polygons, matrices);
+}
+
 Manifold Warp(Manifold& manifold, uintptr_t funcPtr) {
   void (*f)(vec3&) = reinterpret_cast<void (*)(vec3&)>(funcPtr);
   return manifold.Warp(f);

@@ -95,6 +95,11 @@ const CATEGORIES: Record<string, Entry> = {
     call: () => wasm.Manifold.revolve(square(), 0, 0),
     code: 'InvalidConstruction'
   },
+  'Manifold.loft': {
+    cat: 'A',
+    call: () => wasm.Manifold.loft([square()], []),
+    code: 'InvalidConstruction'
+  },
   'Manifold.levelSet': {
     cat: 'A',
     call: () => wasm.Manifold.levelSet(sdf, box, -1),

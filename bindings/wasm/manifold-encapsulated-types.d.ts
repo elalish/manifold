@@ -613,6 +613,37 @@ export class Manifold {
       polygons: CrossSection|Polygons, quality?: CircularQuality,
       revolveDegrees?: number): Manifold;
 
+  /**
+   * Constructs a manifold that passes through a series of 2D profiles in space,
+   * like a wing through its sections.
+   *
+   * Each step from one profile to the next has straight sides, so a curve needs
+   * enough profiles. The result is the union of all steps: a path can cross
+   * itself, and is closed if it ends where it starts.
+   *
+   * The profiles can have different numbers of verts. Contours are paired by
+   * their center and size, and verts by their place and the direction of the
+   * outline. This only looks at the 2D coordinates, so to twist the solid, turn
+   * the poses, and by less than 90 degrees for each step.
+   *
+   * If the numbers of contours differ, or the sides would cross, a step
+   * connects the profiles where they overlap, seen along its direction. Parts
+   * with nothing on the other side end halfway. This is not possible if the
+   * plane of one profile cuts through the other, which throws an error with the
+   * code InvalidConstruction.
+   *
+   * A pose with a scale of zero makes a tip. A step within a plane adds
+   * nothing, so it can be used for a sudden change. If no step has a volume,
+   * the result is empty.
+   *
+   * @param profiles Two or more sets of non-overlapping polygons.
+   * @param poses The transform of each profile from the XY plane to its place.
+   * @group Polygons
+   */
+  static loft(
+      profiles: readonly(CrossSection|Polygons)[],
+      poses: readonly Readonly<Mat4>[]): Manifold;
+
   // Signed Distance Functions
 
   /**

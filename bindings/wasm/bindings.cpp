@@ -208,6 +208,7 @@ EMSCRIPTEN_BINDINGS(whatever) {
   function("_Extrude", &Manifold::Extrude);
   function("_Triangulate", &js::TriangulatePacked);
   function("_Revolve", &Manifold::Revolve);
+  function("_Loft", &man_js::Loft);
   function("_LevelSet", &man_js::LevelSet);
   function("_LevelSetBatch", &man_js::LevelSetBatch);
   function("_Merge", &js::Merge<float, uint32_t>);

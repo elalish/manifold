@@ -194,9 +194,14 @@ test('deletes results of nested factory and member calls only once', () => {
       remember(module.Manifold.extrude(square, 2, 0, 0, [1, 1], true));
   const ring = remember(square.translate([2, 0]));
   const staticRevolution = remember(module.Manifold.revolve(ring, 8));
+  const loft = remember(module.Manifold.loft([square, square], [
+    [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1],
+    [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 3, 1]
+  ]));
   expect(centered.boundingBox().min[2]).toBe(-1);
   expect(staticExtrusion.volume()).toBeCloseTo(2);
   expect(staticRevolution.volume()).toBeGreaterThan(0);
+  expect(loft.volume()).toBeCloseTo(3);
   expectCollected();
 });
 

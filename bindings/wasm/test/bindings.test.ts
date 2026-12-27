@@ -1,6 +1,6 @@
 import {beforeAll, expect, suite, test} from 'vitest';
 
-import Module, {type ManifoldToplevel, type Polygons} from '../manifold'
+import Module, {type ManifoldToplevel, type Mat4, type Polygons} from '../manifold'
 
 let manifoldModule: ManifoldToplevel;
 
@@ -135,6 +135,24 @@ suite('Manifold Bindings', () => {
     expect(pieces).toHaveLength(2);
     expect(pieces[0].volume() + pieces[1].volume()).toBeCloseTo(3);
     expect(lShape.convexDecomposition(2)).toHaveLength(1);
+  });
+
+  test('loft passes through its profiles', () => {
+    const {CrossSection, Manifold} = manifoldModule;
+    const at = (z: number, scale = 1):
+        Mat4 => [scale, 0, 0, 0, 0, scale, 0, 0, 0, 0, scale, 0, 0, 0, z, 1];
+    const polygons: Polygons = [[[-1, -1], [1, -1], [1, 1], [-1, 1]]];
+    const square = new CrossSection(polygons);
+    expect(Manifold.loft([square, polygons], [at(0), at(3)]).volume())
+        .toBeCloseTo(12);
+    expect(Manifold.loft([square, square], [at(0), at(3, 0)]).volume())
+        .toBeCloseTo(4);
+    expect(
+        Manifold.loft([square, CrossSection.circle(1)], [at(0), at(1)]).genus())
+        .toBe(0);
+    expect(() => Manifold.loft([square, square], [
+      at(0), [1, 2, 3] as unknown as Mat4
+    ])).toThrow(TypeError);
   });
 
   test('asOriginal assigns distinct IDs by default', () => {

@@ -548,6 +548,19 @@ ManifoldManifold* manifold_revolve(const ManifoldPolygons* cs,
   return to_c(new Manifold(m));
 }
 
+ManifoldManifold* manifold_loft(const ManifoldPolygons* const* profiles,
+                                const double* poses, size_t n_profiles) {
+  std::vector<Polygons> polys;
+  std::vector<mat3x4> mats(n_profiles);
+  for (size_t i = 0; i < n_profiles; ++i) {
+    polys.push_back(*from_c(profiles[i]));
+    for (const int col : {0, 1, 2, 3})
+      for (const int row : {0, 1, 2})
+        mats[i][col][row] = poses[12 * i + 3 * col + row];
+  }
+  return to_c(new Manifold(Manifold::Loft(polys, mats)));
+}
+
 ManifoldManifoldVec* manifold_decompose(const ManifoldManifold* m) {
   return to_c(new std::vector<Manifold>(from_c(m)->Decompose()));
 }
