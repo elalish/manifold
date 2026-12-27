@@ -1366,7 +1366,8 @@ export declare class Manifold {
     // Convex Hulls
 
     /**
-     * Compute the convex hull of all points in this Manifold.
+     * Compute the convex hull of all points in this Manifold. Its vertices keep
+     * their properties.
      *
      * @group Convex Hull
      */
@@ -1375,7 +1376,8 @@ export declare class Manifold {
     /**
      * Compute the convex hull of all points contained within a set of Manifolds
      * and point vectors. The hull uses the smallest precision among the
-     * non-empty input Manifolds.
+     * non-empty input Manifolds. Without point vectors, the vertices keep their
+     * properties.
      *
      * @group Convex Hull
      */
