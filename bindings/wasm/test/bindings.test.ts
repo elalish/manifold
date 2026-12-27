@@ -157,7 +157,9 @@ suite('Manifold Bindings', () => {
       vert[0] += 2 * vert[2] * time;
     });
     expect(lean.volume()).toBeCloseTo(2);
-    expect(() => cube.sweep(0, () => {})).toThrow('InvalidConstruction');
+    expect(() => cube.sweep(0, () => {})).toThrow(expect.objectContaining({
+      code: 'InvalidConstruction'
+    }));
   });
 
   test('asOriginal assigns distinct IDs by default', () => {
