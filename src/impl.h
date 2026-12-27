@@ -286,6 +286,9 @@ struct Manifold::Impl {
   // sweep.cpp
   Impl Sweep(const std::vector<mat3x4>& path,
              ExecutionContext::Impl* ctx) const;
+
+  // overlap.cpp
+  Impl RemoveOverlaps(ExecutionContext::Impl* ctx) const;
 };
 
 extern Mutex dump_lock;

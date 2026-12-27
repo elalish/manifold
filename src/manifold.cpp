@@ -704,7 +704,7 @@ Manifold Manifold::Mirror(vec3 normal) const {
  * moved according to any arbitrary input function. It is easy to create a
  * function that warps a geometrically valid object into one which overlaps, but
  * that is not checked here, so it is up to the user to choose their function
- * with discretion.
+ * with discretion. RemoveOverlaps() resolves them.
  *
  * Clears smoothing tangents and the recorded-normal flags. All property
  * values, including previous normals, are preserved; those normals may no
@@ -1225,6 +1225,33 @@ Manifold Manifold::Sweep(const std::vector<mat3x4>& path) const {
     *result = impl->Sweep(path, ctx.get());
     if (IsCancelled(ctx.get())) return PropagateStatus(Error::Cancelled);
   }
+  return Manifold(result);
+}
+
+/**
+ * Resolves the places where this manifold overlaps itself, for example after a
+ * Warp() or because the input mesh already does.
+ *
+ * The surface is closed, even if it crosses itself, so it winds around each
+ * point a whole number of times. The result is the space where that number is
+ * positive: parts that overlap or contain each other become one solid. Parts
+ * that are inside out take away from the others, and vanish where there is
+ * nothing to take. Solids that only touch in an edge or a vert stay apart, as
+ * separate components.
+ *
+ * Without any overlaps, the result is this manifold, unchanged. Faces that
+ * touch within the precision are joined, as in a Boolean, and properties are
+ * kept in the same way.
+ *
+ * @note This takes a few times longer than a Boolean of two solids that have as
+ * many triangles together. To join separate solids, use BatchBoolean().
+ */
+Manifold Manifold::RemoveOverlaps() const {
+  auto ctx = AtomicLoadShared(&ctx_);
+  auto impl = GetCsgLeafNode(ctx.get()).GetImpl();
+  if (impl->status_ != Error::NoError) return PropagateStatus(impl->status_);
+  auto result = std::make_shared<Impl>(impl->RemoveOverlaps(ctx.get()));
+  if (IsCancelled(ctx.get())) return PropagateStatus(Error::Cancelled);
   return Manifold(result);
 }
 

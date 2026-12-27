@@ -198,22 +198,6 @@ class PathSweep : public Arrangement {
     Join(polygon, parts);
     SetFacets(polygon);
   }
-
-  // Counts the facets above the point.
-  bool IsInSolid(vec3 point) const override {
-    Box query(point, point);
-    query.max.z = std::numeric_limits<double>::infinity();
-    int winding = 0;
-    ForNear(collider_, query, [&](int i) {
-      const int f = order_[i];
-      Vec3<Int<1>> v[3];
-      for (int j : {0, 1, 2})
-        v[j] = ToInt(Value(points_[facets_[f].vert[j]].pos) - point);
-      winding += count_[f] * CrossingAbove(v);
-    });
-    // It is negative where the solid is inside out. Leave that out as well.
-    return winding != 0;
-  }
 };
 }  // namespace
 
