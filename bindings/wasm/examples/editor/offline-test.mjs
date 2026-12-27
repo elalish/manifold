@@ -562,6 +562,36 @@ export default Manifold.cube([12, 8, 4]);
   check(
       await savedRuntime() === chosenRuntime,
       'running an unedited script from an old address changed its runtime');
+  // Nor does renaming it there, ended by Enter or by a click elsewhere. The
+  // second rename restores the name.
+  const rename = async (from, to, finish) => {
+    await staleTab.click('#current-edit');
+    await staleTab.keyboard.type(to);
+    await finish();
+    check(await current(staleTab) === to, `${from} was not renamed to ${to}`);
+    const runtimes = await storedRuntimes(page);
+    check(
+        runtimes[to] === chosenRuntime && !(from in runtimes),
+        `renaming ${from} to ${to} in a second tab left the runtimes ${
+            JSON.stringify(runtimes)}`);
+    check(
+        await page.evaluate(
+            name => localStorage.getItem('ManifoldCAD' + name), to) ===
+            editedCode,
+        `renaming ${from} to ${to} in a second tab changed its code`);
+  };
+  await rename(newName, 'renamed', () => staleTab.keyboard.press('Enter'));
+  await rename('renamed', newName, () => staleTab.click('#console'));
+  // Escape leaves the script as it was.
+  await staleTab.click('#current-edit');
+  await staleTab.keyboard.type('escaped');
+  await staleTab.keyboard.press('Escape');
+  check(
+      await current(staleTab) === newName && await savedCode() === editedCode &&
+          await savedRuntime() === chosenRuntime &&
+          await page.evaluate(
+              () => localStorage.getItem('ManifoldCADescaped')) === null,
+      'Escape did not cancel a rename');
   const staleEdit = `${editedCode}// edited on ${staleRuntime}\n`;
   await staleTab.evaluate(
       code => window.monaco.editor.getEditors()[0].setValue(code), staleEdit);
