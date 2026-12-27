@@ -834,7 +834,9 @@ vec2 CrossSection::Centroid() const {
   const Rect bounds = Bounds();
   const vec2 center = bounds.Center();
   // The same as Manifold::Impl::Centroid(), with triangles.
-  const double scale = 1 / std::ldexp(1.0, std::ilogb(bounds.Scale()));
+  int exponent;
+  std::frexp(bounds.Scale(), &exponent);
+  const double scale = std::ldexp(1.0, -exponent);
   KahanSum<double> area;  // times 2
   KahanSum<vec2> moment;
   double rounding = 0;

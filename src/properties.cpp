@@ -347,7 +347,9 @@ vec3 Manifold::Impl::Centroid() const {
   // origin.
   const vec3 center = bBox_.Center();
   // A power of two is exact, and keeps tiny and huge sums in range.
-  const double scale = 1 / std::ldexp(1.0, std::ilogb(bBox_.Scale()));
+  int exponent;
+  std::frexp(bBox_.Scale(), &exponent);
+  const double scale = std::ldexp(1.0, -exponent);
   KahanSum<double> volume;  // times 6
   KahanSum<vec3> moment;
   double rounding = 0;
