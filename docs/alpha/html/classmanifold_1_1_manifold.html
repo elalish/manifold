@@ -1776,7 +1776,8 @@ Testing Hooks</h2></td></tr>
       </table>
 </div><div class="memdoc">
 <p>Compute the minkowski sum of this manifold with another. This corresponds to the morphological dilation of the manifold.</p>
-<dl class="section note"><dt>Note</dt><dd>Performance is best when using convex objects. For non-convex inputs, performance scales with the product of face counts, so keep face counts low.</dd></dl>
+<p>Each point of the result is a point of this manifold plus one of the other. It gets the properties of the former, except that faces which are not one of this manifold's have no normals. Those of the other manifold are dropped.</p>
+<dl class="section note"><dt>Note</dt><dd>Two convex objects are the fastest. For others the time depends on the number of pairs of a face or edge of one with a vert or edge of the other that can touch.</dd></dl>
 <dl class="params"><dt>Parameters</dt><dd>
   <table class="params">
     <tr><td class="paramname">other</td><td>The other manifold to minkowski sum to this one. </td></tr>
@@ -1800,8 +1801,8 @@ Testing Hooks</h2></td></tr>
         </tr>
       </table>
 </div><div class="memdoc">
-<p>Subtract the sweep of the other manifold across this manifold's surface. This corresponds to the morphological erosion of the manifold.</p>
-<dl class="section note"><dt>Note</dt><dd>Performance is best when using convex objects. For non-convex inputs, performance scales with the product of face counts, so keep face counts low.</dd></dl>
+<p>Subtract the sweep of the other manifold across this manifold's surface. This corresponds to the morphological erosion of the manifold. The result has the properties of this manifold in the same way as a MinkowskiSum.</p>
+<dl class="section note"><dt>Note</dt><dd>The time depends on the number of pairs of a face or edge of one with a vert or edge of the other that can touch.</dd></dl>
 <dl class="params"><dt>Parameters</dt><dd>
   <table class="params">
     <tr><td class="paramname">other</td><td>The other manifold to minkowski subtract from this one. </td></tr>
