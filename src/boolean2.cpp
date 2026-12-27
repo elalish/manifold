@@ -818,8 +818,7 @@ class BoxTree {
       morton[i] = Collider::MortonCode(vec3(rank[i], 0.5), space);
     order_.resize(n);
     std::iota(order_.begin(), order_.end(), 0);
-    std::stable_sort(order_.begin(), order_.end(),
-                     [&](int a, int b) { return morton[a] < morton[b]; });
+    collider_internal::RadixSortIndicesByKey(order_, morton);
     Vec<Box> leaves(n);
     Vec<uint32_t> codes(n);
     for (int k = 0; k < n; ++k) {

@@ -568,8 +568,7 @@ std::vector<Polygons> DecomposeByContainment(const Polygons& polys) {
       for (int k = 0; k < numOuters; ++k)
         codes[k] = Collider::MortonCode(boxes[k].min * 0.5 + boxes[k].max * 0.5,
                                         bounds);
-      std::stable_sort(order.begin(), order.end(),
-                       [&](int a, int b) { return codes[a] < codes[b]; });
+      collider_internal::RadixSortIndicesByKey(order, codes);
       Vec<Box> leaves(numOuters);
       Vec<uint32_t> sortedCodes(numOuters);
       for (int k = 0; k < numOuters; ++k) {

@@ -663,3 +663,54 @@ TEST(Utils, AtomicRefMutatorsAreConst) {
   EXPECT_EQ(ref.fetch_add(1), 6);
   EXPECT_EQ(value, 7);
 }
+
+TEST(Utils, RadixSortIndicesByKeyMatchesStableSort) {
+  auto check = [](const std::vector<uint32_t>& keys,
+                  const std::vector<int>& initialOrder) {
+    std::vector<int> expected = initialOrder;
+    std::stable_sort(expected.begin(), expected.end(),
+                     [&keys](int a, int b) { return keys[a] < keys[b]; });
+    std::vector<int> actual = initialOrder;
+    collider_internal::RadixSortIndicesByKey(actual, keys);
+    EXPECT_EQ(actual, expected);
+  };
+
+  auto iotaOrder = [](size_t n) {
+    std::vector<int> order(n);
+    std::iota(order.begin(), order.end(), 0);
+    return order;
+  };
+
+  // Boundary sizes around the std::stable_sort threshold (128).
+  for (size_t n : {size_t(0), size_t(1), size_t(127), size_t(128), size_t(257),
+                   size_t(4099)}) {
+    std::vector<uint32_t> keys(n);
+    uint32_t state = 0x12345678u + static_cast<uint32_t>(n);
+    for (size_t i = 0; i < n; ++i) {
+      state = state * 1664525u + 1013904223u;
+      keys[i] = (i % 17 == 0) ? 0xFFFFFFFFu : (state & 0x3FFFFFFFu);
+    }
+    check(keys, iotaOrder(n));
+  }
+
+  // Already-sorted, all-equal, single-digit-varying, and reversed-order ties.
+  constexpr size_t kN = 512;
+  std::vector<uint32_t> sorted(kN), equal(kN, 42u), lowOnly(kN), highOnly(kN),
+      midOnly(kN), tied(kN);
+  for (size_t i = 0; i < kN; ++i) {
+    sorted[i] = static_cast<uint32_t>(i * 7);
+    lowOnly[i] = static_cast<uint32_t>((kN - 1 - i) & 0x7FFu);
+    midOnly[i] = static_cast<uint32_t>(((kN - 1 - i) & 0x7FFu) << 11);
+    highOnly[i] = static_cast<uint32_t>(((kN - 1 - i) & 0x3FFu) << 22);
+    tied[i] = (i % 5 == 0) ? 0xFFFFFFFFu : static_cast<uint32_t>(i % 7);
+  }
+  check(sorted, iotaOrder(kN));
+  check(equal, iotaOrder(kN));
+  check(lowOnly, iotaOrder(kN));
+  check(midOnly, iotaOrder(kN));
+  check(highOnly, iotaOrder(kN));
+
+  std::vector<int> nonIdentity = iotaOrder(kN);
+  std::reverse(nonIdentity.begin(), nonIdentity.end());
+  check(tied, nonIdentity);
+}
