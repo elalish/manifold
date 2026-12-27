@@ -1173,7 +1173,7 @@ class Arrangement {
         if (end[-1] != inserts_[i].second) *end++ = inserts_[i].second;
       if (end - begin > 2) {
         for (int* p = begin; p < end; ++p) *p = sets.find(*p);
-        std::sort(begin, end);
+        SortBy(begin, end, [](int p, int q) { return p < q; });
         end = std::unique(begin, end);
         int flip;
         const int axis = MainAxis(s, flip);
