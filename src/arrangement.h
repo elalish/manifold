@@ -1990,8 +1990,12 @@ class Arrangement {
     return point;
   }
 
-  // Removes what is degenerate, and undoes the moves.
-  void Clean(Impl& out, std::vector<int>& point) const {
+  virtual void Output(Impl& out) {
+    std::vector<int> point = MakeMesh(out);
+    if (out.IsEmpty()) return;
+    out.meshRelation_.originalID = 0;
+    out.meshRelation_.meshIDtransform[0] = {0};
+    out.meshRelation_.meshIDtransform[1] = {0, la::identity, false, true};
     Vec<vec3> pos = out.vertPos_;
     // Merges what the moves pulled apart.
     out.epsilon_ = std::max(out.epsilon_, 8 * step_);
@@ -2024,15 +2028,6 @@ class Arrangement {
       if (std::any_of(countAt(0_uz), countAt(out.halfedge_.size()), isShort))
         out.RemoveDegenerates();
     }
-  }
-
-  virtual void Output(Impl& out) {
-    std::vector<int> point = MakeMesh(out);
-    if (out.IsEmpty()) return;
-    out.meshRelation_.originalID = 0;
-    out.meshRelation_.meshIDtransform[0] = {0};
-    out.meshRelation_.meshIDtransform[1] = {0, la::identity, false, true};
-    Clean(out, point);
     if (in_.NumProp() > 0) AddProperties(out);
     out.RemoveUnreferencedVerts();
     out.SortGeometry();

@@ -481,6 +481,25 @@ TEST(Overlap, Models) {
 }
 #endif
 
+// Hundreds of its triangles are thinner than the precision, so their planes can
+// point anywhere. No vert must be pulled onto them. These points are more than
+// 20 times the precision away from the surface.
+TEST(Overlap, Needles) {
+  const Manifold in =
+      ReadTestOBJ("Generic_Twin_7081.1.t0_left.obj").WithPrecision(0);
+  const Manifold out = in.RemoveOverlaps();
+  EXPECT_TRUE(out.MatchesTriNormals());
+  const MeshGL64 before = in.GetMeshGL64(), after = out.GetMeshGL64();
+  for (const vec3 p : {vec3(-22745.538704, 14453.639021, 6016.287100),
+                       vec3(-22152.902348, 13330.145409, 5902.347518),
+                       vec3(-21492.870903, 12077.851620, 5775.512297),
+                       vec3(-22457.962091, 13908.334526, 5961.023600),
+                       vec3(-22554.856857, 14092.033802, 5979.659569),
+                       vec3(-21595.059055, 12272.573707, 5795.098119)}) {
+    EXPECT_NEAR(Winding(after, p), Winding(before, p) > 0.5 ? 1 : 0, 1e-3);
+  }
+}
+
 TEST(Overlap, ErrorsAndCancel) {
   const Manifold cube = Manifold::Cube();
   EXPECT_EQ(Manifold::Cube(vec3(-1.0)).RemoveOverlaps().Status(),

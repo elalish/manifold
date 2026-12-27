@@ -281,7 +281,7 @@ class Overlaps : public Arrangement {
 
   void Output(Impl& out) override {
     if (isClean_) return;
-    std::vector<int> point = MakeMesh(out);
+    const std::vector<int> point = MakeMesh(out);
     if (out.IsEmpty()) return;
     // The triangle of the input that one of the result is a part of. Until the
     // end, the triID is its facet.
@@ -295,10 +295,11 @@ class Overlaps : public Arrangement {
       const TriRef& old = triRef[source(r)];
       r = {old.meshID, old.originalID, old.faceID, r.triID};
     }
-    Clean(out, point);
+    if (step_ > 0) MoveBack(out, point);
+    out.RemoveDegenerates();
     for (TriRef& r : out.meshRelation_.triRef)
       r.triID = triRef[source(r)].triID;
-    if (step_ > 0) out.SetFaceAndVertNormals();
+    out.SetFaceAndVertNormals();
     out.RemoveUnreferencedVerts();
     out.SortGeometry(ctx_);
     out.IncrementMeshIDs();
