@@ -277,6 +277,66 @@ Polygons IslandsWithHoles(int n) {
   return polys;
 }
 
+// Contours along the edges of an n x n grid of squares, each cut into two
+// triangles that are filled at random. Many of them touch in a vertex, or a
+// vertex touches the inside of an edge, but they never cross.
+Polygons RandomTriangles(int n, std::mt19937_64& rng) {
+  auto coin = [&rng]() { return (rng() >> 32) % 2 == 0; };
+  auto table = [&](int size) {
+    std::vector<bool> bits(size);
+    for (int i = 0; i < size; ++i) bits[i] = coin();
+    return bits;
+  };
+  const int row = n + 1;
+  const std::vector<bool> isRising = table(row * row);
+  const std::vector<bool> isFilled = table(2 * row * row);
+  // What to do where contours touch or go straight on.
+  const std::vector<bool> isLoose = table(row * row);
+  const std::vector<bool> isDropped = table(8 * row * row);
+
+  // Directions are counterclockwise, in steps of 45 degrees. Slice d is between
+  // directions d and d + 1.
+  const ivec2 dirs[] = {{1, 0},  {1, 1},   {0, 1},  {-1, 1},
+                        {-1, 0}, {-1, -1}, {0, -1}, {1, -1}};
+  auto filled = [&](ivec2 v, int slice) {
+    slice &= 7;
+    const int quadrant = slice / 2;
+    const ivec2 cell = v - ivec2(quadrant == 1 || quadrant == 2 ? 1 : 0,
+                                 quadrant >= 2 ? 1 : 0);
+    if (cell.x < 0 || cell.y < 0 || cell.x >= n || cell.y >= n) return false;
+    const int i = cell.y * row + cell.x;
+    // The diagonal ends at this vertex or passes it.
+    const bool isUpper =
+        isRising[i] == (quadrant % 2 == 0)
+            ? slice == 1 || slice == 2 || slice == 4 || slice == 7
+            : quadrant >= 2;
+    return static_cast<bool>(isFilled[2 * i + (isUpper ? 1 : 0)]);
+  };
+  // The contour follows direction d away from v, or towards it.
+  auto isOut = [&](ivec2 v, int d) {
+    return filled(v, d) && !filled(v, d - 1);
+  };
+
+  Polygons polys;
+  std::vector<bool> isDone(8 * row * row, false);
+  for (int first = 0; first < 8 * row * row; ++first) {
+    ivec2 v(first / 8 % row, first / 8 / row);
+    int d = first % 8;
+    if (isDone[first] || !isOut(v, d)) continue;
+    SimplePolygon poly;
+    for (int edge = first; !isDone[edge]; edge = 8 * (v.y * row + v.x) + d) {
+      isDone[edge] = true;
+      v += dirs[d];
+      const int last = d;
+      const int turn = isLoose[v.y * row + v.x] ? 1 : -1;
+      for (d = (d + 4 + turn) & 7; !isOut(v, d);) d = (d + turn) & 7;
+      if (d != last || !isDropped[edge]) poly.push_back(vec2(v));
+    }
+    polys.push_back(poly);
+  }
+  return polys;
+}
+
 #ifndef MANIFOLD_NO_IOSTREAM
 void RegisterPolygonTestsFile(const std::string& filename) {
   const std::vector<PolygonCorpusEntry> corpus = ReadPolygonCorpus(filename);
@@ -480,8 +540,8 @@ TEST(Triangulation, IslandsWithHoles) {
   ExpectValidTriangulation(polys, triangles);
 }
 
-// The search must keep the edge on the right when InterpY2X returns the
-// endpoint of the sloping edge.
+// The search must keep the edge on the right when the endpoint of the sloping
+// edge is at the height of the hole's start.
 TEST(Triangulation, BridgeToNearestEdge) {
   const double eps = 1e-3;
   const vec2 corner(-1.5 * eps, 0.9 * eps);
@@ -599,6 +659,94 @@ TEST(Triangulation, NoCrossingEdgesWithHoles) {
     const std::vector<ivec3> triangles = Triangulate(polys);
     ExpectValidTriangulation(polys, triangles);
     ExpectNoCrossings(polys, triangles);
+  }
+}
+
+// Where contours touch, only one of the corners there is open to the hole.
+TEST(Triangulation, BridgeToOpenCorner) {
+  const std::vector<std::pair<std::string, Polygons>> layouts = {
+      // The hole is level with the vertex that two outer contours share.
+      {"two outer contours",
+       {{{2, 2}, {5, 3}, {1, 5}},
+        {{3, 2}, {4, 2}, {5, 3}},
+        {{2, 4}, {3, 3}, {3, 2.5}}}},
+      // The same for one outer contour that touches itself.
+      {"one outer contour",
+       {{{0, 3}, {0, 2}, {4, 0}, {5, 1}, {4, 2}, {4, 0}, {3, 1}, {4, 2}},
+        {{0, 3}, {2, 2}, {2, 1}}}},
+      // Both holes start in the same place.
+      {"two holes",
+       {{{8.2, 1.4}, {7, 9}, {2, 2}},
+        {{7, 2}, {6.8, 2.1}, {6.8, 2.2}},
+        {{6, 5.6}, {6, 6}, {7, 2}}}},
+      // The hole passes its start three times.
+      {"one hole",
+       {{{2, 6}, {2, 1}, {8, 1}, {7, 8}},
+        {{8, 1},
+         {2, 6},
+         {4, 6},
+         {5, 5},
+         {8, 1},
+         {4, 3},
+         {3, 4},
+         {8, 1},
+         {4, 6},
+         {5, 4}}}}};
+  for (const auto& [name, polys] : layouts) {
+    SCOPED_TRACE(name);
+    ExpectValidTriangulation(polys, Triangulate(polys));
+    const Polygons turned = Turn180(polys);
+    ExpectValidTriangulation(turned, Triangulate(turned));
+  }
+}
+
+// The hole starts a bit outside of the edge that it touches. The edge points to
+// another vertex far away, which is not a closer one to connect to.
+TEST(Triangulation, HoleStartsAtEdge) {
+  const double eps = 1e-3;
+  const double move = 0.3 * eps;
+  Polygons polys = {
+      {{2, 5}, {4 - move, 7 + move}, {7, 7}, {6, 9}, {5, 9}, {5, 7}, {1, 8}},
+      {{2, 7}, {3, 7}, {3 + move, 6 - move}}};
+  ExpectValidTriangulation(polys, Triangulate(polys, eps), eps);
+  polys = Turn180(polys);
+  ExpectValidTriangulation(polys, Triangulate(polys, eps), eps);
+}
+
+// The case of #2083, by zmerlynn. Two vertices of the hole are next to a corner
+// of the outer contour, and one of them is just outside of it.
+TEST(Triangulation, HoleNearOuterCorner) {
+  const double eps = 2.5e-7;
+  const Polygons polys = {
+      {{-1.1, -0.4}, {0, 0}, {-0.779, 0.9}},
+      {{-0.42, -0.1}, {-0.32, 0.35}, {-5e-7, 7e-7}, {-3.03e-7, 2.8e-7}}};
+  ExpectValidTriangulation(polys, Triangulate(polys, eps), eps);
+}
+
+TEST(Triangulation, TouchingContours) {
+  std::mt19937_64 rng(1);
+  auto unit = [&rng]() {
+    return static_cast<double>(rng() >> 11) * (1.0 / 9007199254740992.0);
+  };
+  for (int i = 0; i < 4000; ++i) {
+    SCOPED_TRACE(i);
+    Polygons polys = RandomTriangles(3 + i % 3, rng);
+    if (polys.empty()) continue;
+    ExpectValidTriangulation(polys, Triangulate(polys));
+
+    // Turned, and with each vertex moved by less than half of epsilon.
+    const double eps = std::pow(10.0, -3 - 8 * unit());
+    const double angle = kTwoPi * unit();
+    const mat2 rotation({std::cos(angle), std::sin(angle)},
+                        {-std::sin(angle), std::cos(angle)});
+    for (SimplePolygon& poly : polys) {
+      for (vec2& v : poly) {
+        const double phase = kTwoPi * unit();
+        v = rotation * v +
+            0.45 * eps * unit() * vec2(std::cos(phase), std::sin(phase));
+      }
+    }
+    ExpectValidTriangulation(polys, Triangulate(polys, eps), eps);
   }
 }
 

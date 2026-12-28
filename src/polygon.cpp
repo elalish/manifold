@@ -17,7 +17,6 @@
 #include <algorithm>
 #include <cstddef>
 #include <iterator>
-#include <map>
 #include <memory>
 #if defined(__has_include)
 #if __has_include(<memory_resource>)
@@ -54,7 +53,8 @@ using namespace manifold;
 
 constexpr int TRIANGULATOR_VERBOSE_LEVEL = 3;
 
-constexpr double kBest = -std::numeric_limits<double>::infinity();
+constexpr double kInf = std::numeric_limits<double>::infinity();
+constexpr double kBest = -kInf;
 
 // it seems that MSVC cannot optimize la::determinant(mat2(a, b))
 constexpr double determinant2x2(vec2 a, vec2 b) {
@@ -262,7 +262,6 @@ class EarClip {
  public:
   explicit EarClip(const NodeAllocator& allocator = NodeAllocator())
       : holes_(MaxX(), NodeListAllocator(allocator)),
-        hole2BBox_(std::less<VertItr>(), HoleBoxAllocator(allocator)),
         earsQueue_(MinCost(), NodeListAllocator(allocator)) {}
 
   HalfedgeTriangulation Triangulate(const PolygonsIdx& polys, double epsilon) {
@@ -307,7 +306,9 @@ class EarClip {
   using VertItrC = typename std::vector<Vert>::const_iterator;
   struct MaxX {
     bool operator()(const VertItr& a, const VertItr& b) const {
-      return a->pos.x > b->pos.x;
+      // Of holes that start in the same place, one can be between the sides of
+      // another one, which has to go first.
+      return a->pos.x > b->pos.x || (a->pos.x == b->pos.x && a->cost < b->cost);
     }
   };
   struct MinCost {
@@ -317,11 +318,7 @@ class EarClip {
   };
   using NodeListAllocator = typename std::allocator_traits<
       NodeAllocator>::template rebind_alloc<VertItr>;
-  using HoleBoxAllocator = typename std::allocator_traits<
-      NodeAllocator>::template rebind_alloc<std::pair<const VertItr, Rect>>;
   using HoleQueue = std::multiset<VertItr, MaxX, NodeListAllocator>;
-  using HoleBoxes =
-      std::map<VertItr, Rect, std::less<VertItr>, HoleBoxAllocator>;
   using EarQueue = std::multiset<VertItr, MinCost, NodeListAllocator>;
   using qItr = typename EarQueue::iterator;
 
@@ -341,8 +338,6 @@ class EarClip {
   std::vector<VertItr> outers_;
   // The set of starting points, one for each simple polygon.
   std::vector<VertItr> simples_;
-  // Maps each hole (by way of starting point) to its bounding box.
-  HoleBoxes hole2BBox_;
   // A priority queue of valid ears - the multiset allows them to be updated.
   EarQueue earsQueue_;
   // Per-polygon collision data, kept as scratch storage between calls.
@@ -359,6 +354,24 @@ class EarClip {
   std::optional<Collider> edgeCollider_;
   // With fewer holes, building edgeCollider_ costs more than it saves.
   static constexpr size_t kMinColliderHoles = 16;
+
+  // The two sides of a contour at pos, as vectors away from it. The filled side
+  // is counterclockwise from out to in.
+  struct Corner {
+    vec2 pos, out, in;
+
+    // The angle of the filled side, as measured by Turn.
+    double Angle() const { return Turn(out, in); }
+  };
+
+  // Increases with the counterclockwise angle from a to b, from 0 up to 4 for a
+  // full turn.
+  static double Turn(vec2 a, vec2 b) {
+    const double x = la::dot(a, b);
+    const double y = determinant2x2(a, b);
+    const double turn = 1 - x / (std::abs(x) + std::abs(y));
+    return y < 0 ? 4 - turn : turn;
+  }
 
   // A circularly-linked list representing the polygon(s) that still need to be
   // triangulated. This gets smaller as ears are clipped until it degenerates to
@@ -377,18 +390,6 @@ class EarClip {
     bool IsShort(double epsilon) const {
       const vec2 edge = right->pos - pos;
       return la::dot(edge, edge) * 4 < epsilon * epsilon;
-    }
-
-    // Like CCW, returns 1 if v is on the inside of the angle formed at this
-    // vert, -1 on the outside, and 0 if it's within epsilon of the boundary.
-    // Ensure v is more than epsilon from pos, as case this will not return 0.
-    int Interior(vec2 v, double epsilon) const {
-      const vec2 diff = v - pos;
-      if (la::dot(diff, diff) < epsilon * epsilon) {
-        return 0;
-      }
-      return CCW(pos, left->pos, right->pos, epsilon) +
-             CCW(pos, right->pos, v, epsilon) + CCW(pos, v, left->pos, epsilon);
     }
 
     // Returns true if Vert is on the inside of the edge that goes from tail to
@@ -462,29 +463,23 @@ class EarClip {
       return !left->InsideEdge(left->right, epsilon, true);
     }
 
-    // Returns the x-value on this edge corresponding to the start.y value,
-    // returning NAN if the edge does not cross the value from below to above,
-    // right of start - all within a epsilon tolerance. If onTop != 0, this
-    // restricts which end is allowed to terminate within the epsilon band.
-    double InterpY2X(vec2 start, int onTop, double epsilon) const {
-      if (la::abs(pos.y - start.y) <= epsilon) {
-        if (right->pos.y <= start.y + epsilon || onTop == 1) {
-          return NAN;
-        } else {
-          return pos.x;
-        }
-      } else if (pos.y < start.y - epsilon) {
-        if (right->pos.y > start.y + epsilon) {
-          return pos.x + (start.y - pos.y) * (right->pos.x - pos.x) /
-                             (right->pos.y - pos.y);
-        } else if (right->pos.y < start.y - epsilon || onTop == -1) {
-          return NAN;
-        } else {
-          return right->pos.x;
-        }
-      } else {
-        return NAN;
-      }
+    // Returns the corner at this vert. Its sides go to the closest verts along
+    // the contour that are more than epsilon away.
+    Corner GetCorner(double epsilon) const {
+      const auto IsNear = [&](VertItr v) {
+        return la::length2(v->pos - pos) <= epsilon * epsilon;
+      };
+      VertItr next = right;
+      while (next != left && IsNear(next)) next = next->right;
+      VertItr prev = left;
+      while (prev != right && IsNear(prev)) prev = prev->left;
+      return {pos, next->pos - pos, prev->pos - pos};
+    }
+
+    // Returns the x-value of the line through this edge at the given y-value.
+    double XAt(double y) const {
+      const vec2 dir = right->pos - pos;
+      return pos.x + (y - pos.y) * dir.x / dir.y;
     }
 
     // This finds the cost of this vert relative to one of the two closed sides
@@ -594,7 +589,6 @@ class EarClip {
     // Clear iterator-owning containers before invalidating polygon_.
     earsQueue_.clear();
     holes_.clear();
-    hole2BBox_.clear();
     starts_.clear();
     outers_.clear();
     simples_.clear();
@@ -706,6 +700,10 @@ class EarClip {
     }
   }
 
+  bool IsNear(vec2 a, vec2 b) const {
+    return la::length2(a - b) <= epsilon_ * epsilon_;
+  }
+
   // Build the circular list polygon structures.
   void Initialize(const PolygonsIdx& polys) {
     starts_.reserve(polys.size());
@@ -762,7 +760,7 @@ class EarClip {
     const vec2 origin = first->pos;
 
     VertItr start = first;
-    double maxX = -std::numeric_limits<double>::infinity();
+    double maxX = -kInf;
     Rect bBox;
     // Kahan summation
     double area = 0;
@@ -776,7 +774,12 @@ class EarClip {
       areaCompensation += (area - t1) + area1;
       area = t1;
 
-      if (v->pos.x > maxX && v->IsReflex(epsilon_)) {
+      // A contour can pass its start more than once. Then only the narrowest
+      // corner there is open to the outside of the hole.
+      const bool isSame = maxX > -kInf && IsNear(v->pos, start->pos);
+      if ((v->pos.x > maxX || isSame) && v->IsReflex(epsilon_)) {
+        v->cost = v->GetCorner(epsilon_).Angle();
+        if (isSame && v->cost >= start->cost) return;
         maxX = v->pos.x;
         start = v;
       }
@@ -793,7 +796,6 @@ class EarClip {
 
     if (std::isfinite(maxX) && area < -minArea) {
       holes_.insert(start);
-      hole2BBox_.insert({start, bBox});
     } else {
       simples_.push_back(start);
       if (area > minArea) {
@@ -802,39 +804,96 @@ class EarClip {
     }
   }
 
+  // Returns true if the hole, which touches the corner, is on its filled side.
+  // The hole itself is counterclockwise from hole.in to hole.out, so these have
+  // to come in between out and in, except for rounding.
+  bool IsBetween(vec2 out, const Corner& hole, vec2 in) const {
+    double first = Turn(out, hole.in);
+    const double last = Turn(out, hole.out);
+    if (first > last) first -= 4;
+    const auto Slack = [this](vec2 a, vec2 b) {
+      return epsilon_ / la::length(a) + epsilon_ / la::length(b);
+    };
+    return first >= -Slack(out, hole.in) &&
+           last <= Turn(out, in) + Slack(in, hole.out);
+  }
+
+  // Returns true if the corner is open to the hole, which means that a straight
+  // line to it starts on the filled side.
+  bool IsOpenTo(const Corner& corner, const Corner& hole) const {
+    if (IsNear(corner.pos, hole.pos))
+      return IsBetween(corner.out, hole, corner.in);
+    const vec2 diff = hole.pos - corner.pos;
+    // The distance to the left of the line along dir.
+    const auto Dist = [&](vec2 dir) {
+      return determinant2x2(SafeNormalize(dir), diff);
+    };
+    const auto Touches = [&](vec2 side) {
+      return std::abs(Dist(side)) <= epsilon_ && la::dot(side, diff) > 0 &&
+             la::dot(side, diff) < la::length2(side);
+    };
+    // If the hole touches a side, then what counts is where it goes from there.
+    const bool touchesOut = Touches(corner.out);
+    const bool touchesIn = Touches(corner.in);
+    const bool leftOfOut = touchesOut ? IsBetween(corner.out, hole, -corner.out)
+                                      : Dist(corner.out) > 0;
+    const bool leftOfIn = touchesIn ? IsBetween(-corner.in, hole, corner.in)
+                                    : Dist(-corner.in) > 0;
+    if (touchesOut != touchesIn) return touchesOut ? leftOfOut : leftOfIn;
+    return corner.Angle() < 2 ? leftOfOut && leftOfIn : leftOfOut || leftOfIn;
+  }
+
   // All holes must be key-holed (attached to an outer polygon) before ear
-  // clipping can commence.
+  // clipping can commence. This finds the closest vert or edge to the right of
+  // start, within epsilon of its height.
+  //
+  // Contours can touch, so several corners can be in the same place, of which
+  // only some are open to the hole. If the keyhole went to one of the others,
+  // then the contour would cross itself there. Of several open corners, the
+  // narrowest one is the right one, since it is inside of the others.
   void CutKeyhole(const VertItr start) {
-    const Rect bBox = hole2BBox_[start];
-    const int onTop = start->pos.y >= bBox.max.y - epsilon_   ? 1
-                      : start->pos.y <= bBox.min.y + epsilon_ ? -1
-                                                              : 0;
+    const Corner hole = start->GetCorner(epsilon_);
+    const double y = start->pos.y;
     VertItr connector = polygon_.end();
-    double connectorX = 0;
+    double connectorX = kInf;
+    // Infinite if the connector is an edge.
+    double connectorAngle = kInf;
 
     // Pad the band to allow for rounding.
-    const double inf = std::numeric_limits<double>::infinity();
-    Box band(vec3(start->pos - 2 * epsilon_, 0),
-             {inf, start->pos.y + 2 * epsilon_, 0});
-    auto CheckEdge = [&](VertItr edge) {
-      const double x = edge->InterpY2X(start->pos, onTop, epsilon_);
-      if (std::isfinite(x) && start->InsideEdge(edge, epsilon_, true) &&
-          (connector == polygon_.end() ||
-           // Use InsideEdge to break ties at the same x.
-           (x != connectorX && CCW({x, start->pos.y}, connector->pos,
-                                   connector->right->pos, epsilon_) == 1) ||
-           (connector->pos.y < edge->pos.y
-                ? edge->InsideEdge(connector, epsilon_, false)
-                : !connector->InsideEdge(edge, epsilon_, false)))) {
-        connector = edge;
-        connectorX = x;
-        // InterpY2X can return the x of a nearby endpoint, but CCW tests
-        // against the line through edge, so include both.
-        const vec2 dir = edge->right->pos - edge->pos;
-        const double lineX =
-            edge->pos.x + (start->pos.y - edge->pos.y) * dir.x / dir.y;
-        band.max.x = std::max(x, lineX) + 2 * epsilon_;
+    Box band(vec3(start->pos - 2 * epsilon_, 0), {kInf, y + 2 * epsilon_, 0});
+    const auto IsLevel = [&](VertItr v) {
+      return std::abs(v->pos.y - y) <= epsilon_;
+    };
+    auto CheckEdge = [&](VertItr v) {
+      const bool isVert = IsLevel(v);
+      if (isVert ? v->pos.x < start->pos.x - epsilon_
+                 : !(v->pos.y < y && v->right->pos.y > y && !IsLevel(v->right)))
+        return;
+      const vec2 edge = v->right->pos - v->pos;
+      const Corner corner =
+          isVert ? v->GetCorner(epsilon_) : Corner{v->pos, edge, -edge};
+      if (!IsOpenTo(corner, hole)) return;
+
+      const double x = isVert ? v->pos.x : v->XAt(y);
+      const double angle = isVert ? corner.Angle() : kInf;
+      bool isCloser = x < connectorX;
+      if (isVert && connectorAngle < kInf) {
+        if (IsNear(v->pos, connector->pos)) isCloser = angle < connectorAngle;
+      } else if (!isVert && connectorAngle == kInf &&
+                 connector != polygon_.end()) {
+        // Two edges can meet close to the hole's height, so compare them in the
+        // middle of the height they have in common.
+        const double midY =
+            (std::max(v->pos.y, connector->pos.y) +
+             std::min(v->right->pos.y, connector->right->pos.y)) /
+            2;
+        isCloser = v->XAt(midY) < connector->XAt(midY);
       }
+      if (!isCloser) return;
+      connector = v;
+      connectorX = x;
+      connectorAngle = angle;
+      band.max.x = x + 2 * epsilon_;
     };
 
     ForOuterEdgesNear(band, CheckEdge);
@@ -845,7 +904,8 @@ class EarClip {
       return;
     }
 
-    connector = FindCloserBridge(start, connector);
+    if (connectorAngle == kInf)
+      connector = FindCloserBridge(start, connector, hole);
 
     JoinPolygons(start, connector);
 
@@ -858,30 +918,40 @@ class EarClip {
   }
 
   // This converts the initial guess for the keyhole location into the final one
-  // and returns it. It does so by finding any reflex verts inside the triangle
+  // and returns it. It does so by finding any open corners inside the triangle
   // containing the best connection and the initial horizontal line.
-  VertItr FindCloserBridge(VertItr start, VertItr edge) {
+  VertItr FindCloserBridge(VertItr start, VertItr edge, const Corner& hole) {
     VertItr connector =
         edge->pos.x < start->pos.x          ? edge->right
         : edge->right->pos.x < start->pos.x ? edge
         : edge->right->pos.y - start->pos.y > start->pos.y - edge->pos.y
             ? edge
             : edge->right;
-    if (la::abs(connector->pos.y - start->pos.y) <= epsilon_) {
-      return connector;
-    }
+    Corner best = connector->GetCorner(epsilon_);
+    double bestAngle = IsOpenTo(best, hole) ? best.Angle() : kInf;
     const double above = connector->pos.y > start->pos.y ? 1 : -1;
+    const double end = connector->pos.y * above + epsilon_;
 
     auto CheckVert = [&](VertItr vert) {
+      if (vert->pos.x < start->pos.x - epsilon_ ||
+          vert->pos.y * above < start->pos.y * above - epsilon_ ||
+          vert->pos.y * above > end ||
+          CCW(edge->pos, edge->right->pos, vert->pos, 2 * epsilon_) < 0)
+        return;
+      const bool isSame = IsNear(vert->pos, connector->pos);
       const double inside =
           above * CCW(start->pos, vert->pos, connector->pos, epsilon_);
-      if (vert->pos.x > start->pos.x - epsilon_ &&
-          vert->pos.y * above > start->pos.y * above - epsilon_ &&
-          (inside > 0 || (inside == 0 && vert->pos.x < connector->pos.x &&
-                          vert->pos.y * above < connector->pos.y * above)) &&
-          vert->InsideEdge(edge, epsilon_, true) && vert->IsReflex(epsilon_)) {
-        connector = vert;
-      }
+      if (!isSame &&
+          (inside < 0 ||
+           (inside == 0 && la::length2(vert->pos - start->pos) >
+                               la::length2(connector->pos - start->pos))))
+        return;
+      const Corner corner = vert->GetCorner(epsilon_);
+      if (!IsOpenTo(corner, hole)) return;
+      const double angle = corner.Angle();
+      if (isSame && angle >= bestAngle) return;
+      connector = vert;
+      bestAngle = angle;
     };
 
     // Pad the box to allow for rounding.
