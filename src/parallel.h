@@ -69,13 +69,6 @@ void copy(InputIter first, InputIter last, OutputIter d_first);
 namespace details {
 using manifold::kSeqThreshold;
 
-struct IdentityKey {
-  template <typename T>
-  constexpr T operator()(const T& x) const noexcept {
-    return x;
-  }
-};
-
 #if (MANIFOLD_PAR == 1)
 // Follows the parallel merge algorithm described in
 // https://duvanenko.tech.blog/2018/01/14/parallel-merge/
@@ -195,99 +188,47 @@ struct CopyIfScanBody {
 };
 #endif
 
-template <typename N, const int K>
-struct Hist {
-  using SizeType = N;
-  static constexpr int k = K;
-  N hist[k][256] = {{0}};
-#if (MANIFOLD_PAR == 1)
-  void merge(const Hist<N, K>& other) {
-    for (int i = 0; i < k; ++i)
-      for (int j = 0; j < 256; ++j) hist[i][j] += other.hist[i][j];
+template <typename T, typename SizeType, typename Key>
+bool LSB_radix_sort(T* input, T* tmp, SizeType n, const Key& key,
+                    bool checkSorted = true) {
+  if (checkSorted &&
+      std::is_sorted(input, input + n, [&key](const T& a, const T& b) {
+        return key(a) < key(b);
+      })) {
+    return false;
   }
-#endif
-  void prefixSum(N total, bool* canSkip) {
-    for (int i = 0; i < k; ++i) {
-      N count = 0;
-      for (int j = 0; j < 256; ++j) {
-        N tmp = hist[i][j];
-        hist[i][j] = count;
-        count += tmp;
-        if (tmp == total) canSkip[i] = true;
-      }
-    }
+  using UKey = std::make_unsigned_t<std::decay_t<decltype(key(*input))>>;
+  constexpr int K = sizeof(UKey);
+  SizeType hist[K][256] = {};
+  for (SizeType i = 0; i < n; ++i) {
+    const UKey v = static_cast<UKey>(key(input[i]));
+    for (int k = 0; k < K; ++k) ++hist[k][(v >> (8 * k)) & 0xFF];
   }
-};
-
-template <typename T, typename H, typename Key = IdentityKey>
-void histogram(T* ptr, typename H::SizeType n, H& hist, const Key& key = {},
-               bool allowPar = false) {
-  using KeyType = std::decay_t<std::invoke_result_t<const Key&, const T&>>;
-  using UKey = std::make_unsigned_t<KeyType>;
-  auto worker = [&key](T* ptr, typename H::SizeType n, H& hist) {
-    for (typename H::SizeType i = 0; i < n; ++i) {
-      const UKey v = static_cast<UKey>(key(ptr[i]));
-      for (int k = 0; k < H::k; ++k) ++hist.hist[k][(v >> (8 * k)) & 0xFF];
-    }
-  };
-#if (MANIFOLD_PAR == 1)
-  if (allowPar && n >= kSeqThreshold) {
-    tbb::combinable<H> store;
-    tbb::parallel_for(
-        tbb::blocked_range<typename H::SizeType>(0, n, kSeqThreshold),
-        [&worker, &store, ptr](const auto& r) {
-          worker(ptr + r.begin(), r.end() - r.begin(), store.local());
-        });
-    store.combine_each([&hist](const H& h) { hist.merge(h); });
-    return;
-  }
-#else
-  (void)allowPar;
-#endif
-  worker(ptr, n, hist);
-}
-
-template <typename T, typename H, typename Key = IdentityKey>
-void shuffle(T* src, T* target, typename H::SizeType n, H& hist, int k,
-             const Key& key = {}) {
-  using KeyType = std::decay_t<std::invoke_result_t<const Key&, const T&>>;
-  using UKey = std::make_unsigned_t<KeyType>;
-  for (typename H::SizeType i = 0; i < n; ++i) {
-    const UKey v = static_cast<UKey>(key(src[i]));
-    target[hist.hist[k][(v >> (8 * k)) & 0xFF]++] = src[i];
-  }
-}
-
-template <bool CheckSorted = true, typename T, typename SizeType,
-          typename Key = IdentityKey>
-bool LSB_radix_sort(T* input, T* tmp, SizeType n, const Key& key = {},
-                    bool allowPar = false) {
-  using KeyType = std::decay_t<std::invoke_result_t<const Key&, const T&>>;
-  if constexpr (CheckSorted) {
-    if (std::is_sorted(input, input + n, [&key](const T& a, const T& b) {
-          return key(a) < key(b);
-        })) {
-      return false;
-    }
-  }
-  using H = Hist<SizeType, sizeof(KeyType) / sizeof(char)>;
-  H hist;
-  histogram(input, n, hist, key, allowPar);
-  bool canSkip[H::k] = {};
-  hist.prefixSum(n, canSkip);
   T *a = input, *b = tmp;
-  for (int k = 0; k < H::k; ++k) {
-    if (!canSkip[k]) {
-      shuffle(a, b, n, hist, k, key);
-      std::swap(a, b);
+  for (int k = 0; k < K; ++k) {
+    SizeType count = 0;
+    bool skip = false;
+    for (int j = 0; j < 256; ++j) {
+      SizeType c = hist[k][j];
+      hist[k][j] = count;
+      count += c;
+      if (c == n) skip = true;
     }
+    if (skip) continue;
+    const int shift = 8 * k;
+    auto& h = hist[k];
+    for (SizeType i = 0; i < n; ++i) {
+      const UKey v = static_cast<UKey>(key(a[i]));
+      b[h[(v >> shift) & 0xFF]++] = a[i];
+    }
+    std::swap(a, b);
   }
   return a == tmp;
 }
 
 #if (MANIFOLD_PAR == 1)
 // LSB radix sort with merge
-template <typename T, typename SizeType, typename Key = IdentityKey>
+template <typename T, typename SizeType, typename Key>
 struct SortedRange {
   // TBB can read these pointers in the split constructor while operator() runs.
   T *const input, *const tmp;
@@ -298,13 +239,13 @@ struct SortedRange {
   SortedRange(T* input, T* tmp, const Key* key, SizeType offset = 0,
               SizeType length = 0)
       : input(input), tmp(tmp), key(key), offset(offset), length(length) {}
-  SortedRange(SortedRange<T, SizeType, Key>& r, tbb::split)
+  SortedRange(SortedRange& r, tbb::split)
       : input(r.input), tmp(r.tmp), key(r.key) {}
   void operator()(const tbb::blocked_range<SizeType>& range) {
-    SortedRange<T, SizeType, Key> rhs(input, tmp, key, range.begin(),
-                                      range.end() - range.begin());
-    rhs.inTmp = LSB_radix_sort(input + rhs.offset, tmp + rhs.offset, rhs.length,
-                               *key, true);
+    SortedRange rhs(input, tmp, key, range.begin(),
+                    range.end() - range.begin());
+    rhs.inTmp =
+        LSB_radix_sort(input + rhs.offset, tmp + rhs.offset, rhs.length, *key);
     if (length == 0) {
       offset = rhs.offset;
       length = rhs.length;
@@ -319,7 +260,7 @@ struct SortedRange {
     copy(src + offset, src + offset + length, target + offset);
     return !inTmp;
   }
-  void join(const SortedRange<T, SizeType, Key>& rhs) {
+  void join(const SortedRange& rhs) {
     if (inTmp != rhs.inTmp) {
       if (length < rhs.length)
         inTmp = swapBuffer();
@@ -340,12 +281,17 @@ struct SortedRange {
 };
 #endif
 
-template <typename T, typename SizeTy, typename Key = IdentityKey>
-void radix_sort(ExecutionPolicy policy, T* input, SizeTy n,
-                const Key& key = {}) {
+template <typename T, typename SizeTy, typename Key>
+void radix_sort(ExecutionPolicy policy, T* input, SizeTy n, const Key& key) {
+  if (std::is_sorted(input, input + n, [&key](const T& a, const T& b) {
+        return key(a) < key(b);
+      })) {
+    return;
+  }
+  std::vector<T> aux(n);
+  (void)policy;
 #if (MANIFOLD_PAR == 1)
   if (policy == ExecutionPolicy::Par) {
-    std::vector<T> aux(n);
     SizeTy blockSize = std::max(n / tbb::this_task_arena::max_concurrency() / 4,
                                 static_cast<SizeTy>(kSeqThreshold / sizeof(T)));
     SortedRange<T, SizeTy, Key> result(input, aux.data(), &key);
@@ -353,18 +299,9 @@ void radix_sort(ExecutionPolicy policy, T* input, SizeTy n,
     if (result.inTmp) copy(aux.data(), aux.data() + n, input);
     return;
   }
-#else
-  (void)policy;
 #endif
-  if (std::is_sorted(input, input + n, [&key](const T& a, const T& b) {
-        return key(a) < key(b);
-      })) {
-    return;
-  }
-  std::vector<T> aux(n);
-  if (LSB_radix_sort<false>(input, aux.data(), n, key, false)) {
+  if (LSB_radix_sort(input, aux.data(), n, key, false))
     std::copy(aux.begin(), aux.end(), input);
-  }
 }
 
 #if (MANIFOLD_PAR == 1)
@@ -428,9 +365,10 @@ struct SortFunctor<
                   "Our simple implementation does not support types that are "
                   "not trivially destructable.");
 #if (MANIFOLD_PAR == 1)
-    if (policy == ExecutionPolicy::Par) {
+    if (policy == ExecutionPolicy::Par && first != last) {
       radix_sort(policy, &*first,
-                 static_cast<size_t>(std::distance(first, last)));
+                 static_cast<size_t>(std::distance(first, last)),
+                 [](T x) { return x; });
       return;
     }
 #endif
@@ -1193,32 +1131,26 @@ void stable_sort(Iterator first, Iterator last, Comp comp) {
   stable_sort(autoPolicy(first, last, 1e4), first, last, comp);
 }
 
-// Sort the input range `[first, last)` in ascending order of the unsigned
-// integral key returned by `key(element)` using LSD radix sort.
-//
-// This function is stable, meaning that the relative order of elements with
-// equal keys remains unchanged.
-//
-// Only contiguous iterators over trivially destructible types are supported.
+// Sort `[first, last)` stably in ascending order of the unsigned integral key
+// returned by `key(element)`. Requires contiguous storage over trivially
+// destructible elements.
 template <typename Iterator, typename Key,
           typename T = typename std::iterator_traits<Iterator>::value_type>
 void radix_sort(ExecutionPolicy policy, Iterator first, Iterator last,
                 Key key) {
-  static_assert(std::is_convertible_v<
-                    typename std::iterator_traits<Iterator>::iterator_category,
-                    std::random_access_iterator_tag>,
-                "You can only parallelize RandomAccessIterator.");
   static_assert(
-      std::is_pointer_v<typename std::iterator_traits<Iterator>::pointer>,
+      std::is_convertible_v<
+          typename std::iterator_traits<Iterator>::iterator_category,
+          std::random_access_iterator_tag> &&
+          std::is_pointer_v<typename std::iterator_traits<Iterator>::pointer>,
       "radix_sort requires contiguous storage.");
   static_assert(std::is_trivially_destructible_v<T>,
-                "Our simple implementation does not support types that are "
-                "not trivially destructable.");
+                "radix_sort requires trivially destructible types.");
   using KeyType = std::decay_t<std::invoke_result_t<const Key&, const T&>>;
-  static_assert(std::is_unsigned_v<KeyType>,
+  static_assert(std::is_unsigned_v<KeyType> && !std::is_same_v<KeyType, bool>,
                 "radix_sort requires an unsigned integral key.");
   const size_t n = static_cast<size_t>(std::distance(first, last));
-  if (n < 128) {
+  if (n < 1024) {
     std::stable_sort(first, last, [&key](const T& a, const T& b) {
       return key(a) < key(b);
     });
@@ -1227,13 +1159,6 @@ void radix_sort(ExecutionPolicy policy, Iterator first, Iterator last,
   details::radix_sort(policy, &*first, n, key);
 }
 
-// Sort the input range `[first, last)` in ascending order of the unsigned
-// integral key returned by `key(element)` using LSD radix sort.
-//
-// This function is stable, meaning that the relative order of elements with
-// equal keys remains unchanged.
-//
-// Only contiguous iterators over trivially destructible types are supported.
 template <typename Iterator, typename Key>
 void radix_sort(Iterator first, Iterator last, Key key) {
   radix_sort(autoPolicy(first, last, 1e5), first, last, key);

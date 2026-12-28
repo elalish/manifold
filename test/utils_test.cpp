@@ -688,10 +688,10 @@ TEST(Utils, RadixSortByKeyMatchesStableSort) {
     return order;
   };
 
-  // Boundary sizes around the std::stable_sort threshold (128) and above
+  // Boundary sizes around the std::stable_sort threshold (1024) and above
   // kSeqThreshold (1e4) to exercise parallel merge when MANIFOLD_PAR=ON.
-  for (size_t n : {size_t(0), size_t(1), size_t(127), size_t(128), size_t(257),
-                   size_t(4099), size_t(20003)}) {
+  for (size_t n : {size_t(0), size_t(1), size_t(1023), size_t(1024),
+                   size_t(1025), size_t(4099), size_t(20003)}) {
     std::vector<uint32_t> keys(n);
     uint32_t state = 0x12345678u + static_cast<uint32_t>(n);
     for (size_t i = 0; i < n; ++i) {
@@ -701,9 +701,10 @@ TEST(Utils, RadixSortByKeyMatchesStableSort) {
     check(keys, iotaOrder(n));
   }
 
-  // Already-sorted, all-equal, single-byte-varying (odd pass count -> copy
-  // back from aux), and reversed-order ties (including parallel size).
-  constexpr size_t kN = 512;
+  // Already-sorted, nearly-sorted, all-equal, single-byte-varying (odd pass
+  // count -> copy back from aux), and reversed-order ties above the 1024
+  // cutoff (including parallel size).
+  constexpr size_t kN = 2048;
   std::vector<uint32_t> sorted(kN), equal(kN, 42u), b0Only(kN), b1Only(kN),
       b2Only(kN), b3Only(kN), tied(kN);
   for (size_t i = 0; i < kN; ++i) {
@@ -714,7 +715,10 @@ TEST(Utils, RadixSortByKeyMatchesStableSort) {
     b3Only[i] = static_cast<uint32_t>(((kN - 1 - i) & 0xFFu) << 24);
     tied[i] = (i % 5 == 0) ? 0xFFFFFFFFu : static_cast<uint32_t>(i % 7);
   }
+  std::vector<uint32_t> nearlySorted = sorted;
+  std::swap(nearlySorted[kN - 2], nearlySorted[kN - 1]);
   check(sorted, iotaOrder(kN));
+  check(nearlySorted, iotaOrder(kN));
   check(equal, iotaOrder(kN));
   check(b0Only, iotaOrder(kN));
   check(b1Only, iotaOrder(kN));
