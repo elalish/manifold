@@ -21,5 +21,6 @@ var searchData=
   ['submat_18',['submat',['../group__swizzles.html#ga5ecba6824b2a91e00a913934e86b362a',1,'linalg']]],
   ['subvec_19',['subvec',['../group__swizzles.html#ga9ff40da52b91b7834c5d4b89eb61e9ff',1,'linalg']]],
   ['surfacearea_20',['SurfaceArea',['../classmanifold_1_1_manifold.html#ac8905035a4bfcfea103fb596bed032f3',1,'manifold::Manifold']]],
-  ['swizzle_21',['swizzle',['../group__swizzles.html#ga1b237d44c544fd5ed7a7c7cd5d496494',1,'linalg']]]
+  ['sweep_21',['Sweep',['../classmanifold_1_1_manifold.html#a606a7f6acda73f8946e968b894824d0f',1,'manifold::Manifold::Sweep(const Polygons &amp;crossSection, const std::vector&lt; mat3x4 &gt; &amp;path)'],['../classmanifold_1_1_manifold.html#a8769643ff42a0d7a123f4bcd55afaa57',1,'manifold::Manifold::Sweep(const std::vector&lt; mat3x4 &gt; &amp;path) const']]],
+  ['swizzle_22',['swizzle',['../group__swizzles.html#ga1b237d44c544fd5ed7a7c7cd5d496494',1,'linalg']]]
 ];

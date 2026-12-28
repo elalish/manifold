@@ -1,5 +1,8 @@
 var NAVTREEINDEX1 =
 {
+"group__swizzles.html#ga5ecba6824b2a91e00a913934e86b362a":[2,0,1,1,0,2],
+"group__swizzles.html#ga9ff40da52b91b7834c5d4b89eb61e9ff":[2,0,1,1,0,1],
+"group__transforms.html":[2,0,1,1,19],
 "group__unary___s_t_l.html":[2,0,1,1,13],
 "group__unary__ops.html":[2,0,1,1,11],
 "group__vec.html":[2,0,1,1,4],

@@ -103,6 +103,7 @@ Functions</h2></td></tr>
 <tr class="memitem:ga45f5b5c2a374a8c67d9208a2bf9acc36" id="r_ga45f5b5c2a374a8c67d9208a2bf9acc36"><td class="memItemLeft"><a class="el" href="classmanifold_1_1_manifold.html">Manifold</a>&#160;</td><td class="memItemRight"><a class="el" href="#ga45f5b5c2a374a8c67d9208a2bf9acc36">Scallop</a> ()</td></tr>
 <tr class="memitem:ga5141b952c15a0aa27af95791a65455d2" id="r_ga5141b952c15a0aa27af95791a65455d2"><td class="memItemLeft"><a class="el" href="classmanifold_1_1_manifold.html">Manifold</a>&#160;</td><td class="memItemRight"><a class="el" href="#ga5141b952c15a0aa27af95791a65455d2">GyroidModule</a> (double size=20, int n=20)</td></tr>
 <tr class="memitem:ga713f51ac1083afee3a3ae80dba5107c2" id="r_ga713f51ac1083afee3a3ae80dba5107c2"><td class="memItemLeft"><a class="el" href="classmanifold_1_1_manifold.html">Manifold</a>&#160;</td><td class="memItemRight"><a class="el" href="#ga713f51ac1083afee3a3ae80dba5107c2">CondensedMatter</a> (int fn=16)</td></tr>
+<tr class="memitem:ga8f3f0f10a9219ef1ead69cb11dfc9eae" id="r_ga8f3f0f10a9219ef1ead69cb11dfc9eae"><td class="memItemLeft"><a class="el" href="classmanifold_1_1_manifold.html">Manifold</a>&#160;</td><td class="memItemRight"><a class="el" href="#ga8f3f0f10a9219ef1ead69cb11dfc9eae">GearPartner</a> (const <a class="el" href="classmanifold_1_1_manifold.html">Manifold</a> &amp;wheel, double distance, double ratio=1, int nPoses=360)</td></tr>
 </table>
 <a name="details" id="details"></a><h2 id="header-details" class="groupheader">Detailed Description</h2>
 <div class="textblock"><p>Examples of usage and interesting designs. </p>
@@ -385,6 +386,47 @@ Functions</h2></td></tr>
 <dl class="params"><dt>Parameters</dt><dd>
   <table class="params">
     <tr><td class="paramname">fn</td><td>Number of circular segments. </td></tr>
+  </table>
+  </dd>
+</dl>
+
+</div>
+</div>
+<a id="ga8f3f0f10a9219ef1ead69cb11dfc9eae" name="ga8f3f0f10a9219ef1ead69cb11dfc9eae"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#ga8f3f0f10a9219ef1ead69cb11dfc9eae">&#9670;&#160;</a></span>GearPartner()</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname"><a class="el" href="classmanifold_1_1_manifold.html">Manifold</a> GearPartner </td>
+          <td>(</td>
+          <td class="paramtype">const <a class="el" href="classmanifold_1_1_manifold.html">Manifold</a> &amp;</td>          <td class="paramname"><span class="paramname"><em>wheel</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">double</td>          <td class="paramname"><span class="paramname"><em>distance</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">double</td>          <td class="paramname"><span class="paramname"><em>ratio</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">int</td>          <td class="paramname"><span class="paramname"><em>nPoses</em></span>&#160;)</td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+<p>Makes the gear that runs together with a wheel of any shape, even a heart or a letter. The wheel cuts it out of a disk while both of them turn. This is an example of using the <a class="el" href="classmanifold_1_1_manifold.html#a606a7f6acda73f8946e968b894824d0f">Manifold.Sweep()</a> method.</p>
+<dl class="params"><dt>Parameters</dt><dd>
+  <table class="params">
+    <tr><td class="paramname">wheel</td><td>Turns around the z-axis, which must be inside of it. </td></tr>
+    <tr><td class="paramname">distance</td><td>Between the axes of the two. The result is centered on the z-axis too. To run, it stands at x = distance and turns by -angle / ratio while the wheel turns by angle. </td></tr>
+    <tr><td class="paramname">ratio</td><td>How often the wheel turns while its partner turns once. The wheel must look the same after that: any whole number is fine, and so is 1.4 for a star with five arms. </td></tr>
+    <tr><td class="paramname">nPoses</td><td>The number of steps in one turn of the partner. </td></tr>
   </table>
   </dd>
 </dl>

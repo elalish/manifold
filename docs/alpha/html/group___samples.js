@@ -7,5 +7,6 @@ var group___samples =
     [ "manifold::TetPuzzle", "group___samples.html#gaa69f000001c833bf1534f35c19a7e8b0", null ],
     [ "manifold::Scallop", "group___samples.html#ga45f5b5c2a374a8c67d9208a2bf9acc36", null ],
     [ "manifold::GyroidModule", "group___samples.html#ga5141b952c15a0aa27af95791a65455d2", null ],
-    [ "manifold::CondensedMatter", "group___samples.html#ga713f51ac1083afee3a3ae80dba5107c2", null ]
+    [ "manifold::CondensedMatter", "group___samples.html#ga713f51ac1083afee3a3ae80dba5107c2", null ],
+    [ "manifold::GearPartner", "group___samples.html#ga8f3f0f10a9219ef1ead69cb11dfc9eae", null ]
 ];

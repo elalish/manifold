@@ -167,6 +167,7 @@ Polygons</h2></td></tr>
 <tr class="memitem:a328657b69e9bbaaee148572ca314677c" id="r_a328657b69e9bbaaee148572ca314677c"><td class="memItemLeft"><a class="el" href="group___structs.html#ga60a66d8ddacc086bb45d8afc37f646d1">Polygons</a>&#160;</td><td class="memItemRight"><a class="el" href="#a328657b69e9bbaaee148572ca314677c">Project</a> () const</td></tr>
 <tr class="memitem:a37da082109050d748421069e22eff876" id="r_a37da082109050d748421069e22eff876"><td class="memItemLeft">static <a class="el" href="#ad5f60691d05e3402630122740cdf3a0b">Manifold</a>&#160;</td><td class="memItemRight"><a class="el" href="#a37da082109050d748421069e22eff876">Extrude</a> (const <a class="el" href="group___structs.html#ga60a66d8ddacc086bb45d8afc37f646d1">Polygons</a> &amp;crossSection, double height, int nDivisions=0, double twistDegrees=0.0, vec2 scaleTop=vec2(1.0))</td></tr>
 <tr class="memitem:a8d93a51d679579e50af9b5a6d6f3a58f" id="r_a8d93a51d679579e50af9b5a6d6f3a58f"><td class="memItemLeft">static <a class="el" href="#ad5f60691d05e3402630122740cdf3a0b">Manifold</a>&#160;</td><td class="memItemRight"><a class="el" href="#a8d93a51d679579e50af9b5a6d6f3a58f">Revolve</a> (const <a class="el" href="group___structs.html#ga60a66d8ddacc086bb45d8afc37f646d1">Polygons</a> &amp;crossSection, <a class="el" href="structmanifold_1_1_circular_quality.html">CircularQuality</a> quality={}, double revolveDegrees=360.0f)</td></tr>
+<tr class="memitem:a606a7f6acda73f8946e968b894824d0f" id="r_a606a7f6acda73f8946e968b894824d0f"><td class="memItemLeft">static <a class="el" href="#ad5f60691d05e3402630122740cdf3a0b">Manifold</a>&#160;</td><td class="memItemRight"><a class="el" href="#a606a7f6acda73f8946e968b894824d0f">Sweep</a> (const <a class="el" href="group___structs.html#ga60a66d8ddacc086bb45d8afc37f646d1">Polygons</a> &amp;crossSection, const std::vector&lt; mat3x4 &gt; &amp;path)</td></tr>
 </table><table class="memberdecls">
 <tr class="heading"><td colspan="2"><h2 id="header-member-group" class="groupheader"><a id="member-group" name="member-group"></a>
 Information</h2></td></tr>
@@ -231,6 +232,7 @@ Boolean</h2></td></tr>
 <tr class="memitem:aa8d62161da6e94da7651418c33c3e294" id="r_aa8d62161da6e94da7651418c33c3e294"><td class="memItemLeft"><a class="el" href="#ad5f60691d05e3402630122740cdf3a0b">Manifold</a>&#160;</td><td class="memItemRight"><a class="el" href="#aa8d62161da6e94da7651418c33c3e294">TrimByPlane</a> (vec3 normal, double originOffset) const</td></tr>
 <tr class="memitem:ae174a8240802779eca5a0416af7ea78b" id="r_ae174a8240802779eca5a0416af7ea78b"><td class="memItemLeft"><a class="el" href="#ad5f60691d05e3402630122740cdf3a0b">Manifold</a>&#160;</td><td class="memItemRight"><a class="el" href="#ae174a8240802779eca5a0416af7ea78b">MinkowskiSum</a> (const <a class="el" href="#ad5f60691d05e3402630122740cdf3a0b">Manifold</a> &amp;) const</td></tr>
 <tr class="memitem:a47715067c292eeaafdc48aab3a604829" id="r_a47715067c292eeaafdc48aab3a604829"><td class="memItemLeft"><a class="el" href="#ad5f60691d05e3402630122740cdf3a0b">Manifold</a>&#160;</td><td class="memItemRight"><a class="el" href="#a47715067c292eeaafdc48aab3a604829">MinkowskiDifference</a> (const <a class="el" href="#ad5f60691d05e3402630122740cdf3a0b">Manifold</a> &amp;) const</td></tr>
+<tr class="memitem:a8769643ff42a0d7a123f4bcd55afaa57" id="r_a8769643ff42a0d7a123f4bcd55afaa57"><td class="memItemLeft"><a class="el" href="#ad5f60691d05e3402630122740cdf3a0b">Manifold</a>&#160;</td><td class="memItemRight"><a class="el" href="#a8769643ff42a0d7a123f4bcd55afaa57">Sweep</a> (const std::vector&lt; mat3x4 &gt; &amp;path) const</td></tr>
 <tr class="memitem:a1b30c42e224bda7e71a3ed3cf02319c1" id="r_a1b30c42e224bda7e71a3ed3cf02319c1"><td class="memItemLeft">static <a class="el" href="#ad5f60691d05e3402630122740cdf3a0b">Manifold</a>&#160;</td><td class="memItemRight"><a class="el" href="#a1b30c42e224bda7e71a3ed3cf02319c1">BatchBoolean</a> (const std::vector&lt; <a class="el" href="#ad5f60691d05e3402630122740cdf3a0b">Manifold</a> &gt; &amp;manifolds, <a class="el" href="group___structs.html#ga0ed30505d756fcdf62b6492ae1c57ed6">OpType</a> op)</td></tr>
 </table><table class="memberdecls">
 <tr class="heading"><td colspan="2"><h2 id="header-member-group" class="groupheader"><a id="member-group" name="member-group"></a>
@@ -851,6 +853,44 @@ Testing Hooks</h2></td></tr>
 
 </div>
 </div>
+<a id="a606a7f6acda73f8946e968b894824d0f" name="a606a7f6acda73f8946e968b894824d0f"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a606a7f6acda73f8946e968b894824d0f">&#9670;&#160;</a></span>Sweep() <span class="overload">[1/2]</span></h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname"><a class="el" href="#ad5f60691d05e3402630122740cdf3a0b">Manifold</a> Sweep </td>
+          <td>(</td>
+          <td class="paramtype">const <a class="el" href="group___structs.html#ga60a66d8ddacc086bb45d8afc37f646d1">Polygons</a> &amp;</td>          <td class="paramname"><span class="paramname"><em>crossSection</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">const std::vector&lt; mat3x4 &gt; &amp;</td>          <td class="paramname"><span class="paramname"><em>path</em></span>&#160;)</td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel static">static</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+<p>The space that a cross-section passes through while it moves along a path.</p>
+<p>Between two poses each vert moves in a straight line, so use enough of them for turns.</p>
+<dl class="params"><dt>Parameters</dt><dd>
+  <table class="params">
+    <tr><td class="paramname">crossSection</td><td>A set of non-overlapping polygons to sweep. </td></tr>
+    <tr><td class="paramname">path</td><td>The poses in order, of which the Z-axis is not used. For a closed loop, repeat the first one at the end. </td></tr>
+  </table>
+  </dd>
+</dl>
+
+</div>
+</div>
 <a id="a423e2f2a67ccc0662a97e018b2c3886d" name="a423e2f2a67ccc0662a97e018b2c3886d"></a>
 <h2 class="memtitle"><span class="permalink"><a href="#a423e2f2a67ccc0662a97e018b2c3886d">&#9670;&#160;</a></span>Status()</h2>
 
@@ -883,7 +923,7 @@ Testing Hooks</h2></td></tr>
         </tr>
       </table>
 </div><div class="memdoc">
-<p>Returns a copy of this <a class="el" href="classmanifold_1_1_manifold.html" title="This library&#39;s internal representation of an oriented, 2-manifold, triangle mesh - a simple boundary-...">Manifold</a> with the given <a class="el" href="classmanifold_1_1_execution_context.html" title="Observe and control a long-running Manifold evaluation.">ExecutionContext</a> attached. The attachment is consumed only by <span class="tt"><a class="el" href="#a423e2f2a67ccc0662a97e018b2c3886d">Status()</a></span>, <span class="tt"><a class="el" href="#ad33066348fa63e1e84e21e78472d9599">WithPrecision()</a></span> and <span class="tt"><a class="el" href="#a243b359d61ee67f5c5b333bfb31c3f7c">GetPrecision()</a></span> (for deferred CSG trees) and the eager ops (<span class="tt"><a class="el" href="#a5d9227a2d10d8ad7b005555213ecd1ac">Refine</a></span> / <span class="tt"><a class="el" href="#a1381728e52975862d954032f717106d5">RefineToLength</a></span> / <span class="tt"><a class="el" href="#a723efa99b25f74d4099f004a47313be1">RefineToTolerance</a></span>, <span class="tt"><a class="el" href="#a9dc9e00112e2b063cfa6fe8482b1afe8">Hull</a></span>, <span class="tt"><a class="el" href="#a640ed5b6e7ab79ce9fe3ea22b8d5d184">ConvexDecomposition</a></span>, <span class="tt"><a class="el" href="#ae174a8240802779eca5a0416af7ea78b">MinkowskiSum</a></span> / <span class="tt"><a class="el" href="#a47715067c292eeaafdc48aab3a604829">MinkowskiDifference</a></span>); those snapshot the ctx and report progress / observe cancellation through it. Other queries that force evaluation (<span class="tt"><a class="el" href="#a678f606b1ff10c8959240d2985e022ad">Volume</a></span>, <span class="tt"><a class="el" href="#a1417d4f6b8e85cb40cabf15e0ce4f7d5">GetMeshGL</a></span>, <span class="tt"><a class="el" href="#a3d711d458596b520edd4cd7948a53e67">BoundingBox</a></span>, etc.) do not currently observe attached ctx.</p>
+<p>Returns a copy of this <a class="el" href="classmanifold_1_1_manifold.html" title="This library&#39;s internal representation of an oriented, 2-manifold, triangle mesh - a simple boundary-...">Manifold</a> with the given <a class="el" href="classmanifold_1_1_execution_context.html" title="Observe and control a long-running Manifold evaluation.">ExecutionContext</a> attached. The attachment is consumed only by <span class="tt"><a class="el" href="#a423e2f2a67ccc0662a97e018b2c3886d">Status()</a></span>, <span class="tt"><a class="el" href="#ad33066348fa63e1e84e21e78472d9599">WithPrecision()</a></span> and <span class="tt"><a class="el" href="#a243b359d61ee67f5c5b333bfb31c3f7c">GetPrecision()</a></span> (for deferred CSG trees) and the eager ops (<span class="tt"><a class="el" href="#a5d9227a2d10d8ad7b005555213ecd1ac">Refine</a></span> / <span class="tt"><a class="el" href="#a1381728e52975862d954032f717106d5">RefineToLength</a></span> / <span class="tt"><a class="el" href="#a723efa99b25f74d4099f004a47313be1">RefineToTolerance</a></span>, <span class="tt"><a class="el" href="#a9dc9e00112e2b063cfa6fe8482b1afe8">Hull</a></span>, <span class="tt"><a class="el" href="#a640ed5b6e7ab79ce9fe3ea22b8d5d184">ConvexDecomposition</a></span>, <span class="tt"><a class="el" href="#ae174a8240802779eca5a0416af7ea78b">MinkowskiSum</a></span> / <span class="tt"><a class="el" href="#a47715067c292eeaafdc48aab3a604829">MinkowskiDifference</a></span>, <span class="tt"><a class="el" href="#a606a7f6acda73f8946e968b894824d0f">Sweep</a></span>); those snapshot the ctx and report progress / observe cancellation through it. Other queries that force evaluation (<span class="tt"><a class="el" href="#a678f606b1ff10c8959240d2985e022ad">Volume</a></span>, <span class="tt"><a class="el" href="#a1417d4f6b8e85cb40cabf15e0ce4f7d5">GetMeshGL</a></span>, <span class="tt"><a class="el" href="#a3d711d458596b520edd4cd7948a53e67">BoundingBox</a></span>, etc.) do not currently observe attached ctx.</p>
 <p>Every other op that returns a <a class="el" href="classmanifold_1_1_manifold.html" title="This library&#39;s internal representation of an oriented, 2-manifold, triangle mesh - a simple boundary-...">Manifold</a> ignores any attached ctx and produces a result with no attached ctx. That includes the deferred ops (Boolean operators, Translate / Rotate / Scale / Transform / Mirror, BatchBoolean, the vector-of-Manifold Hull) and the ones that evaluate their input right away (Warp, Simplify, Split, SetProperties, etc.). Inputs are not mutated. The idiom for observing a deferred tree is therefore:</p>
 <p>(a + b - c).WithContext(ctx).<a class="el" href="#a423e2f2a67ccc0662a97e018b2c3886d">Status()</a>;</p>
 <p>while the idiom for observing an eager op is:</p>
@@ -1825,6 +1865,33 @@ Testing Hooks</h2></td></tr>
 <dl class="params"><dt>Parameters</dt><dd>
   <table class="params">
     <tr><td class="paramname">other</td><td>The other manifold to minkowski subtract from this one. </td></tr>
+  </table>
+  </dd>
+</dl>
+
+</div>
+</div>
+<a id="a8769643ff42a0d7a123f4bcd55afaa57" name="a8769643ff42a0d7a123f4bcd55afaa57"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a8769643ff42a0d7a123f4bcd55afaa57">&#9670;&#160;</a></span>Sweep() <span class="overload">[2/2]</span></h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname"><a class="el" href="#ad5f60691d05e3402630122740cdf3a0b">Manifold</a> Sweep </td>
+          <td>(</td>
+          <td class="paramtype">const std::vector&lt; mat3x4 &gt; &amp;</td>          <td class="paramname"><span class="paramname"><em>path</em></span></td><td>)</td>
+          <td> const</td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+<p>The space that this manifold passes through while it moves along a path.</p>
+<p>Between two poses each vert moves in a straight line, so use enough of them for turns. A large face that turns can reach a bit too far, so split it with <a class="el" href="#a1381728e52975862d954032f717106d5">RefineToLength()</a> first if that matters. If it only moves, the result is exact.</p>
+<p>Each point of the result has the properties of the point that came there, without normals.</p>
+<dl class="section note"><dt>Note</dt><dd>Large turns from one pose to the next are slow, above all for round solids, since many faces cross each other. More poses can even be faster.</dd></dl>
+<dl class="params"><dt>Parameters</dt><dd>
+  <table class="params">
+    <tr><td class="paramname">path</td><td>The poses in order. Each can move, turn, scale and shear. A scale of zero is fine, but a pose that mirrors gives an empty <a class="el" href="classmanifold_1_1_manifold.html" title="This library&#39;s internal representation of an oriented, 2-manifold, triangle mesh - a simple boundary-...">Manifold</a> with InvalidConstruction status. For a closed loop, repeat the first pose at the end. </td></tr>
   </table>
   </dd>
 </dl>
