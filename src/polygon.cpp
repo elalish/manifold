@@ -61,6 +61,18 @@ constexpr double determinant2x2(vec2 a, vec2 b) {
   return a.x * b.y - a.y * b.x;
 }
 
+/**
+ * Returns true if the triangle is clockwise and its height, measured from its
+ * longest side, is more than epsilon.
+ */
+bool IsTurned(vec2 p0, vec2 p1, vec2 p2, double epsilon) {
+  const double area = determinant2x2(p1 - p0, p2 - p0);
+  const double longest2 = std::max(
+      {la::length2(p1 - p0), la::length2(p2 - p1), la::length2(p0 - p2)});
+  // Written so that NaN counts as turned.
+  return !(area >= 0 || area * area <= longest2 * epsilon * epsilon);
+}
+
 #ifdef MANIFOLD_DEBUG
 struct PolyEdge {
   int startVert, endVert;
@@ -122,11 +134,11 @@ void CheckGeometry(const std::vector<ivec3>& triangles,
       vertPos[poly[i].idx] = poly[i].pos;
     }
   }
-  DEBUG_ASSERT(std::all_of(triangles.begin(), triangles.end(),
-                           [&vertPos, epsilon](const ivec3& tri) {
-                             return CCW(vertPos[tri[0]], vertPos[tri[1]],
-                                        vertPos[tri[2]], epsilon) >= 0;
-                           }),
+  DEBUG_ASSERT(std::none_of(triangles.begin(), triangles.end(),
+                            [&vertPos, epsilon](const ivec3& tri) {
+                              return IsTurned(vertPos[tri[0]], vertPos[tri[1]],
+                                              vertPos[tri[2]], epsilon);
+                            }),
                geometryErr, "triangulation is not entirely CCW!");
 }
 
@@ -298,7 +310,7 @@ class EarClip {
     return std::move(result_);
   }
 
-  double GetPrecision() const { return epsilon_; }
+  double GetPrecision() const { return epsilon_ / 2; }
 
  private:
   struct Vert;
@@ -346,7 +358,8 @@ class EarClip {
   HalfedgeTriangulation result_;
   // Bounding box of the entire set of polygons
   Rect bBox_;
-  // Working epsilon: max of float error and input value.
+  // Working epsilon: twice the input value (or float error, if that is
+  // negative), since two verts that belong together can both be off by it.
   double epsilon_;
   // The outer polygons' edges, for CutKeyhole to search. Leaf i bounds the edge
   // from polygon_[i] to its next vert. Leaves of unjoined holes are empty. A
@@ -453,7 +466,7 @@ class EarClip {
 
     // Returns true for convex or colinear ears.
     bool IsConvex(double epsilon) const {
-      return CCW(left->pos, pos, right->pos, epsilon) >= 0;
+      return !IsTurned(left->pos, pos, right->pos, epsilon);
     }
 
     // Subtly different from !IsConvex because IsConvex will return true for
@@ -553,7 +566,11 @@ class EarClip {
         // Clip folded ears first
         return la::dot(left->rightDir, rightDir) - 1 - epsilon;
       }
-      double totalCost = -1 - epsilon - scale / (scale + openLength);
+      // Clip ears that are turned around a bit after all others. Several of
+      // them in a row can add up to more than epsilon.
+      const bool isTurned = determinant2x2(left->rightDir, rightDir) < 0;
+      double totalCost =
+          isTurned ? -epsilon : -1 - epsilon - scale / (scale + openLength);
 
       Rect earBox = Rect(vec2(center.x - radius, center.y - radius),
                          vec2(center.x + radius, center.y + radius));
@@ -707,8 +724,10 @@ class EarClip {
     if (ear->left == ear->right) {
       return;
     }
-    if (ear->IsShort(epsilon_) ||
-        (CCW(ear->left->pos, ear->pos, ear->right->pos, epsilon_) == 0 &&
+    // Half, to not remove more here than the input value allows.
+    const double epsilon = epsilon_ / 2;
+    if (ear->IsShort(epsilon) ||
+        (CCW(ear->left->pos, ear->pos, ear->right->pos, epsilon) == 0 &&
          la::dot(ear->left->pos - ear->pos, ear->right->pos - ear->pos) > 0)) {
       ClipEar(ear);
       ClipIfDegenerate(ear->left);
@@ -762,6 +781,7 @@ class EarClip {
     }
 
     if (epsilon_ < 0) epsilon_ = bBox_.Scale() * kMinRelativePrecision;
+    epsilon_ *= 2;
 
     result_.AddContours(polys);
     // Slightly more than enough, since each hole can cause two extra triangles.
@@ -1032,7 +1052,7 @@ class EarClip {
     if (v->IsShort(epsilon_)) {
       v->cost = kBest;
       v->ear = earsQueue_.insert(v);
-    } else if (v->IsConvex(2 * epsilon_)) {
+    } else if (v->IsConvex(epsilon_)) {
       v->cost = v->EarCost(epsilon_, la::length(bBox_.Size()), collider);
       v->ear = earsQueue_.insert(v);
     } else {
@@ -1232,7 +1252,8 @@ double PolygonTriangulator::GetPrecision() const {
  * polygons and/or holes. These have 2D-projected positions as well as
  * references back to the original vertices.
  * @param epsilon The value of &epsilon;, bounding the uncertainty of the
- * input.
+ * input. Triangles can be clockwise by up to twice this value, measured as the
+ * height from their longest side, since two verts that touch can both be off.
  * @param allowConvex If true (default), the triangulator will use a fast
  * triangulation if the input is convex, falling back to ear-clipping if not.
  * The triangle quality may be lower, so set to false to disable this
@@ -1275,7 +1296,8 @@ std::vector<ivec3> TriangulateIdx(const PolygonsIdx& polys, double epsilon,
  * @param polygons The set of polygons, wound CCW and representing multiple
  * polygons and/or holes.
  * @param epsilon The value of &epsilon;, bounding the uncertainty of the
- * input.
+ * input. Triangles can be clockwise by up to twice this value, measured as the
+ * height from their longest side, since two verts that touch can both be off.
  * @param allowConvex If true (default), the triangulator will use a fast
  * triangulation if the input is convex, falling back to ear-clipping if not.
  * The triangle quality may be lower, so set to false to disable this

@@ -752,7 +752,7 @@ TEST(Triangulation, TouchingContours) {
     if (polys.empty()) continue;
     ExpectValidTriangulation(polys, Triangulate(polys));
 
-    // Turned, and with each vertex moved by less than half of epsilon.
+    // Turned, and with each vertex moved by less than epsilon.
     const double eps = std::pow(10.0, -3 - 8 * unit());
     const double angle = kTwoPi * unit();
     const mat2 rotation({std::cos(angle), std::sin(angle)},
@@ -761,7 +761,7 @@ TEST(Triangulation, TouchingContours) {
       for (vec2& v : poly) {
         const double phase = kTwoPi * unit();
         v = rotation * v +
-            0.45 * eps * unit() * vec2(std::cos(phase), std::sin(phase));
+            0.99 * eps * unit() * vec2(std::cos(phase), std::sin(phase));
       }
     }
     ExpectValidTriangulation(polys, Triangulate(polys, eps), eps);
