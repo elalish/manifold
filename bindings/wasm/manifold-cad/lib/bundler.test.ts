@@ -60,6 +60,21 @@ suite('Bundler', () => {
     await expect(worker.evaluate(script, {files})).to.resolves.not.toBeNull();
   });
 
+  test(
+      'Models run in strict mode, so globals do not leak between runs',
+      async () => {
+        // An implicit global from one model must not be visible to the next
+        // (issue #2429).
+        const run = async (code: string) => {
+          await worker.evaluate(
+              `import {Manifold} from 'manifold-3d/manifoldCAD';\n${code}`);
+        };
+        await expect(run('size = 50; export default Manifold.cube(1);'))
+            .rejects.toThrow('size is not defined');
+        await expect(run('export default Manifold.cube(size);'))
+            .rejects.toThrow('size is not defined');
+      });
+
   test('Bundles files whose path has backslashes (issue #1915)', async () => {
     // `\u`, `\x` and `\2` used to end up as escape sequences in the
     // generated `import.meta.url` string, which made the bundle invalid.
