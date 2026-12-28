@@ -148,8 +148,8 @@ struct Target {
 
 // Moves a point onto one plane after the other, along those before. Next is the
 // one that differs most, by weight, or the one with the lowest normal of equal
-// ones. As floats, neither rounding nor the order of the planes changes that.
-// Leaves out those that are almost parallel.
+// ones. They are compared as floats, so that rounding and the order of the
+// planes rarely change that. Leaves out those that are almost parallel.
 struct ToPlanes {
   vec3 pos;
   std::vector<vec3> axes;

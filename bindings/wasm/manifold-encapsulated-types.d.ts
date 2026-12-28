@@ -1042,6 +1042,11 @@ export class Manifold {
    * Faces that touch within the precision are joined, as in a Boolean, and
    * properties are kept in the same way.
    *
+   * Where many faces touch or cross in one place, rounding leaves some limits:
+   * the result can still cross itself by a tiny bit, or keep a sheet without a
+   * volume, and calling this again can change the mesh there. Parts of less
+   * than about 100 times the precision can get lost.
+   *
    * @group Boolean
    */
   removeOverlaps(): Manifold;

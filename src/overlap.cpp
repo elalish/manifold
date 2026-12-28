@@ -104,8 +104,8 @@ class Overlaps : public Arrangement {
 
   vec3 MoveOf(const Point& p) const override { return move_[p.a]; }
 
-  // All ids follow from the order of the facets. By position, the result has
-  // the same triangles for any order of the input.
+  // All ids follow from the order of the facets. By position, the result hardly
+  // depends on the order of the input.
   Vec<Outline> SortedByPosition(const Vec<Outline>& polygon) const {
     const size_t num = polygon.size();
     const auto policy = autoPolicy(num, 1e3);
@@ -188,8 +188,9 @@ class Overlaps : public Arrangement {
   // Whether two facets face each other across a narrow gap, or a hole leaves
   // only a thin film between them.
   bool IsGap(int f, int g) const {
-    const vec3 n = WorldNormal(f);
-    if (la::dot(n, WorldNormal(g)) > -0.5) return false;
+    // Less than 60 degrees from facing each other. Others that touch cross.
+    constexpr double kFacing = -0.5;
+    if (la::dot(WorldNormal(f), WorldNormal(g)) > kFacing) return false;
     const int facet[2] = {f, g};
     vec3 corner[2][3];
     for (int k : {0, 1})
@@ -284,6 +285,13 @@ class Overlaps : public Arrangement {
     }
     std::vector<std::pair<int, int>> loop(numLoop_);
     for (int i = 0; i < numLoop_; ++i) loop[i] = find(i);
+    DEBUG_ASSERT(std::all_of(relations_.begin(), relations_.end(),
+                             [&](const Relation& r) {
+                               const auto &a = loop[r.a], &b = loop[r.b];
+                               return a.first == b.first &&
+                                      b.second - a.second == r.difference;
+                             }),
+                 logicErr, "the windings around two edges disagree!");
 
     // Without a test, a part is too thin to matter, and all of it goes.
     constexpr int kUnknown = std::numeric_limits<int>::min() / 2;
@@ -320,6 +328,11 @@ class Overlaps : public Arrangement {
     keepLoop_.resize(numLoop_, false);
     for (const Half& h : half_)
       if (h.pair >= 0) keepLoop_[h.loop] = true;
+    DEBUG_ASSERT(std::all_of(half_.begin(), half_.end(),
+                             [&](const Half& h) {
+                               return !keepLoop_[h.loop] || h.pair >= 0;
+                             }),
+                 logicErr, "a piece that stays has an open edge!");
     isClean_ = facets_.size() == in_.NumTri() && refs_.empty() &&
                inserts_.empty() &&
                std::all_of(keepLoop_.begin(), keepLoop_.end(),
@@ -361,11 +374,13 @@ class Overlaps : public Arrangement {
 
 // Whether two neighboring triangles lie on each other.
 bool HasFold(const Manifold::Impl& in) {
+  // One more than the cosine between their normals: within 0.003 degrees.
+  constexpr double kOpposite = 1e-9;
   return !all_of(autoPolicy(in.halfedge_.size()), countAt(0_uz),
                  countAt(in.halfedge_.size()), [&in](size_t e) {
                    return la::dot(in.faceNormal_[e / 3],
                                   in.faceNormal_[in.halfedge_.Pair(e) / 3]) >
-                          -1 + 1e-9;
+                          kOpposite - 1;
                  });
 }
 }  // namespace

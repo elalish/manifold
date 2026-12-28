@@ -1271,6 +1271,11 @@ Manifold Manifold::Sweep(const Polygons& crossSection,
  * that touch within the precision are joined, as in a Boolean, and properties
  * are kept in the same way.
  *
+ * Where many faces touch or cross in one place, rounding leaves some limits:
+ * the result can still cross itself by a tiny bit, or keep a sheet without a
+ * volume, and calling this again can change the mesh there. Parts of less than
+ * about 100 times the precision can get lost.
+ *
  * @note This takes a few times longer than a Boolean of two solids that have as
  * many triangles together. To join separate solids, use BatchBoolean().
  */

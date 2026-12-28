@@ -981,6 +981,11 @@ impl Manifold {
     ///
     /// If nothing overlaps or touches, the result is this manifold, unchanged.
     /// Faces that touch within the precision are joined, as in a boolean.
+    ///
+    /// Where many faces touch or cross in one place, rounding leaves some
+    /// limits: the result can still cross itself by a tiny bit, or keep a sheet
+    /// without a volume, and calling this again can change the mesh there.
+    /// Parts of less than about 100 times the precision can get lost.
     #[must_use]
     pub fn remove_overlaps(&self) -> Self {
         // SAFETY: self.ptr is valid (invariant), and the call returns a new handle.
