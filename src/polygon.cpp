@@ -18,23 +18,8 @@
 #include <cstddef>
 #include <iterator>
 #include <memory>
-#if defined(__has_include)
-#if __has_include(<memory_resource>)
-#include <memory_resource>
-#endif
-#endif
 #include <optional>
-#include <set>
 #include <utility>
-
-// Apple libc++ defines this only for deployment targets with PMR support.
-// A build without threads usually has no compiled libc++ either, so it would
-// have to supply the pool resource itself. The pool is only an optimization,
-// so skip it there.
-#if defined(__cpp_lib_memory_resource) && \
-    __cpp_lib_memory_resource >= 201603L && !defined(MANIFOLD_NO_THREADS)
-#define MANIFOLD_POLYGON_HAS_PMR
-#endif
 
 #include "collider.h"
 #include "manifold/manifold.h"
@@ -269,13 +254,8 @@ HalfedgeTriangulation TriangulateConvex(const PolygonsIdx& polys) {
  * within epsilon.
  */
 
-template <typename NodeAllocator = std::allocator<std::byte>>
 class EarClip {
  public:
-  explicit EarClip(const NodeAllocator& allocator = NodeAllocator())
-      : holes_(MaxX(), NodeListAllocator(allocator)),
-        earsQueue_(MinCost(), NodeListAllocator(allocator)) {}
-
   HalfedgeTriangulation Triangulate(const PolygonsIdx& polys, double epsilon) {
     ZoneScoped;
 
@@ -297,6 +277,7 @@ class EarClip {
       FindStart(first);
     }
 
+    std::stable_sort(holes_.begin(), holes_.end(), MaxX());
     if (holes_.size() >= kMinColliderHoles) BuildEdgeCollider();
     for (const VertItr start : holes_) {
       CutKeyhole(start);
@@ -314,8 +295,8 @@ class EarClip {
 
  private:
   struct Vert;
-  using VertItr = typename std::vector<Vert>::iterator;
-  using VertItrC = typename std::vector<Vert>::const_iterator;
+  using VertItr = std::vector<Vert>::iterator;
+  using VertItrC = std::vector<Vert>::const_iterator;
   struct MaxX {
     bool operator()(const VertItr& a, const VertItr& b) const {
       // Of holes that start in the same place, one can be between the sides of
@@ -323,16 +304,16 @@ class EarClip {
       return a->pos.x > b->pos.x || (a->pos.x == b->pos.x && a->cost < b->cost);
     }
   };
-  struct MinCost {
-    bool operator()(const VertItr& a, const VertItr& b) const {
-      return a->cost < b->cost;
+  // An entry of the queue, which is out of date if its vert has another id.
+  struct Ear {
+    double cost;
+    int id;
+    VertItr vert;
+    // The queue has the smallest cost on top, and of equal ones the oldest.
+    bool operator<(const Ear& other) const {
+      return cost > other.cost || (cost == other.cost && id > other.id);
     }
   };
-  using NodeListAllocator = typename std::allocator_traits<
-      NodeAllocator>::template rebind_alloc<VertItr>;
-  using HoleQueue = std::multiset<VertItr, MaxX, NodeListAllocator>;
-  using EarQueue = std::multiset<VertItr, MinCost, NodeListAllocator>;
-  using qItr = typename EarQueue::iterator;
 
   struct IdxCollider {
     Vec<PolyVert> points;
@@ -345,13 +326,14 @@ class EarClip {
   // Initial contour starts, kept as scratch storage between calls.
   std::vector<VertItr> starts_;
   // The set of right-most starting points, one for each negative-area contour.
-  HoleQueue holes_;
+  std::vector<VertItr> holes_;
   // The set of starting points, one for each positive-area contour.
   std::vector<VertItr> outers_;
   // The set of starting points, one for each simple polygon.
   std::vector<VertItr> simples_;
-  // A priority queue of valid ears - the multiset allows them to be updated.
-  EarQueue earsQueue_;
+  // A heap of valid ears. An updated ear is added again with a new id.
+  std::vector<Ear> earsQueue_;
+  int numEars_;
   // Per-polygon collision data, kept as scratch storage between calls.
   IdxCollider collider_;
   // The output triangulation, represented directly as halfedges.
@@ -394,7 +376,8 @@ class EarClip {
     // Assigned after key-holing; degenerate clipping happens before the tree.
     int collider_idx;
     double cost;
-    qItr ear;
+    // The id of this ear in the queue, or -1.
+    int ear;
     vec2 pos, rightDir;
     VertItr left, right;
 
@@ -745,14 +728,8 @@ class EarClip {
     const auto invalidItr = polygon_.begin();
     for (const SimplePolygonIdx& poly : polys) {
       auto vert = poly.begin();
-      polygon_.push_back({vert->idx,
-                          -1,
-                          0.0,
-                          earsQueue_.end(),
-                          vert->pos,
-                          {0, 0},
-                          invalidItr,
-                          invalidItr});
+      polygon_.push_back(
+          {vert->idx, -1, 0.0, -1, vert->pos, {0, 0}, invalidItr, invalidItr});
       const VertItr first = std::prev(polygon_.end());
 
       bBox_.Union(first->pos);
@@ -767,7 +744,7 @@ class EarClip {
         polygon_.push_back({vert->idx,
                             -1,
                             0.0,
-                            earsQueue_.end(),
+                            -1,
                             vert->pos,
                             {0, 0},
                             invalidItr,
@@ -831,7 +808,7 @@ class EarClip {
     const double minArea = epsilon_ * std::max(size.x, size.y);
 
     if (std::isfinite(maxX) && area < -minArea) {
-      holes_.insert(start);
+      holes_.push_back(start);
     } else {
       simples_.push_back(start);
       if (area > minArea) {
@@ -1042,22 +1019,31 @@ class EarClip {
     ClipIfDegenerate(newConnector);
   }
 
-  // Recalculate the cost of the Vert v ear, updating it in the queue by
-  // removing and reinserting it.
+  // Recalculate the cost of the Vert v ear and update it in the queue.
   void ProcessEar(VertItr v, IdxCollider& collider) {
-    if (v->ear != earsQueue_.end()) {
-      earsQueue_.erase(v->ear);
-      v->ear = earsQueue_.end();
-    }
+    v->ear = -1;
     if (v->IsShort(epsilon_)) {
       v->cost = kBest;
-      v->ear = earsQueue_.insert(v);
     } else if (v->IsConvex(epsilon_)) {
       v->cost = v->EarCost(epsilon_, la::length(bBox_.Size()), collider);
-      v->ear = earsQueue_.insert(v);
     } else {
       v->cost = 1;  // not used, but marks reflex verts for debug
+      return;
     }
+    v->ear = numEars_++;
+    earsQueue_.push_back({v->cost, v->ear, v});
+    std::push_heap(earsQueue_.begin(), earsQueue_.end());
+  }
+
+  // Returns the best ear and removes it from the queue, or returns end().
+  VertItr PopEar() {
+    while (!earsQueue_.empty()) {
+      std::pop_heap(earsQueue_.begin(), earsQueue_.end());
+      const Ear ear = earsQueue_.back();
+      earsQueue_.pop_back();
+      if (ear.vert->ear == ear.id) return ear.vert;
+    }
+    return polygon_.end();
   }
 
   // Create a collider of all vertices in this polygon, each expanded by
@@ -1097,6 +1083,7 @@ class EarClip {
     // A simple polygon always creates two fewer triangles than it has verts.
     int numTri = -2;
     earsQueue_.clear();
+    numEars_ = 0;
 
     auto QueueVert = [&](VertItr v) {
       ProcessEar(v, collider_);
@@ -1109,12 +1096,11 @@ class EarClip {
     Dump(v);
 
     while (numTri > 0) {
-      const qItr ear = earsQueue_.begin();
-      if (ear != earsQueue_.end()) {
-        v = *ear;
+      const VertItr ear = PopEar();
+      if (ear != polygon_.end()) {
+        v = ear;
         // Cost should always be negative, generally < -epsilon.
         v->PrintVert();
-        earsQueue_.erase(ear);
       } else {
         PRINT("No ear found!");
       }
@@ -1217,17 +1203,7 @@ HalfedgeTriangulation TriangulateIdxHalfedgesImpl(
 namespace manifold {
 
 struct PolygonTriangulator::Impl {
-#ifdef MANIFOLD_POLYGON_HAS_PMR
-  using PmrAllocator = std::pmr::polymorphic_allocator<std::byte>;
-
-  // Retain freed nodes for reuse by subsequent triangulations on this worker.
-  // The pool grows from its upstream resource when a larger input needs it and
-  // is declared first so it outlives the containers that use it.
-  std::pmr::unsynchronized_pool_resource nodeMemoryResource_;
-  EarClip<PmrAllocator> earClip_{PmrAllocator(&nodeMemoryResource_)};
-#else
-  EarClip<> earClip_;
-#endif
+  EarClip earClip_;
 };
 
 PolygonTriangulator::PolygonTriangulator() = default;
@@ -1264,10 +1240,10 @@ double PolygonTriangulator::GetPrecision() const {
 HalfedgeTriangulation TriangulateIdxHalfedges(const PolygonsIdx& polys,
                                               double epsilon,
                                               bool allowConvex) {
-  std::optional<EarClip<>> triangulator;
+  std::optional<EarClip> triangulator;
   return TriangulateIdxHalfedgesImpl(
       polys, epsilon, allowConvex,
-      [&]() -> EarClip<>& { return triangulator.emplace(); },
+      [&]() -> EarClip& { return triangulator.emplace(); },
       /*checkCCW=*/true);
 }
 
