@@ -317,6 +317,32 @@ TEST(Loft, BothDirections) {
   check(kO, {kH});
 }
 
+TEST(Loft, OppositeSides) {
+  // A letter on the back that can be read from there, turned around the Y or
+  // the X axis. This is the same as its mirror image, seen from the front.
+  const mat3x4 back[2] = {{{-1, 0, 0}, {0, 1, 0}, {0, 0, -1}, {5, 0, 2}},
+                          {{1, 0, 0}, {0, -1, 0}, {0, 0, -1}, {0, 5, 2}}};
+  const auto check = [&](const Polygons& a, const Polygons& b) {
+    for (const int axis : {0, 1}) {
+      Polygons mirrored;
+      for (SimplePolygon c : b) {
+        for (vec2& p : c) p[axis] = 5 - p[axis];
+        mirrored.push_back(Reversed(c));
+      }
+      const Manifold loft = CheckStep(a, b, Up(0), back[axis]);
+      const Manifold same = CheckStep(a, mirrored, Up(0), Up(2));
+      EXPECT_EQ(loft.Genus(), same.Genus());
+      EXPECT_NEAR(loft.Volume(), same.Volume(), 5e-3 * same.Volume());
+      EXPECT_NEAR((loft + same).Volume(), same.Volume(), 5e-3 * same.Volume());
+    }
+  };
+  check({kF}, {kF});
+  check({kH}, {kF});
+  check({kF}, {kS});
+  check({kT}, {kI});
+  check(kO, {kU});
+}
+
 TEST(Loft, HoleOpens) {
   // The hole of the O leads to the gap of the U, and starts to open behind the
   // first profile.

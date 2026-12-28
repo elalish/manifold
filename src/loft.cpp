@@ -2117,11 +2117,10 @@ class Lofter {
           const vec3 along = Center(k + 1) - Center(k);
           const double a = Facing(k, along);
           const double b = Facing(k + 1, along);
-          if (a * b < 0) return;
-          if (Join(k, a * b > 0))
+          if (a * b >= 0 && Join(k, a * b > 0))
             steps_[k].direction = a + b < 0 ? -1 : 1;
-          else if (a * b > 0)
-            steps_[k].solid = Match(k);
+          else if (a * b != 0)
+            steps_[k].solid = Match(k, a * b < 0);
         });
   }
 
@@ -2136,7 +2135,7 @@ class Lofter {
       if (!IsGood(*solid)) solid = nullptr;
     }
     if (!solid && last - first == 1) {
-      if (steps_[first].isClose) solid = Match(first);
+      if (steps_[first].isClose) solid = Match(first, false);
       if (!solid) solid = Blend(first);
     }
     if (solid) {
@@ -2291,15 +2290,32 @@ class Lofter {
     return true;
   }
 
-  // Pairs up all points of two profiles. Returns null if that would cross
-  // itself.
-  std::shared_ptr<Impl> Match(size_t k) const {
+  // Pairs up all points of two profiles. If they face opposite ways, one is
+  // seen from the back. Returns null if that would cross itself.
+  std::shared_ptr<Impl> Match(size_t k, bool isOpposite) const {
     Polygons p[2] = {profiles_[k].polys, profiles_[k + 1].polys};
     mat3x4 to[2] = {poses_[k], poses_[k + 1]};
     // always in the same order, so the way back is the same
     if (p[1] < p[0]) {
       std::swap(p[0], p[1]);
       std::swap(to[0], to[1]);
+    }
+    if (isOpposite) {
+      // Mirrored along the axis that leaves less of a turn between the
+      // profiles, and so that they lie the same way in 2D as in space
+      const auto along = [&](int axis) {
+        return la::dot(SafeNormalize(to[0][axis]), SafeNormalize(to[1][axis]));
+      };
+      const int axis = along(0) <= along(1) ? 0 : 1;
+      const vec3 dir = to[1][axis];
+      const double shift =
+          la::dot(to[0][3] - to[1][3], dir) / la::dot(dir, dir);
+      to[1][3] += shift * dir;
+      to[1][axis] = -dir;
+      for (SimplePolygon& c : p[1]) {
+        for (vec2& v : c) v[axis] = shift - v[axis];
+        std::reverse(c.begin(), c.end());
+      }
     }
     const double scale = std::max(la::length(to[0][0]), la::length(to[1][0]));
     std::shared_ptr<Impl> solid;
@@ -2398,6 +2414,7 @@ namespace manifold {
  * half turns that both have, and twisted sides are divided, to be closer than
  * 1% of the size of the profiles. This only looks at the 2D coordinates, so to
  * twist the solid, turn the poses, and by less than 90 degrees for each step.
+ * Of two profiles that face opposite ways, one is seen from the back.
  *
  * If one profile has more holes or parts than the other one, a hole opens to
  * the side or ends at a point on the way, and a part divides in the middle

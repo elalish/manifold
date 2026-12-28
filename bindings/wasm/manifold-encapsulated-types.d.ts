@@ -648,7 +648,8 @@ export class Manifold {
    * lines and half turns that both have, and twisted sides are divided, to be
    * closer than 1% of the size of the profiles. This only looks at the 2D
    * coordinates, so to twist the solid, turn the poses, and by less than 90
-   * degrees for each step.
+   * degrees for each step. Of two profiles that face opposite ways, one is seen
+   * from the back.
    *
    * If one profile has more holes or parts than the other one, a hole opens to
    * the side or ends at a point on the way, and a part divides in the middle
