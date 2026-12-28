@@ -80,7 +80,7 @@ const crossSectionStaticFunctions = [
 const crossSectionMemberFunctions = [
   'add', 'subtract', 'intersect', 'decompose', 'transform', 'translate',
   'rotate', 'scale', 'mirror', 'warp', 'warpBatch', 'simplify', 'offset',
-  'hull', 'extrude', 'revolve'
+  'hull', 'extrude', 'revolve', 'sweep'
 ];
 
 /**

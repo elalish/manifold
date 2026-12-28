@@ -53,7 +53,13 @@ class PathSweep : public Arrangement {
     int numTilted;
     const Vec<vec3> outward = Outward(in, numTilted);
     for_each_n(policy, countAt(0_uz), pos_.size(), [&](size_t i) {
-      const vec3 move = mat3(path[i / numVert_]) * outward[i % numVert_];
+      const size_t step = i / numVert_;
+      mat3 turn(path[step]);
+      // At both ends, a flat solid also moves along its normal, so that a loop
+      // closes.
+      if ((step == 0 || step == numStep_) && turn[2] == vec3(0.0))
+        turn[2] = SafeNormalize(la::cross(turn[0], turn[1]));
+      const vec3 move = turn * outward[i % numVert_];
       move_[i] = la::apply(round, step_ * move / grid_);
       pos_[i] = la::apply(round, (pos_[i] - offset_) / grid_) + move_[i];
     });

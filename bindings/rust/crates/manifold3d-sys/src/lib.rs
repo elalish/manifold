@@ -761,6 +761,14 @@ unsafe extern "C" {
         n_poses: usize,
     ) -> *mut ManifoldManifold;
 
+    /// The space that a 2D polygon set passes through while it moves along a
+    /// path.
+    pub fn manifold_sweep_polygons(
+        cs: *const ManifoldPolygons,
+        path: *const f64,
+        n_poses: usize,
+    ) -> *mut ManifoldManifold;
+
     /// Resolve the places where a manifold overlaps itself.
     pub fn manifold_remove_overlaps(m: *const ManifoldManifold) -> *mut ManifoldManifold;
 

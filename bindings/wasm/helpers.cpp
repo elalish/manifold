@@ -274,14 +274,22 @@ Manifold Transform(Manifold& manifold, const val& mat) {
   return manifold.Transform(matrix);
 }
 
-Manifold Sweep(Manifold& manifold, const val& path) {
+std::vector<mat3x4> ToPoses(const val& path) {
   std::vector<double> array = convertJSArrayToNumberVector<double>(path);
   std::vector<mat3x4> poses(array.size() / 16);
   for (size_t i = 0; i < poses.size(); ++i)
     for (const int col : {0, 1, 2, 3})
       for (const int row : {0, 1, 2})
         poses[i][col][row] = array[i * 16 + col * 4 + row];
-  return manifold.Sweep(poses);
+  return poses;
+}
+
+Manifold Sweep(Manifold& manifold, const val& path) {
+  return manifold.Sweep(ToPoses(path));
+}
+
+Manifold SweepPolygons(const Polygons& crossSection, const val& path) {
+  return Manifold::Sweep(crossSection, ToPoses(path));
 }
 
 Manifold Warp(Manifold& manifold, uintptr_t funcPtr) {

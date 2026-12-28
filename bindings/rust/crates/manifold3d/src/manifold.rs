@@ -948,12 +948,25 @@ impl Manifold {
     /// Between two poses each vertex moves in a straight line, so use enough of
     /// them for turns. A large face that turns can reach a bit too far, so split
     /// it with [`refine_to_length`](Self::refine_to_length) first if that
-    /// matters. If it only moves, the result is exact.
+    /// matters. If it only moves, the result is exact. For a closed loop, repeat
+    /// the first pose at the end.
     #[must_use]
     pub fn sweep(&self, path: &[[f64; 12]]) -> Self {
         // SAFETY: self.ptr is valid (invariant), path holds 12 numbers for each
         // pose, and the call returns a new handle.
         Self::from_handle(unsafe { manifold_sweep(self.ptr, path.as_ptr().cast(), path.len()) })
+    }
+
+    pub(crate) fn sweep_cross_section(cross_section: &CrossSection, path: &[[f64; 12]]) -> Self {
+        // SAFETY: cross_section.ptr is valid for the call, and the call returns a new handle.
+        let poly_ptr = owned(unsafe { manifold_cross_section_to_polygons(cross_section.ptr) });
+        // SAFETY: poly_ptr is valid, path holds 12 numbers for each pose, and
+        // the call returns a new handle.
+        let ptr =
+            owned(unsafe { manifold_sweep_polygons(poly_ptr, path.as_ptr().cast(), path.len()) });
+        // SAFETY: poly_ptr is valid and no longer needed.
+        unsafe { manifold_delete_polygons(poly_ptr) };
+        Self { ptr }
     }
 
     /// Resolves the places where this manifold overlaps itself, for example

@@ -162,6 +162,21 @@ suite('Manifold Bindings', () => {
     expect(() => cube.sweep([[1, 2, 3] as unknown as Mat4])).toThrow(TypeError);
   });
 
+  test('sweep of a cross-section closes a loop', () => {
+    const {CrossSection} = manifoldModule;
+    // The section stands on the circle, and faces along it.
+    const path = Array.from({length: 13}, (_, i): Mat4 => {
+      const x = Math.cos(i * Math.PI / 6), y = Math.sin(i * Math.PI / 6);
+      return [x, y, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 3 * x, 3 * y, 0, 1];
+    });
+    const square = CrossSection.square(1, true);
+    const ring = square.sweep(path);
+    expect(ring.genus()).toBe(1);
+    expect(ring.volume()).toBeCloseTo(18);
+    expect(() => square.sweep([[1, 2, 3] as unknown as Mat4]))
+        .toThrow(TypeError);
+  });
+
   test('removeOverlaps resolves a warp through itself', () => {
     const {Manifold} = manifoldModule;
     // Drags one corner of a cube through the opposite one.

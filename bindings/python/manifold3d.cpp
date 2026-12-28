@@ -1362,6 +1362,12 @@ NB_MODULE(manifold3d, m) {
           },
           nb::arg("quality") = nb::none(), nb::arg("revolve_degrees") = 360.0,
           manifold__revolve__cross_section__quality__revolve_degrees)
+      .def(
+          "sweep",
+          [](const CrossSection& self, const std::vector<mat3x4>& path) {
+            return Check(Manifold::Sweep(self.ToPolygons(), path));
+          },
+          nb::arg("path"), manifold__sweep__cross_section__path)
 
       .def_static("square", &CrossSection::Square, nb::arg("size"),
                   nb::arg("center") = false,
