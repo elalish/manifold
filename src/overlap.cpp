@@ -317,8 +317,14 @@ class Overlaps : public Arrangement {
 
   void Output(Impl& out) override {
     if (isClean_) return;
+    // Faces can have detail below the precision, which the triangulation would
+    // fold. So it gets the error of their corners instead, 64 grid steps.
+    const double precision = out.relPrecision_;
+    out.relPrecision_ = std::min(precision, 0x1p-44);
     const std::vector<int> point = MakeMesh(out);
+    out.relPrecision_ = precision;
     if (out.IsEmpty()) return;
+    out.CalculateBBox();
     // The triangle of the input that one of the result is a part of. Until the
     // end, the triID is its facet.
     const auto& triRef = in_.meshRelation_.triRef;
