@@ -23,6 +23,8 @@ import manifoldWasmUrl from 'manifold-3d/manifold.wasm?url';
 import manifoldWorkerUrl from 'manifold-cad/lib/worker.bundled.js?worker&url';
 import {Box3, BufferGeometry, CanvasTexture, Float32BufferAttribute, Group, LineBasicMaterial, LineSegments, Mesh, MeshBasicMaterial, PlaneGeometry, SkinnedMesh,} from 'three';
 
+import {collectFiles, decodeWorkspace, encodeWorkspace, localImports, WORKSPACE_START} from './workspace.js';
+
 const CODE_START = '<code>';
 // Starts a payload that is compressed: zlib, in base64url. No plain payload
 // starts with it, as encodeURIComponent escapes '='.
@@ -78,7 +80,8 @@ const versionLabel = version => version === 'alpha' ? version : `v${version}`;
 // Links ---------------------------------------------------------------
 
 // A link's hash is `v=<version>&` followed by a URI-encoded payload: a script
-// name, or `<name><code><script>` to share a script. A web+manifoldcad:<hash>
+// name, `<name><code><script>` to share a script, or a workspace to share one
+// with the scripts it imports. A web+manifoldcad:<hash>
 // link arrives as #open=<the link, escaped>. Chrome escapes the whole link
 // with uppercase hex, so it starts with this prefix. A hash without a version
 // is a payload alone.
@@ -87,6 +90,9 @@ const protocolLink = 'open=web%2Bmanifoldcad%3A';
 let sharedPayload = locationHash;
 let fragment = '';
 let linkVersion = null;
+// The workspace the link shares, if any. It is read-only and stays in the link,
+// not in storage, so it neither adds to the saved scripts nor sees them.
+let sharedWorkspace = null;
 try {
   if (locationHash.startsWith(protocolLink)) {
     sharedPayload =
@@ -106,6 +112,9 @@ try {
         await transform(bytes, new DecompressionStream('deflate')).text();
   } else {
     fragment = decodeURIComponent(sharedPayload);
+  }
+  if (fragment.startsWith(WORKSPACE_START)) {
+    sharedWorkspace = decodeWorkspace(fragment);
   }
 } catch {
   fragment = '';
@@ -453,12 +462,23 @@ async function compress(payload) {
       btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
 
+// What a link to the open script carries: the script, with those it imports.
+function sharedText(name) {
+  const entry = sharedFiles.get(name) ?? name;
+  const source = editor.getValue();
+  const files = collectFiles(
+      entry, source, recordedRuntime(name), importableScripts(),
+      code => localImports(code, monaco.editor.tokenize(code, 'typescript')));
+  return Object.keys(files).length > 1 ? encodeWorkspace({entry, files}) :
+                                         entry + CODE_START + source;
+}
+
 let shareCount = 0;
 shareButton.onclick = async () => {
   if (!editor || !runtimeVersion) return;
   const share = ++shareCount;
   const name = currentFileElement.textContent;
-  const payload = name + CODE_START + editor.getValue();
+  const payload = sharedText(name);
   const plain = encodeURIComponent(payload);
   const url = new URL(siteRoot);
   const version = recordedRuntime(name);
@@ -585,14 +605,37 @@ function removeScript(name) {
   window.localStorage.removeItem(prefix + name);
 }
 
+// The names the list shows the shared workspace's files by, each with its name
+// in the workspace. The entry comes first.
+const sharedFiles = new Map();
+
+// The workspace of the open script, as {entry, version, files}, or null if the
+// script is not from one.
+function getSharedWorkspace() {
+  if (!sharedFiles.has(currentFileElement.textContent)) return null;
+  const {entry, version, files} = sharedWorkspace;
+  return {entry, version, files: {...files}};
+}
+
+// The source of a script that can't be edited, else undefined.
+function readOnlySource(name) {
+  return sharedFiles.has(name) ? sharedWorkspace.files[sharedFiles.get(name)] :
+                                 exampleFunctions.get(name);
+}
+
 // The runtime each saved script runs on, one key per script so tabs do not
 // overwrite each other's. Scripts saved before runtimes had names have none,
 // and run on the legacy version.
 const runtimePrefix = 'manifoldcad-runtime:';
 function scriptRuntime(name) {
+  if (sharedFiles.has(name)) return sharedWorkspace.version;
   return window.localStorage.getItem(runtimePrefix + name) ?? legacyVersion;
 }
 function setScriptRuntime(name, version) {
+  if (sharedFiles.has(name)) {
+    sharedWorkspace.version = version;
+    return;
+  }
   try {
     if (version == null) {
       window.localStorage.removeItem(runtimePrefix + name);
@@ -607,11 +650,14 @@ function setScriptRuntime(name, version) {
 // for now, and keeps the record of its own.
 let heldScript = null;
 function recordedRuntime(name) {
+  if (sharedFiles.has(name)) return sharedWorkspace.version;
   return heldScript?.name === name ? heldScript.version : runtimeVersion;
 }
 // The address of a script, so a reload opens it on the same runtime.
 function linkHash(name) {
-  return `#v=${recordedRuntime(name)}&${encodeURIComponent(name)}`;
+  const payload =
+      sharedFiles.has(name) ? sharedPayload : encodeURIComponent(name);
+  return `#v=${recordedRuntime(name)}&${payload}`;
 }
 function nthKey(n) {
   if (n >= window.localStorage.length) return;
@@ -635,11 +681,20 @@ function getAllScripts() {
   return files;
 }
 
+// The scripts the open one can import: a workspace's own, or all others.
+function importableScripts() {
+  return getSharedWorkspace()?.files ?? getAllScripts();
+}
+
 function getModelForScript(filename) {
   if (!monaco) {
     throw new Error('Monaco is not initialized yet.');
   }
-  const uri = monaco.Uri.parse(`inmemory://model/${filename}.ts`);
+  // A workspace has its own folder, so its scripts find each other's types.
+  const path = sharedFiles.has(filename) ?
+      `${sharedFiles.keys().next().value}/${sharedFiles.get(filename)}` :
+      filename;
+  const uri = monaco.Uri.parse(`inmemory://model/${path}.ts`);
   const model = monaco.editor.getModel(uri) ||
       monaco.editor.createModel('', 'typescript', uri);
   model.updateOptions({tabSize: 2});
@@ -654,7 +709,7 @@ let unsavedEdits = false;
 function saveCurrent() {
   if (editor && runtimeVersion) {
     const currentName = currentFileElement.textContent;
-    if (!exampleFunctions.get(currentName)) {
+    if (readOnlySource(currentName) == null) {
       if (unsavedEdits) {
         // The code was written on this runtime, so the two are saved together.
         setScript(currentName, editor.getValue());
@@ -680,7 +735,7 @@ function syncCurrentEditVisibility(scriptName) {
   if (!currentEditElement) return;
   // Show current edit icon only for user scripts.
   currentEditElement.style.display =
-      exampleFunctions.get(scriptName) == null ? 'inline-block' : 'none';
+      readOnlySource(scriptName) == null ? 'inline-block' : 'none';
 }
 
 let resetCamera = true;
@@ -701,15 +756,16 @@ function switchTo(scriptName) {
   if (editor) {
     currentFileElement.textContent = scriptName;
     try {
-      setScript('currentName', scriptName);
+      // Only its link opens a workspace again.
+      if (!sharedFiles.has(scriptName)) setScript('currentName', scriptName);
     } catch {
       // With storage full the next visit opens the last name it could save.
     }
-    isExample = exampleFunctions.get(scriptName) != null;
+    const readOnly = readOnlySource(scriptName);
+    isExample = readOnly != null;
     syncCurrentEditVisibility(scriptName);
     showConsoleNotes();
-    const code = isExample ? exampleFunctions.get(scriptName) :
-                             getScript(scriptName) ?? '';
+    const code = readOnly ?? getScript(scriptName) ?? '';
     window.location.hash = linkHash(scriptName);
     const model = getModelForScript(scriptName);
     switchingModel = model;
@@ -784,7 +840,7 @@ function uniqueName(name) {
   let num = 1;
   let newName = name;
   // 'safe' and 'currentName' share the script storage prefix.
-  while (getScript(newName) != null || exampleFunctions.get(newName) != null ||
+  while (getScript(newName) != null || readOnlySource(newName) != null ||
          newName === 'safe' || newName === 'currentName') {
     newName = name + ' ' + num++;
   }
@@ -824,7 +880,7 @@ function addEdit(button) {
 
 function startRenameCurrentScript() {
   const oldName = currentFileElement.textContent;
-  if (exampleFunctions.get(oldName) != null) return;
+  if (readOnlySource(oldName) != null) return;
 
   hideDropdown();
   const code = getScript(oldName) ?? '';
@@ -908,6 +964,31 @@ function newItem(code, scriptName = undefined) {
   addEdit(nextButton);
   return {button: nextButton, name};
 };
+
+// List the shared workspace's files, by names no script has: the entry's, and
+// `<entry>/<file>` for the others. Returns the entry's.
+function listWorkspace() {
+  const {entry, files} = sharedWorkspace;
+  const others = Object.keys(files).filter(file => file !== entry);
+  const isFree = name => uniqueName(name) === name;
+  let num = 1;
+  let root = entry;
+  // Not even the entry's `<entry>/<entry>` is taken, as its model has it.
+  while (!isFree(root) ||
+         !Object.keys(files).every(file => isFree(`${root}/${file}`))) {
+    root = `${entry} ${num++}`;
+  }
+  sharedFiles.set(root, entry);
+  for (const file of others) sharedFiles.set(`${root}/${file}`, file);
+  for (const name of [...sharedFiles.keys()].reverse()) {
+    const button = createDropdownItem(name);
+    button.title = 'Shared, read-only. Editing it makes a copy.';
+    newButton.insertAdjacentElement('afterend', button.parentElement);
+    getModelForScript(name).setValue(readOnlySource(name));
+  }
+  return root;
+}
+
 newButton.onclick = function() {
   if (!runtimeVersion) return;
   newItem('').button.click();
@@ -1039,8 +1120,8 @@ function useRuntime(
   // The examples follow the saved scripts in the file list. A saved script
   // keeps its name, so an example with the same name is left out.
   const oldExamples = exampleFunctions;
-  exampleFunctions =
-      new Map([...examples].filter(([name]) => getScript(name) == null));
+  exampleFunctions = new Map([...examples].filter(
+      ([name]) => getScript(name) == null && !sharedFiles.has(name)));
   for (const item of fileDropdown.querySelectorAll('.example')) item.remove();
   for (const [name, code] of exampleFunctions) {
     const button = createDropdownItem(name);
@@ -1069,9 +1150,9 @@ async function setRuntime(version, name = null) {
     if (request === runtimeRequest) {
       requestedVersion = null;
       if (name != null && name !== currentFileElement.textContent &&
-          getScript(name) != null) {
-        // A saved script opens anyway, on this runtime for now and without
-        // running, and keeps its own.
+          (getScript(name) != null || sharedFiles.has(name))) {
+        // A saved or shared script opens anyway, on this runtime for now and
+        // without running, and keeps its own.
         saveCurrent();
         heldScript = {name, version};
         switchTo(name);
@@ -1105,10 +1186,13 @@ async function setRuntime(version, name = null) {
     return;
   }
   useRuntime(loaded);
-  // A runtime picked for a saved script is its runtime from now on.
-  if (pickedRuntime && getScript(name) != null) setScriptRuntime(name, version);
+  // A runtime picked for a saved script is its runtime from now on. So is one
+  // picked for a workspace.
+  if (pickedRuntime && (getScript(name) != null || sharedFiles.has(name))) {
+    setScriptRuntime(name, version);
+  }
   switchTo(
-      exampleFunctions.has(name) || getScript(name) != null ?
+      readOnlySource(name) != null || getScript(name) != null ?
           name :
           exampleFunctions.keys().next().value);
   initializeRun();
@@ -1197,6 +1281,10 @@ async function createEditor() {
   // seen yet, like a helper listed after the script that uses it, is flagged
   // as missing.
   monaco.languages.typescript.typescriptDefaults.setEagerModelSync(true);
+
+  // Share finds a script's imports by its tokens. It waits for the runtime, so
+  // the tokenizer has to load before that.
+  await monaco.editor.colorize('', 'typescript', {}).catch(() => {});
 
   // A runtime that cannot load, such as offline when it was never used, gives
   // way to the last one picked, then each release from the newest, then alpha,
@@ -1296,7 +1384,11 @@ async function createEditor() {
   }
 
   let openName = currentName;
-  if (fragment.length > 0) {
+  if (sharedWorkspace) {
+    autoExecute = true;
+    openName = listWorkspace();
+    setScriptRuntime(openName, version);
+  } else if (fragment.length > 0) {
     const codeIdx = fragment.indexOf(CODE_START);
     if (codeIdx != -1) {
       autoExecute = true;
@@ -1319,7 +1411,7 @@ async function createEditor() {
   if (runtimeFailed) {
     if (getScript(openName) != null) {
       heldScript = {name: openName, version};
-    } else if (!exampleFunctions.has(openName)) {
+    } else if (readOnlySource(openName) == null) {
       openName = exampleFunctions.keys().next().value;
     }
   }
@@ -1335,9 +1427,9 @@ async function createEditor() {
       return;
     }
 
-    // The user edited an example.
+    // The user edited an example, or a script of a shared workspace.
     // Copy it into a new script.
-    if (isExample && exampleFunctions.get(activeName) != editor.getValue()) {
+    if (isExample && readOnlySource(activeName) != editor.getValue()) {
       const cursor = editor.getPosition();
       const copy = newItem(editor.getValue());
       // The copy starts as the example, so it keeps the example's model.
@@ -2067,11 +2159,11 @@ async function run() {
   clearConsole();
   console.log('Running...');
   const files = {};
-  for (const [filename, contents] of Object.entries(getAllScripts())) {
+  for (const [filename, contents] of Object.entries(importableScripts())) {
     files[`./${filename}`] = contents;
   }
-  const filename = currentFileElement.textContent;
-  runName = filename;
+  runName = currentFileElement.textContent;
+  const filename = sharedFiles.get(runName) ?? runName;
   poster.textContent = 'Running...';
   const code = editor.getValue();
   runCode = code;

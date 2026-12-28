@@ -1148,6 +1148,119 @@ export default node;`);
       `the alpha link opened ${await current(page)} on ${
           await runtimeOf(page)}`);
 
+  // A script is shared with the scripts and examples it reaches, by the names
+  // they have here.
+  const save = saved => page.evaluate(saved => {
+    for (const [name, code] of Object.entries(saved)) {
+      localStorage.setItem('ManifoldCAD' + name, code);
+      localStorage.setItem('manifoldcad-runtime:' + name, 'alpha');
+    }
+  }, saved);
+  const parts = {
+    shaft: `import {Manifold} from 'manifold-3d/manifoldCAD';
+import {size} from './lib/part';
+// import './unused';
+console.log(\`size \${size}\`);
+export default Manifold.cube(size);
+`,
+    'lib/part': `import {spurGear} from './involute-gear-library';
+import {size as length} from './size';
+export const size = spurGear ? length : 7;
+`,
+    size: 'export const size = 12;\n',
+  };
+  await save({...parts, unused: ''});
+  await open(page, site + '#v=alpha&shaft');
+  await waitForEditor(page);
+  check(await settle(page, '') === 'done', 'shaft did not run');
+  await page.click('#share');
+  await page.waitForFunction(() => window.copied.length === 2);
+  const [workspaceLink] = await page.evaluate(() => window.copied);
+  const workspaceStart = site + '#v=alpha&' + encodeURIComponent('<workspace>');
+  check(
+      workspaceLink.startsWith(workspaceStart),
+      `Share of shaft wrote ${workspaceLink}`);
+  const workspace = JSON.parse(
+      decodeURIComponent(workspaceLink.slice(workspaceStart.length)));
+  const {'involute-gear-library': library, ...own} = workspace.files;
+  check(
+      workspace.entry === 'shaft' && library?.includes('spurGear') &&
+          JSON.stringify(Object.entries(own).sort()) ===
+              JSON.stringify(Object.entries(parts).sort()),
+      `shaft was shared as ${JSON.stringify(workspace)}`);
+
+  // Its link opens those files as they were, neither using nor changing the
+  // saved scripts, whatever their names.
+  await save({
+    size: 'export const size = 20;\n',
+    'lib/size': 'export const size = 36;\n',
+    'involute-gear-library': 'export const spurGear = null;\n',
+  });
+  const savedScripts = () => page.evaluate(
+      () => JSON.stringify(
+          Object.entries(localStorage)
+              .filter(([key]) => /^ManifoldCAD|^manifoldcad-r/.test(key))
+              .sort()));
+  const scriptsBefore = await savedScripts();
+  const opensWorkspace = async () => await settle(page, '') === 'done' &&
+      await current(page) === 'shaft 1' &&
+      (await consoleText(page)).includes('size 12');
+  await open(page, workspaceLink);
+  await waitForEditor(page);
+  check(
+      await opensWorkspace(),
+      `the workspace opened ${await current(page)}: ${
+          await consoleText(page)}`);
+  await choose(page, 'shaft 1/lib/part');
+  await choose(page, 'shaft 1/size');
+  check(
+      await editorCode(page) === parts.size, 'the workspace has another size');
+  check(
+      page.url() === workspaceLink,
+      `a file of the workspace has the address ${page.url()}`);
+  await page.reload({waitUntil: 'domcontentloaded'});
+  await waitForEditor(page);
+  check(await opensWorkspace(), 'the workspace did not survive a reload');
+  check(
+      await savedScripts() === scriptsBefore,
+      `the workspace changed the saved scripts to ${await savedScripts()}`);
+
+  // Editing one of its files makes a normal script, which it does not use.
+  await choose(page, 'shaft 1/size');
+  await edit('export const size = 15;\n');
+  const copyName = await current(page);
+  check(
+      copyName.startsWith('New Script') &&
+          await page.evaluate(
+              name => localStorage.getItem('ManifoldCAD' + name), copyName) ===
+              'export const size = 15;\n',
+      `an edit in the workspace went to ${copyName}`);
+  await choose(page, 'shaft 1');
+  check(
+      await run(page) === 'done' &&
+          (await consoleText(page)).includes('size 12'),
+      'the edit changed the workspace');
+
+  // A saved script does not find the workspace's files, and still runs.
+  await choose(page, 'shaft');
+  check(
+      await run(page) === 'done' &&
+          (await consoleText(page)).includes('size 7'),
+      `after the workspace, shaft said ${await consoleText(page)}`);
+
+  // A workspace link that is cut short opens nothing.
+  await open(page, workspaceLink.slice(0, -20));
+  await waitForEditor(page);
+  check(
+      await settle(page, '') === 'done' && await current(page) === 'shaft',
+      `a cut workspace link opened ${await current(page)}`);
+  await page.evaluate(names => {
+    for (const name of names) {
+      localStorage.removeItem('ManifoldCAD' + name);
+      localStorage.removeItem('manifoldcad-runtime:' + name);
+    }
+  }, [...Object.keys(parts), 'unused', 'lib/size', 'involute-gear-library']);
+
   // A link without a version runs on v3, and the console offers the versioned
   // link under the version, once, while the script is open on v3.
   const oldPayload = encodeURIComponent('old link<code>' + scripts.legacy);
