@@ -30,6 +30,7 @@ var classmanifold_1_1_manifold =
     [ "Genus", "classmanifold_1_1_manifold.html#a4b1e9ca27fc618965d0bbbc9d29fb5c1", null ],
     [ "SurfaceArea", "classmanifold_1_1_manifold.html#ac8905035a4bfcfea103fb596bed032f3", null ],
     [ "Volume", "classmanifold_1_1_manifold.html#a678f606b1ff10c8959240d2985e022ad", null ],
+    [ "Centroid", "classmanifold_1_1_manifold.html#a9eb3ee290565e0235bfca5bf015ca34c", null ],
     [ "MinGap", "classmanifold_1_1_manifold.html#a1b7ab47f4da039eb3dff5b46ba71658b", null ],
     [ "RayCast", "classmanifold_1_1_manifold.html#a0fdce550ba71de0ee95ae6068f167c0c", null ],
     [ "NearestPoint", "classmanifold_1_1_manifold.html#a5961f1527dd373da0d7e1b6a27cef6fd", null ],

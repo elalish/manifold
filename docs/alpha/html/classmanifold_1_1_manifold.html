@@ -189,6 +189,7 @@ Information</h2></td></tr>
 Measurement</h2></td></tr>
 <tr class="memitem:ac8905035a4bfcfea103fb596bed032f3" id="r_ac8905035a4bfcfea103fb596bed032f3"><td class="memItemLeft">double&#160;</td><td class="memItemRight"><a class="el" href="#ac8905035a4bfcfea103fb596bed032f3">SurfaceArea</a> () const</td></tr>
 <tr class="memitem:a678f606b1ff10c8959240d2985e022ad" id="r_a678f606b1ff10c8959240d2985e022ad"><td class="memItemLeft">double&#160;</td><td class="memItemRight"><a class="el" href="#a678f606b1ff10c8959240d2985e022ad">Volume</a> () const</td></tr>
+<tr class="memitem:a9eb3ee290565e0235bfca5bf015ca34c" id="r_a9eb3ee290565e0235bfca5bf015ca34c"><td class="memItemLeft">vec3&#160;</td><td class="memItemRight"><a class="el" href="#a9eb3ee290565e0235bfca5bf015ca34c">Centroid</a> () const</td></tr>
 <tr class="memitem:a1b7ab47f4da039eb3dff5b46ba71658b" id="r_a1b7ab47f4da039eb3dff5b46ba71658b"><td class="memItemLeft">double&#160;</td><td class="memItemRight"><a class="el" href="#a1b7ab47f4da039eb3dff5b46ba71658b">MinGap</a> (const <a class="el" href="#ad5f60691d05e3402630122740cdf3a0b">Manifold</a> &amp;other, double searchLength) const</td></tr>
 <tr class="memitem:a0fdce550ba71de0ee95ae6068f167c0c" id="r_a0fdce550ba71de0ee95ae6068f167c0c"><td class="memItemLeft">std::vector&lt; <a class="el" href="group___structs.html#structmanifold_1_1_ray_hit">RayHit</a> &gt;&#160;</td><td class="memItemRight"><a class="el" href="#a0fdce550ba71de0ee95ae6068f167c0c">RayCast</a> (vec3 origin, vec3 endpoint) const</td></tr>
 <tr class="memitem:a5961f1527dd373da0d7e1b6a27cef6fd" id="r_a5961f1527dd373da0d7e1b6a27cef6fd"><td class="memItemLeft">std::vector&lt; <a class="el" href="group___structs.html#structmanifold_1_1_ray_hit">RayHit</a> &gt;&#160;</td><td class="memItemRight"><a class="el" href="#a5961f1527dd373da0d7e1b6a27cef6fd">NearestPoint</a> (const std::vector&lt; vec3 &gt; &amp;points) const</td></tr>
@@ -1111,6 +1112,24 @@ Testing Hooks</h2></td></tr>
       </table>
 </div><div class="memdoc">
 <p>Returns the volume of the manifold. Negative volume is considered a class of overlapped geometry and should be avoided as much as self-intersection. </p>
+
+</div>
+</div>
+<a id="a9eb3ee290565e0235bfca5bf015ca34c" name="a9eb3ee290565e0235bfca5bf015ca34c"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a9eb3ee290565e0235bfca5bf015ca34c">&#9670;&#160;</a></span>Centroid()</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname">vec3 Centroid </td>
+          <td>(</td>
+          <td class="paramname"><span class="paramname"><em></em></span></td><td>)</td>
+          <td> const</td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+<p>Returns the centroid of the manifold's volume, which is the center of mass if the density is even. It is NaN if the manifold is empty or has no volume beyond rounding error. </p>
 
 </div>
 </div>
