@@ -1008,6 +1008,11 @@ class Arrangement {
     return box;
   }
 
+  int WidestAxis(int f) const {
+    const vec3 size = FacetBox(f).Size();
+    return size.x >= size.y && size.x >= size.z ? 0 : size.y >= size.z ? 1 : 2;
+  }
+
   void SortFacets() {
     const size_t n = facets_.size();
     const auto policy = autoPolicy(n, 1e3);
@@ -1134,10 +1139,34 @@ class Arrangement {
           box[i].min -= vec3(e);
           box[i].max += vec3(e);
         });
-    AddAll(refs_.size(), 64, [&](size_t i, Added& added) {
-      for (size_t j = i + 1;
-           j < refs_.size() && refs_[j].facet == refs_[i].facet; ++j)
-        if (box[i].DoesOverlap(box[j])) CrossRefs(refs_[i], refs_[j], added);
+    // Sort those of each facet along its widest axis. Then each one only has to
+    // be compared with the next ones, up to the first that starts behind it.
+    Vec<int> sorted(refs_.size());
+    for_each_n(autoPolicy(sorted.size()), countAt(0_uz), sorted.size(),
+               [&](size_t begin) {
+                 const int f = refs_[begin].facet;
+                 if (begin > 0 && refs_[begin - 1].facet == f) return;
+                 size_t end = begin;
+                 for (; end < refs_.size() && refs_[end].facet == f; ++end)
+                   sorted[end] = end;
+                 const int axis = WidestAxis(f);
+                 SortBy(&sorted[begin], &sorted[begin] + (end - begin),
+                        [&](int i, int j) {
+                          const double a = box[i].min[axis];
+                          const double b = box[j].min[axis];
+                          return a != b ? a < b : i < j;
+                        });
+               });
+    AddAll(refs_.size(), 64, [&](size_t k, Added& added) {
+      const int i = sorted[k];
+      const int f = refs_[i].facet;
+      const int axis = WidestAxis(f);
+      for (size_t l = k + 1; l < refs_.size() && refs_[l].facet == f; ++l) {
+        const int j = sorted[l];
+        if (box[j].min[axis] > box[i].max[axis]) break;
+        if (box[i].DoesOverlap(box[j]))
+          CrossRefs(refs_[std::min(i, j)], refs_[std::max(i, j)], added);
+      }
     });
   }
 
