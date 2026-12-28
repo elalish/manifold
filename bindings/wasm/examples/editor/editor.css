@@ -169,11 +169,30 @@ model-viewer {
 .splitter {
   flex: 0 0 8px;
   background: #d8c5e5;
+  position: relative;
   touch-action: none;
 }
 
-.splitter:hover {
-  filter: brightness(0.9);
+/* Keep the full drag target and give it a visible handle. */
+.splitter::before {
+  content: "";
+  position: absolute;
+  border-radius: 2px;
+  background: #624975;
+  inset: 3px calc(50% - 22px);
+}
+
+.splitter-x::before {
+  inset: calc(50% - 22px) 3px;
+}
+
+.splitter:hover::before, .splitter:focus-visible::before {
+  background: #261234;
+}
+
+.splitter:focus-visible {
+  outline: 2px solid #261234;
+  outline-offset: -2px;
 }
 
 .splitter-x {
@@ -371,11 +390,49 @@ model-viewer {
   background-image: url(/icons/edges.png);
 }
 
+#compile {
+  position: relative;
+}
+
+/* Keep the Run label and neighbouring controls still as the preview changes. */
+#compile.stale:not(.cancel)::after {
+  content: "";
+  position: absolute;
+  right: 0;
+  top: 0;
+  width: 8px;
+  height: 8px;
+  border: 2px solid #603900;
+  border-radius: 50%;
+  background: #ffbc42;
+}
+
 .cancel {
   background-image: url(/icons/close.png);
-  background-size: 20px;
+  background-size: 14px;
   background-repeat: no-repeat;
   background-position: center;
+}
+
+#compile.cancel::after {
+  content: "";
+  position: absolute;
+  inset: 4px;
+  width: 24px;
+  margin: auto;
+  border: 2px solid currentColor;
+  border-top-color: transparent;
+  border-radius: 50%;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  #compile.cancel::after {
+    animation: manifold-run-spin 1s linear infinite;
+  }
+}
+
+@keyframes manifold-run-spin {
+  to { transform: rotate(360deg); }
 }
 
 .edit {
@@ -466,6 +523,10 @@ model-viewer {
   font-family: 'Inter', serif;
   font-style: italic; 
   font-size: 22px;
+}
+
+#console-log .error {
+  color: #a12736;
 }
 
 #console-notes .link {
