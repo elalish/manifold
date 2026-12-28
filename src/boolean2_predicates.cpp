@@ -39,21 +39,6 @@ double SignedArea(const SimplePolygon& loop) {
   return 0.5 * sum;
 }
 
-// Signed crossings of the ray from p towards +x.
-int PointWinding(vec2 p, const Polygons& paths) {
-  int winding = 0;
-  for (const auto& path : paths) {
-    if (path.empty()) continue;
-    vec2 a = path.back();
-    for (const vec2& b : path) {
-      if (a.y <= p.y && b.y > p.y && la::cross(b - a, p - a) > 0) ++winding;
-      if (b.y <= p.y && a.y > p.y && la::cross(b - a, p - a) < 0) --winding;
-      a = b;
-    }
-  }
-  return winding;
-}
-
 double TotalSignedArea(const Polygons& polys) {
   double total = 0.0;
   for (const auto& loop : polys) total += SignedArea(loop);
