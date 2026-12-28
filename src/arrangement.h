@@ -263,21 +263,26 @@ class Arrangement {
       : in_(in), ctx_(ctx) {}
   virtual ~Arrangement() = default;
 
-  // Leaves the result unfinished if cancelled. If the mean number of facets
-  // near a facet is above the limit, this returns false and does nothing: where
-  // that many cross each other, the time goes with its square.
-  bool Run(Impl& out,
-           double maxNear = std::numeric_limits<double>::infinity()) {
+  // Leaves the result unfinished if cancelled. Where many facets cross each
+  // other, the time goes with the square of their number. If this can give up
+  // then, it returns false and does nothing.
+  bool Run(Impl& out, bool canGiveUp = false) {
+    // The mean number of others near a facet, and that of its cuts by them.
+    // Most sweeps have about 40 and 2.
+    constexpr double kMaxNear = 64, kMaxCuts = 8;
     MakeFacets();
     if (IsCancelled(ctx_)) return true;
     SortFacets();
-    if (CountNear() > maxNear) return false;
+    if (canGiveUp && CountNear() > kMaxNear) return false;
     using A = Arrangement;
     for (const auto step :
          {&A::DropCovered, &A::CrossFacets, &A::CrossSegments,
           &A::SplitSegments, &A::TraceLoops, &A::PairHalves, &A::Classify}) {
       if (IsCancelled(ctx_)) return true;
       (this->*step)();
+      if (canGiveUp && step == &A::CrossFacets &&
+          refs_.size() > kMaxCuts * facets_.size())
+        return false;
     }
     if (!IsCancelled(ctx_)) Output(out);
     return true;

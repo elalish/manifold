@@ -231,20 +231,16 @@ namespace manifold {
  */
 Manifold::Impl Manifold::Impl::Sweep(const std::vector<mat3x4>& path,
                                      ExecutionContext::Impl* ctx) const {
-  // Most paths are below this. Above it, the parts and their union are faster.
-  constexpr double kMaxNear = 64;
   // Two parts that meet in a flat pose have no thickness to hide the rounding
   // between them, and pieces of it could stay inside. So they share a step.
   const int shared = path[path.size() / 2][2] == vec3(0.0) ? 1 : 0;
   Impl sweep;
   sweep.relPrecision_ = relPrecision_;
-  if (PathSweep(*this, path, ctx)
-          .Run(sweep, path.size() > 2_uz + shared
-                          ? kMaxNear
-                          : std::numeric_limits<double>::infinity()))
+  if (PathSweep(*this, path, ctx).Run(sweep, path.size() > 2_uz + shared))
     return sweep;
-  // A solid that turns in place has all of its poses in one spot. Then what is
-  // hidden inside has to go before there is too much of it.
+  // A solid that turns in place has all of its poses in one spot, and so has
+  // the inside of a tight bend. Then what is hidden has to go before there is
+  // too much of it, so the parts and their union are faster.
   const auto middle = path.begin() + (path.size() - shared) / 2;
   Impl half[2];
   for_each_n(ExecutionPolicy::Par, countAt(0), 2, [&](int i) {

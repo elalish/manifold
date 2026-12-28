@@ -1982,6 +1982,33 @@ TEST(Boolean, SweepCrossSectionInPlace) {
   EXPECT_GT(ball.SurfaceArea(), 4 * kPi - 0.1);
 }
 
+// The bend is tighter than the cross-section, so many poses cross each other on
+// its inside.
+TEST(Boolean, SweepTightBend) {
+  const auto box = [](vec2 low, vec2 high) {
+    return SimplePolygon{low, {high.x, low.y}, high, {low.x, high.y}};
+  };
+  const SimplePolygon lShape = {{-1.5, -1.5}, {1.5, -1.5}, {1.5, -0.5},
+                                {-0.5, -0.5}, {-0.5, 1.5}, {-1.5, 1.5}};
+  std::vector<mat3x4> path;
+  const auto add = [&](double degrees, vec3 at) {
+    const double c = cosd(degrees), s = sind(degrees);
+    path.push_back({{0, 1, 0}, {-s, 0, c}, {c, 0, s}, at});
+  };
+  add(0, {-8, 0, 0});
+  for (int i = 0; i <= 32; ++i) {
+    const double a = 90.0 * i / 32;
+    add(a, {sind(a), 0, 1 - cosd(a)});
+  }
+  add(90, {1, 0, 9});
+  const Manifold sweep = Manifold::Sweep({lShape}, path);
+  const Manifold parts =
+      Manifold::Sweep({box({-1.5, -1.5}, {1.5, -0.5})}, path) +
+      Manifold::Sweep({box({-1.5, -1.5}, {-0.5, 1.5})}, path);
+  EXPECT_NEAR(sweep.Volume(), parts.Volume(), 1e-9);
+  EXPECT_NEAR(sweep.SurfaceArea(), parts.SurfaceArea(), 1e-4);
+}
+
 // Like MinkowskiSumTurned, for sweeps.
 TEST(Boolean, SweepTurned) {
   const struct {
