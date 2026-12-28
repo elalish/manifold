@@ -17,6 +17,12 @@ suite('CrossSection Bindings', () => {
     expect(ring.windingNumber([[1.5, 0], [0, 0], [3, 0]])).toEqual([1, 0, 0]);
   });
 
+  test('centroid is in the middle of a square', () => {
+    const {CrossSection} = manifoldModule;
+    expect(CrossSection.square([1, 2]).centroid()).toEqual([0.5, 1]);
+    expect(new CrossSection([]).centroid()).toEqual([NaN, NaN]);
+  });
+
   test('ToPolygons return correct shape', () => {
     const polygons = manifoldModule.CrossSection.square().toPolygons();
     expect(polygons).toHaveLength(1);
@@ -125,6 +131,13 @@ suite('Manifold Bindings', () => {
   test('Simplify supports default argument', () => {
     const manifold = manifoldModule.Manifold.sphere(1).simplify();
     expect(manifold.volume()).toBeGreaterThan(0);
+  });
+
+  test('centroid is in the middle of a cube', () => {
+    const {Manifold} = manifoldModule;
+    const cube = Manifold.cube([1, 2, 3]);
+    expect(cube.centroid()).toEqual([0.5, 1, 1.5]);
+    expect(cube.subtract(cube).centroid()).toEqual([NaN, NaN, NaN]);
   });
 
   test('convexDecomposition fills the same space', () => {

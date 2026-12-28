@@ -276,9 +276,9 @@ suite('importModel()', () => {
     // Export and re-import the model.
     const script = `import {importModel} from \'manifold-3d/manifoldCAD\';\n` +
         `export default async () => {\n` +
-        `  node1 = await importModel("${url}");\n` +
+        `  const node1 = await importModel("${url}");\n` +
         `  node1.translation = [-60*1000,0,0];` +
-        `  node2 = await importModel("${url}");\n` +
+        `  const node2 = await importModel("${url}");\n` +
         `  node2.translation = [+60*1000,0,0];` +
         `  return [node1, node2];\n` +
         `};`;
@@ -297,9 +297,9 @@ suite('importModel()', () => {
     // Export and re-import the model.
     const script = `import {importModel} from \'manifold-3d/manifoldCAD\';\n` +
         `export default async () => {\n` +
-        `  node1 = await importModel("${url}");\n` +
+        `  const node1 = await importModel("${url}");\n` +
         `  node1.translation = [-60*1000,0,0];` +
-        `  node2 = node1.clone();\n` +
+        `  const node2 = node1.clone();\n` +
         `  node2.translation = [+60*1000,0,0];` +
         `  return [node1, node2];\n` +
         `};`;

@@ -562,6 +562,36 @@ export default Manifold.cube([12, 8, 4]);
   check(
       await savedRuntime() === chosenRuntime,
       'running an unedited script from an old address changed its runtime');
+  // Nor does renaming it there, ended by Enter or by a click elsewhere. The
+  // second rename restores the name.
+  const rename = async (from, to, finish) => {
+    await staleTab.click('#current-edit');
+    await staleTab.keyboard.type(to);
+    await finish();
+    check(await current(staleTab) === to, `${from} was not renamed to ${to}`);
+    const runtimes = await storedRuntimes(page);
+    check(
+        runtimes[to] === chosenRuntime && !(from in runtimes),
+        `renaming ${from} to ${to} in a second tab left the runtimes ${
+            JSON.stringify(runtimes)}`);
+    check(
+        await page.evaluate(
+            name => localStorage.getItem('ManifoldCAD' + name), to) ===
+            editedCode,
+        `renaming ${from} to ${to} in a second tab changed its code`);
+  };
+  await rename(newName, 'renamed', () => staleTab.keyboard.press('Enter'));
+  await rename('renamed', newName, () => staleTab.click('#console'));
+  // Escape leaves the script as it was.
+  await staleTab.click('#current-edit');
+  await staleTab.keyboard.type('escaped');
+  await staleTab.keyboard.press('Escape');
+  check(
+      await current(staleTab) === newName && await savedCode() === editedCode &&
+          await savedRuntime() === chosenRuntime &&
+          await page.evaluate(
+              () => localStorage.getItem('ManifoldCADescaped')) === null,
+      'Escape did not cancel a rename');
   const staleEdit = `${editedCode}// edited on ${staleRuntime}\n`;
   await staleTab.evaluate(
       code => window.monaco.editor.getEditors()[0].setValue(code), staleEdit);
@@ -1469,6 +1499,33 @@ export default node;`);
       `a fallback for #v=${other}&Intro left ${visitor.url()}`);
   server.setOffline(false);
   await context.close();
+
+  // Working scripts get no type errors: not for import.meta, and not for an
+  // import of a script that loads after the one importing it.
+  const checker = await newPage(browser.defaultBrowserContext());
+  await open(checker, site);
+  await checker.evaluate(() => {
+    localStorage.setItem(
+        'ManifoldCADa main',
+        `import {size} from './z helper';\n` +
+            `export default size + import.meta.url.length;\n`);
+    localStorage.setItem('ManifoldCADz helper', 'export const size = 10;\n');
+  });
+  await open(checker, site);
+  await waitForEditor(checker);
+  await choose(checker, 'a main');
+  await new Promise(done => setTimeout(done, 5000));
+  const typeErrors = await checker.evaluate(
+      () => monaco.editor.getModelMarkers({})
+                .filter(
+                    marker => marker.severity === monaco.MarkerSeverity.Error &&
+                        /a main|z helper|Import Model|Gear Bearing/.test(
+                            decodeURIComponent(marker.resource.path)))
+                .map(marker => marker.message));
+  check(
+      typeErrors.length === 0,
+      `working scripts have type errors: ${typeErrors}`);
+  await checker.close();
 
   console.log('PASS runtimes, links, exports, cancel and offline use');
 } catch (error) {

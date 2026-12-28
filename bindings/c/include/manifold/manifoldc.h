@@ -287,6 +287,8 @@ size_t manifold_num_prop_vert(const ManifoldManifold* m);
 int manifold_genus(const ManifoldManifold* m);
 double manifold_surface_area(const ManifoldManifold* m);
 double manifold_volume(const ManifoldManifold* m);
+// The centroid of the volume, or NaN if m is empty or has no volume.
+ManifoldVec3 manifold_centroid(const ManifoldManifold* m);
 int manifold_original_id(const ManifoldManifold* m);
 uint32_t manifold_reserve_ids(uint32_t n);
 // A NULL fun sets the new properties to zero.
@@ -447,6 +449,8 @@ ManifoldCrossSection* manifold_cross_section_offset(
 // CrossSection Info
 
 double manifold_cross_section_area(const ManifoldCrossSection* cs);
+// The centroid of the area, or NaN if cs is empty or has no area.
+ManifoldVec2 manifold_cross_section_centroid(const ManifoldCrossSection* cs);
 int manifold_cross_section_winding_number(const ManifoldCrossSection* cs,
                                           double x, double y);
 size_t manifold_cross_section_num_vert(const ManifoldCrossSection* cs);
