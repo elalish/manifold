@@ -12,8 +12,6 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-#include <tuple>
-
 #include "arrangement.h"
 #include "boolean3.h"
 
@@ -91,11 +89,13 @@ class Overlaps : public Arrangement {
                });
     std::vector<double> volume(in_.NumVert(), 0.0);
     for (size_t tri = 0; tri < in_.NumTri(); ++tri) {
+      // From a vert of the part, so that the sign is right for tiny ones, too.
+      const int part = parts.find(in_.halfedge_.Start(3 * tri));
       vec3 v[3];
       for (int i : {0, 1, 2})
-        v[i] = in_.vertPos_[in_.halfedge_.Start(3 * tri + i)] - offset_;
-      volume[parts.find(in_.halfedge_.Start(3 * tri))] +=
-          la::dot(v[0], la::cross(v[1], v[2]));
+        v[i] =
+            in_.vertPos_[in_.halfedge_.Start(3 * tri + i)] - in_.vertPos_[part];
+      volume[part] += la::dot(v[0], la::cross(v[1], v[2]));
     }
     isHole_.resize(in_.NumVert());
     for (size_t v = 0; v < isHole_.size(); ++v)
@@ -106,7 +106,7 @@ class Overlaps : public Arrangement {
 
   // All ids follow from the order of the facets. By position, the result has
   // the same triangles for any order of the input.
-  static Vec<Outline> SortedByPosition(const Vec<Outline>& polygon) {
+  Vec<Outline> SortedByPosition(const Vec<Outline>& polygon) const {
     const size_t num = polygon.size();
     const auto policy = autoPolicy(num, 1e3);
     const vec3 end(std::ldexp(1.0, kGridBits));
@@ -115,14 +115,23 @@ class Overlaps : public Arrangement {
       code[i] = {Collider::MortonCode(polygon[i].corner[0], {-end, end}), i};
     });
     manifold::stable_sort(code.begin(), code.end());
+    // Verts that are the same on the grid can still differ.
+    const auto isLess = [&](int a, int b) {
+      const Outline &p = polygon[a], &q = polygon[b];
+      if (p.corner != q.corner) return p.corner < q.corner;
+      for (int i : {0, 1, 2}) {
+        const vec3 v = in_.vertPos_[p.verts[i][0]];
+        const vec3 w = in_.vertPos_[q.verts[i][0]];
+        if (v != w) return v < w;
+      }
+      return a < b;
+    };
     std::vector<int> order;
     order.reserve(num);
     for (size_t i = 0, first = 0; i < num; ++i) {
       order.push_back(code[i].second);
       if (i + 1 < num && code[i + 1].first == code[i].first) continue;
-      SortBy(&order[first], &order[i] + 1, [&](int a, int b) {
-        return std::tie(polygon[a].corner, a) < std::tie(polygon[b].corner, b);
-      });
+      SortBy(&order[first], &order[i] + 1, isLess);
       first = i + 1;
     }
     Vec<Outline> sorted(num);
@@ -349,6 +358,16 @@ class Overlaps : public Arrangement {
     out.IncrementMeshIDs();
   }
 };
+
+// Whether two neighboring triangles lie on each other.
+bool HasFold(const Manifold::Impl& in) {
+  return !all_of(autoPolicy(in.halfedge_.size()), countAt(0_uz),
+                 countAt(in.halfedge_.size()), [&in](size_t e) {
+                   return la::dot(in.faceNormal_[e / 3],
+                                  in.faceNormal_[in.halfedge_.Pair(e) / 3]) >
+                          -1 + 1e-9;
+                 });
+}
 }  // namespace
 
 namespace manifold {
@@ -372,12 +391,19 @@ Manifold::Impl Manifold::Impl::RemoveOverlaps(
   };
   // As in a sweep, a quarter of the precision.
   const double step = relPrecision_ * bBox_.Scale() / 4;
-  Impl out = run(*this, 0, 2 * step);
-  if (!hasGap) return out;
+  Impl in, out = run(*this, 0, 2 * step);
   // Where faces touch, rounding left a gap or a film between them. Close it by
   // moving them. That gives sheets without a volume one too, so remove those
-  // then.
-  out = run(*this, step, 0);
-  return out.IsEmpty() || IsCancelled(ctx) ? out : run(out, 0, 0);
+  // then. Where several solids and holes meet, it takes a second time, since
+  // the first only moves each of them by itself.
+  for (const bool isFirst : {true, false}) {
+    if (!hasGap) break;
+    in = run(isFirst ? *this : in, step, 0);
+    if (in.IsEmpty() || IsCancelled(ctx)) return in;
+    out = run(in, 0, isFirst ? 2 * step : 0);
+  }
+  // The two sides of a film that is thinner than the rounding now lie on each
+  // other, so they cancel.
+  return IsCancelled(ctx) || !HasFold(out) ? out : run(out, 0, 0);
 }
 }  // namespace manifold

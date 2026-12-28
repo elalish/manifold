@@ -24,6 +24,13 @@ struct Soup {
   MeshGL64 mesh;
 
   explicit Soup(int numProp = 3) { mesh.numProp = numProp; }
+  Soup(const std::vector<vec3>& verts, const std::vector<ivec3>& tris)
+      : Soup() {
+    for (const vec3& v : verts)
+      for (const int i : {0, 1, 2}) mesh.vertProperties.push_back(v[i]);
+    for (const ivec3& tri : tris)
+      for (const int i : {0, 1, 2}) mesh.triVerts.push_back(tri[i]);
+  }
 
   Soup& Add(const Manifold& part, bool isInsideOut = false) {
     const MeshGL64 in = part.GetMeshGL64();
@@ -98,8 +105,10 @@ Manifold Check(const Manifold& in, int numPoint = 300) {
   EXPECT_EQ(numWrong, 0);
   EXPECT_GT(numTested, numPoint / 2);
   // Nothing is left to remove.
-  EXPECT_NEAR(out.RemoveOverlaps().Volume(), out.Volume(),
-              1e-9 * std::pow(box.Scale(), 3));
+  const Manifold again = out.RemoveOverlaps();
+  EXPECT_NEAR(again.Volume(), out.Volume(), 1e-9 * std::pow(box.Scale(), 3));
+  EXPECT_NEAR(again.SurfaceArea(), out.SurfaceArea(),
+              1e-6 * std::pow(box.Scale(), 2));
   return out;
 }
 
@@ -385,6 +394,59 @@ TEST(Overlap, AnyOrder) {
       EXPECT_EQ(expected.triVerts, out.triVerts);
     }
   }
+}
+
+// From a fuzzer by zmerlynn. Some faces of these shells lie on each other only
+// up to rounding, which left sheets without a volume.
+TEST(Overlap, Sheets) {
+  Check(Soup({{1, 2, 2},
+              {1, 1, 0},
+              {0, 1.9999999999999925, 0},
+              {0, 1.9999999999999925, 2},
+              {1, -7.5495165674510645e-15, 2},
+              {0, 1, 1},
+              {2, 2, 1},
+              {0, 2, 0.99999999999999911},
+              {2, 1, 0.99999999999999911}},
+             {{0, 1, 2},
+              {1, 0, 3},
+              {1, 3, 2},
+              {0, 2, 4},
+              {0, 4, 3},
+              {2, 3, 5},
+              {2, 5, 4},
+              {3, 4, 6},
+              {3, 6, 5},
+              {4, 5, 7},
+              {4, 7, 8},
+              {5, 6, 7},
+              {6, 4, 8},
+              {6, 8, 7}})
+            .Get());
+  Check(Soup({{2.000000000003638, 1, 0},
+              {2.000000000003638, 0, 1},
+              {0, 1, 2.000000000003638},
+              {2.000000000003638, 2.000000000003638, 0},
+              {1.0000000000109139, 2.0000000000218279, 2.0000000000218279},
+              {0, 0, 2.0000000000218279},
+              {1.0000000000109139, 0, 1.0000000000109139},
+              {-1, 0, 3},
+              {0, 2, 3}},
+             {{0, 1, 2},
+              {2, 1, 3},
+              {3, 1, 0},
+              {4, 0, 5},
+              {5, 6, 4},
+              {0, 2, 5},
+              {2, 3, 6},
+              {2, 6, 5},
+              {3, 0, 6},
+              {4, 6, 7},
+              {4, 7, 0},
+              {6, 0, 8},
+              {7, 6, 8},
+              {7, 8, 0}})
+            .Get());
 }
 
 TEST(Overlap, KeepsProperties) {
