@@ -372,6 +372,16 @@ class Overlaps : public Arrangement {
     out.IncrementMeshIDs();
   }
 };
+
+// Whether two neighboring triangles lie on each other.
+bool HasFold(const Manifold::Impl& in) {
+  return !all_of(autoPolicy(in.halfedge_.size()), countAt(0_uz),
+                 countAt(in.halfedge_.size()), [&in](size_t e) {
+                   return la::dot(in.faceNormal_[e / 3],
+                                  in.faceNormal_[in.halfedge_.Pair(e) / 3]) >
+                          -1 + 1e-9;
+                 });
+}
 }  // namespace
 
 namespace manifold {
@@ -406,6 +416,8 @@ Manifold::Impl Manifold::Impl::RemoveOverlaps(
     if (in.IsEmpty() || IsCancelled(ctx)) return in;
     out = run(in, 0, isFirst ? 2 * step : 0);
   }
-  return out;
+  // Few folds are left. The two sides of a film that is thinner than the
+  // rounding can lie on each other only now, so that they cancel.
+  return IsCancelled(ctx) || !HasFold(out) ? out : run(out, 0, 0);
 }
 }  // namespace manifold
