@@ -1307,7 +1307,10 @@ class Solver {
         int64_t num = 0;
         for (const Band& band : sides) num += band.pairs.size();
         if ((work_ -= 100 * num) < 0) return false;
-        if (isGood_(sides, tolerance)) return true;
+        // A finer mesh only if that helps
+        if (isGood_(sides, 0.01 * scale_.size) ||
+            (part < 1 && isGood_(sides, tolerance)))
+          return true;
       }
       if (crossings.empty()) return false;
       // each place only once
