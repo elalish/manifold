@@ -309,6 +309,8 @@ class EarClip {
   struct Ear {
     double cost;
     int id;
+    // False if this ear was not checked yet for verts that are inside of it.
+    bool isChecked;
     VertItr vert;
     // The queue has the smallest cost on top, and of equal ones the oldest.
     bool operator<(const Ear& other) const {
@@ -523,10 +525,6 @@ class EarClip {
       return std::min(cost, openCost);
     }
 
-    // This is the expensive part of the algorithm, checking this ear against
-    // every Vert to ensure none are inside. The Collider brings the total
-    // triangulator cost down from O(n^2) to O(nlogn) for most large polygons.
-    //
     // Think of a cost as vaguely a distance metric - 0 is right on the edge of
     // being invalid. cost > epsilon is definitely invalid. Cost < -epsilon
     // is definitely valid, so every priority cost stays below -epsilon and
@@ -542,22 +540,25 @@ class EarClip {
     // box spans the open side, and keeps triangle bounding boxes small for
     // later booleans. Sharpness doesn't serve as the ranking: on a smooth
     // contour the sharpest ears are also the longest.
-    double EarCost(double epsilon, double scale, IdxCollider& collider) const {
-      vec2 openSide = left->pos - right->pos;
-      const vec2 center = 0.5 * (left->pos + right->pos);
-      const double openLength = la::length(openSide);
-      const double radius = openLength / 2;
-      openSide = la::normalize(openSide);
-
-      if (CCW(pos, left->pos, right->pos, epsilon) == 0) {
-        // Clip folded ears first
-        return la::dot(left->rightDir, rightDir) - 1 - epsilon;
-      }
+    double PriorityCost(double epsilon, double scale, bool isFlat) const {
+      if (isFlat) return la::dot(left->rightDir, rightDir) - 1 - epsilon;
       // Clip ears that are turned around a bit after all others. Several of
       // them in a row can add up to more than epsilon.
-      const bool isTurned = determinant2x2(left->rightDir, rightDir) < 0;
-      double totalCost =
-          isTurned ? -epsilon : -1 - epsilon - scale / (scale + openLength);
+      if (determinant2x2(left->rightDir, rightDir) < 0) return -epsilon;
+      return -1 - epsilon -
+             scale / (scale + la::length(left->pos - right->pos));
+    }
+
+    // This is the expensive part of the algorithm, checking this ear against
+    // every Vert to ensure none are inside. The Collider brings the total
+    // triangulator cost down from O(n^2) to O(nlogn) for most large polygons.
+    // Returns the highest cost of the ones that are, or kBest.
+    double InsideCost(double epsilon, IdxCollider& collider) const {
+      double maxCost = kBest;
+      vec2 openSide = left->pos - right->pos;
+      const vec2 center = 0.5 * (left->pos + right->pos);
+      const double radius = la::length(openSide) / 2;
+      openSide = la::normalize(openSide);
 
       Rect earBox = Rect(vec2(center.x - radius, center.y - radius),
                          vec2(center.x + radius, center.y + radius));
@@ -572,10 +573,10 @@ class EarClip {
         if (test->mesh_idx != mesh_idx && test->mesh_idx != lid &&
             test->mesh_idx != rid) {  // Skip duplicated verts
           const double cost = Cost(test, openSide, epsilon);
-          if (cost >= -epsilon && cost > totalCost) totalCost = cost;
+          if (cost >= -epsilon && cost > maxCost) maxCost = cost;
         }
       });
-      return totalCost;
+      return maxCost;
     }
 
     void PrintVert() const {
@@ -1059,29 +1060,40 @@ class EarClip {
     ClipIfDegenerate(newConnector);
   }
 
-  // Recalculate the cost of the Vert v ear and update it in the queue.
-  void ProcessEar(VertItr v, IdxCollider& collider) {
+  // Update the Vert v ear in the queue, if it is one.
+  void ProcessEar(VertItr v) {
     v->ear = -1;
     if (v->IsShort(epsilon_)) {
-      v->cost = kBest;
+      AddEar(v, kBest, true);
     } else if (v->IsConvex(epsilon_)) {
-      v->cost = v->EarCost(epsilon_, la::length(bBox_.Size()), collider);
+      const bool isFlat =
+          CCW(v->pos, v->left->pos, v->right->pos, epsilon_) == 0;
+      const double scale = la::length(bBox_.Size());
+      AddEar(v, v->PriorityCost(epsilon_, scale, isFlat), isFlat);
     } else {
       v->cost = 1;  // not used, but marks reflex verts for debug
-      return;
     }
+  }
+
+  void AddEar(VertItr v, double cost, bool isChecked) {
+    v->cost = cost;
     v->ear = numEars_++;
-    earsQueue_.push_back({v->cost, v->ear, v});
+    earsQueue_.push_back({cost, v->ear, isChecked, v});
     std::push_heap(earsQueue_.begin(), earsQueue_.end());
   }
 
-  // Returns the best ear and removes it from the queue, or returns end().
+  // Returns the best ear and removes it from the queue, or returns end(). Ears
+  // are checked only when they come up, since most of them change before that.
   VertItr PopEar() {
     while (!earsQueue_.empty()) {
       std::pop_heap(earsQueue_.begin(), earsQueue_.end());
       const Ear ear = earsQueue_.back();
       earsQueue_.pop_back();
-      if (ear.vert->ear == ear.id) return ear.vert;
+      if (ear.vert->ear != ear.id) continue;
+      if (ear.isChecked) return ear.vert;
+      const double cost = ear.vert->InsideCost(epsilon_, collider_);
+      if (cost <= ear.cost) return ear.vert;
+      AddEar(ear.vert, cost, true);
     }
     return polygon_.end();
   }
@@ -1126,7 +1138,7 @@ class EarClip {
     numEars_ = 0;
 
     auto QueueVert = [&](VertItr v) {
-      ProcessEar(v, collider_);
+      ProcessEar(v);
       ++numTri;
       v->PrintVert();
     };
@@ -1148,8 +1160,8 @@ class EarClip {
       ClipEar(v);
       --numTri;
 
-      ProcessEar(v->left, collider_);
-      ProcessEar(v->right, collider_);
+      ProcessEar(v->left);
+      ProcessEar(v->right);
       // This is a backup vert that is used if the queue is empty (geometrically
       // invalid polygon), to ensure manifoldness.
       v = v->right;
