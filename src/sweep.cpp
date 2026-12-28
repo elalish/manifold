@@ -241,25 +241,41 @@ void TurnFolds(Impl& pose, const Impl& in) {
       pose.faceNormal_[tri] = -pose.faceNormal_[tri];
 }
 
+// Whether a pose has no thickness.
+bool IsFlat(const Impl& in, VecView<const vec3> pos) {
+  constexpr double kFlat = 1e-12;
+  double volume = 0, area = 0, size = 0;
+  for (size_t tri = 0; tri < in.NumTri(); ++tri) {
+    vec3 v[3];
+    for (int i : {0, 1, 2})
+      v[i] = pos[in.halfedge_.Start(3 * tri + i)] - pos[0];
+    volume += la::dot(v[0], la::cross(v[1], v[2]));
+    area += la::length(la::cross(v[1] - v[0], v[2] - v[0]));
+    size = std::max(size, la::length(v[0]));
+  }
+  return std::abs(volume) <= kFlat * size * area;
+}
+
 Impl SweepAlong(const Impl& in, const SweepPath& path,
                 ExecutionContext::Impl* ctx) {
-  // Most paths are below this. Above it, the parts and their union are faster.
-  constexpr double kMaxNear = 64;
   const size_t numVert = in.NumVert();
   const size_t numPose = path.pos.size() / numVert;
+  // Two parts that meet in a flat pose have no thickness to hide the rounding
+  // between them, and pieces of it could stay inside. So they share a step.
+  const size_t shared =
+      IsFlat(in, path.pos.view(numPose / 2 * numVert, numVert)) ? 1 : 0;
   Impl sweep;
   sweep.relPrecision_ = in.relPrecision_;
-  if (PathSweep(in, path, ctx)
-          .Run(sweep, numPose > 2 ? kMaxNear
-                                  : std::numeric_limits<double>::infinity()))
-    return sweep;
-  // A solid that turns in place has all of its poses in one spot. Then what is
-  // hidden inside has to go before there is too much of it.
-  const size_t middle = numPose / 2;
+  if (PathSweep(in, path, ctx).Run(sweep, numPose > 2 + shared)) return sweep;
+  // A solid that turns in place has all of its poses in one spot, and so has
+  // the inside of a tight bend. Then what is hidden has to go before there is
+  // too much of it, so the parts and their union are faster.
+  const size_t middle = (numPose - shared) / 2;
   Impl half[2];
   for_each_n(ExecutionPolicy::Par, countAt(0), 2, [&](int i) {
     const size_t begin = i == 0 ? 0 : middle * numVert;
-    const size_t end = i == 0 ? (middle + 1) * numVert : path.pos.size();
+    const size_t end =
+        i == 0 ? (middle + 1 + shared) * numVert : path.pos.size();
     half[i] = SweepAlong(in,
                          {path.pos.view(begin, end - begin),
                           path.outward.view(begin, end - begin), path.canFold},
