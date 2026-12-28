@@ -351,7 +351,8 @@ struct Pair {
   bool onCut[2] = {false, false};
   // whether the outline goes along a cut from here to the next pair
   bool isCut[2] = {false, false};
-  int rows = 1;  // how many the side from here to the next pair has
+  // where the side from here to the next pair is divided
+  std::set<double> rows;
 };
 
 // A closed row of pairs, or an outline that starts or ends at a point on the
@@ -792,20 +793,31 @@ class Mesher {
       const vec3 up = (Place(x.p[1], 1) - Place(x.p[0], 0) + Place(y.p[1], 1) -
                        Place(y.p[0], 0)) /
                       2.0;
-      // between both diagonals
-      const double gap =
-          std::abs(la::dot(b - a, SafeNormalize(la::cross(a + b, up)))) / 4;
-      const bool isTwisted =
-          gap > 1e-3 * tolerance &&
-          std::min(la::length(a), la::length(b)) > tolerance / 10;
-      const double turn = isTwisted ? la::angle(a, b) / radians(20) : 0;
+      const auto at = [&](double t) { return la::lerp(a, b, t); };
+      // between both diagonals of the part between these heights
+      const auto gap = [&](double from, double to) {
+        const vec3 normal = la::cross(at(from) + at(to), up);
+        return std::abs(la::dot(at(to) - at(from), SafeNormalize(normal))) / 4;
+      };
       const int num = std::max(
-          1.0, std::ceil(std::sqrt(gap / tolerance * la::length(a + b) / 2 /
+          1.0, std::ceil(std::sqrt(gap(0, 1) / tolerance * la::length(at(0.5)) /
                                    la::length(up)) -
                          1e-9));
-      // always half of a row, so the ones next to each other fit
-      while (x.rows < 32 && std::max(gap / tolerance / num, turn) > x.rows)
-        x.rows *= 2;
+      const bool isWide =
+          std::min(la::length(a), la::length(b)) > tolerance / 10;
+      // always in halves, so the rows next to each other fit
+      const std::function<void(double, double)> split = [&](double from,
+                                                            double to) {
+        const double off = gap(from, to);
+        const bool isTurned = isWide && off > 1e-3 * tolerance &&
+                              la::angle(at(from), at(to)) > radians(20);
+        if ((off <= tolerance * num && !isTurned) || to - from < 0.02) return;
+        const double middle = (from + to) / 2;
+        split(from, middle);
+        x.rows.insert(middle);
+        split(middle, to);
+      };
+      split(0, 1);
       const Pair first = x;
       for (int k = 0; k < num; ++k) {
         for (const int s : {0, 1}) {
@@ -827,12 +839,12 @@ class Mesher {
       const vec2 range = Range(band, x);
       const vec3 start = Place(x.p[0], range[0]);
       const vec3 stop = Place(x.p[1], range[1]);
-      const int rows = std::max(x.rows, band.pairs[(i + n - 1) % n].rows);
+      std::set<double> rows = band.pairs[(i + n - 1) % n].rows;
+      rows.insert(x.rows.begin(), x.rows.end());
       if (x.onCut[0]) lines[i] = {{band.from, Vert(Place(x.p[0], band.from))}};
       lines[i].push_back({range[0], Vert(start)});
-      for (int k = 1; k < rows; ++k) {
-        const double at =
-            la::lerp(band.from, band.to, static_cast<double>(k) / rows);
+      for (const double row : rows) {
+        const double at = la::lerp(band.from, band.to, row);
         const double part = (at - range[0]) / (range[1] - range[0]);
         if (part > 1e-3 && part < 1 - 1e-3)
           lines[i].push_back({at, Vert(la::lerp(start, stop, part))});
