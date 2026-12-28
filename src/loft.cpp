@@ -78,27 +78,68 @@ struct Measure {
   }
 };
 
-// The closest place on some outlines
+// A closed outline by the length along it, which goes on after each turn
+struct Outline {
+  SimplePolygon pos;
+  std::vector<double> at = {0.0};  // where each point is, and the whole length
+
+  explicit Outline(const SimplePolygon& c) : pos(c) {
+    for (size_t i = 0; i < c.size(); ++i)
+      at.push_back(at.back() + la::length(c[(i + 1) % c.size()] - c[i]));
+  }
+
+  double Length() const { return at.back(); }
+  int NumPoint() const { return pos.size(); }
+  vec2 Point(int i) const { return pos[i % NumPoint()]; }
+  double At(int i) const {
+    return at[i % NumPoint()] + i / NumPoint() * Length();
+  }
+
+  // The first point from this place on
+  int Next(double s) const {
+    const int turns = Length() > 0 ? std::floor(s / Length()) : 0;
+    // This rounds like At().
+    const auto isBefore = [&](double x, double s) {
+      return x + turns * Length() < s;
+    };
+    return std::lower_bound(at.begin(), at.end() - 1, s, isBefore) -
+           at.begin() + turns * NumPoint();
+  }
+
+  vec2 operator()(double s) const {
+    const int i = Next(s);
+    if (i == 0 || At(i) <= s) return Point(i);
+    return la::lerp(Point(i - 1), Point(i),
+                    (s - At(i - 1)) / (At(i) - At(i - 1)));
+  }
+};
+
+// The closest place on some outlines. It goes to a point closer than snap.
 struct Nearest {
   int contour = 0;
-  int edge = 0;
+  double at = 0;  // by the length along the contour
   vec2 pos;
   double distance = kInf;
 
-  Nearest(const Polygons& polys, vec2 v) {
+  Nearest(const Polygons& polys, vec2 v, double snap = 0) {
     for (size_t c = 0; c < polys.size(); ++c) {
+      double start = 0;
       for (size_t i = 0; i < polys[c].size(); ++i) {
         const vec2 a = polys[c][i];
-        const vec2 side = polys[c][(i + 1) % polys[c].size()] - a;
-        const double sq = la::length2(side);
-        const double part = sq > 0 ? la::dot(v - a, side) / sq : 0;
-        const vec2 p = a + la::clamp(part, 0.0, 1.0) * side;
-        const double d = la::length(v - p);
-        if (d >= distance - kMinRelativePrecision * d) continue;
-        contour = c;
-        edge = i;
-        pos = p;
-        distance = d;
+        const vec2 b = polys[c][(i + 1) % polys[c].size()];
+        const double l = la::length(b - a);
+        double part =
+            l > 0 ? la::clamp(la::dot(v - a, b - a) / l / l, 0.0, 1.0) : 0;
+        const double d = la::length(v - la::lerp(a, b, part));
+        if (d < distance - kMinRelativePrecision * d) {
+          if (part * l < snap) part = 0;
+          if ((1 - part) * l < snap) part = 1;
+          contour = c;
+          at = start + part * l;
+          pos = la::lerp(a, b, part);
+          distance = d;
+        }
+        start += l;
       }
     }
   }
@@ -109,32 +150,63 @@ double Turn(vec2 a, vec2 b, vec2 c) {
   return std::abs(std::atan2(la::cross(b - a, c - b), la::dot(b - a, c - b)));
 }
 
-// Points at even distances along an outline, from its first one
-SimplePolygon Even(const SimplePolygon& c, size_t num) {
-  SimplePolygon out;
-  const double step = Measure({c}).length / num;
-  double next = 0;
-  for (size_t i = 0; i < c.size(); ++i) {
-    const vec2 side = c[(i + 1) % c.size()] - c[i];
-    const double l = la::length(side);
-    for (; next < l && out.size() < num; next += step)
-      out.push_back(c[i] + next / l * side);
-    next -= l;
-  }
-  return out;
-}
+// Points of an outline at about the same distances, and all sharp corners
+struct Samples {
+  static constexpr int kMost = 3;  // how many go in one step
+  Outline outline;
+  std::vector<double> at;
+  SimplePolygon pos;
+  // to the next ones, with the length, which is infinite around a corner
+  std::vector<std::array<vec3, kMost + 1>> chord;
 
-// An outline from this point on it back to there. The point is there twice.
-SimplePolygon StartAt(const SimplePolygon& c, vec2 v, double tiny) {
-  SimplePolygon out = {v};
-  const int first = Nearest({c}, v).edge + 1;
-  for (size_t i = 0; i < c.size(); ++i) {
-    const vec2 p = c[(first + i) % c.size()];
-    if (la::length(p - v) > tiny) out.push_back(p);
+  // on: more points on the outline
+  Samples(const SimplePolygon& c, double step, const SimplePolygon& on = {})
+      : outline(c) {
+    const double sharp = radians(25);
+    for (const vec2& v : on) at.push_back(Nearest({c}, v).at);
+    double last = -kInf;
+    for (int i = 0; i < outline.NumPoint(); ++i) {
+      const double from = outline.At(i);
+      const double to = outline.At(i + 1);
+      if (from - last < step / 2 && to - from < step &&
+          Turn(outline.Point(i + c.size() - 1), c[i], outline.Point(i + 1)) <
+              sharp)
+        continue;
+      last = from;
+      const int num = std::max(1.0, std::ceil((to - from) / step - 1e-9));
+      for (int k = 0; k < num; ++k)
+        at.push_back(la::lerp(from, to, static_cast<double>(k) / num));
+    }
+    manifold::stable_sort(at.begin(), at.end());
+    const auto isSame = [&](double s, double t) { return t - s < 1e-3 * step; };
+    at.erase(std::unique(at.begin(), at.end(), isSame), at.end());
+    for (const double s : at) pos.push_back(outline(s));
+    const auto point = [&](size_t i) { return pos[i % pos.size()]; };
+    chord.resize(pos.size());
+    for (size_t i = 0; i < pos.size(); ++i) {
+      double length = 0;
+      for (int k = 1; k <= kMost; ++k) {
+        if (k > 1 &&
+            Turn(point(i + k - 2), point(i + k - 1), point(i + k)) >= sharp)
+          length = kInf;
+        const vec2 d = point(i + k) - pos[i];
+        chord[i][k] = vec3(d, length + la::length(d));
+      }
+    }
   }
-  out.push_back(v);
-  return out;
-}
+
+  int Size() const { return pos.size(); }
+  // Where sample i is. They go on after the last one.
+  double At(int i) const {
+    return at[i % Size()] + i / Size() * outline.Length();
+  }
+  int Closest(vec2 v) const {
+    const auto closer = [v](vec2 p, vec2 q) {
+      return la::length2(p - v) < la::length2(q - v);
+    };
+    return std::min_element(pos.begin(), pos.end(), closer) - pos.begin();
+  }
+};
 
 bool IsHole(const SimplePolygon& c) {
   return c.size() == 1 || SignedArea(c) < 0;
@@ -173,28 +245,26 @@ struct Symmetry {
   vec2 operator()(vec2 v) const {
     return center + 2 * la::dot(v - center, axis) * axis - (v - center);
   }
-  // On which side of the line it is
-  double Side(vec2 v) const { return la::cross(axis, v - center); }
-
   // Where an outline crosses the line, starting with all places where it goes
-  // to the right. If the outline is symmetric, it's one in each direction.
+  // to the left. If the outline is symmetric, it's one in each direction. A
+  // part of it can be along the line.
   SimplePolygon Crossings(const SimplePolygon& c, double tiny) const {
     SimplePolygon out[2];
     const int n = c.size();
     const auto side = [&](int i) {
-      const double d = Side(c[i % n]);
+      const double d = la::cross(axis, c[i % n] - center);
       return std::abs(d) < tiny ? 0.0 : d;
     };
-    int first = 0;
-    while (first < n && side(first) == 0) ++first;
-    int last = first;
-    for (int i = first + 1; i <= first + n; ++i) {
-      if (side(i) == 0) continue;  // along the line
-      const double part = side(last) / (side(last) - side(i));
-      if (side(last) * side(i) < 0)
-        out[side(i) > 0].push_back(
-            i == last + 1 ? la::lerp(c[last % n], c[i % n], part)
-                          : (c[(last + 1) % n] + c[(i - 1) % n]) / 2.0);
+    int last = 0;
+    while (last < n && side(last) == 0) ++last;
+    for (int i = last + 1, end = last + n; i <= end; ++i) {
+      const double a = side(last);
+      const double b = side(i);
+      if (b == 0) continue;
+      if (a * b < 0)
+        out[a > 0].push_back(i == last + 1
+                                 ? la::lerp(c[last % n], c[i % n], a / (a - b))
+                                 : c[(i - 1) % n]);
       last = i;
     }
     out[0].insert(out[0].end(), out[1].begin(), out[1].end());
@@ -205,112 +275,67 @@ struct Symmetry {
 // What two profiles have in common, for each of them
 using Symmetries = std::vector<std::array<Symmetry, 2>>;
 
-// Finds the symmetries of a profile. A cost alone can't keep them: one stem
-// that goes to two legs is cheapest if it becomes one of them.
-class Figure {
- public:
-  explicit Figure(const Polygons& polys) : measure_(polys) {
-    thickness_ = TotalSignedArea(polys) / measure_.length;
-    const double step = measure_.length / 80;
-    for (const SimplePolygon& c : polys) {
-      const SimplePolygon even = Even(c, std::ceil(Measure({c}).length / step));
-      sample_.insert(sample_.end(), even.begin(), even.end());
-      // without most of the points where it's smooth and has many
-      outline_.push_back({});
-      for (const vec2& v : c)
-        if (outline_.back().empty() ||
-            la::length(v - outline_.back().back()) > step / 4)
-          outline_.back().push_back(v);
-    }
+// What to try, one after the other: all mirror lines of both profiles, a half
+// turn, and nothing. Only the direction of a line counts. A cost alone can't
+// keep them: one stem that goes to two legs is cheapest if it becomes one of
+// them.
+std::vector<Symmetries> CommonSymmetries(const Polygons (&profiles)[2]) {
+  Polygons outline[2];
+  double thickness[2];
+  std::array<Symmetry, 2> none;
+  for (const int s : {0, 1}) {
+    const Measure m(profiles[s]);
+    none[s].center = m.center;
+    thickness[s] = TotalSignedArea(profiles[s]) / m.length;
+    if (thickness[s] <= 0) return {{}};
+    for (const SimplePolygon& c : profiles[s])
+      outline[s].push_back(Samples(c, m.length / 80).pos);
   }
-
-  // How far the profile is from this symmetry, relative to the thickness of its
-  // parts. Also turns the line to where it fits best.
-  double Fit(Symmetry& s, int rounds) const {
-    s.center = measure_.center;
+  // Whether a profile is as good as symmetric. Before, this turns the line to
+  // where it fits best.
+  const auto fits = [&](int s, Symmetry& x) {
     for (int round = 0;; ++round) {
       double sumSq = 0;
+      size_t num = 0;
       vec2 turn(0.0);
-      for (const vec2& v : sample_) {
-        const Nearest image(outline_, s(v));
-        sumSq += image.distance * image.distance;
-        const vec2 a = v - s.center;
-        const vec2 b = image.pos - s.center;
-        turn += vec2(a.x * b.x - a.y * b.y, la::cross(vec2(a.x, -a.y), b));
+      for (const SimplePolygon& c : outline[s]) {
+        num += c.size();
+        for (const vec2& v : c) {
+          const Nearest image(outline[s], x(v));
+          sumSq += image.distance * image.distance;
+          const vec2 a = v - x.center;
+          const vec2 b = image.pos - x.center;
+          turn += vec2(a.x * b.x - a.y * b.y, a.x * b.y + a.y * b.x);
+        }
       }
-      const double off = std::sqrt(sumSq / sample_.size()) / thickness_;
+      const double off = std::sqrt(sumSq / num) / thickness[s];
       const double angle = std::atan2(turn.y, turn.x) / 2;
       vec2 axis(std::cos(angle), std::sin(angle));
-      if (la::dot(axis, s.axis) < 0) axis = -axis;
-      if (round == rounds || (round > 1 && off > 0.5) ||
-          la::length(axis - s.axis) < 1e-6)
-        return off;
-      s.axis = axis;
+      if (la::dot(axis, x.axis) < 0) axis = -axis;
+      if (x.IsTurn() || round == 12 || (round > 1 && off > 0.5) ||
+          la::length(axis - x.axis) < 1e-6)
+        return off < 0.22;
+      x.axis = axis;
     }
+  };
+  Symmetries lines;
+  for (int i = 0; i < 16; ++i) {
+    std::array<Symmetry, 2> x = none;
+    x[0].axis = x[1].axis = {cosd(i * 180.0 / 16), sind(i * 180.0 / 16)};
+    const auto angle = [](vec2 a, vec2 b) { return std::abs(la::cross(a, b)); };
+    if (fits(0, x[0]) && fits(1, x[1]) && angle(x[0].axis, x[1].axis) < 0.1 &&
+        std::none_of(lines.begin(), lines.end(), [&](const auto& y) {
+          return angle(x[0].axis, y[0].axis) < 0.34;
+        }))
+      lines.push_back(x);
   }
-
-  // All mirror lines that are well apart
-  std::vector<Symmetry> Lines() const {
-    std::vector<std::pair<double, Symmetry>> all;
-    for (int i = 0; i < 16; ++i) {
-      Symmetry s;
-      s.axis = {cosd(i * 180.0 / 16), sind(i * 180.0 / 16)};
-      const double off = Fit(s, 12);
-      if (off < kSame) all.push_back({off, s});
-    }
-    std::stable_sort(all.begin(), all.end(), [](const auto& s, const auto& t) {
-      return s.first < t.first;
-    });
-    std::vector<Symmetry> out;
-    for (const auto& s : all)
-      if (std::none_of(out.begin(), out.end(), [&](const Symmetry& t) {
-            return std::abs(la::cross(s.second.axis, t.axis)) < 0.34;
-          }))
-        out.push_back(s.second);
-    return out;
-  }
-
-  // What to try, one after the other: all mirror lines of both, a half turn,
-  // and nothing. Only the direction of a line counts.
-  static std::vector<Symmetries> Common(const Polygons (&profiles)[2]) {
-    if (std::min(TotalSignedArea(profiles[0]), TotalSignedArea(profiles[1])) <=
-        0)
-      return {{}};
-    const Figure figure[2] = {Figure(profiles[0]), Figure(profiles[1])};
-    const std::vector<Symmetry> lines[2] = {figure[0].Lines(),
-                                            figure[1].Lines()};
-    const int k = lines[1].size() < lines[0].size();
-    Symmetries common;
-    for (const Symmetry& s : lines[k]) {
-      std::array<Symmetry, 2> both = {s, s};
-      if (figure[1 - k].Fit(both[1 - k], 12) < kSame &&
-          std::abs(la::cross(both[0].axis, both[1].axis)) < 0.1)
-        common.push_back(both);
-    }
-    std::vector<Symmetries> out;
-    if (!common.empty()) out.push_back(common);
-    std::array<Symmetry, 2> turn;
-    if (common.size() < 2 && figure[0].Fit(turn[0], 0) < kSame &&
-        figure[1].Fit(turn[1], 0) < kSame)
-      out.push_back({turn});
-    out.push_back({});
-    return out;
-  }
-
- private:
-  static constexpr double kSame = 0.22;
-  Measure measure_;
-  double thickness_;
-  SimplePolygon sample_;
-  Polygons outline_;
-};
-
-// The work that is left. It's counted and not timed, so the result is the same
-// on every machine.
-struct Work {
-  int64_t left = 0;
-  bool Take(int64_t steps) { return (left -= steps) >= 0; }
-};
+  std::vector<Symmetries> out;
+  if (!lines.empty()) out.push_back(lines);
+  if (lines.size() < 2 && fits(0, none[0]) && fits(1, none[1]))
+    out.push_back({none});
+  out.push_back({});
+  return out;
+}
 
 // A point of the first outline and its partner on the second one. The next pair
 // can have one of the two points again.
@@ -345,58 +370,51 @@ class Matcher {
   // avoid: places in both outlines that shouldn't be pairs
   Matcher(const SimplePolygon (&outline)[2], const SimplePolygon (&on)[2],
           bool isRough, const Scale& scale, double place,
-          const std::vector<vec4>& avoid, Work& work)
+          const std::vector<vec4>& avoid, int64_t& work)
       : every_(isRough ? 4 : 2),
         a_(outline[0], scale.length / (isRough ? 40 : 100), on[0]),
         b_(outline[1], scale.length / (isRough ? 40 : 100), on[1]),
-        n_(a_.pos.size()),
-        m_(b_.pos.size()),
+        n_(a_.Size()),
+        m_(b_.Size()),
         scale_(scale),
         work_(work) {
-    if (!work_.Take(int64_t(n_) * m_ / 8 + (n_ + m_) * avoid.size() / 10))
-      return;
-    distance_.resize(size_t(n_) * m_);
+    distance_.resize(n_ * m_);
     for (int i = 0; i < n_; ++i)
       for (int j = 0; j < m_; ++j)
-        distance_[i * m_ + j] = la::length2(a_.pos[i] - b_.pos[j]) * place /
-                                (scale.radius * scale.radius) / 4;
+        distance_[i * m_ + j] = place * la::length2(a_.pos[i] - b_.pos[j]) / 4 /
+                                (scale.radius * scale.radius);
+    const auto weight = [&](vec2 p, vec2 q) {
+      const double d = 50 * la::length2(p - q) / (scale.size * scale.size);
+      return d < 7 ? std::exp(-d) : 0;
+    };
     for (const vec4& v : avoid) {
-      const auto weights = [&](const Samples& s, vec2 p) {
-        std::vector<double> out;
-        for (const vec2& q : s.pos) {
-          const double d = la::length2(p - q) / (scale.size * scale.size) * 50;
-          out.push_back(d < 7 ? std::exp(-d) : 0);
-        }
-        return out;
-      };
-      const std::vector<double> x = weights(a_, {v.x, v.y});
-      const std::vector<double> y = weights(b_, {v.z, v.w});
+      std::vector<double> weights;
+      for (const vec2& q : b_.pos) weights.push_back(weight(q, {v.z, v.w}));
       for (int i = 0; i < n_; ++i)
-        for (int j = 0; j < m_ && x[i] > 0; ++j)
-          distance_[i * m_ + j] += 0.75 * x[i] * y[j];
+        if (const double w = weight(a_.pos[i], {v.x, v.y}); w > 0)
+          for (int j = 0; j < m_; ++j)
+            distance_[i * m_ + j] += 0.75 * w * weights[j];
     }
+    work_ -= distance_.size() / 8 + (n_ + m_) * avoid.size() / 10;
   }
 
   // The best one of all starts. The best paths of two starts don't cross, so
   // the path of each start between them only has to be searched between theirs.
   void Search() {
-    Path first = Solve({0, 0}, {n_, m_}, std::vector<int>(n_ + 1, 0),
-                       std::vector<int>(n_ + 1, m_));
-    if (first.cost == kInf) return;
+    best_ = Solve({0, 0}, {n_, m_}, {}, {});
+    if (best_.cost == kInf) return;
+    const Path first = best_;
     Path last = first;
-    for (int i = 0; i <= n_; ++i) {
-      last.lo[i] += m_;
-      last.hi[i] += m_;
-    }
-    best_ = first;
+    for (int& j : last.lo) j += m_;
+    for (int& j : last.hi) j += m_;
     Between(0, m_, first, last);
   }
 
   // Goes through all points that have to be pairs.
-  void Through() {
+  void Through(const SimplePolygon (&on)[2]) {
     std::vector<ivec2> gates;
-    for (size_t k = 0; k < a_.on.size(); ++k)
-      gates.push_back({a_.on[k], (b_.on[k] - b_.on[0] + m_) % m_ + b_.on[0]});
+    for (size_t k = 0; k < on[0].size(); ++k)
+      gates.push_back({a_.Closest(on[0][k]), b_.Closest(on[1][k])});
     std::sort(gates.begin(), gates.end(),
               [](ivec2 p, ivec2 q) { return p[0] < q[0]; });
     best_ = Through(gates);
@@ -404,13 +422,10 @@ class Matcher {
 
   // Opposite points go to opposite points.
   void Through(const std::array<Symmetry, 2>& turn) {
-    const auto opposite = [&](int s, int i) {
-      const SimplePolygon& pos = (s ? b_ : a_).pos;
-      return Samples::Closest(pos, turn[s](pos[i]));
-    };
+    const int opposite = a_.Closest(turn[0](a_.pos[0]));
     for (int j = 0; j < m_; j += every_) {
-      const int k = opposite(1, j);
-      const Path path = Through({{0, j}, {opposite(0, 0), k > j ? k : k + m_}});
+      const Path path =
+          Through({{0, j}, {opposite, b_.Closest(turn[1](b_.pos[j]))}});
       if (path.cost < best_.cost) best_ = path;
     }
   }
@@ -430,75 +445,6 @@ class Matcher {
   static constexpr ivec2 kMoves[] = {{1, 1}, {1, 0}, {0, 1}, {1, 2}, {2, 1},
                                      {1, 3}, {3, 1}, {2, 3}, {3, 2}};
 
-  // Points of an outline at about the same distances, and all corners
-  struct Samples {
-    SimplePolygon pos;
-    std::vector<char> isCorner;
-    // the points after each one that are left out for the search
-    std::vector<SimplePolygon> skipped;
-    // to the next ones, with the length, which is infinite around a corner
-    std::vector<std::array<vec3, 4>> chord;
-    std::vector<int> on;
-
-    Samples(SimplePolygon c, double step, const SimplePolygon& given) {
-      std::vector<char> isOwn(c.size(), c.size() > 1);
-      for (const vec2& v : given) {
-        const int e = Nearest({c}, v).edge;
-        if (std::min(la::length(v - c[e]),
-                     la::length(v - c[(e + 1) % c.size()])) < 1e-3 * step)
-          continue;
-        c.insert(c.begin() + e + 1, v);
-        isOwn.insert(isOwn.begin() + e + 1, false);
-      }
-      if (!given.empty()) {
-        const int first = Closest(c, given[0]);
-        std::rotate(c.begin(), c.begin() + first, c.end());
-        std::rotate(isOwn.begin(), isOwn.begin() + first, isOwn.end());
-      }
-      const double sharp = radians(25);
-      const int num = c.size();
-      double since = kInf;
-      for (int i = 0; i < num; ++i) {
-        const vec2 before = c[(i + num - 1) % num];
-        const vec2 next = c[(i + 1) % num];
-        since += la::length(c[i] - before);
-        const double l = la::length(next - c[i]);
-        if (isOwn[i] && since < step / 2 && l < step &&
-            Turn(before, c[i], next) < sharp) {
-          skipped.back().push_back(c[i]);
-          continue;
-        }
-        since = 0;
-        const int parts = std::max(1.0, std::ceil(l / step - 1e-9));
-        for (int k = 0; k < parts; ++k) {
-          pos.push_back(la::lerp(c[i], next, double(k) / parts));
-          isCorner.push_back(k == 0 && isOwn[i]);
-          skipped.push_back({});
-        }
-      }
-      for (const vec2& v : given) on.push_back(Closest(pos, v));
-      const int n = pos.size();
-      const auto at = [&](int i) { return pos[i % n]; };
-      chord.resize(n);
-      for (int i = 0; i < n; ++i) {
-        double length = 0;
-        for (int k = 1; k < 4; ++k) {
-          if (k > 1 && Turn(at(i + k - 2), at(i + k - 1), at(i + k)) >= sharp)
-            length = kInf;
-          const vec2 d = at(i + k) - pos[i];
-          chord[i][k] = vec3(d, length + la::length(d));
-        }
-      }
-    }
-
-    static int Closest(const SimplePolygon& pos, vec2 v) {
-      const auto closer = [v](vec2 p, vec2 q) {
-        return la::length2(p - v) < la::length2(q - v);
-      };
-      return std::min_element(pos.begin(), pos.end(), closer) - pos.begin();
-    }
-  };
-
   // A path around both outlines, as the numbers of the samples. They go on
   // after the last one.
   struct Path {
@@ -511,7 +457,7 @@ class Matcher {
   Samples a_, b_;
   int n_, m_;
   Scale scale_;
-  Work& work_;
+  int64_t& work_;
   std::vector<double> distance_;
   Path best_;
   std::vector<double> sum_;
@@ -538,52 +484,50 @@ class Matcher {
            (area - length * height) / 2 / scale_.radius;
   }
 
-  // The best path from one pair to another, within these bounds
+  // The best path from one pair to another, within these bounds if there are
+  // any
   Path Solve(ivec2 from, ivec2 to, const std::vector<int>& lo,
              const std::vector<int>& hi) {
     Path path;
+    if (work_ < 0) return path;
     const int width = to[1] - from[1] + 1;
-    const size_t size = size_t(to[0] - from[0] + 1) * width;
-    int64_t cells = 0;
-    for (int i = from[0]; i <= to[0]; ++i)
-      cells +=
-          std::max(0, std::min(hi[i], to[1]) - std::max(lo[i], from[1]) + 1);
-    if (!work_.Take(cells)) return path;
-    sum_.assign(size, kInf);
-    from_.assign(size, 0);
     const auto at = [&](ivec2 p) {
-      return size_t(p[0] - from[0]) * width + p[1] - from[1];
+      return (p[0] - from[0]) * width + p[1] - from[1];
     };
+    sum_.assign(at(to) + 1, kInf);
+    from_.resize(sum_.size());
     sum_[0] = 0;
     for (int i = from[0]; i <= to[0]; ++i) {
-      for (int j = std::max(lo[i], from[1]); j <= std::min(hi[i], to[1]); ++j) {
-        double& best = sum_[at({i, j})];
-        for (int k = 0; k < 9; ++k) {
-          const ivec2 last = ivec2(i, j) - kMoves[k];
-          if (last[0] < from[0] || last[1] < from[1]) continue;
-          const double before = sum_[at(last)];
-          if (before >= best) continue;
-          const double sum = before + Cost(last[0] % n_, last[1] % m_, k);
+      const int first = lo.empty() ? from[1] : std::max(lo[i], from[1]);
+      const int last = hi.empty() ? to[1] : std::min(hi[i], to[1]);
+      work_ -= std::max(0, last - first + 1);
+      for (int j = first; j <= last; ++j) {
+        const ivec2 p(i, j);
+        double& best = sum_[at(p)];
+        for (size_t k = 0; k < std::size(kMoves); ++k) {
+          const ivec2 q = p - kMoves[k];
+          if (q[0] < from[0] || q[1] < from[1] || sum_[at(q)] >= best) continue;
+          const double sum = sum_[at(q)] + Cost(q[0] % n_, q[1] % m_, k);
           if (sum >= best) continue;
           best = sum;
-          from_[at({i, j})] = k;
+          from_[at(p)] = k;
         }
       }
     }
     path.cost = sum_.back();
     if (path.cost == kInf) return path;
-    path.lo.assign(n_ + 1, 2 * m_);
-    path.hi.assign(n_ + 1, 0);
+    path.lo.assign(to[0] + 1, 2 * m_);
+    path.hi.assign(to[0] + 1, 0);
+    path.steps = {to};
     for (ivec2 p = to; p != from;) {
-      path.steps.push_back(p);
-      const ivec2 last = p - kMoves[from_[at(p)]];
-      for (int i = last[0]; i <= p[0]; ++i) {
-        path.lo[i] = std::min(path.lo[i], last[1]);
+      const ivec2 q = p - kMoves[from_[at(p)]];
+      for (int i = q[0]; i <= p[0]; ++i) {
+        path.lo[i] = std::min(path.lo[i], q[1]);
         path.hi[i] = std::max(path.hi[i], p[1]);
       }
-      p = last;
+      path.steps.push_back(q);
+      p = q;
     }
-    path.steps.push_back(from);
     std::reverse(path.steps.begin(), path.steps.end());
     return path;
   }
@@ -601,6 +545,8 @@ class Matcher {
   // The best path from each of these pairs to the next one, and back to the
   // first one. Infinite cost if they aren't in the same order in both outlines.
   Path Through(std::vector<ivec2> gates) {
+    for (ivec2& p : gates)
+      if (p[1] < gates[0][1]) p[1] += m_;
     gates.push_back(gates[0] + ivec2(n_, m_));
     Path all;
     all.cost = 0;
@@ -608,9 +554,7 @@ class Matcher {
     for (size_t k = 0; k + 1 < gates.size(); ++k) {
       if (gates[k + 1][0] <= gates[k][0] || gates[k + 1][1] <= gates[k][1])
         return {};
-      const Path path =
-          Solve(gates[k], gates[k + 1], std::vector<int>(n_ + 1, 0),
-                std::vector<int>(n_ + 1, 2 * m_));
+      const Path path = Solve(gates[k], gates[k + 1], {}, {});
       all.cost += path.cost;
       if (all.cost >= best_.cost) return {};
       all.steps.insert(all.steps.end(), path.steps.begin() + 1,
@@ -622,52 +566,37 @@ class Matcher {
   // All points of both outlines in one move, at an even pace. The last pair is
   // left to the next move.
   void AddPairs(ivec2 from, ivec2 to, std::vector<Pair>& out) const {
-    struct Stop {
-      vec2 pos;
-      bool isCorner;
-      double at;
-    };
-    const auto walk = [](const Samples& s, int first, int last) {
-      const int n = s.pos.size();
-      std::vector<Stop> stops = {
-          {s.pos[first % n], bool(s.isCorner[first % n]), 0}};
-      const auto add = [&](vec2 v, bool isCorner) {
-        stops.push_back(
-            {v, isCorner, stops.back().at + la::length(v - stops.back().pos)});
-      };
-      for (int i = first; i < last; ++i) {
-        for (const vec2& v : s.skipped[i % n]) add(v, true);
-        add(s.pos[(i + 1) % n], s.isCorner[(i + 1) % n]);
+    const Samples* side[2] = {&a_, &b_};
+    // the points of the outlines on the way, or -1
+    std::vector<std::pair<double, ivec2>> stops = {{0.0, {-1, -1}}};
+    for (const int s : {0, 1}) {
+      const double start = side[s]->At(from[s]);
+      const double end = side[s]->At(to[s]);
+      const Outline& outline = side[s]->outline;
+      for (int i = outline.Next(start); outline.At(i) < end; ++i) {
+        ivec2 point(-1, -1);
+        point[s] = i;
+        stops.push_back({(outline.At(i) - start) / (end - start), point});
       }
-      const double length = stops.back().at;
-      for (Stop& x : stops) x.at /= length > 0 ? length : 1;
-      return stops;
-    };
-    const std::vector<Stop> stops[2] = {walk(a_, from[0], to[0]),
-                                        walk(b_, from[1], to[1])};
-    size_t next[2] = {0, 0};
-    const auto until = [&](int s) {
-      return next[s] == 0                    ? 0.0
-             : next[s] + 1 < stops[s].size() ? stops[s][next[s]].at
-                                             : 2.0;
-    };
-    for (double at = 0; at < 2; at = std::min(until(0), until(1))) {
-      Pair x;
+    }
+    std::stable_sort(
+        stops.begin(), stops.end(),
+        [](const auto& x, const auto& y) { return x.first < y.first; });
+    double last = -1;
+    for (const auto& stop : stops) {
+      if (stop.first > last + 1e-9) out.push_back({});
+      Pair& x = out.back();
       for (const int s : {0, 1}) {
-        const size_t i = next[s];
-        if (until(s) <= at + 1e-9) {
-          x.p[s] = stops[s][i].pos;
-          x.isCorner[s] = stops[s][i].isCorner;
-          ++next[s];
-        } else {
-          const Stop& u = stops[s][i - 1];
-          const Stop& v = stops[s][i < stops[s].size() ? i : i - 1];
-          x.p[s] = v.at > u.at
-                       ? la::lerp(u.pos, v.pos, (at - u.at) / (v.at - u.at))
-                       : u.pos;
+        const Samples& samples = *side[s];
+        if (stop.second[s] >= 0) {
+          x.p[s] = samples.outline.Point(stop.second[s]);
+          x.isCorner[s] = samples.Size() > 1;
+        } else if (stop.first > last + 1e-9) {
+          x.p[s] = samples.outline(
+              la::lerp(samples.At(from[s]), samples.At(to[s]), stop.first));
         }
       }
-      out.push_back(x);
+      if (stop.first > last + 1e-9) last = stop.first;
     }
   }
 };
@@ -755,80 +684,24 @@ vec2 Range(const Band& band, const Pair& x) {
   return {x.onCut[0] ? kHold : band.from, x.onCut[1] ? 1 - kHold : band.to};
 }
 
-// Drops pairs that are there twice, and gives both sides of each cut the same
-// points. They can be in two bands.
-void Align(Sides& sides, double tiny) {
+// Marks what is on the cuts.
+void MarkCuts(Sides& sides, double tiny) {
   for (Band& band : sides.bands) {
-    std::vector<Pair> out;
     for (size_t i = 0; i < band.pairs.size(); ++i) {
-      const Pair& x = band.pairs[i];
+      Pair& x = band.pairs[i];
       const Pair& y = band.pairs[(i + 1) % band.pairs.size()];
-      if (la::length(x.p[0] - y.p[0]) > tiny ||
-          la::length(x.p[1] - y.p[1]) > tiny)
-        out.push_back(x);
-    }
-    band.pairs = std::move(out);
-  }
-  for (const int s : {0, 1}) {
-    for (const auto& cut : sides.cuts[s]) {
-      // All points on the cut by their distance from its start
-      std::map<double, vec2> stops;
-      const double length = la::length(cut[1] - cut[0]);
-      const auto find = [&](vec2 v) {
-        const double at = la::dot(v - cut[0], cut[1] - cut[0]) / length;
-        const auto it = stops.lower_bound(at - 2 * tiny);
-        return it != stops.end() && la::length(it->second - v) < 4 * tiny
-                   ? it
-                   : stops.end();
-      };
-      stops[0] = cut[0];
-      stops[length] = cut[1];
-      const auto isTip = [s](const Band& band) {
-        return s == 0 ? band.from > 0 : band.to < 1;
-      };
-      for (const Band& band : sides.bands) {
-        if (isTip(band)) continue;
-        for (const Pair& x : band.pairs) {
-          const Nearest on({{cut[0], cut[1]}}, x.p[s]);
-          if (on.distance < tiny && find(on.pos) == stops.end())
-            stops[la::length(on.pos - cut[0])] = on.pos;
-        }
-      }
-      for (Band& band : sides.bands) {
-        if (isTip(band)) continue;
-        std::vector<Pair> out;
-        for (size_t i = 0; i < band.pairs.size(); ++i) {
-          Pair x = band.pairs[i];
-          const Pair& y = band.pairs[(i + 1) % band.pairs.size()];
-          auto at = find(x.p[s]);
-          const auto end = find(y.p[s]);
-          if (at == stops.end()) {
-            out.push_back(x);
-            continue;
-          }
-          const auto put = [&](Pair& z) {
-            z.p[s] = at->second;
-            const bool isEnd = at->first == 0 || at->first == length;
-            z.onCut[s] = isEnd || z.onCut[s] == 1 ? 1 : 2;
+      for (const int s : {0, 1}) {
+        if (s == 0 ? band.from > 0 : band.to < 1) continue;
+        for (const auto& cut : sides.cuts[s]) {
+          const auto isOn = [&](vec2 v) {
+            return Nearest({{cut[0], cut[1]}}, v).distance < tiny;
           };
-          put(x);
-          const bool isAlong = end != stops.end() && end != at;
-          x.isCut[s] = x.isCut[s] || isAlong;
-          out.push_back(x);
-          if (!isAlong) continue;
-          const double from = at->first;
-          const double to = end->first;
-          while ((to > from ? ++at : --at) != end) {
-            Pair z = x;
-            z.p[1 - s] = la::lerp(x.p[1 - s], y.p[1 - s],
-                                  (at->first - from) / (to - from));
-            z.onCut[1 - s] = x.isCut[1 - s] ? 2 : 0;
-            z.onCut[s] = 0;
-            put(z);
-            out.push_back(z);
-          }
+          if (!isOn(x.p[s])) continue;
+          const bool isEnd = std::min(la::length(x.p[s] - cut[0]),
+                                      la::length(x.p[s] - cut[1])) < tiny;
+          x.onCut[s] = isEnd ? 1 : 2;
+          x.isCut[s] = isOn(y.p[s]) && la::length(x.p[s] - y.p[s]) > tiny;
         }
-        band.pairs = std::move(out);
       }
     }
   }
@@ -836,9 +709,9 @@ void Align(Sides& sides, double tiny) {
 
 // Finds where the sides cross, as places in both outlines, while all cuts are
 // open. All points move straight and evenly, so the outline is simple at each
-// height if it is so half way up, and if no point meets an edge on the way.
+// height if no point meets an edge on the way.
 // Returns false if there's no work left.
-bool FindCrossings(const Sides& sides, Work& work, std::vector<vec4>& out) {
+bool FindCrossings(const Sides& sides, int64_t& work, std::vector<vec4>& out) {
   struct Edge {
     vec2 a, b;  // the first point of the edge, at the first and the last height
     double from, to;
@@ -880,18 +753,6 @@ bool FindCrossings(const Sides& sides, Work& work, std::vector<vec4>& out) {
     const vec2 q = la::lerp(x.b, y.b, part);
     out.push_back({p.x, p.y, q.x, q.y});
   };
-  // Two edges half way up
-  const auto cross = [&](int i, int k) {
-    const auto half = [&](int j) { return (e[j].a + e[j].b) / 2.0; };
-    const vec2 p = half(i), q = half(e[i].next);
-    const vec2 r = half(k), s = half(e[k].next);
-    if (CCW(p, q, r, 0) * CCW(p, q, s, 0) >= 0 ||
-        CCW(r, s, p, 0) * CCW(r, s, q, 0) >= 0)
-      return;
-    const double area = la::cross(q - p, s - r);
-    add(i, la::cross(r - p, s - r) / area);
-    add(k, la::cross(r - p, q - p) / area);
-  };
   // Edge i and point k at any time
   const double tiny = 1e-9 * size;
   const auto meet = [&](int i, int k) {
@@ -927,13 +788,12 @@ bool FindCrossings(const Sides& sides, Work& work, std::vector<vec4>& out) {
     return e[i].box.min.x < e[j].box.min.x;
   });
   for (const int k : order) {
-    if (!work.Take(active.size() + 1)) return false;
+    if ((work -= active.size() + 1) < 0) return false;
     size_t num = 0;
     for (const int i : active) {
       if (e[i].box.max.x < e[k].box.min.x) continue;
       active[num++] = i;
       if (!e[i].box.DoesOverlap(e[k].box)) continue;
-      cross(i, k);
       meet(i, k);
       meet(k, i);
     }
@@ -952,18 +812,18 @@ class Mesher {
   Mesher(Sides sides, const mat3x4 (&to)[2], double tolerance, double tiny)
       : to_{to[0], to[1]} {
     for (Band& band : sides.bands) Divide(band, tolerance);
-    Align(sides, tiny);
-    std::vector<OutEdge> outline[2];
-    for (const Band& band : sides.bands) AddBand(band, outline);
-    for (const int s : {0, 1}) {
-      flat_.resize(pos.size());
+    MarkCuts(sides, tiny);
+    for (const Band& band : sides.bands) AddBand(band);
+    flat_.resize(pos.size());
+    for (const auto& level : outlines_) {
       PolygonsIdx face;
-      for (const SimplePolygon& c : OutEdgesToPolygons(flat_, outline[s])) {
+      for (const SimplePolygon& c : OutEdgesToPolygons(flat_, level.second)) {
         face.push_back({});
-        for (const vec2& p : c) face.back().push_back({p, Vert(p, s)});
+        for (const vec2& p : c)
+          face.back().push_back({p, Vert(p, level.first)});
       }
       for (const ivec3& t : TriangulateIdx(face))
-        s == 0 ? Add(t[0], t[2], t[1]) : Add(t[0], t[1], t[2]);
+        level.first < 0.5 ? Add(t[0], t[2], t[1]) : Add(t[0], t[1], t[2]);
     }
   }
 
@@ -975,6 +835,9 @@ class Mesher {
   mat3x4 to_[2];
   std::vector<vec2> flat_;
   std::map<std::array<double, 3>, int> vert_;
+  // The faces at both ends by their height. Where both sides of a cut start,
+  // they have different points on the same line. That's a face without area.
+  std::map<double, std::vector<OutEdge>> outlines_;
 
   void Add(int v0, int v1, int v2) {
     if (v0 != v1 && v1 != v2 && v2 != v0) tris.push_back({v0, v1, v2});
@@ -1047,7 +910,7 @@ class Mesher {
   }
 
   // Closes the gap between the outlines, and adds what they are at both ends.
-  void AddBand(const Band& band, std::vector<OutEdge> (&outline)[2]) {
+  void AddBand(const Band& band) {
     const int n = band.pairs.size();
     std::vector<std::vector<Knot>> lines(n);
     for (int i = 0; i < n; ++i) {
@@ -1106,15 +969,30 @@ class Mesher {
       for (const int s : {0, 1}) {
         const vec2 p = x.p[s];
         const vec2 q = band.pairs[(i + 1) % n].p[s];
-        if (p == q || x.isCut[s]) continue;
-        const int v = Vert(p, s);
+        if (p == q) continue;
+        const double at = x.isCut[s] ? (s ? 1 - kHold : kHold) : s;
+        const int v = Vert(p, at);
         flat_.resize(pos.size());
         flat_[v] = p;
-        outline[s].push_back({v, Vert(q, s)});
+        outlines_[at].push_back({v, Vert(q, at)});
       }
     }
   }
 };
+
+// The part of an outline from one point on it to another one, or all of it
+SimplePolygon Part(const SimplePolygon& c, vec2 from, vec2 to) {
+  const Outline outline(c);
+  const double tiny = 1e-9 * outline.Length();
+  const double start = Nearest({c}, from).at + tiny;
+  double end = Nearest({c}, to).at - tiny;
+  if (end < start) end += outline.Length();
+  SimplePolygon out = {from};
+  for (int i = outline.Next(start); outline.At(i) < end; ++i)
+    out.push_back(outline.Point(i));
+  out.push_back(to);
+  return out;
+}
 
 // A profile with cuts. One through a part joins a hole with what it leads to,
 // or divides the part. One outside of them is a bridge between two parts.
@@ -1127,7 +1005,6 @@ struct CutProfile {
   // Cuts from v to w. Returns false if that meets an outline. whole: the
   // profile without cuts.
   bool Add(const Polygons& whole, vec2 v, vec2 w, double size) {
-    const double tiny = 1e-9 * size;
     const double least = 0.02 * size;
     if (la::length(v - w) < least) return false;
     // Two cuts that end at the same point would share their edges.
@@ -1135,47 +1012,41 @@ struct CutProfile {
       for (const vec2& p : cut)
         if (std::min(la::length(p - v), la::length(p - w)) < least / 2)
           return false;
-    const auto isInside = [&](double t) {
-      return PointWinding(la::lerp(v, w, t), whole) > 0;
-    };
-    const bool isBridge = !isInside(0.5);
-    if (isInside(1e-6) == isBridge || isInside(1 - 1e-6) == isBridge)
-      return false;
-    const vec2 v1 = la::lerp(v, w, 1e-6), w1 = la::lerp(w, v, 1e-6);
+    const vec2 v1 = la::lerp(v, w, 1e-6);
+    const vec2 w1 = la::lerp(w, v, 1e-6);
+    const bool isBridge = PointWinding((v + w) / 2.0, whole) <= 0;
+    for (const vec2& p : {v1, w1})
+      if (isBridge != (PointWinding(p, whole) <= 0)) return false;
     for (const SimplePolygon& c : polys) {
       for (size_t i = 0; i < c.size(); ++i) {
-        const vec2 a = c[i], b = c[(i + 1) % c.size()];
-        if (Nearest({{v1, w1}}, a).distance < tiny ||
+        const vec2 a = c[i];
+        const vec2 b = c[(i + 1) % c.size()];
+        if (Nearest({{v1, w1}}, a).distance < 1e-9 * size ||
             (CCW(v1, w1, a, 0) * CCW(v1, w1, b, 0) < 0 &&
              CCW(a, b, v1, 0) * CCW(a, b, w1, 0) < 0))
           return false;
       }
     }
-    const int i = Nearest(polys, w).contour;
-    const int j = Nearest(polys, v).contour;
-    SimplePolygon one = StartAt(polys[i], i == j ? v : w, tiny), two;
+    const int i = Nearest(polys, v).contour;
+    const int j = Nearest(polys, w).contour;
+    const bool isHole = IsHole(polys[i]) || IsHole(polys[j]);
+    if (isBridge == (i == j || isHole) || (i == j && isHole)) return false;
+    SimplePolygon one = Part(polys[i], v, i == j ? w : v);
+    const SimplePolygon two = Part(polys[j], w, i == j ? v : w);
     if (i == j) {
-      if (isBridge || IsHole(polys[i])) return false;
-      const auto middle = one.begin() + Nearest({one}, w).edge + 1;
-      two.push_back(w);
-      for (auto it = middle; it != one.end(); ++it)
-        if (la::length(*it - w) > tiny) two.push_back(*it);
-      one.erase(middle, one.end());
-      if (la::length(one.back() - w) > tiny) one.push_back(w);
-      for (const SimplePolygon& c : {one, two})
-        if (SignedArea(c) < 1e-3 * size * size) return false;
+      if (std::min(SignedArea(one), SignedArea(two)) < 1e-3 * size * size)
+        return false;
       polys.push_back(two);
       from.push_back(-1);
     } else {
-      if (isBridge == (IsHole(polys[i]) || IsHole(polys[j]))) return false;
-      two = StartAt(polys[j], v, tiny);
       one.insert(one.end(), two.begin(), two.end());
+    }
+    polys[i] = one;
+    from[i] = -1;
+    if (i != j) {
       polys.erase(polys.begin() + j);
       from.erase(from.begin() + j);
     }
-    const int k = i - (i > j);
-    polys[k] = one;
-    from[k] = -1;
     cuts.push_back({v, w});
     hasBridge = hasBridge || isBridge;
     return true;
@@ -1197,7 +1068,7 @@ class Solver {
   // Returns false if there are none. If there are, isGood has seen them last.
   bool Solve() {
     int64_t left = 8000000;
-    const std::vector<Symmetries> common = Figure::Common(in_);
+    const std::vector<Symmetries> common = CommonSymmetries(in_);
     for (const Symmetries& symmetries : common) {
       symmetries_ = symmetries;
       for (const int s : {0, 1}) {
@@ -1207,7 +1078,7 @@ class Solver {
       }
       // half of the work that is left, or all of it for the last ones
       const int64_t part = &symmetries == &common.back() ? left : left / 2;
-      work_.left = part;
+      work_ = part;
       for (const double place : {1.0, 4.0, 16.0, 64.0, 0.25}) {
         for (const bool hasBridges : {false, true}) {
           if (hasBridges && Count(in_[0])[0] == Count(in_[1])[0]) continue;
@@ -1217,7 +1088,7 @@ class Solver {
           if (Search()) return true;
         }
       }
-      left -= part - std::max<int64_t>(work_.left, 0);
+      left -= part - std::max<int64_t>(work_, 0);
     }
     return false;
   }
@@ -1229,12 +1100,11 @@ class Solver {
     double cost = kInf;
   };
   static constexpr double kNever = 1e3;  // a contour without a partner
-  static constexpr size_t kNumBest = 2;  // how many choices of cuts are kept
 
   Polygons in_[2];
   Scale scale_;
   std::function<bool(const Sides&)> isGood_;
-  Work work_;
+  int64_t work_ = 0;
   Symmetries symmetries_;
   double place_;  // how much the distance counts
   bool hasBridges_;
@@ -1277,121 +1147,72 @@ class Solver {
     return la::length(s(center) - center) < 0.1 * scale_.size;
   }
 
+  // Adds cuts as long as the profiles have different numbers of holes and
+  // parts, always the one with the cheapest pairing. Then pairs up all points
+  // with the cheapest number of cuts.
   bool Search() {
-    State none;
+    State best, next;
     for (const int s : {0, 1}) {
-      none.cut[s].polys = in_[s];
-      none.cut[s].from.resize(in_[s].size());
-      std::iota(none.cut[s].from.begin(), none.cut[s].from.end(), 0);
+      next.cut[s].polys = in_[s];
+      next.cut[s].from.resize(in_[s].size());
+      std::iota(next.cut[s].from.begin(), next.cut[s].from.end(), 0);
     }
-    Evaluate(none);
-    const auto isCheaper = [](const State& s, const State& t) {
-      return s.cost < t.cost;
-    };
-    std::vector<State> all, last = {none};
-    while (!last.empty()) {
-      all.insert(all.end(), last.begin(), last.end());
-      std::vector<State> next;
-      for (const State& state : last)
-        for (const int s : {0, 1}) Extend(state, s, next);
-      std::stable_sort(next.begin(), next.end(), isCheaper);
-      last.clear();
-      for (const State& s : next)
-        if (last.size() < kNumBest &&
-            std::none_of(last.begin(), last.end(),
-                         [&](const State& t) { return IsClose(s, t); }))
-          last.push_back(s);
-    }
-    std::stable_sort(all.begin(), all.end(), isCheaper);
-    size_t num = 0;
-    for (const State& s : all) {
+    Evaluate(next);
+    while (next.cost < kInf) {
       // Those without bridges have been tried before.
-      if (hasBridges_ && !s.cut[0].hasBridge && !s.cut[1].hasBridge) continue;
-      if (s.cost >= kNever || num++ == kNumBest) break;
-      if (Finish(s)) return true;
+      if (next.cost < best.cost &&
+          (!hasBridges_ || next.cut[0].hasBridge || next.cut[1].hasBridge))
+        best = next;
+      const State last = next;
+      next.cost = kInf;
+      for (const int s : {0, 1}) AddCut(last, s, next);
     }
-    return false;
+    return best.cost < kNever && Finish(best);
   }
 
-  // Whether both have nearly the same cuts
-  bool IsClose(const State& s, const State& t) const {
-    for (const int k : {0, 1}) {
-      const auto &a = s.cut[k].cuts, &b = t.cut[k].cuts;
-      if (a.size() != b.size()) return false;
-      for (size_t i = 0; i < a.size(); ++i)
-        if (la::length(a[i][0] - b[i][0]) > 0.15 * scale_.size) return false;
-    }
-    return true;
-  }
-
-  // All ways to get closer to the same number of holes and parts with one more
-  // cut in this profile
-  void Extend(const State& state, int s, std::vector<State>& next) {
+  // Finds the cheapest way to get closer to the same number of holes and parts
+  // with one more cut in this profile.
+  void AddCut(const State& state, int s, State& best) {
     const Polygons& p = in_[s];
-    const ivec2 num = Count(state.cut[s].polys);
-    const ivec2 other = Count(state.cut[1 - s].polys);
-    const bool isSplit = num[0] < other[0];
-    const bool isBridge = num[0] > other[0] && hasBridges_;
-    const bool isJoin = num[1] > other[1];
-    const auto attempt = [&](vec2 v, vec2 w, bool isExact) {
-      if (!isExact) {
-        v = Snap(p, v);
-        w = Snap(p, w);
-      }
-      State t = state;
-      if (!AddCut(t.cut[s], s, v, w)) return;
-      const ivec2 now = Count(t.cut[s].polys);
-      if (std::abs(now[0] - other[0]) + std::abs(now[1] - other[1]) <
-              std::abs(num[0] - other[0]) + std::abs(num[1] - other[1]) &&
-          Evaluate(t))
-        next.push_back(t);
+    // how many holes and parts more or less than the other profile
+    const auto excess = [&](const State& t) {
+      const ivec2 num = Count(t.cut[s].polys) - Count(t.cut[1 - s].polys);
+      return std::abs(num[0]) + std::abs(num[1]);
     };
-    for (int i = 0; i < static_cast<int>(p.size()); ++i) {
-      for (int j = 0; j < static_cast<int>(p.size()); ++j) {
-        const bool isHole = IsHole(p[i]);
-        if (i == j         ? !isSplit || isHole
-            : IsHole(p[j]) ? !isJoin || (isHole && i > j)
-                           : !isBridge || isHole || i > j)
-          continue;
+    if (excess(state) == 0) return;
+    const double tiny = 1e-6 * scale_.size;
+    const auto attempt = [&](vec2 v, vec2 w) {
+      State t = state;
+      if (AddImages(t.cut[s], s, v, w) &&
+          (hasBridges_ || !t.cut[s].hasBridge) && excess(t) < excess(state)) {
+        Evaluate(t);
+        if (t.cost < best.cost) best = t;
+      }
+    };
+    for (size_t i = 0; i < p.size(); ++i) {
+      for (size_t j = 0; j < p.size(); ++j) {
+        // From holes to other holes or to parts, and from parts to parts
+        const int order = IsHole(p[i]) - IsHole(p[j]);
+        if (order > 0 || (order == 0 && i > j)) continue;
         for (const vec2& v : Places(p[j])) {
-          if (i != j) attempt(v, Nearest({p[i]}, v).pos, false);
+          if (i != j) attempt(v, Snap(p[i], v));
           if (i == j)
-            for (const vec2& w : Across(p[j], v)) attempt(v, w, false);
+            for (const vec2& w : Across(p[j], v)) attempt(v, w);
           // straight across the mirror lines
           for (const auto& x : symmetries_)
-            if (const Nearest w(p, x[s](v)); w.contour == i)
-              attempt(v, w.pos, true);
+            if (const Nearest w(p, x[s](v)); w.contour == i) attempt(v, w.pos);
         }
         // and along them
         for (const auto& x : symmetries_)
-          for (const vec2& v : Crossings(p[j], x[s]))
-            for (const vec2& w : Crossings(p[i], x[s]))
-              if (i != j) attempt(v, w, true);
+          for (const vec2& v : x[s].Crossings(p[j], tiny))
+            for (const vec2& w : x[s].Crossings(p[i], tiny))
+              if (i != j) attempt(v, w);
       }
     }
-  }
-
-  SimplePolygon Crossings(const SimplePolygon& c, const Symmetry& s) const {
-    return s.Crossings(c, 1e-6 * scale_.size);
-  }
-
-  // To a corner close by
-  vec2 Snap(const Polygons& polys, vec2 v) const {
-    vec2 best = v;
-    double least = 0.02 * scale_.size;
-    for (const SimplePolygon& c : polys) {
-      for (const vec2& p : c) {
-        const double d = la::length(p - v);
-        if (d >= least) continue;
-        least = d;
-        best = p;
-      }
-    }
-    return best;
   }
 
   // Also makes the images of a cut, so the profile stays symmetric.
-  bool AddCut(CutProfile& cut, int s, vec2 v, vec2 w) const {
+  bool AddImages(CutProfile& cut, int s, vec2 v, vec2 w) const {
     const double same = 0.02 * scale_.size;
     std::vector<std::array<vec2, 2>> lines = {{v, w}};
     for (size_t k = 0; k < lines.size() && cut.cuts.size() < 8; ++k) {
@@ -1411,37 +1232,48 @@ class Solver {
 
   // Where cuts can start: some places all around, and all corners
   std::vector<vec2> Places(const SimplePolygon& c) const {
-    const double part = 3 * Measure({c}).length / scale_.length;
-    std::vector<vec2> out = Even(c, std::ceil(la::clamp(10 * part, 6.0, 10.0)));
-    const size_t n = c.size();
-    for (size_t i = 0; i < n; ++i)
-      if (Turn(c[(i + n - 1) % n], c[i], c[(i + 1) % n]) > 0.6)
+    const Outline outline(c);
+    const double part = outline.Length() / scale_.length;
+    const int num = std::ceil(la::clamp(30 * part, 6.0, 10.0));
+    std::vector<vec2> out;
+    for (int i = 0; i < num; ++i)
+      out.push_back(Snap(c, outline(outline.Length() * i / num)));
+    for (int i = 0; i < outline.NumPoint(); ++i)
+      if (Turn(outline.Point(i + c.size() - 1), c[i], outline.Point(i + 1)) >
+          0.6)
         out.push_back(c[i]);
     return out;
   }
 
+  // The closest place on a contour, or a point of it close by
+  vec2 Snap(const SimplePolygon& c, vec2 v) const {
+    return Nearest({c}, v, 0.02 * scale_.size).pos;
+  }
+
   // Up to two short ways across a contour from this place
   std::vector<vec2> Across(const SimplePolygon& c, vec2 v) const {
-    const int n = 60;
-    const double step = Measure({c}).length / n;
-    std::vector<vec2> out = Even(StartAt(c, v, 1e-9 * scale_.size), n);
-    const std::vector<vec2> p = out;
-    const auto distance = [&](int i) { return la::length(p[i % n] - v); };
+    const Outline outline(c);
+    const int num = 60;
+    const double start = Nearest({c}, v).at;
+    const double step = outline.Length() / num;
+    const auto distance = [&](int i) {
+      return la::length(outline(start + i * step) - v);
+    };
     std::vector<int> ways;
-    for (int i = 1; i < n; ++i)
-      if (distance(i) <= distance(i - 1) && distance(i) <= distance(i + 1) &&
-          std::min(i, n - i) * step > 1.2 * distance(i))
+    for (int i = 1; i < num; ++i)
+      if (distance(i) <= std::min(distance(i - 1), distance(i + 1)) &&
+          std::min(i, num - i) * step > 1.2 * distance(i))
         ways.push_back(i);
     std::stable_sort(ways.begin(), ways.end(),
                      [&](int i, int j) { return distance(i) < distance(j); });
-    out.clear();
-    for (size_t i = 0; i < ways.size() && i < 2; ++i) out.push_back(p[ways[i]]);
+    std::vector<vec2> out;
+    for (size_t i = 0; i < ways.size() && i < 2; ++i)
+      out.push_back(Snap(c, outline(start + ways[i] * step)));
     return out;
   }
 
-  // Finds the cheapest partners. What is left over ends at a point. Returns
-  // false if there are none.
-  bool Evaluate(State& state) {
+  // Finds the cheapest partners. What is left over ends at a point.
+  void Evaluate(State& state) {
     state.cost = 0;
     state.partners.clear();
     for (const bool isHole : {false, true}) {
@@ -1474,7 +1306,6 @@ class Solver {
         state.cost += cost[i][order[i]];
       }
     }
-    return state.cost < 100 * kNever;
   }
 
   double Cost(const State& state, int i, int j) {
@@ -1518,7 +1349,7 @@ class Solver {
       SimplePolygon own[2];
       bool isOwn[2];
       for (const int s : {0, 1}) {
-        own[s] = Crossings(outline[s], x[s]);
+        own[s] = x[s].Crossings(outline[s], 1e-6 * scale_.size);
         isOwn[s] = x[s].IsTurn() ? IsImage(x[s], Measure({outline[s]}).center)
                                  : own[s].size() == 2;
       }
@@ -1529,11 +1360,11 @@ class Solver {
         on[s].insert(on[s].end(), own[s].begin(), own[s].end());
     }
     Matcher matcher(outline, on, isRough, scale_, place_, avoid, work_);
-    if (work_.left < 0) return {};
+    if (work_ < 0) return {};
     if (turn)
       matcher.Through(*turn);
     else if (!on[0].empty())
-      matcher.Through();
+      matcher.Through(on);
     else
       matcher.Search();
     Band band;
@@ -1562,13 +1393,13 @@ class Solver {
         for (Band& band : sides.bands)
           Tidy(band.pairs, 0.06 * part * scale_.size,
                0.01 * part * scale_.size);
-        Align(sides, 1e-9 * scale_.size);
+        MarkCuts(sides, 1e-9 * scale_.size);
         crossings.clear();
         if (!FindCrossings(sides, work_, crossings)) return false;
         if (!crossings.empty()) continue;
         int64_t num = 0;
         for (const Band& band : sides.bands) num += band.pairs.size();
-        if (!work_.Take(100 * num)) return false;
+        if ((work_ -= 100 * num) < 0) return false;
         if (isGood_(sides)) return true;
       }
       if (crossings.empty()) return false;
@@ -2253,6 +2084,9 @@ class Lofter {
     const auto isGood = [&](const Sides& sides) {
       Mesher mesher(sides, to, 0.01 * size, 1e-9 * size);
       solid = Finish(mesher.pos, mesher.tris);
+      // This also makes the points on both sides of a cut the same.
+      solid->RemoveDegenerates();
+      solid->SortGeometry();
       return IsGood(*solid);
     };
     if (Solver(p, isGood).Solve()) steps_[k].solid = solid;
