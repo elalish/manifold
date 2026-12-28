@@ -487,21 +487,37 @@ class EarClip {
     // goes to the outside. No need to check the other side, since all verts are
     // processed in the EarCost loop.
     double SignedDist(VertItr v, vec2 unit, double epsilon) const {
-      double d = determinant2x2(unit, v->pos - pos);
-      if (std::abs(d) < epsilon) {
-        double dR = determinant2x2(unit, v->right->pos - pos);
-        if (std::abs(dR) > epsilon) return dR;
-        double dL = determinant2x2(unit, v->left->pos - pos);
-        if (std::abs(dL) > epsilon) return dL;
-      }
-      return d;
+      const double d = determinant2x2(unit, v->pos - pos);
+      if (std::abs(d) >= epsilon) return d;
+      // Use the neighbor that turns away more from this side. The other one can
+      // be along the side, and off only because it is far away.
+      const double dR = determinant2x2(unit, v->right->pos - pos);
+      const double dL = determinant2x2(unit, v->left->pos - pos);
+      const bool useLeft = std::abs(dL) * la::length(v->right->pos - v->pos) >
+                           std::abs(dR) * la::length(v->left->pos - v->pos);
+      const double dN = useLeft ? dL : dR;
+      return std::abs(dN) > epsilon ? dN : d;
     }
 
     // Find the cost of Vert v within this ear, where openSide is the unit
     // vector from Verts right to left - passed in for reuse.
     double Cost(VertItr v, vec2 openSide, double epsilon) const {
-      double cost = std::min(SignedDist(v, rightDir, epsilon),
-                             SignedDist(v, left->rightDir, epsilon));
+      const double cost = std::min(SignedDist(v, rightDir, epsilon),
+                                   SignedDist(v, left->rightDir, epsilon));
+
+      if (cost > epsilon && la::length2(v->pos - pos) < 2 * epsilon * epsilon) {
+        // The contour touches the tip of this ear, where it can also go around
+        // the outside. Then its two edges are more outside than inside.
+        double inside = 0;
+        for (const VertItr next : {v->left, v->right}) {
+          const vec2 dir = next->pos - v->pos;
+          inside += (std::min(determinant2x2(rightDir, dir),
+                              determinant2x2(left->rightDir, dir)) +
+                     epsilon) /
+                    la::length(dir);
+        }
+        if (inside < 0) return kBest;
+      }
 
       const double openCost = determinant2x2(openSide, v->pos - right->pos);
       return std::min(cost, openCost);

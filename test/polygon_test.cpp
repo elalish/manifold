@@ -723,6 +723,24 @@ TEST(Triangulation, HoleNearOuterCorner) {
   ExpectValidTriangulation(polys, Triangulate(polys, eps), eps);
 }
 
+// A vertex that touches an ear blocks it only if its contour goes inside. The
+// last vertex is moved away a bit from the one in the same place.
+TEST(Triangulation, EarTouchedByVertex) {
+  const double eps = 1e-3;
+  Polygons polys = {{{3, 1},
+                     {3, 3},
+                     {0, 2},
+                     {1, 2},
+                     {3, 3},
+                     {2, 2},
+                     {0, 0},
+                     {2, 0},
+                     {2 - 0.4 * eps, 2 + 0.1 * eps}}};
+  ExpectValidTriangulation(polys, Triangulate(polys, eps), eps);
+  polys = Turn180(polys);
+  ExpectValidTriangulation(polys, Triangulate(polys, eps), eps);
+}
+
 TEST(Triangulation, TouchingContours) {
   std::mt19937_64 rng(1);
   auto unit = [&rng]() {
