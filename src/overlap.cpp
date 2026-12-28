@@ -377,7 +377,7 @@ bool HasFold(const Manifold::Impl& in) {
   // One more than the cosine between their normals: within 0.003 degrees.
   constexpr double kOpposite = 1e-9;
   return !all_of(autoPolicy(in.halfedge_.size()), countAt(0_uz),
-                 countAt(in.halfedge_.size()), [&in](size_t e) {
+                 countAt(in.halfedge_.size()), [&](size_t e) {
                    return la::dot(in.faceNormal_[e / 3],
                                   in.faceNormal_[in.halfedge_.Pair(e) / 3]) >
                           kOpposite - 1;
