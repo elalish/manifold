@@ -188,18 +188,23 @@ void PrintFailure(const std::exception& e, const PolygonsIdx& polys,
  * reflex. Does not check for overlaps.
  */
 bool IsConvex(const PolygonsIdx& polys, double epsilon) {
+  const auto isLeft = [](vec2 edge) {
+    return edge.x < 0 || (edge.x == 0 && edge.y < 0);
+  };
   for (const SimplePolygonIdx& poly : polys) {
     const vec2 firstEdge = poly[0].pos - poly[poly.size() - 1].pos;
-    // Zero-length edges comes out NaN, which won't trip the early return, but
-    // it's okay because that zero-length edge will also get tested
-    // non-normalized and will trip det == 0.
+    // Zero-length edges come out NaN, which is not convex below.
     vec2 lastEdge = la::normalize(firstEdge);
+    // Twice for each time that the contour goes around.
+    int numChange = 0;
     for (size_t v = 0; v < poly.size(); ++v) {
       const vec2 edge =
           v + 1 < poly.size() ? poly[v + 1].pos - poly[v].pos : firstEdge;
       const double det = determinant2x2(lastEdge, edge);
-      if (det <= 0 || (std::abs(det) < epsilon && la::dot(lastEdge, edge) < 0))
+      // An edge shorter than epsilon can hide that the contour turns back.
+      if (!(det > 0) || (det < epsilon && la::dot(lastEdge, edge) < epsilon))
         return false;
+      if (isLeft(edge) != isLeft(lastEdge) && ++numChange > 2) return false;
       lastEdge = la::normalize(edge);
     }
   }

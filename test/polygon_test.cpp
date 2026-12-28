@@ -22,6 +22,7 @@
 #include <fstream>
 #endif
 #include <limits>
+#include <map>
 #include <random>
 #include <thread>
 #include <utility>
@@ -181,7 +182,27 @@ void ExpectValidTriangulation(const Polygons& polys,
     EXPECT_GE(triArea, -epsilon * longest);
     area += triArea;
   }
-  EXPECT_NEAR(area, polyArea, 1e-9 * std::abs(polyArea));
+  EXPECT_NEAR(area, polyArea, 1e-9 * std::abs(polyArea) + epsilon * scale);
+}
+
+// Checks that the edges of the triangles and the contours cancel out.
+void ExpectClosed(const Polygons& polys, const std::vector<ivec3>& triangles) {
+  std::map<std::pair<int, int>, int> count;
+  const auto add = [&count](int a, int b) {
+    ++count[{a, b}];
+    --count[{b, a}];
+  };
+  int first = 0;
+  for (const SimplePolygon& poly : polys) {
+    const int n = poly.size();
+    for (int i = 0; i < n; ++i) add(first + (i + 1) % n, first + i);
+    first += n;
+  }
+  for (const ivec3& tri : triangles) {
+    for (const int i : {0, 1, 2}) add(tri[i], tri[(i + 1) % 3]);
+  }
+  for (const auto& [edge, num] : count)
+    ASSERT_EQ(num, 0) << "edge " << edge.first << " to " << edge.second;
 }
 
 // Checks every pair of triangle edges for a proper crossing.
@@ -853,6 +874,23 @@ TEST(Triangulation, ShortEdgesOnConvexContour) {
     EXPECT_LE(stats.interiorPerPerimeter, numVert / 40.0)
         << numVert << " verts";
   }
+}
+
+// Thinner than epsilon, and with an edge shorter than that where the contour
+// turns back.
+TEST(Triangulation, FoldedContour) {
+  const double epsilon = 1.6932613705579676e-11;
+  const Polygons polys = {{{-4.2485811310207735, 2.1779453392613357},
+                           {8.863136057969415, -6.759832228678594},
+                           {8.863136057969417, -6.759832228678592},
+                           {-3.3807252356066995, 0.46248271417326065},
+                           {-3.3807252356067, 0.46248271417326065},
+                           {6.7666166321633785, -5.523153438065178},
+                           {8.863136057969417, -6.759832228678594},
+                           {-4.248581131020773, 2.1779453392613353}}};
+  const std::vector<ivec3> triangles = Triangulate(polys, epsilon);
+  ExpectValidTriangulation(polys, triangles, 2 * epsilon);
+  ExpectClosed(polys, triangles);
 }
 
 #ifndef MANIFOLD_NO_IOSTREAM
