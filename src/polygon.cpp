@@ -555,13 +555,8 @@ class EarClip {
     // Returns the highest cost of the ones that are, or kBest.
     double InsideCost(double epsilon, IdxCollider& collider) const {
       double maxCost = kBest;
-      vec2 openSide = left->pos - right->pos;
-      const vec2 center = 0.5 * (left->pos + right->pos);
-      const double radius = la::length(openSide) / 2;
-      openSide = la::normalize(openSide);
-
-      Rect earBox = Rect(vec2(center.x - radius, center.y - radius),
-                         vec2(center.x + radius, center.y + radius));
+      const vec2 openSide = la::normalize(left->pos - right->pos);
+      Rect earBox(left->pos, right->pos);
       earBox.Union(pos);
       earBox.min -= epsilon;
       earBox.max += epsilon;
@@ -1106,6 +1101,8 @@ class EarClip {
     collider_.points.clear(false);
     collider_.itr.clear();
     Loop(start, [this](VertItr v) {
+      // NaN is never inside of anything, but would confuse the sorting.
+      if (!std::isfinite(v->pos.x + v->pos.y)) return;
       collider_.points.push_back(
           {v->pos, static_cast<int>(collider_.itr.size())});
       collider_.itr.push_back(v);
@@ -1126,11 +1123,6 @@ class EarClip {
     ZoneScoped;
 
     BuildVertCollider(start);
-
-    if (collider_.itr.empty()) {
-      PRINT("Empty poly");
-      return;
-    }
 
     // A simple polygon always creates two fewer triangles than it has verts.
     int numTri = -2;

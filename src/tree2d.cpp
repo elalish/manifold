@@ -14,7 +14,7 @@
 
 #include "tree2d.h"
 
-#include "parallel.h"
+#include <algorithm>
 
 #ifndef ZoneScoped
 #if __has_include(<tracy/Tracy.hpp>)
@@ -34,22 +34,22 @@ namespace manifold {
 
 // Not really a proper KD-tree, but a kd tree with k = 2 and alternating x/y
 // partition.
-// Recursive sorting is not the most efficient, but simple and guaranteed to
-// result in a balanced tree.
+// Each level only moves the middle point to its place, which guarantees a
+// balanced tree.
 void BuildTwoDTreeImpl(VecView<PolyVert> points, bool sortX) {
-  auto cmp = [sortX](const PolyVert& a, const PolyVert& b) {
-    return sortX ? a.pos.x < b.pos.x : a.pos.y < b.pos.y;
-  };
-  manifold::stable_sort(points.begin(), points.end(), cmp);
-  if (points.size() < 2) return;
+  // don't even bother...
+  if (points.size() <= 8) return;
+  const auto middle = points.begin() + points.size() / 2;
+  std::nth_element(points.begin(), middle, points.end(),
+                   [sortX](const PolyVert& a, const PolyVert& b) {
+                     return sortX ? a.pos.x < b.pos.x : a.pos.y < b.pos.y;
+                   });
   BuildTwoDTreeImpl(points.view(0, points.size() / 2), !sortX);
   BuildTwoDTreeImpl(points.view(points.size() / 2 + 1), !sortX);
 }
 
 void BuildTwoDTree(VecView<PolyVert> points) {
   ZoneScoped;
-  // don't even bother...
-  if (points.size() <= 8) return;
   BuildTwoDTreeImpl(points, true);
 }
 }  // namespace manifold
