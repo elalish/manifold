@@ -325,6 +325,8 @@ const getEsbuildConfig =
     sourcemap: 'inline',
     sourcesContent: false,  // We have the source handy already.
     format: 'cjs',
+    // Models are ES modules, which always run in strict mode.
+    banner: {js: '"use strict";'},
     logLevel: 'silent',
     plugins: [
       esbuildManifoldPlugin(options),
