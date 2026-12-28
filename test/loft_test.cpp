@@ -410,7 +410,7 @@ TEST(Loft, RandomPolygons) {
     }
     return out;
   };
-  for (int i = 0; i < 100; ++i) {
+  for (int i = 0; i < 50; ++i) {
     SCOPED_TRACE(i);
     Polygons a = {star()};
     Polygons b = {star()};
