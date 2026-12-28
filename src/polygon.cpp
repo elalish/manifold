@@ -221,23 +221,24 @@ HalfedgeTriangulation TriangulateConvex(const PolygonsIdx& polys) {
   HalfedgeTriangulation result;
   result.AddContours(polys);
   result.ReserveTriangles(numTri);
+  // The halfedges outside of the remaining edges.
   std::vector<int> ring;
   std::vector<int> next;
+  int contour = 0;
   for (const SimplePolygonIdx& poly : polys) {
     ring.clear();
-    for (const PolyVert& v : poly) ring.push_back(v.idx);
+    for (size_t i = 0; i < poly.size(); ++i) ring.push_back(contour++);
     while (ring.size() > 3) {
       next.clear();
-      const size_t size = ring.size();
       size_t i = 0;
-      for (; i + 1 < size; i += 2) {
-        result.AddTriangle(ring[i], ring[i + 1], ring[(i + 2) % size]);
-        next.push_back(ring[i]);
-      }
-      if (i < size) next.push_back(ring[i]);
+      for (; i + 1 < ring.size(); i += 2)
+        next.push_back(result.AddTriangle(ring[i], ring[i + 1]));
+      if (i < ring.size()) next.push_back(ring[i]);
       ring.swap(next);
     }
-    if (ring.size() == 3) result.AddTriangle(ring[0], ring[1], ring[2]);
+    if (ring.size() == 3)
+      ring = {result.AddTriangle(ring[0], ring[1]), ring[2]};
+    result.Pair(ring[0], ring[1]);
   }
   return result;
 }
@@ -378,6 +379,9 @@ class EarClip {
     double cost;
     // The id of this ear in the queue, or -1.
     int ear;
+    // What is on the other side of the edge to the right: a halfedge, or, if
+    // this is one side of a keyhole, ~i for the edge of polygon_[i].
+    int across;
     vec2 pos, rightDir;
     VertItr left, right;
 
@@ -618,14 +622,17 @@ class EarClip {
     edgeCollider_.reset();
   }
 
+  int Index(VertItrC v) const {
+    return static_cast<int>(v - polygon_.cbegin());
+  }
+
   static Box EdgeBox(VertItrC v) {
     return Box(vec3(v->pos, 0), vec3(v->right->pos, 0));
   }
 
   void UpdateEdge(VertItrC v) {
     if (!edgeCollider_) return;
-    edgeCollider_->ExpandLeaf(static_cast<int>(v - polygon_.cbegin()),
-                              EdgeBox(v));
+    edgeCollider_->ExpandLeaf(Index(v), EdgeBox(v));
   }
 
   void BuildEdgeCollider() {
@@ -670,11 +677,23 @@ class EarClip {
     return v;
   }
 
+  // Joins what is across from two edges, so that they become a pair.
+  void JoinAcross(int a, int b) {
+    if (a >= 0 && b >= 0) {
+      result_.Pair(a, b);
+      return;
+    }
+    if (a < 0) polygon_[~a].across = b;
+    if (b < 0) polygon_[~b].across = a;
+  }
+
   // Remove this vert from the circular list and output a corresponding
   // triangle.
   void ClipEar(VertItrC ear) {
-    Link(ear->left, ear->right);
-    UpdateEdge(ear->left);
+    const VertItr left = ear->left;
+    const VertItr right = ear->right;
+    Link(left, right);
+    UpdateEdge(left);
     if (ear->collider_idx >= 0) {
       collider_.points[ear->collider_idx].idx = -1;
       // Disabled points still occupy tree nodes and leaves. Rebuild large
@@ -682,19 +701,30 @@ class EarClip {
       // remaining polygon. Small colliders have no rebuild scheduled.
       if (collider_.clipsUntilRebuild > 0 &&
           --collider_.clipsUntilRebuild == 0) {
-        BuildVertCollider(ear->right);
+        BuildVertCollider(right);
       }
     }
-    if (ear->left->mesh_idx != ear->mesh_idx &&
-        ear->mesh_idx != ear->right->mesh_idx &&
-        ear->right->mesh_idx != ear->left->mesh_idx) {
-      // Filter out topological degenerates, which can form in bad
-      // triangulations of polygons with holes, due to vert duplication.
-      result_.AddTriangle(ear->left->mesh_idx, ear->mesh_idx,
-                          ear->right->mesh_idx);
-    } else {
+    if (ear->mesh_idx == right->mesh_idx) {
+      // Topological degenerates can form due to vert duplication. An edge from
+      // a vert to itself has no pair, and nothing uses its across value.
       PRINT("Topological degenerate!");
+    } else if (left->mesh_idx == ear->mesh_idx) {
+      PRINT("Topological degenerate!");
+      left->across = ear->across;
+      if (left->across < 0) polygon_[~left->across].across = ~Index(left);
+    } else if (left->mesh_idx == right->mesh_idx) {
+      PRINT("Topological degenerate!");
+      JoinAcross(left->across, ear->across);
+    } else {
+      const int edge =
+          result_.AddTriangle(left->mesh_idx, ear->mesh_idx, right->mesh_idx);
+      JoinAcross(left->across, edge);
+      JoinAcross(ear->across, edge + 1);
+      left->across = edge + 2;
     }
+    // Two verts are left, so their two edges are a pair.
+    if (right->right == left && left->mesh_idx != right->mesh_idx)
+      JoinAcross(left->across, right->across);
   }
 
   // If an ear will make a degenerate triangle, clip it early to avoid
@@ -728,8 +758,15 @@ class EarClip {
     const auto invalidItr = polygon_.begin();
     for (const SimplePolygonIdx& poly : polys) {
       auto vert = poly.begin();
-      polygon_.push_back(
-          {vert->idx, -1, 0.0, -1, vert->pos, {0, 0}, invalidItr, invalidItr});
+      polygon_.push_back({vert->idx,
+                          -1,
+                          0.0,
+                          -1,
+                          static_cast<int>(polygon_.size()),
+                          vert->pos,
+                          {0, 0},
+                          invalidItr,
+                          invalidItr});
       const VertItr first = std::prev(polygon_.end());
 
       bBox_.Union(first->pos);
@@ -745,6 +782,7 @@ class EarClip {
                             -1,
                             0.0,
                             -1,
+                            static_cast<int>(polygon_.size()),
                             vert->pos,
                             {0, 0},
                             invalidItr,
@@ -1005,6 +1043,8 @@ class EarClip {
     polygon_.push_back(*connector);
     const VertItr newConnector = std::prev(polygon_.end());
 
+    start->across = ~Index(newConnector);
+    newConnector->across = ~Index(start);
     start->right->left = newStart;
     connector->left->right = newConnector;
     Link(start, connector);
@@ -1175,15 +1215,13 @@ HalfedgeTriangulation TriangulateIdxHalfedgesImpl(
     }
     result.epsilon = updatedEpsilon;
 #ifdef MANIFOLD_DEBUG
+    result.CheckPairs();
     if (ManifoldParams().intermediateChecks) {
       CheckTopology(result);
       if (checkCCW && !ManifoldParams().processOverlaps) {
         CheckGeometry(result, polys, 2 * updatedEpsilon);
       }
     }
-#endif
-    result.Finalize();
-#ifdef MANIFOLD_DEBUG
   } catch (const geometryErr& e) {
     if (!ManifoldParams().suppressErrors) {
       std::vector<ivec3> triangles = result.Triangles();

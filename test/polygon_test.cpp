@@ -662,6 +662,54 @@ TEST(Triangulation, NoCrossingEdgesWithHoles) {
   }
 }
 
+// Any input gives a closed result, also if contours cross each other, share
+// their vertices, fold back or have no area.
+TEST(Triangulation, AnyInputIsClosed) {
+  PolygonTriangulator triangulator;
+  std::mt19937_64 rng(1);
+  auto random = [&rng](int end) {
+    return static_cast<int>((rng() >> 32) % end);
+  };
+  for (int i = 0; i < 20000; ++i) {
+    SCOPED_TRACE(i);
+    const int size = 2 + random(5);
+    const bool hasNaN = random(4) == 0;
+    const bool isShared = random(2) == 0;
+    PolygonsIdx polys(1 + random(5));
+    int numVert = 0;
+    for (SimplePolygonIdx& poly : polys) {
+      const int length = random(12);
+      while (static_cast<int>(poly.size()) < length) {
+        const ivec2 v(random(size), random(size));
+        // An edge from a vertex to itself has no pair.
+        const int idx = isShared ? v.y * size + v.x : numVert++;
+        if (!poly.empty() && (poly.back().idx == idx || poly[0].idx == idx))
+          continue;
+        poly.push_back({vec2(v), idx});
+        if (hasNaN && random(20) == 0)
+          poly.back().pos.x = std::numeric_limits<double>::quiet_NaN();
+      }
+    }
+    const double eps = std::array<double, 4>{-1, 0, 1e-3, 1}[random(4)];
+    // Without shared vertices, since a contour that winds around twice can pass
+    // for convex.
+    const bool allowConvex = !isShared && random(2) == 0;
+    const std::vector<Halfedge> halfedges =
+        TriangulateIdxHalfedges(polys, eps, allowConvex, triangulator,
+                                /*checkCCW=*/false)
+            .halfedges;
+    for (int edge = 0; edge < static_cast<int>(halfedges.size()); ++edge) {
+      const Halfedge& halfedge = halfedges[edge];
+      ASSERT_GE(halfedge.pairedHalfedge, 0);
+      ASSERT_LT(halfedge.pairedHalfedge, static_cast<int>(halfedges.size()));
+      const Halfedge& pair = halfedges[halfedge.pairedHalfedge];
+      EXPECT_EQ(pair.pairedHalfedge, edge);
+      EXPECT_EQ(pair.startVert, halfedge.endVert);
+      EXPECT_EQ(pair.endVert, halfedge.startVert);
+    }
+  }
+}
+
 // Where contours touch, only one of the corners there is open to the hole.
 TEST(Triangulation, BridgeToOpenCorner) {
   const std::vector<std::pair<std::string, Polygons>> layouts = {
