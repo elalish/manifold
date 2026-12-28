@@ -813,6 +813,23 @@ TEST(Hull, FineNeedle) {
   }
 }
 
+// The points in the middle of an edge can be a bit off it once the grid is
+// turned, which makes thin triangles. Their normals still have to be right.
+TEST(Hull, TurnedGrid) {
+  for (int i = 1; i <= 100; ++i) {
+    SCOPED_TRACE(i);
+    const mat3 turn = la::qmat(
+        la::rotation_quat(la::normalize(vec3(3, 2, 1)), radians(3.0 * i)));
+    std::vector<vec3> points;
+    for (const int x : {0, 1})
+      for (const int y : {0, 1, 2, 3})
+        for (const int z : {0, 1, 2}) points.push_back(turn * vec3(x, y, z));
+    const Manifold hull = Manifold::Hull(points);
+    EXPECT_NEAR(hull.Volume(), 6, 1e-12);
+    EXPECT_TRUE(hull.MatchesTriNormals());
+  }
+}
+
 TEST(Hull, ExtremeScales) {
   for (const double scale : {1e-300, 1e-100, 1e100, 1e300}) {
     std::vector<vec3> points;

@@ -65,8 +65,10 @@ const {
 
 // These methods are not intrinsic to manifold itself, but provided by the scene
 // builder.
-const show = garbageCollectFunction(debug.show);
-const only = garbageCollectFunction(debug.only);
+// show() and only() return their argument, or a Manifold from asOriginal(),
+// which is already garbage collected.
+const show = debug.show;
+const only = debug.only;
 const setMaterial = garbageCollectFunction(material.setMaterial);
 const getGLTFNodes = () => [];
 const resetGLTFNodes = () => {};

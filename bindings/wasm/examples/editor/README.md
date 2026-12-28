@@ -26,7 +26,9 @@ This will include the analyzer in the build and output a report.
 
 ## Links to models
 
-A shareable link carries a model in its hash: `#v=<version>&<name><code><source>`, where `<name><code><source>` is URI-encoded as a whole. The installed app also handles `web+manifoldcad:<payload>` links, where `<payload>` is the same as that hash, so `web+manifoldcad:v=3&Box%3Ccode%3E...` opens the same model as `https://manifoldcad.org/#v=3&Box%3Ccode%3E...`. A payload without `<code>` names an existing script or example, such as `web+manifoldcad:v=3&Intro`.
+A shareable link carries a model in its hash: `#v=<version>&<name><code><source>`, where `<name><code><source>` is URI-encoded as a whole, or compressed as described below. The installed app also handles `web+manifoldcad:<payload>` links, where `<payload>` is the same as that hash, so `web+manifoldcad:v=3&Box%3Ccode%3E...` opens the same model as `https://manifoldcad.org/#v=3&Box%3Ccode%3E...`. A payload without `<code>` names an existing script or example, such as `web+manifoldcad:v=3&Intro`.
+
+The compressed form is `#v=<version>&z=<data>`. `<data>` is `<name><code><source>` as UTF-8, not URI-encoded, compressed to the zlib format (`'deflate'` in `CompressionStream`) and written as base64url without padding. Share uses it when it is shorter than the URI-encoded form and the browser can make and copy it; otherwise the link is URI-encoded. The editor opens both forms, so links made before compression keep working. A URI-encoded payload never starts with `z=`, because its `=` would be escaped.
 
 ## Runtimes
 

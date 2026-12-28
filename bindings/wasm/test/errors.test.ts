@@ -210,6 +210,7 @@ const CATEGORIES: Record<string, Entry> = {
   'Manifold.boundingBox': {cat: 'B', call: () => bad().boundingBox()},
   'Manifold.genus': {cat: 'B', call: () => bad().genus()},
   'Manifold.volume': {cat: 'B', call: () => bad().volume()},
+  'Manifold.centroid': {cat: 'B', call: () => bad().centroid()},
   'Manifold.surfaceArea': {cat: 'B', call: () => bad().surfaceArea()},
   'Manifold.originalID': {cat: 'B', call: () => bad().originalID()},
   'Manifold.minGap': {cat: 'B', call: () => good().minGap(bad(), 1)},
@@ -258,6 +259,7 @@ const CATEGORIES: Record<string, Entry> = {
     code: 'InvalidConstruction'
   },
   'CrossSection.area': {cat: 'C', call: () => square().area()},
+  'CrossSection.centroid': {cat: 'C', call: () => square().centroid()},
   'CrossSection.windingNumber':
       {cat: 'C', call: () => square().windingNumber([[0.5, 0.5]])},
   'CrossSection.numVert': {cat: 'C', call: () => square().numVert()},

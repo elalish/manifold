@@ -330,17 +330,43 @@ double Manifold::Impl::GetProperty(Property prop) const {
            2.0;
   };
 
-  // Kahan summation
-  double value = 0;
-  double valueCompensation = 0;
+  KahanSum<double> value;
   for (size_t i = 0; i < NumTri(); ++i) {
-    const double value1 = prop == Property::SurfaceArea ? Area(i) : Volume(i);
-    const double t = value + value1;
-    valueCompensation += (value - t) + value1;
-    value = t;
+    value += prop == Property::SurfaceArea ? Area(i) : Volume(i);
   }
-  value += valueCompensation;
-  return value;
+  return value.Sum();
+}
+
+/**
+ * The mean center of the tetrahedra between each triangle and a common point,
+ * weighted by their signed volume.
+ */
+vec3 Manifold::Impl::Centroid() const {
+  ZoneScoped;
+  // A common point in the middle keeps the digits of a solid far from the
+  // origin.
+  const vec3 center = bBox_.Center();
+  // A power of two is exact, and keeps tiny and huge sums in range.
+  int exponent;
+  std::frexp(bBox_.Scale(), &exponent);
+  const double scale = std::ldexp(1.0, -exponent);
+  KahanSum<double> volume;  // times 6
+  KahanSum<vec3> moment;
+  double rounding = 0;
+  for (size_t tri = 0; tri < NumTri(); ++tri) {
+    const vec3 v0 = scale * (vertPos_[halfedge_.Start(3 * tri)] - center);
+    const vec3 v1 = scale * (vertPos_[halfedge_.Start(3 * tri + 1)] - center);
+    const vec3 v2 = scale * (vertPos_[halfedge_.Start(3 * tri + 2)] - center);
+    const double volume1 = la::dot(la::cross(v1 - v0, v2 - v0), v0);
+    volume += volume1;
+    moment += volume1 * (v0 + v1 + v2);
+    rounding += la::length(v1 - v0) * la::length(v2 - v0);
+  }
+  rounding *= std::numeric_limits<double>::epsilon() * scale * bBox_.Scale();
+  // Also catches NaN.
+  if (!(std::abs(volume.Sum()) > rounding))
+    return vec3(std::numeric_limits<double>::quiet_NaN());
+  return center + moment.Sum() / (4 * scale * volume.Sum());
 }
 
 void Manifold::Impl::CalculateCurvature(int gaussianIdx, int meanIdx) {

@@ -20,18 +20,21 @@
  * @category Modelling
  */
 
-import {Document, Mesh as GLTFMesh, Primitive} from '@gltf-transform/core';
-import type {Manifold, Mesh} from 'manifold-3d';
+import {Document, Mesh as GLTFMesh, Node, Primitive} from '@gltf-transform/core';
+import type {CrossSection, Manifold, Mesh} from 'manifold-3d';
 
 import type {Properties} from './gltf-io.ts';
 import {debugMeshes, writeMesh} from './gltf-io.ts';
-import type {GLTFMaterial} from './gltf-node.ts';
+import {BaseGLTFNode, type GLTFMaterial} from './gltf-node.ts';
 import {getCachedMaterial, getMaterialByID as getOriginalMaterialByID} from './material.ts';
 
 // Debug setup to show source meshes
 let ghost = false;
 const shown = new Map<number, Mesh>();
 const singles = new Map<number, Mesh>();
+// Nodes and CrossSections flagged with `show()` or `only()`.
+const shownObjects = new Set<BaseGLTFNode|CrossSection>();
+const singleObjects = new Set<BaseGLTFNode|CrossSection>();
 
 const SHOW = {
   baseColorFactor: [1, 0, 0],
@@ -51,6 +54,9 @@ export function cleanup() {
   ghost = false;
   shown.clear();
   singles.clear();
+  shownObjects.clear();
+  singleObjects.clear();
+  highlighted = false;
 }
 
 const getDebugMeshByID = (id: number):
@@ -128,16 +134,40 @@ const debug = (manifold: Manifold, map: Map<number, Mesh>) => {
   return result;
 };
 
+const flag = <T extends Manifold|CrossSection|BaseGLTFNode>(
+    target: T, name: string, map: Map<number, Mesh>,
+    objects: Set<BaseGLTFNode|CrossSection>): T => {
+  if (target instanceof BaseGLTFNode) {
+    objects.add(target);
+    return target;
+  }
+  const object = target as {asOriginal?: unknown, toPolygons?: unknown};
+  if (typeof object?.asOriginal === 'function') {
+    return debug(target as Manifold, map) as T;
+  }
+  if (typeof object?.toPolygons === 'function') {
+    objects.add(target as CrossSection);
+    return target;
+  }
+  throw new TypeError(
+      `${name}() needs a Manifold, CrossSection or GLTFNode, not ${
+          target === null ? 'null' : typeof target}.`);
+};
+
 /**
  * Wrap any shape object with this method to display it and any copies in
  * transparent red. This is particularly useful for debugging `subtract()` as it
  * will allow you find the object even if it doesn't currently intersect the
  * result.
  *
- * @param manifold The object to show - returned for chaining.
+ * A `GLTFNode` is highlighted along with everything below it, and a
+ * `CrossSection` wherever it is displayed.
+ *
+ * @param target The object to show - returned for chaining.
  */
-export function show(manifold: Manifold) {
-  return debug(manifold, shown);
+export function show<T extends Manifold|CrossSection|BaseGLTFNode>(target: T):
+    T {
+  return flag(target, 'show', shown, shownObjects);
 };
 
 /**
@@ -146,12 +176,127 @@ export function show(manifold: Manifold) {
  * debugging as it allows you to see objects that may be hidden in the interior
  * of the result. Multiple objects marked `only()` will all be shown.
  *
- * @param manifold The object to show - returned for chaining.
+ * A `GLTFNode` is kept along with everything below it, and a `CrossSection`
+ * wherever it is displayed.
+ *
+ * @param target The object to show - returned for chaining.
  */
-export function only(manifold: Manifold) {
+export function only<T extends Manifold|CrossSection|BaseGLTFNode>(target: T):
+    T {
   ghost = true;
-  return debug(manifold, singles);
+  return flag(target, 'only', singles, singleObjects);
 };
+
+const flaggedIn =
+    (objects: Set<BaseGLTFNode|CrossSection>, node: BaseGLTFNode) => {
+      const crossSection = (node as {crossSection?: CrossSection}).crossSection;
+      if (crossSection && objects.has(crossSection)) return true;
+      for (let n: BaseGLTFNode|undefined = node; n; n = n.parent) {
+        if (objects.has(n)) return true;
+      }
+      return false;
+    };
+
+/**
+ * Whether `show()` was called on this node, an ancestor, or its CrossSection.
+ * @internal
+ */
+export const isNodeShown = (node: BaseGLTFNode) =>
+    flaggedIn(shownObjects, node);
+
+/**
+ * Whether `only()` was called on this node, an ancestor, or its CrossSection.
+ * @internal
+ */
+export const isNodeSingled = (node: BaseGLTFNode) =>
+    flaggedIn(singleObjects, node);
+
+// Whether any node was highlighted in this export.
+let highlighted = false;
+
+/**
+ * Whether `show()` or `only()` changed any materials in this export, so meshes
+ * that look alike must not be merged: they may print in different colors.
+ * @internal
+ */
+export const isHighlighting = () => ghost || highlighted;
+
+const SHOW_DOUBLE_SIDED = {
+  ...SHOW,
+  doubleSided: true
+} as GLTFMaterial;
+const GHOST_DOUBLE_SIDED = {
+  ...GHOST,
+  doubleSided: true
+} as GLTFMaterial;
+
+// The material a primitive prints with, for exports that ignore debugging.
+const printMaterial = (primitive: Primitive): GLTFMaterial|undefined => {
+  const real = realMaterials.get(primitive);
+  if (real) return real;
+  const material = primitive.getMaterial();
+  if (!material) return undefined;
+  const [r, g, b, alpha] = material.getBaseColorFactor();
+  return {baseColorFactor: [r, g, b], alpha, name: material.getName()};
+};
+
+/**
+ * Give a node flagged with `show()` or `only()`, and any glTF nodes under it
+ * such as an imported model, debug materials: red for `show()`, and the real
+ * ones for `only()`, which ghosts everything else, CrossSections and imported
+ * models included.
+ *
+ * Each mesh is replaced by a copy that shares its geometry, so other nodes
+ * using it are unchanged.  The copy records the materials it prints with, so
+ * 3MF exports keep the real colors.
+ *
+ * @internal
+ */
+export function highlightNode(
+    doc: Document, node: Node, nodeDef: BaseGLTFNode) {
+  const shown = isNodeShown(nodeDef);
+  // Under only(), everything else is ghosted: Manifolds already are, so this
+  // ghosts CrossSections and imported models too.
+  const ghosted = ghost && !shown && !isNodeSingled(nodeDef);
+  if (!ghost && !shown) return;
+
+  node.traverse(target => {
+    const mesh = target.getMesh();
+    if (!mesh || debugMeshes.has(mesh)) return;
+
+    const copy =
+        doc.createMesh(mesh.getName()).setWeights(mesh.getWeights()).setExtras({
+          clonedFrom: mesh.getExtras().clonedFrom ?? mesh
+        });
+    let changed = false;
+    for (const primitive of mesh.listPrimitives()) {
+      const clone = primitive.clone();
+      const print = printMaterial(primitive);
+      const doubleSided = primitive.getMaterial()?.getDoubleSided();
+      if (shown) {
+        clone.setMaterial(
+            getCachedMaterial(doc, doubleSided ? SHOW_DOUBLE_SIDED : SHOW));
+        changed = true;
+      } else if (ghosted && !realMaterials.has(primitive)) {
+        clone.setMaterial(
+            getCachedMaterial(doc, doubleSided ? GHOST_DOUBLE_SIDED : GHOST));
+        changed = true;
+      } else if (!ghosted && realMaterials.has(primitive)) {
+        clone.setMaterial(getCachedMaterial(doc, print!));
+        changed = true;
+      }
+      if (print) realMaterials.set(clone, print);
+      copy.addPrimitive(clone);
+    }
+    if (changed) {
+      target.setMesh(copy);
+      highlighted = true;
+    } else {
+      copy.listPrimitives().forEach(primitive => primitive.dispose());
+      copy.dispose();
+    }
+  });
+}
 
 /**
  *

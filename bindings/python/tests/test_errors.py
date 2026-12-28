@@ -233,6 +233,7 @@ CATEGORIES = {
     "Manifold.bounding_box": (B, [(NFV, lambda: bad().bounding_box())]),
     "Manifold.genus": (B, [(NFV, lambda: bad().genus())]),
     "Manifold.volume": (B, [(NFV, lambda: bad().volume())]),
+    "Manifold.centroid": (B, [(NFV, lambda: bad().centroid())]),
     "Manifold.surface_area": (B, [(NFV, lambda: bad().surface_area())]),
     "Manifold.original_id": (B, [(NFV, lambda: bad().original_id())]),
     "Manifold.min_gap": (
@@ -253,6 +254,7 @@ CATEGORIES = {
     "CrossSection.square": (C, []),
     "CrossSection.circle": (C, []),
     "CrossSection.area": (C, []),
+    "CrossSection.centroid": (C, []),
     "CrossSection.winding_number": (C, []),
     "CrossSection.num_vert": (C, []),
     "CrossSection.num_contour": (C, []),
