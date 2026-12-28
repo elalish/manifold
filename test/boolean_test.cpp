@@ -1964,6 +1964,24 @@ TEST(Boolean, SweepCrossSection) {
             Manifold::Error::InvalidConstruction);
 }
 
+// A disc that turns in place makes two quarters of a ball. No pose may stay
+// inside of them as a cut.
+TEST(Boolean, SweepCrossSectionInPlace) {
+  SimplePolygon disc;
+  for (int i = 0; i < 32; ++i)
+    disc.push_back({cosd(360.0 * i / 32), sind(360.0 * i / 32)});
+  std::vector<mat3x4> path;
+  for (int i = 0; i <= 200; ++i) {
+    const double a = 90.0 * i / 200;
+    path.push_back({{cosd(a), 0, -sind(a)}, {0, 1, 0}, vec3(0.0), vec3(0.0)});
+  }
+  const Manifold ball = Manifold::Sweep({disc}, path);
+  EXPECT_NEAR(ball.Volume(), 2 * kPi / 3, 0.02);
+  // Smooth, it would be 4 pi.
+  EXPECT_LT(ball.SurfaceArea(), 4 * kPi);
+  EXPECT_GT(ball.SurfaceArea(), 4 * kPi - 0.1);
+}
+
 // Like MinkowskiSumTurned, for sweeps.
 TEST(Boolean, SweepTurned) {
   const struct {
