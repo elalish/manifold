@@ -238,30 +238,36 @@ inline vec3 GetBarycentric(const vec3& v, const mat3& triPos,
     }
   }
 
+  int onEdge = longSide;
   if (d2[longSide] < tol2) {  // point
     return vec3(1, 0, 0);
   } else if (area2 > d2[longSide] * tol2) {  // triangle
+    vec3 dist2;
     for (const int i : {0, 1, 2}) {
-      const int j = Next3(i);
-      const vec3 crossPv = la::cross(edges[i], v - triPos[j]);
-      const double area2v = la::dot(crossPv, crossPv);
-      // Return exactly equal if within tolerance of edge.
-      uvw[i] = area2v < d2[i] * tol2 ? 0 : la::dot(crossPv, crossP);
+      const vec3 crossPv = la::cross(edges[i], v - triPos[Next3(i)]);
+      dist2[i] = la::dot(crossPv, crossPv) / d2[i];
+      uvw[i] = la::dot(crossPv, crossP);
     }
-    const double sum = uvw[0] + uvw[1] + uvw[2];
-    // If all weights are zero, give each corner equal weight rather than
-    // dividing by zero.
-    return sum == 0 ? vec3(1.0 / 3.0) : uvw / sum;
-  } else {  // line
-    const int nextV = Next3(longSide);
-    const double alpha =
-        la::dot(v - triPos[nextV], edges[longSide]) / d2[longSide];
-    uvw[longSide] = 0;
-    uvw[nextV] = 1 - alpha;
-    const int lastV = Next3(nextV);
-    uvw[lastV] = alpha;
-    return uvw;
+    // Near several edges of a thin triangle, only the nearest counts, as their
+    // vert or the center can be far away.
+    onEdge = la::argmin(dist2);
+    const vec3 center = (triPos[0] + triPos[1] + triPos[2]) / 3.0;
+    const bool isNearAll =
+        la::maxelem(dist2) < tol2 && la::distance2(v, center) < tol2;
+    if (isNearAll || dist2[onEdge] >= tol2) {
+      const double sum = uvw[0] + uvw[1] + uvw[2];
+      // If near all edges or all weights are zero, give each corner equal
+      // weight.
+      return isNearAll || sum == 0 ? vec3(1.0 / 3.0) : uvw / sum;
+    }
   }
+  // Return exactly equal if within tolerance of edge.
+  const int nextV = Next3(onEdge);
+  const double alpha = la::dot(v - triPos[nextV], edges[onEdge]) / d2[onEdge];
+  uvw[onEdge] = 0;
+  uvw[nextV] = 1 - alpha;
+  uvw[Next3(nextV)] = alpha;
+  return uvw;
 }
 
 /**

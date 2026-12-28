@@ -178,6 +178,40 @@ TEST(CrossSection, Square) {
   EXPECT_FLOAT_EQ((a - b).Volume(), 0.);
 }
 
+TEST(CrossSection, Centroid) {
+  auto expectNear = [](vec2 a, vec2 b, double precision) {
+    EXPECT_NEAR(a.x, b.x, precision);
+    EXPECT_NEAR(a.y, b.y, precision);
+  };
+  const CrossSection triangle(SimplePolygon{{0, 0}, {3, 0}, {0, 6}});
+  expectNear(triangle.Centroid(), {1, 2}, 1e-15);
+  // A square of area 16 with a hole of area 1, and an island of area 4.
+  const CrossSection plate = CrossSection::Square({4, 4}) -
+                             CrossSection::Square({1, 1}).Translate({1, 2}) +
+                             CrossSection::Square({2, 2}).Translate({9, 0});
+  const vec2 centroid(70.5 / 19, 33.5 / 19);
+  expectNear(plate.Centroid(), centroid, 1e-14);
+  expectNear(plate.Rotate(90).Centroid(), {-centroid.y, centroid.x}, 1e-14);
+  for (const double s : {1e-200, 1e-110, 1e-9, 1e110, 1e150})
+    expectNear(plate.Scale({-s, s}).Centroid(),
+               {-s * centroid.x, s * centroid.y}, 1e-14 * s);
+  // Far away, only the last digits of the coordinates are lost.
+  const vec2 offset(1048576, -4194304);
+  expectNear(plate.Translate(offset).Centroid(), offset + centroid, 1e-9);
+  // It is the same as the centroid of the extrusion.
+  const vec3 extruded = Manifold::Extrude(plate.ToPolygons(), 2).Centroid();
+  expectNear(extruded.xy(), centroid, 1e-14);
+
+  auto isNaN = [](vec2 v) { return std::isnan(v.x) && std::isnan(v.y); };
+  EXPECT_TRUE(isNaN(CrossSection().Centroid()));
+  EXPECT_TRUE(isNaN(CrossSection::Square({1, 1}).Scale({0, 0}).Centroid()));
+  for (const double degrees : {0, 10, 20, 30, 40}) {
+    const CrossSection flat =
+        CrossSection::Circle(1, {32}).Scale({1, 0}).Rotate(degrees);
+    EXPECT_TRUE(isNaN(flat.Centroid()));
+  }
+}
+
 TEST(CrossSection, TinyPositiveSquareExtents) {
   for (const double scale : {1e-170, 1e-200, 1e-300}) {
     for (const bool center : {false, true}) {

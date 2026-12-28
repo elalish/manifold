@@ -274,6 +274,11 @@ Module.setup = function() {
     };
   };
 
+  Module.CrossSection.prototype.centroid = function() {
+    const result = this._Centroid();
+    return [result.x, result.y];
+  };
+
   Module.CrossSection.prototype.windingNumber = function(points) {
     const inVec = new Module.Vector_vec2();
     for (const p of points) inVec.push_back(vararg2vec2([p]));
@@ -604,6 +609,12 @@ Module.setup = function() {
       min: ['x', 'y', 'z'].map(f => result.min[f]),
       max: ['x', 'y', 'z'].map(f => result.max[f]),
     };
+  };
+
+  Module.Manifold.prototype.centroid = function() {
+    checkInput(this);
+    const result = this._Centroid();
+    return [result.x, result.y, result.z];
   };
 
   Module.Manifold.prototype.simplify = function(tolerance = 0) {

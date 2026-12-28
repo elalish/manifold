@@ -174,7 +174,7 @@ def build_summary(
         head_sd = head_timing["sd"]
         delta_sec = head_min - base_min
         delta_ms = delta_sec * 1000.0
-        percent = delta_sec / base_min * 100.0
+        percent = delta_sec / base_min * 100.0 if base_min else 0.0
         time_this_regressed = (percent >= warn_percent) and (delta_ms >= warn_abs_ms)
         time_regressed = time_regressed or time_this_regressed
 

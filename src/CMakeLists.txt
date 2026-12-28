@@ -23,6 +23,7 @@ set(
   boolean_result.cpp
   constructors.cpp
   convex_decomposition.cpp
+  convolution.cpp
   cross_section.cpp
   csg_tree.cpp
   edge_op.cpp
@@ -33,7 +34,7 @@ set(
   minkowski.cpp
   polygon.cpp
   properties.cpp
-  quickhull.cpp
+  hull.cpp
   sdf.cpp
   smoothing.cpp
   sort.cpp
@@ -49,6 +50,7 @@ set(
   boolean3.h
   collider.h
   csg_tree.h
+  exact.h
   execution_impl.h
   hashtable.h
   impl.h
@@ -56,7 +58,6 @@ set(
   mesh_fixes.h
   parallel.h
   polygon_internal.h
-  quickhull.h
   shared.h
   svd.h
   tree2d.h

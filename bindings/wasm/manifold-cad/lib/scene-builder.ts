@@ -27,8 +27,8 @@ import {Document, Extension, Material, Node, type Property, PropertyType} from '
 import {copyToDocument, dedup, unpartition} from '@gltf-transform/functions';
 import type {CrossSection, Manifold, Vec2, Vec3} from 'manifold-3d';
 
-import {addAnimationToDoc, addMotion, cleanup as cleanupAnimation, cleanupAnimationInDoc, getMorph, morphEnd, morphStart, setMorph} from './animation.ts';
-import {cleanup as cleanupDebug, getDebugGLTFMesh, getMaterialByID, isGhosting, realMaterials, recordRealMaterials} from './debug.ts'
+import {addAnimationToDoc, addComposedMotion, addMotion, cleanup as cleanupAnimation, cleanupAnimationInDoc, getMorph, isAnimated, morphEnd, morphStart, setMorph} from './animation.ts';
+import {cleanup as cleanupDebug, getDebugGLTFMesh, getMaterialByID, highlightNode, isHighlighting, realMaterials, recordRealMaterials} from './debug.ts'
 import {cleanup as cleanupExport, getPropertyResolver} from './export-model.ts';
 import type {Properties} from './gltf-io.ts';
 import {writeMesh} from './gltf-io.ts';
@@ -71,6 +71,17 @@ function log(...args: any[]) {
 
 function applyTransformation(
     doc: Document, sourceNode: BaseGLTFNode, targetNode: Node) {
+  if (sourceNode.transforms.length) {
+    // translate() and rotate() calls fold into one translation and rotation.
+    const [pos, rot] = addComposedMotion(doc, sourceNode, targetNode);
+    targetNode.setTranslation(pos).setRotation(rot);
+    const scale = addMotion(doc, 'scale', sourceNode, targetNode);
+    if (scale != null) {
+      targetNode.setScale(scale);
+    }
+    return;
+  }
+
   // Animation Motion
   const pos = addMotion(doc, 'translation', sourceNode, targetNode);
   if (pos != null) {
@@ -88,10 +99,7 @@ function applyTransformation(
   }
 }
 
-function hasAnimatedTransform(node: BaseGLTFNode) {
-  return typeof node.translation === 'function' ||
-      typeof node.rotation === 'function' || typeof node.scale === 'function';
-}
+const hasAnimatedTransform = isAnimated;
 
 /**
  * Fold a detached static transform chain into its leaf when its local
@@ -520,6 +528,10 @@ export async function GLTFNodesToGLTFDoc(nodes: Array<BaseGLTFNode>) {
     node2gltf.set(nodeDef, node!);
   }
 
+  // Highlight nodes flagged with show() or only(), once every node that shares
+  // their meshes has been written.
+  for (const [nodeDef, node] of node2gltf) highlightNode(doc, node, nodeDef);
+
   // Keep the original transforms even when a selection omits an ancestor.
   const root = exportTransform(doc);
   for (const nodeDef of nodes) {
@@ -551,11 +563,11 @@ export async function GLTFNodesToGLTFDoc(nodes: Array<BaseGLTFNode>) {
   // However, it's an experimental feature in general, and certain properties
   // (like textures) are not deduplicated yet.
   // Under only(), copies of a part in other materials are all ghosted, so they
-  // look identical; keep their meshes apart so exports can use each copy's
-  // real material.
+  // look identical, and parts flagged with show() all turn red; keep their
+  // meshes apart so exports can use each copy's real material.
   await doc.transform(dedup({
     keepUniqueNames: true,
-    propertyTypes: isGhosting() ?
+    propertyTypes: isHighlighting() ?
         [PropertyType.TEXTURE, PropertyType.MATERIAL] :
         [PropertyType.TEXTURE, PropertyType.MATERIAL, PropertyType.MESH]
   }));

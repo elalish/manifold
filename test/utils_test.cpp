@@ -526,6 +526,21 @@ TEST(Utils, BarycentricRetainsSnapping) {
   EXPECT_NEAR(interior.z, 0.5, 1e-12);
 }
 
+TEST(Utils, BarycentricThinTriangle) {
+  // These points are within tolerance of two or three edges, but far from the
+  // vert that the two share, or from the center.
+  const double tolerance = 1e-5;
+  for (const double height : {1.2e-5, 1e-4, 1e-3}) {
+    const mat3 tri(vec3(0, 0, 0), vec3(1, 0, 0), vec3(1, height, 0));
+    for (const double x : {0.01, 0.5, 1 - 9e-6})
+      for (const double y : {0.1, 0.5, 0.9}) {
+        const vec3 point(x, y * x * height, 0);
+        const vec3 weights = GetBarycentric(point, tri, tolerance);
+        EXPECT_NEAR(la::length(tri * weights - point), 0, tolerance);
+      }
+  }
+}
+
 TEST(Utils, BarycentricNearDegenerateTriangle) {
   const mat3 tri(vec3(0, 0, 0), vec3(2, 0, 0), vec3(1, 1e-8, 0));
   const vec3 weights = GetBarycentric(vec3(0.5, 0, 0), tri, 1e-7);

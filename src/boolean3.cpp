@@ -485,6 +485,42 @@ struct Kernel12 {
   }
 };
 
+// Whether a plane separates edge a1 from face b2 by well over the tolerance, so
+// that Kernel12 would find no intersection. Most pairs of an edge and a face
+// whose boxes overlap are apart. Tries the plane of the face, then those
+// parallel to both the edge and a side of the face.
+inline bool Apart(const Manifold::Impl& inA, const Manifold::Impl& inB, int a1,
+                  int b2) {
+  const vec3 a = inA.vertPos_[inA.halfedge_.Start(a1)];
+  const vec3 edge = inA.vertPos_[inA.halfedge_.End(a1)] - a;
+  const vec3 b[3] = {inB.vertPos_[inB.halfedge_.Start(3 * b2)],
+                     inB.vertPos_[inB.halfedge_.Start(3 * b2 + 1)],
+                     inB.vertPos_[inB.halfedge_.Start(3 * b2 + 2)]};
+  const vec3 side[3] = {b[1] - b[0], b[2] - b[1], b[0] - b[2]};
+  const double tol = 4 * TieTol(inA, inB);
+  // Bounds the rounding error of the products below: the normal of an edge and
+  // a side that are parallel is nothing but that error.
+  const double sizeSquared = la::dot(edge, edge) + la::dot(side[0], side[0]) +
+                             la::dot(side[1], side[1]);
+  const double error = 1e-14 * sizeSquared * std::sqrt(sizeSquared);
+  // Along n, one of the two spans zero to d and the other d0 to d1.
+  const auto separates = [tol, error](vec3 n, double d, double d0, double d1) {
+    const double gap = std::max(std::min(d0, d1) - std::max(d, 0.0),
+                                std::min(d, 0.0) - std::max(d0, d1)) -
+                       error;
+    return gap > 0 && gap * gap > tol * tol * la::dot(n, n);
+  };
+  const vec3 n = la::cross(side[0], side[1]);
+  const double d = la::dot(n, a - b[0]);
+  if (separates(n, 0, d, d + la::dot(n, edge))) return true;
+  for (const int i : {0, 1, 2}) {
+    const vec3 m = la::cross(edge, side[i]);
+    const double e = la::dot(m, a - b[i]);
+    if (separates(m, -la::dot(m, side[Prev3(i)]), e, e)) return true;
+  }
+  return false;
+}
+
 template <bool expandP, bool forward>
 struct Kernel12Recorder {
   using Local = Intersections;
@@ -499,6 +535,7 @@ struct Kernel12Recorder {
 #endif
 
   void record(int queryIdx, int leafIdx, Local& tmp) {
+    if (Apart(k12.inA, k12.inB, queryIdx, leafIdx)) return;
     const auto [x12, v12] = k12(queryIdx, leafIdx);
     if (std::isfinite(v12[0])) {
       if (forward)

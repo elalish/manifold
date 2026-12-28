@@ -592,6 +592,10 @@ NB_MODULE(manifold3d, m) {
           "volume", [](const Manifold& self) { return Check(self).Volume(); },
           manifold__volume)
       .def(
+          "centroid",
+          [](const Manifold& self) { return Check(self).Centroid(); },
+          manifold__centroid)
+      .def(
           "surface_area",
           [](const Manifold& self) { return Check(self).SurfaceArea(); },
           manifold__surface_area)
@@ -1253,6 +1257,7 @@ NB_MODULE(manifold3d, m) {
           nb::overload_cast<const SimplePolygon&>(&CrossSection::NonZero),
           nb::arg("contour"), cross_section__non_zero__contour)
       .def("area", &CrossSection::Area, cross_section__area)
+      .def("centroid", &CrossSection::Centroid, cross_section__centroid)
       .def("winding_number", &CrossSection::WindingNumber, nb::arg("points"),
            cross_section__winding_number__points)
       .def("num_vert", &CrossSection::NumVert, cross_section__num_vert)

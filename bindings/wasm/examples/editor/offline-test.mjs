@@ -5,6 +5,7 @@ import {existsSync} from 'node:fs';
 import {readFile, stat} from 'node:fs/promises';
 import {createServer} from 'node:http';
 import {extname, relative, resolve} from 'node:path';
+import {deflateSync, inflateSync} from 'node:zlib';
 import puppeteer from 'puppeteer-core';
 
 const host = 'manifoldcad.test';
@@ -562,6 +563,36 @@ export default Manifold.cube([12, 8, 4]);
   check(
       await savedRuntime() === chosenRuntime,
       'running an unedited script from an old address changed its runtime');
+  // Nor does renaming it there, ended by Enter or by a click elsewhere. The
+  // second rename restores the name.
+  const rename = async (from, to, finish) => {
+    await staleTab.click('#current-edit');
+    await staleTab.keyboard.type(to);
+    await finish();
+    check(await current(staleTab) === to, `${from} was not renamed to ${to}`);
+    const runtimes = await storedRuntimes(page);
+    check(
+        runtimes[to] === chosenRuntime && !(from in runtimes),
+        `renaming ${from} to ${to} in a second tab left the runtimes ${
+            JSON.stringify(runtimes)}`);
+    check(
+        await page.evaluate(
+            name => localStorage.getItem('ManifoldCAD' + name), to) ===
+            editedCode,
+        `renaming ${from} to ${to} in a second tab changed its code`);
+  };
+  await rename(newName, 'renamed', () => staleTab.keyboard.press('Enter'));
+  await rename('renamed', newName, () => staleTab.click('#console'));
+  // Escape leaves the script as it was.
+  await staleTab.click('#current-edit');
+  await staleTab.keyboard.type('escaped');
+  await staleTab.keyboard.press('Escape');
+  check(
+      await current(staleTab) === newName && await savedCode() === editedCode &&
+          await savedRuntime() === chosenRuntime &&
+          await page.evaluate(
+              () => localStorage.getItem('ManifoldCADescaped')) === null,
+      'Escape did not cancel a rename');
   const staleEdit = `${editedCode}// edited on ${staleRuntime}\n`;
   await staleTab.evaluate(
       code => window.monaco.editor.getEditors()[0].setValue(code), staleEdit);
@@ -575,6 +606,74 @@ export default Manifold.cube([12, 8, 4]);
   check(
       await pick(page, staleRuntime) === 'done',
       'the edited script did not run back on its initial runtime');
+
+  // When the types of an npm import arrive, the editor sets the code again. A
+  // tab with no other change still does not overwrite what another tab saved.
+  const typesContext = await browser.createBrowserContext();
+  const openTyped = async hash => {
+    const tab = await newPage(typesContext);
+    // The types wait for sendTypes(), and need no network.
+    await tab.evaluateOnNewDocument(() => {
+      const fetchFile = window.fetch;
+      const sent = new Promise(resolve => window.sendTypes = resolve);
+      window.fetch = async (url, options) => {
+        const file = String(url);
+        if (!file.includes('/stub-types')) return fetchFile(url, options);
+        window.typesWanted = true;
+        await sent;
+        const isPackage = file.endsWith('package.json');
+        return new Response(
+            isPackage ? '{"types": "index.d.ts"}' :
+                        'export type Size = number;');
+      };
+    });
+    await open(tab, `${site}?no-sw${hash}`);
+    await waitForEditor(tab);
+    check(await settle(tab, '') === 'done', 'the typed script did not run');
+    await tab.waitForFunction(
+        () => window.typesWanted, {timeout: 30000, polling: 100});
+    return tab;
+  };
+  const typedCode = `import type {Size} from 'stub-types';
+${pasteCode}`;
+  const editingTab = await openTyped(
+      `#v=${staleRuntime}&${encodeURIComponent('typed<code>' + typedCode)}`);
+  const typesTab = await openTyped('');
+  check(
+      await current(typesTab) === 'typed' &&
+          await editorCode(typesTab) === typedCode,
+      'a second tab did not open the typed script');
+  await editingTab.bringToFront();
+  const newerCode = typedCode.replace('[12, 8, 4]', '[4, 8, 12]');
+  // As typed by a user: setValue() here would look like types arriving.
+  await editingTab.evaluate(text => {
+    const editor = window.monaco.editor.getEditors()[0];
+    const range = editor.getModel().getFullModelRange();
+    editor.executeEdits('test', [{range, text}]);
+  }, newerCode);
+  check(
+      await run(editingTab) === 'done', 'the edited typed script did not run');
+  check(
+      await pick(editingTab, chosenRuntime) === 'done',
+      'the typed script did not run after a runtime switch');
+  const savedTyped = async () => {
+    const code = await editingTab.evaluate(
+        () => localStorage.getItem('ManifoldCADtyped'));
+    return `${code} on ${(await storedRuntimes(editingTab)).typed}`;
+  };
+  const newer = `${newerCode} on ${chosenRuntime}`;
+  check(await savedTyped() === newer, 'the typed script was not saved');
+  await typesTab.evaluate(async () => {
+    const editor = window.monaco.editor.getEditors()[0];
+    const changed = new Promise(done => editor.onDidChangeModelContent(done));
+    window.sendTypes();
+    await changed;
+  });
+  await typesTab.goto('about:blank');
+  check(
+      await savedTyped() === newer,
+      `a second tab that only loaded types saved ${await savedTyped()}`);
+  await typesContext.close();
 
   // Start a run and edit the same script in one turn so the worker can't
   // finish before the edit.
@@ -711,12 +810,21 @@ export default Manifold.cube([12, 8, 4]);
       (await storedRuntimes(page))?.tabbed === 'alpha',
       `tabbed is stored as ${JSON.stringify(await storedRuntimes(page))}`);
 
-  // Share names the runtime and the site root.
+  // Share names the runtime and the site root. It copies the plain link, then
+  // the compressed one, which is shorter.
   await page.click('#share');
-  const shared = await page.evaluate(() => window.copied.at(-1));
-  const legacyLink =
-      site + '#v=3&' + encodeURIComponent('legacy<code>' + scripts.legacy);
-  check(shared === legacyLink, `Share wrote ${shared}`);
+  await page.waitForFunction(() => window.copied.length === 2);
+  const [plain, shared] = await page.evaluate(() => window.copied);
+  const source = 'legacy<code>' + scripts.legacy;
+  check(
+      plain === site + '#v=3&' + encodeURIComponent(source),
+      `Share wrote ${plain}`);
+  const packed = site + '#v=3&z=';
+  check(
+      shared.startsWith(packed) && shared.length < plain.length &&
+          inflateSync(Buffer.from(shared.slice(packed.length), 'base64url'))
+                  .toString() === source,
+      `Share then wrote ${shared}`);
 
   // Errors show their message, and cancel stops a run.
   await choose(page, 'bad');
@@ -1227,6 +1335,24 @@ export default node;`);
           await runtimeOf(page) === 'alpha',
       'the offline web+manifoldcad: link did not run on alpha');
 
+  // A compressed link opens offline on its runtime. One that fails its
+  // checksum opens like any unreadable link, without saving a script.
+  await open(page, shared);
+  await waitForEditor(page);
+  check(
+      await settle(page, '') === 'done' && await runtimeOf(page) === '3' &&
+          await editorCode(page) === scripts.legacy,
+      'the compressed link did not reproduce its script and runtime offline');
+  const damaged = deflateSync('damaged<code>' + scripts.good);
+  damaged[damaged.length - 1] ^= 1;
+  await open(page, `${site}#v=4&z=${damaged.toString('base64url')}`);
+  await waitForEditor(page);
+  check(
+      await current(page) !== 'damaged' &&
+          await page.evaluate(
+              () => localStorage.getItem('ManifoldCADdamaged') === null),
+      'a damaged compressed link opened a script');
+
   // A script whose name looks like a protocol link reloads as itself.
   await choose(page, 'open=foo');
   await page.reload({waitUntil: 'domcontentloaded', timeout: 15000});
@@ -1401,6 +1527,33 @@ export default node;`);
       `a fallback for #v=${other}&Intro left ${visitor.url()}`);
   server.setOffline(false);
   await context.close();
+
+  // Working scripts get no type errors: not for import.meta, and not for an
+  // import of a script that loads after the one importing it.
+  const checker = await newPage(browser.defaultBrowserContext());
+  await open(checker, site);
+  await checker.evaluate(() => {
+    localStorage.setItem(
+        'ManifoldCADa main',
+        `import {size} from './z helper';\n` +
+            `export default size + import.meta.url.length;\n`);
+    localStorage.setItem('ManifoldCADz helper', 'export const size = 10;\n');
+  });
+  await open(checker, site);
+  await waitForEditor(checker);
+  await choose(checker, 'a main');
+  await new Promise(done => setTimeout(done, 5000));
+  const typeErrors = await checker.evaluate(
+      () => monaco.editor.getModelMarkers({})
+                .filter(
+                    marker => marker.severity === monaco.MarkerSeverity.Error &&
+                        /a main|z helper|Import Model|Gear Bearing/.test(
+                            decodeURIComponent(marker.resource.path)))
+                .map(marker => marker.message));
+  check(
+      typeErrors.length === 0,
+      `working scripts have type errors: ${typeErrors}`);
+  await checker.close();
 
   console.log('PASS runtimes, links, exports, cancel and offline use');
 } catch (error) {

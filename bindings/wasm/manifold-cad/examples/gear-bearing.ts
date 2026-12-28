@@ -78,14 +78,16 @@ sunNode.material = {
 };
 
 for (let i = 0; i < planets; ++i) {
-  const planetCarrier = new GLTFNode(shift);
-  planetCarrier.rotation = (t) => [0, 0, (i / m + t) * 360];
-
-  const planetNode = new GLTFNode(planetCarrier);
+  const planetNode = new GLTFNode(shift);
   planetNode.manifold = planet;
-  planetNode.rotation =
-      (t) => [0, 0, i * ns / m * 360 / np - (t * 360) * (1 + (ns + np) / np)];
-  planetNode.translation = [pitchD / 2 * (ns + np) / nr, 0, 0];
+  // Spin each planet on its own axis, move it out to its orbit, then carry it
+  // around the sun.
+  planetNode
+      .rotate(
+          (t) =>
+              [0, 0, i * ns / m * 360 / np - (t * 360) * (1 + (ns + np) / np)])
+      .translate([pitchD / 2 * (ns + np) / nr, 0, 0])
+      .rotate((t) => [0, 0, (i / m + t) * 360]);
   planetNode.material = {
     baseColorFactor: [
       0.3 * cos(2 * PI * i / m) + 0.5,

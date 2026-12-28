@@ -531,6 +531,15 @@ double Manifold::Volume() const {
 }
 
 /**
+ * Returns the centroid of the manifold's volume, which is the center of mass if
+ * the density is even. It is NaN if the manifold is empty or has no volume
+ * beyond rounding error.
+ */
+vec3 Manifold::Centroid() const {
+  return GetCsgLeafNode().GetImpl()->Centroid();
+}
+
+/**
  * If this mesh is an original, this returns its meshID that can be referenced
  * by product manifolds' MeshRelation. If this manifold is a product, this
  * returns -1. The ID 0 is special, indicating this ID is not unique to this
@@ -1160,8 +1169,13 @@ Manifold Manifold::TrimByPlane(vec3 normal, double originOffset) const {
  * Compute the minkowski sum of this manifold with another.
  * This corresponds to the morphological dilation of the manifold.
  *
- * @note Performance is best when using convex objects. For non-convex inputs,
- * performance scales with the product of face counts, so keep face counts low.
+ * Each point of the result is a point of this manifold plus one of the other.
+ * It gets the properties of the former, except that faces which are not one of
+ * this manifold's have no normals. Those of the other manifold are dropped.
+ *
+ * @note Two convex objects are the fastest. For others the time depends on the
+ * number of pairs of a face or edge of one with a vert or edge of the other
+ * that can touch.
  *
  * @param other The other manifold to minkowski sum to this one.
  */
@@ -1181,10 +1195,11 @@ Manifold Manifold::MinkowskiSum(const Manifold& other) const {
 
 /**
  * Subtract the sweep of the other manifold across this manifold's surface.
- * This corresponds to the morphological erosion of the manifold.
+ * This corresponds to the morphological erosion of the manifold. The result has
+ * the properties of this manifold in the same way as a MinkowskiSum.
  *
- * @note Performance is best when using convex objects. For non-convex inputs,
- * performance scales with the product of face counts, so keep face counts low.
+ * @note The time depends on the number of pairs of a face or edge of one with a
+ * vert or edge of the other that can touch.
  *
  * @param other The other manifold to minkowski subtract from this one.
  */
@@ -1239,7 +1254,10 @@ Manifold Manifold::Hull(const std::vector<vec3>& points) {
 }
 
 /**
- * Compute the convex hull of this manifold.
+ * Compute the convex hull of this manifold. Its vertices keep their properties.
+ * If those differ between the triangles at a vertex, each triangle of the hull
+ * gets the ones of the triangle that faces most like it. Triangles that are not
+ * on the surface of this manifold have no normals.
  */
 Manifold Manifold::Hull() const {
   auto ctx = AtomicLoadShared(&ctx_);
@@ -1248,7 +1266,7 @@ Manifold Manifold::Hull() const {
     return PropagateStatus(srcImpl->status_);
   std::shared_ptr<Impl> impl = std::make_shared<Impl>();
   impl->relPrecision_ = srcImpl->relPrecision_;
-  impl->Hull(srcImpl->vertPos_, ctx.get());
+  impl->Hull(srcImpl->vertPos_, ctx.get(), {srcImpl});
   return Manifold(std::make_shared<CsgLeafNode>(impl));
 }
 
@@ -1259,6 +1277,8 @@ Manifold Manifold::Hull() const {
  * from).
  *
  * The result uses the smallest relative precision among the non-empty inputs.
+ * It has the most properties that any input has, and those that the others lack
+ * are zero there.
  *
  * @param manifolds A vector of manifolds over which to compute a convex hull.
  */
@@ -1274,15 +1294,17 @@ Manifold Manifold::Hull(const std::vector<Manifold>& manifolds) {
   if (size == 0) return Manifold();
   vertPos.reserve(size);
   double relPrecision = std::numeric_limits<double>::infinity();
+  std::vector<std::shared_ptr<const Impl>> inputs;
   for (const auto& man : manifolds) {
     const auto& impl = man.GetCsgLeafNode().GetImpl();
     if (impl->IsEmpty()) continue;
+    inputs.push_back(impl);
     relPrecision = std::min(relPrecision, impl->relPrecision_);
     vertPos.insert(vertPos.end(), impl->vertPos_.begin(), impl->vertPos_.end());
   }
   std::shared_ptr<Impl> impl = std::make_shared<Impl>();
   impl->relPrecision_ = relPrecision;
-  impl->Hull(VecView<const vec3>(vertPos));
+  impl->Hull(VecView<const vec3>(vertPos), nullptr, inputs);
   return Manifold(std::make_shared<CsgLeafNode>(impl));
 }
 
