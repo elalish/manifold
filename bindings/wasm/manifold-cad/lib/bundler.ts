@@ -318,12 +318,8 @@ const AsyncFunction = Object.getPrototypeOf(async function() {}).constructor;
  */
 export function transpileCode(
     code: string, filename: string = '<stdin>'): string|null {
-  // Sucrase leaves out namespaces, and nothing below would stop at a dynamic
-  // import or at a return outside of a function.  `_out` is used below.
-  if (/\b(namespace|module)\s+[\w.]+\s*{|\bimport\s*\(|^return\b|\b_out\b/m
-          .test(code)) {
-    return null;
-  }
+  // Nothing below would stop at a dynamic import, and `_out` is used there.
+  if (/\bimport\s*[(/]|\b_out\b/.test(code)) return null;
   try {
     const filePath = encodeURI(filename);
     const {code: js, sourceMap} = transform(code, {
@@ -332,6 +328,10 @@ export function transpileCode(
       filePath,
       sourceMapOptions: {compiledFilename: filePath}
     });
+    // Sucrase leaves out namespaces.
+    const countNamespaces = (text: string) =>
+        text.match(/\b(namespace|module)\b/g)?.length;
+    if (countNamespaces(js) !== countNamespaces(code)) return null;
 
     // Blank out the import, and catch the default export.  Nothing moves, so
     // the source map stays right.
@@ -368,6 +368,9 @@ export function transpileCode(
     // This throws if there is an error that Sucrase didn't notice, or anything
     // left that needs esbuild, such as another import.
     new AsyncFunction(transpiled);
+    // A function can return, but a model can't.  Neither can a static block, so
+    // this throws then.  It can't await either, and `void` stands in for that.
+    new Function(`(class {static {${model.replace(/\bawait\b/g, 'void')}\n}})`);
     return transpiled;
   } catch {
     return null;

@@ -117,9 +117,11 @@ suite('Bundler', () => {
       enum Side {Short = 2, Long}
       // A name that the worker uses too.
       const module: number = await Promise.resolve(1);
-      const size: Vec2 = [Side.Short, Side.Long];
+      function getSize(): Vec2 {
+        return [Side.Short, Side.Long];
+      }
       const node = new GLTFNode();
-      node.manifold = Manifold.extrude(CS.square(size), module);
+      node.manifold = Manifold.extrude(CS.square(getSize()), module);
       export default getGLTFNodes();`.replace(/^ {6}/gm, '');
         expect(transpileCode(script)).toBeTypeOf('string');
         const doc = await worker.evaluate(script);
@@ -136,17 +138,21 @@ suite('Bundler', () => {
       'another import', `import {x} from './x';
       x();`
     ],
-    ['a dynamic import', `const x = await import('./x');`],
+    ['a dynamic import', `const x = await import /* later */ ('./x');`],
     ['its own URL', `const url = import.meta.url;`],
     ['a named export', `export const x = 1;`],
-    ['a namespace', `namespace N { export const x = 1; }`],
+    ['a namespace', `namespace $n /* note */ { export const x = 1; }`],
     [
       'a missing export', `import {Missing} from 'manifold-cad/manifoldCAD';
       Missing();`
     ],
     ['a syntax error', `const x = ;`],
     ['a name declared twice', `const x = 1; const x = 2;`],
-    ['a return outside of a function', `return 1;`],
+    [
+      'a return outside of a function', `if (Manifold) {
+        return Manifold.cube(2);
+      }`
+    ],
   ])('Leaves a model with %s to esbuild', (_, line) => {
     expect(transpileCode(`import {Manifold} from 'manifold-cad/manifoldCAD';
 ${line.replace(/^ {6}/gm, '')}
