@@ -2040,6 +2040,14 @@ class Arrangement {
     return point;
   }
 
+  // Faces in one plane can be apart by rounding, with a film between them that
+  // nothing above can see as empty. Its two sides now lie on each other.
+  static void RemoveFolds(Impl& out) {
+    constexpr int kMaxPasses = 4;
+    for (int i = 0; i < kMaxPasses && out.SwapFolds(); ++i)
+      out.RemoveDegenerates();
+  }
+
   virtual void Output(Impl& out) {
     std::vector<int> point = MakeMesh(out);
     if (out.IsEmpty()) return;
@@ -2078,6 +2086,7 @@ class Arrangement {
       if (std::any_of(countAt(0_uz), countAt(out.halfedge_.size()), isShort))
         out.RemoveDegenerates();
     }
+    RemoveFolds(out);
     if (in_.NumProp() > 0) AddProperties(out);
     out.RemoveUnreferencedVerts();
     out.SortGeometry();

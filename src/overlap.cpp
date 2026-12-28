@@ -363,6 +363,7 @@ class Overlaps : public Arrangement {
     }
     if (step_ > 0) MoveBack(out, point);
     out.RemoveDegenerates();
+    RemoveFolds(out);
     for (TriRef& r : out.meshRelation_.triRef)
       r.triID = triRef[source(r)].triID;
     out.SetFaceAndVertNormals();
@@ -371,18 +372,6 @@ class Overlaps : public Arrangement {
     out.IncrementMeshIDs();
   }
 };
-
-// Whether two neighboring triangles lie on each other.
-bool HasFold(const Manifold::Impl& in) {
-  // One more than the cosine between their normals: within 0.003 degrees.
-  constexpr double kOpposite = 1e-9;
-  return !all_of(autoPolicy(in.halfedge_.size()), countAt(0_uz),
-                 countAt(in.halfedge_.size()), [&](size_t e) {
-                   return la::dot(in.faceNormal_[e / 3],
-                                  in.faceNormal_[in.halfedge_.Pair(e) / 3]) >
-                          kOpposite - 1;
-                 });
-}
 }  // namespace
 
 namespace manifold {
@@ -417,8 +406,6 @@ Manifold::Impl Manifold::Impl::RemoveOverlaps(
     if (in.IsEmpty() || IsCancelled(ctx)) return in;
     out = run(in, 0, isFirst ? 2 * step : 0);
   }
-  // The two sides of a film that is thinner than the rounding now lie on each
-  // other, so they cancel.
-  return IsCancelled(ctx) || !HasFold(out) ? out : run(out, 0, 0);
+  return out;
 }
 }  // namespace manifold

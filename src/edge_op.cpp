@@ -679,6 +679,82 @@ int Manifold::Impl::SwapDegenerateEdges(Vec<int>& scratch, bool nearFlatOnly) {
   return swaps;
 }
 
+// Where two neighboring triangles lie on each other, swaps their edge, which
+// removes the part that both cover. That can leave a smaller fold next to it.
+// The solid doesn't change, only sheets without a volume go. Follow this by
+// RemoveDegenerates() if it returns true, since it leaves triangles without an
+// area.
+bool Manifold::Impl::SwapFolds() {
+  // The cap guards against cycles.
+  constexpr uint8_t kMaxSwapsPerEdge = 16;
+  std::vector<uint8_t> swapCount(halfedge_.size(), 0);
+  std::vector<int> stack;
+  for (int edge = 0; edge < static_cast<int>(halfedge_.size()); ++edge) {
+    if (halfedge_.Valid(edge) && halfedge_.IsForward(edge) &&
+        la::dot(faceNormal_[edge / 3], faceNormal_[halfedge_.Pair(edge) / 3]) <
+            -0.5)
+      stack.push_back(edge);
+  }
+  const auto apex = [&](int edge) {
+    return halfedge_.Start(PrevHalfedge(edge));
+  };
+  const auto size = [&](int edge) {
+    const vec3 start = vertPos_[halfedge_.Start(edge)];
+    return length2(cross(vertPos_[halfedge_.End(edge)] - start,
+                         vertPos_[apex(edge)] - start));
+  };
+  const int numProp = NumProp();
+  bool didSwap = false;
+  while (!stack.empty()) {
+    int edge = stack.back();
+    stack.pop_back();
+    if (!halfedge_.Valid(edge)) continue;
+    int pair = halfedge_.Pair(edge);
+    if (IsDegenerate(edge / 3).colinear || IsDegenerate(pair / 3).colinear ||
+        !IsFolded(edge) || !IsFolded(pair))
+      continue;
+    if (apex(edge) == apex(pair)) {
+      RemoveIfFolded(edge);
+      didSwap = true;
+      continue;
+    }
+    // Both new triangles are in the plane of the larger one, the pair.
+    if (size(edge) > size(pair)) std::swap(edge, pair);
+    const ivec3 corner = {pair, NextHalfedge(pair), PrevHalfedge(pair)};
+    mat3 pos;
+    ivec3 prop(-1);
+    for (int i : {0, 1, 2}) {
+      pos[i] = vertPos_[halfedge_.Start(corner[i])];
+      if (numProp > 0) prop[i] = halfedge_.Prop(corner[i]);
+    }
+    const vec3 uvw = GetBarycentric(vertPos_[apex(edge)], pos, epsilon_);
+    const bool hasLessArea = la::abs(uvw[0]) + la::abs(uvw[1]) < 1 + uvw[2];
+    if (!hasLessArea || swapCount[std::min(edge, pair)]++ >= kMaxSwapsPerEdge)
+      continue;
+    const bool isContinuous =
+        numProp == 0 || (halfedge_.Prop(edge) == prop[1] &&
+                         halfedge_.Prop(NextHalfedge(edge)) == prop[0]);
+    SwapEdge(edge, 0);
+    didSwap = true;
+    swapCount.resize(halfedge_.size(), 0);
+    if (!isContinuous) {
+      // The apex is not on the edge, as SwapEdge() assumes.
+      const int newProp = properties_.size() / numProp;
+      for (int p = 0; p < numProp; ++p) {
+        double value = 0;
+        for (int i : {0, 1, 2})
+          value += uvw[i] * properties_[numProp * prop[i] + p];
+        properties_.push_back(value);
+      }
+      for (int e : {pair, PrevHalfedge(edge)})
+        if (halfedge_.Valid(e)) halfedge_.SetProp(e, newProp);
+    }
+    for (int tri : {edge / 3, pair / 3})
+      for (int i : {0, 1, 2}) stack.push_back(3 * tri + i);
+  }
+  return didSwap;
+}
+
 // Returns true if another halfedge leaving this edge's startVert also ends at
 // its endVert.
 bool Manifold::Impl::IsDuplicated(const int edge) const {

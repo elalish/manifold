@@ -447,6 +447,18 @@ TEST(Overlap, Sheets) {
               {7, 6, 8},
               {7, 8, 0}})
             .Get());
+  // Boxes that touch in several planes, one inside out.
+  const auto turned = [](vec3 min, vec3 size) {
+    return Box3(min, min + size).Rotate(25, 0, 25);
+  };
+  const Manifold out = Check(Soup()
+                                 .Add(turned({2, 1, 1}, {2, 2, 2}))
+                                 .Add(turned({0, 0, 2}, {1, 2, 1}))
+                                 .Add(turned({2, 0, 2}, {1, 2, 2}), true)
+                                 .Add(turned({1, 2, 2}, {1, 1, 1}))
+                                 .Get());
+  EXPECT_NEAR(out.Volume(), 10, 1e-9);
+  EXPECT_NEAR(out.SurfaceArea(), 38, 1e-9);
 }
 
 TEST(Overlap, KeepsProperties) {
