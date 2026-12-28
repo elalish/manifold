@@ -653,6 +653,12 @@ NB_MODULE(manifold3d, m) {
           nb::arg("other"), manifold__minkowski_difference__other,
           release_gil())
       .def(
+          "sweep",
+          [](const Manifold& self, const std::vector<mat3x4>& path) {
+            return Check(self.Sweep(path));
+          },
+          nb::arg("path"), manifold__sweep__path, release_gil())
+      .def(
           "slice",
           [](const Manifold& self, double height) {
             return CrossSection(Check(self).Slice(height));
@@ -1123,12 +1129,11 @@ NB_MODULE(manifold3d, m) {
       m, "ExecutionContext",
       "Reports progress and allows cancellation. Another thread can call "
       "cancel() while Manifold.status(), with_precision(), get_precision(), "
-      "refine*(), minkowski_*() or hull(), or this class's from_mesh() or "
-      "level_set(), runs. Those calls raise ManifoldCancelled when they "
-      "observe the cancel, except status(), which returns Error.Cancelled. "
-      "On Python before "
-      "3.13.8, join any thread running these calls before the interpreter "
-      "exits.")
+      "refine*(), minkowski_*(), sweep() or hull(), or this class's "
+      "from_mesh() or level_set(), runs. Those calls raise ManifoldCancelled "
+      "when they observe the cancel, except status(), which returns "
+      "Error.Cancelled. On Python before 3.13.8, join any thread running these "
+      "calls before the interpreter exits.")
       .def(nb::init<>())
       .def("cancel", &ExecutionContext::Cancel)
       .def("cancelled", &ExecutionContext::Cancelled)
@@ -1352,6 +1357,12 @@ NB_MODULE(manifold3d, m) {
           },
           nb::arg("quality") = nb::none(), nb::arg("revolve_degrees") = 360.0,
           manifold__revolve__cross_section__quality__revolve_degrees)
+      .def(
+          "sweep",
+          [](const CrossSection& self, const std::vector<mat3x4>& path) {
+            return Check(Manifold::Sweep(self.ToPolygons(), path));
+          },
+          nb::arg("path"), manifold__sweep__cross_section__path)
 
       .def_static("square", &CrossSection::Square, nb::arg("size"),
                   nb::arg("center") = false,

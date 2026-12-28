@@ -39,11 +39,13 @@ set(
   smoothing.cpp
   sort.cpp
   subdivision.cpp
+  sweep.cpp
 )
 
 set(
   MANIFOLD_PRIVATE_HDRS
   atomic_compat.h
+  arrangement.h
   boolean2.h
   boolean2_diagnostics.h
   boolean3.h
