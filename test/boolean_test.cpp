@@ -1906,6 +1906,40 @@ TEST(Boolean, SweepClosesLoops) {
   }
 }
 
+// A circle that goes around in a circle
+TEST(Boolean, SweepMatchesRevolve) {
+  const int numSide = 32;
+  const int numStep = 48;
+  const double radius = 2;
+  SimplePolygon circle, moved;
+  for (int i = 0; i < numSide; ++i) {
+    const double a = 360.0 * i / numSide;
+    circle.push_back(0.7 * vec2(cosd(a), sind(a)));
+    moved.push_back(circle.back() + vec2(radius, 0));
+  }
+  std::vector<mat3x4> path;
+  for (int i = 0; i <= numStep; ++i) {
+    const double a = 360.0 * i / numStep;
+    const vec3 out(cosd(a), sind(a), 0), up(0, 0, 1);
+    path.push_back({out, up, la::cross(out, up), radius * out});
+  }
+  const Manifold sweep = Manifold::Sweep({circle}, path);
+  const Manifold torus = Manifold::Revolve({moved}, {numStep});
+  EXPECT_EQ(sweep.Genus(), 1);
+  EXPECT_EQ(sweep.NumTri(), torus.NumTri());
+  EXPECT_NEAR(sweep.Volume(), torus.Volume(), 1e-12);
+  EXPECT_NEAR(sweep.SurfaceArea(), torus.SurfaceArea(), 1e-12);
+  const MeshGL64 a = sweep.GetMeshGL64();
+  const MeshGL64 b = torus.GetMeshGL64();
+  ASSERT_EQ(a.NumVert(), b.NumVert());
+  for (size_t i = 0; i < a.NumVert(); ++i) {
+    double least = std::numeric_limits<double>::infinity();
+    for (size_t j = 0; j < b.NumVert(); ++j)
+      least = std::min(least, la::length(a.GetVertPos(i) - b.GetVertPos(j)));
+    EXPECT_LT(least, 1e-12);
+  }
+}
+
 TEST(Boolean, SweepCrossSection) {
   const Polygons square = {{{0, 0}, {1, 0}, {1, 1}, {0, 1}}};
   const auto sweep = [&](const std::vector<vec3>& path) {
@@ -1928,6 +1962,51 @@ TEST(Boolean, SweepCrossSection) {
   invalid[1].x = std::numeric_limits<double>::quiet_NaN();
   EXPECT_EQ(Manifold::Sweep(square, {invalid}).Status(),
             Manifold::Error::InvalidConstruction);
+}
+
+// A disc that turns in place makes two quarters of a ball. No pose may stay
+// inside of them as a cut.
+TEST(Boolean, SweepCrossSectionInPlace) {
+  SimplePolygon disc;
+  for (int i = 0; i < 32; ++i)
+    disc.push_back({cosd(360.0 * i / 32), sind(360.0 * i / 32)});
+  std::vector<mat3x4> path;
+  for (int i = 0; i <= 200; ++i) {
+    const double a = 90.0 * i / 200;
+    path.push_back({{cosd(a), 0, -sind(a)}, {0, 1, 0}, vec3(0.0), vec3(0.0)});
+  }
+  const Manifold ball = Manifold::Sweep({disc}, path);
+  EXPECT_NEAR(ball.Volume(), 2 * kPi / 3, 0.02);
+  // Smooth, it would be 4 pi.
+  EXPECT_LT(ball.SurfaceArea(), 4 * kPi);
+  EXPECT_GT(ball.SurfaceArea(), 4 * kPi - 0.1);
+}
+
+// The bend is tighter than the cross-section, so many poses cross each other on
+// its inside.
+TEST(Boolean, SweepTightBend) {
+  const auto box = [](vec2 low, vec2 high) {
+    return SimplePolygon{low, {high.x, low.y}, high, {low.x, high.y}};
+  };
+  const SimplePolygon lShape = {{-1.5, -1.5}, {1.5, -1.5}, {1.5, -0.5},
+                                {-0.5, -0.5}, {-0.5, 1.5}, {-1.5, 1.5}};
+  std::vector<mat3x4> path;
+  const auto add = [&](double degrees, vec3 at) {
+    const double c = cosd(degrees), s = sind(degrees);
+    path.push_back({{0, 1, 0}, {-s, 0, c}, {c, 0, s}, at});
+  };
+  add(0, {-8, 0, 0});
+  for (int i = 0; i <= 32; ++i) {
+    const double a = 90.0 * i / 32;
+    add(a, {sind(a), 0, 1 - cosd(a)});
+  }
+  add(90, {1, 0, 9});
+  const Manifold sweep = Manifold::Sweep({lShape}, path);
+  const Manifold parts =
+      Manifold::Sweep({box({-1.5, -1.5}, {1.5, -0.5})}, path) +
+      Manifold::Sweep({box({-1.5, -1.5}, {-0.5, 1.5})}, path);
+  EXPECT_NEAR(sweep.Volume(), parts.Volume(), 1e-9);
+  EXPECT_NEAR(sweep.SurfaceArea(), parts.SurfaceArea(), 1e-4);
 }
 
 // Like MinkowskiSumTurned, for sweeps.

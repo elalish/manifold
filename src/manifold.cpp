@@ -1250,7 +1250,7 @@ Manifold Manifold::Sweep(const std::vector<mat3x4>& path) const {
  */
 Manifold Manifold::Sweep(const Polygons& crossSection,
                          const std::vector<mat3x4>& path) {
-  // a solid without any height
+  // The poses flatten the solid, so its height makes no difference.
   std::vector<mat3x4> flat = path;
   for (mat3x4& pose : flat) pose[2] = vec3(0.0);
   return Extrude(crossSection, 1).Sweep(flat);
