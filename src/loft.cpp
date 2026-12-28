@@ -150,7 +150,8 @@ double Turn(vec2 a, vec2 b, vec2 c) {
   return std::abs(std::atan2(la::cross(b - a, c - b), la::dot(b - a, c - b)));
 }
 
-// Points of an outline at about the same distances, and all sharp corners
+// Points of an outline at about the same distances, and sharp corners between
+// them
 struct Samples {
   static constexpr int kMost = 3;  // how many go in one step
   Outline outline;
@@ -162,6 +163,7 @@ struct Samples {
   // on: more points on the outline
   Samples(const SimplePolygon& c, double step, const SimplePolygon& on = {})
       : outline(c) {
+    step = std::min(step, outline.Length() / 8);
     const double sharp = radians(25);
     for (const vec2& v : on) at.push_back(Nearest({c}, v).at);
     double last = -kInf;
@@ -169,8 +171,8 @@ struct Samples {
       const double from = outline.At(i);
       const double to = outline.At(i + 1);
       if (from - last < step / 2 && to - from < step &&
-          Turn(outline.Point(i + c.size() - 1), c[i], outline.Point(i + 1)) <
-              sharp)
+          (from - last < step / 4 || Turn(outline.Point(i + c.size() - 1), c[i],
+                                          outline.Point(i + 1)) < sharp))
         continue;
       last = from;
       const int num = std::max(1.0, std::ceil((to - from) / step - 1e-9));
@@ -216,6 +218,12 @@ bool IsHole(const SimplePolygon& c) {
 ivec2 Count(const Polygons& polys) {
   ivec2 num(0, 0);
   for (const SimplePolygon& c : polys) ++num[IsHole(c)];
+  return num;
+}
+
+size_t NumPoint(const Polygons& polys) {
+  size_t num = 0;
+  for (const SimplePolygon& c : polys) num += c.size();
   return num;
 }
 
@@ -296,6 +304,7 @@ std::vector<Symmetries> CommonSymmetries(const Polygons (&profiles)[2]) {
     if (thickness[s] <= 0) return {{}};
     for (const SimplePolygon& c : profiles[s])
       outline[s].push_back(Samples(c, m.length / 80).pos);
+    if (NumPoint(outline[s]) > 1000) return {{}};
   }
   // Whether a profile is as good as symmetric. Before, this turns the line to
   // where it fits best.
@@ -400,7 +409,7 @@ class Matcher {
           for (int j = 0; j < m_; ++j)
             distance_[i * m_ + j] += 0.75 * w * weights[j];
     }
-    work_ -= distance_.size() / 8 + (n_ + m_) * avoid.size() / 10;
+    work_ -= 100 + distance_.size() / 8 + (n_ + m_) * avoid.size() / 10;
   }
 
   // Goes through all points that have to be pairs, or tries many first pairs.
@@ -912,7 +921,6 @@ struct CutProfile {
   Polygons polys;
   std::vector<int> from;  // the contour that each one was before, or -1
   std::vector<Cut> cuts;
-  bool hasBridge = false;
 
   // Cuts from v to w. Returns false if that meets an outline. whole: the
   // profile without cuts.
@@ -958,7 +966,6 @@ struct CutProfile {
       from.erase(from.begin() + j);
     }
     cuts.push_back({v, w});
-    hasBridge = hasBridge || isBridge;
     return true;
   }
 };
@@ -970,9 +977,9 @@ struct CutProfile {
 // profiles. The cuts with the cheapest pairing are searched roughly.
 class Solver {
  public:
-  // isGood: whether the finished solid is good, too
+  // isGood: whether the finished solid is good, too, with this tolerance
   Solver(const Polygons (&profiles)[2],
-         const std::function<bool(const std::vector<Band>&)>& isGood)
+         const std::function<bool(const std::vector<Band>&, double)>& isGood)
       : in_{profiles[0], profiles[1]}, scale_(profiles), isGood_(isGood) {}
 
   // Returns false if there are none. If there are, isGood has seen them last.
@@ -990,13 +997,9 @@ class Solver {
       const int64_t part = &symmetries == &common.back() ? left : left / 2;
       work_ = part;
       for (const double place : {1.0, 4.0, 16.0, 64.0, 0.25}) {
-        for (const bool hasBridges : {false, true}) {
-          if (hasBridges && Count(in_[0])[0] == Count(in_[1])[0]) continue;
-          place_ = place;
-          hasBridges_ = hasBridges;
-          known_.clear();
-          if (Search()) return true;
-        }
+        place_ = place;
+        known_.clear();
+        if (Search()) return true;
       }
       left -= part - std::max<int64_t>(work_, 0);
     }
@@ -1013,11 +1016,10 @@ class Solver {
 
   Polygons in_[2];
   Scale scale_;
-  std::function<bool(const std::vector<Band>&)> isGood_;
+  std::function<bool(const std::vector<Band>&, double)> isGood_;
   int64_t work_ = 0;
   Symmetries symmetries_;
-  double place_;  // how much the distance counts
-  bool hasBridges_;
+  double place_;                 // how much the distance counts
   std::vector<vec2> center_[2];  // where each hole can end in the other profile
   std::map<std::pair<int, int>, double> known_;
 
@@ -1034,7 +1036,9 @@ class Solver {
       for (const vec2& v : c) box.Union(v);
     vec2 best(kInf);
     double least = kInf;
-    const int n = 24;
+    // fewer places for a large number of points
+    const double num = NumPoint(other) * in_[s].size();
+    const int n = std::min(24.0, std::sqrt(5e6 / num));
     for (int i = -1; i < n * n; ++i) {
       vec2 v = i < 0 ? center
                      : box.min + box.Size() * vec2(i % n + 0.5, i / n + 0.5) /
@@ -1048,6 +1052,7 @@ class Solver {
       if (room < 0.05 * radius || off > least - 1e-9) continue;
       least = off;
       best = v;
+      if (i < 0 && room >= radius) break;
     }
     return best;
   }
@@ -1059,30 +1064,34 @@ class Solver {
 
   // Adds cuts as long as the profiles have different numbers of holes and
   // parts, always the one with the cheapest pairing. Then pairs up all points
-  // with the cheapest number of cuts.
+  // with the cheapest number of cuts that works.
   bool Search() {
-    State best, next;
+    std::vector<State> plans;
+    State next;
     for (const int s : {0, 1}) {
       next.cut[s].polys = in_[s];
       next.cut[s].from.resize(in_[s].size());
       std::iota(next.cut[s].from.begin(), next.cut[s].from.end(), 0);
     }
     Evaluate(next);
+    // The other half is for pairing up all points.
+    const int64_t least = work_ / 2;
     while (next.cost < kInf) {
-      // Those without bridges have been tried before.
-      if (next.cost < best.cost &&
-          (!hasBridges_ || next.cut[0].hasBridge || next.cut[1].hasBridge))
-        best = next;
+      if (next.cost < kNever) plans.push_back(next);
       const State last = next;
       next.cost = kInf;
-      for (const int s : {0, 1}) AddCut(last, s, next);
+      for (const int s : {0, 1}) AddCut(last, s, least, next);
     }
-    return best.cost < kNever && Finish(best);
+    std::stable_sort(
+        plans.begin(), plans.end(),
+        [](const State& x, const State& y) { return x.cost < y.cost; });
+    return std::any_of(plans.begin(), plans.end(),
+                       [this](const State& x) { return Finish(x); });
   }
 
   // Finds the cheapest way to get closer to the same number of holes and parts
   // with one more cut in this profile.
-  void AddCut(const State& state, int s, State& best) {
+  void AddCut(const State& state, int s, int64_t least, State& best) {
     const Polygons& p = in_[s];
     // how many holes and parts more or less than the other profile
     const auto excess = [&](const State& t) {
@@ -1091,24 +1100,25 @@ class Solver {
     };
     if (excess(state) == 0) return;
     const double tiny = 1e-6 * scale_.size;
+    const int64_t work = NumPoint(p) + in_[0].size() * in_[1].size();
     const auto attempt = [&](vec2 v, vec2 w) {
+      work_ -= work;
       State t = state;
-      if (AddImages(t.cut[s], s, v, w) &&
-          (hasBridges_ || !t.cut[s].hasBridge) && excess(t) < excess(state)) {
+      if (AddImages(t.cut[s], s, v, w) && excess(t) < excess(state)) {
         Evaluate(t);
         if (t.cost < best.cost) best = t;
       }
     };
     for (size_t i = 0; i < p.size(); ++i) {
       for (size_t j = 0; j < p.size(); ++j) {
+        if (work_ < least) return;
         // From holes to other holes or to parts, and from parts to parts
         const int order = IsHole(p[i]) - IsHole(p[j]);
         if (order > 0 || (order == 0 && i > j)) continue;
         const Samples places(p[j], scale_.length / 30);
-        for (const vec2& v : places.pos) {
+        for (const vec2& v : places.pos)
           attempt(v, Snap(p[i], i == j ? Across(p[j], v) : v));
-        }
-        // and along them
+        // along the mirror lines
         for (const auto& x : symmetries_)
           for (const vec2& v : x[s].Crossings(p[j], tiny))
             for (const vec2& w : x[s].Crossings(p[i], tiny))
@@ -1221,6 +1231,7 @@ class Solver {
   // ends. isRough: only the cost, for comparing cuts, and faster.
   Band Match(const State& state, int i, int j, const std::vector<vec4>& avoid,
              bool isRough) {
+    if (work_ < 0) return {};
     const int index[2] = {i, j};
     SimplePolygon outline[2], on[2];
     for (const int s : {0, 1}) {
@@ -1255,7 +1266,7 @@ class Solver {
       if (num == 30 && !isFree && !isRough) continue;
       Matcher matcher(outline, on, scale_.length / num, scale_, place_, avoid,
                       work_);
-      if (work_ >= 0) matcher.Search(on, turn);
+      matcher.Search(on, turn);
       band.cost = matcher.Cost();
       if (isRough || band.cost == kInf) return band;
       band.pairs = matcher.Pairs();
@@ -1283,10 +1294,10 @@ class Solver {
       }
       std::vector<vec4> crossings;
       for (const double part : {1.0, 0.5, 0.25, 0.125}) {
+        const double tolerance = 0.01 * part * scale_.size;
         std::vector<Band> sides = all;
         for (Band& band : sides) {
-          Tidy(band.pairs, 0.06 * part * scale_.size,
-               0.01 * part * scale_.size);
+          Tidy(band.pairs, 6 * tolerance, tolerance);
           for (const int s : {0, 1})
             MarkCuts(band, s, state.cut[s].cuts, 1e-9 * scale_.size);
         }
@@ -1296,7 +1307,7 @@ class Solver {
         int64_t num = 0;
         for (const Band& band : sides) num += band.pairs.size();
         if ((work_ -= 100 * num) < 0) return false;
-        if (isGood_(sides)) return true;
+        if (isGood_(sides, tolerance)) return true;
       }
       if (crossings.empty()) return false;
       // each place only once
@@ -1914,12 +1925,10 @@ class Lofter {
       std::swap(p[0], p[1]);
       std::swap(to[0], to[1]);
     }
-    const double tolerance =
-        0.01 * Scale(p).size *
-        std::max(la::length(to[0][0]), la::length(to[1][0]));
+    const double scale = std::max(la::length(to[0][0]), la::length(to[1][0]));
     std::shared_ptr<Impl> solid;
-    const auto isGood = [&](const std::vector<Band>& sides) {
-      Mesher mesher(sides, to, tolerance);
+    const auto isGood = [&](const std::vector<Band>& sides, double tolerance) {
+      Mesher mesher(sides, to, scale * tolerance);
       solid = Finish(mesher.pos, mesher.tris);
       // This also makes the points on both sides of a cut the same.
       solid->RemoveDegenerates();
