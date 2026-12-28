@@ -373,11 +373,10 @@ class Matcher {
   // on: points of both outlines that have to be pairs
   // avoid: places in both outlines that shouldn't be pairs
   Matcher(const SimplePolygon (&outline)[2], const SimplePolygon (&on)[2],
-          bool isRough, const Scale& scale, double place,
+          double step, const Scale& scale, double place,
           const std::vector<vec4>& avoid, int64_t& work)
-      : every_(isRough ? 4 : 2),
-        a_(outline[0], scale.length / (isRough ? 40 : 100), on[0]),
-        b_(outline[1], scale.length / (isRough ? 40 : 100), on[1]),
+      : a_(outline[0], step, on[0]),
+        b_(outline[1], step, on[1]),
         n_(a_.Size()),
         m_(b_.Size()),
         scale_(scale),
@@ -403,31 +402,23 @@ class Matcher {
     work_ -= distance_.size() / 8 + (n_ + m_) * avoid.size() / 10;
   }
 
+  // Goes through all points that have to be pairs, or tries many first pairs.
   // turn: opposite points go to opposite points
   void Search(const SimplePolygon (&on)[2],
               const std::array<Symmetry, 2>* turn) {
-    if (turn) {
-      const int opposite = a_.Closest((*turn)[0](a_.pos[0]));
-      for (int j = 0; j < m_; j += every_) {
-        const Path path =
-            Through({{0, j}, {opposite, b_.Closest((*turn)[1](b_.pos[j]))}});
-        if (path.cost < best_.cost) best_ = path;
-      }
-    } else if (!on[0].empty()) {
-      std::vector<ivec2> gates;
-      for (size_t k = 0; k < on[0].size(); ++k)
-        gates.push_back({a_.Closest(on[0][k]), b_.Closest(on[1][k])});
-      std::sort(gates.begin(), gates.end(),
-                [](ivec2 p, ivec2 q) { return p[0] < q[0]; });
-      best_ = Through(gates);
-    } else {
-      // The best one of all starts. The best paths of two starts don't cross,
-      // so the path of each start between them is between theirs.
-      const Path first = best_ = Solve({0, 0}, {n_, m_}, {}, {});
-      Path last = first;
-      for (int& j : last.lo) j += m_;
-      for (int& j : last.hi) j += m_;
-      Between(0, m_, first, last);
+    std::vector<ivec2> gates;
+    for (size_t k = 0; k < on[0].size(); ++k)
+      gates.push_back({a_.Closest(on[0][k]), b_.Closest(on[1][k])});
+    std::sort(gates.begin(), gates.end(),
+              [](ivec2 p, ivec2 q) { return p[0] < q[0]; });
+    if (!gates.empty()) best_ = Through(gates);
+    for (int j = 0; gates.empty() && j < m_; j += 4) {
+      std::vector<ivec2> start = {{0, j}};
+      if (turn)
+        start.push_back({a_.Closest((*turn)[0](a_.pos[0])),
+                         b_.Closest((*turn)[1](b_.pos[j]))});
+      const Path path = Through(start);
+      if (path.cost < best_.cost) best_ = path;
     }
   }
 
@@ -484,10 +475,8 @@ class Matcher {
   struct Path {
     std::vector<ivec2> steps;
     double cost = kInf;
-    std::vector<int> lo, hi;  // the range of the second one for each first one
   };
 
-  int every_;  // how close the starts are
   Samples a_, b_;
   int n_, m_;
   Scale scale_;
@@ -519,10 +508,8 @@ class Matcher {
            (area - length * height) / 2 / scale_.radius;
   }
 
-  // The best path from one pair to another, within these bounds if there are
-  // any
-  Path Solve(ivec2 from, ivec2 to, const std::vector<int>& lo,
-             const std::vector<int>& hi) {
+  // The best path from one pair to another
+  Path Solve(ivec2 from, ivec2 to) {
     Path path;
     if (work_ < 0) return path;
     const int width = to[1] - from[1] + 1;
@@ -533,10 +520,8 @@ class Matcher {
     from_.resize(sum_.size());
     sum_[0] = 0;
     for (int i = from[0]; i <= to[0]; ++i) {
-      const int first = lo.empty() ? from[1] : std::max(lo[i], from[1]);
-      const int last = hi.empty() ? to[1] : std::min(hi[i], to[1]);
-      work_ -= std::max(0, last - first + 1);
-      for (int j = first; j <= last; ++j) {
+      work_ -= width;
+      for (int j = from[1]; j <= to[1]; ++j) {
         const ivec2 p(i, j);
         double& best = sum_[at(p)];
         for (size_t k = 0; k < std::size(kMoves); ++k) {
@@ -551,30 +536,12 @@ class Matcher {
     }
     path.cost = sum_.back();
     if (path.cost == kInf) return path;
-    path.lo.assign(to[0] + 1, 2 * m_);
-    path.hi.assign(to[0] + 1, 0);
     path.steps = {to};
-    for (ivec2 p = to; p != from;) {
-      const ivec2 q = p - kMoves[from_[at(p)]];
-      for (int i = q[0]; i <= p[0]; ++i) {
-        path.lo[i] = std::min(path.lo[i], q[1]);
-        path.hi[i] = std::max(path.hi[i], p[1]);
-      }
-      path.steps.push_back(q);
-      p = q;
-    }
+    while (path.steps.back() != from)
+      path.steps.push_back(path.steps.back() -
+                           kMoves[from_[at(path.steps.back())]]);
     std::reverse(path.steps.begin(), path.steps.end());
     return path;
-  }
-
-  void Between(int start0, int start1, const Path& path0, const Path& path1) {
-    if (start1 - start0 < 2 * every_) return;
-    const int start = (start0 + start1) / 2;
-    const Path path = Solve({0, start}, {n_, start + m_}, path0.lo, path1.hi);
-    if (path.cost == kInf) return;
-    if (path.cost < best_.cost) best_ = path;
-    Between(start0, start, path0, path);
-    Between(start, start1, path, path1);
   }
 
   // The best path from each of these pairs to the next one, and back to the
@@ -589,7 +556,7 @@ class Matcher {
     for (size_t k = 0; k + 1 < gates.size(); ++k) {
       if (gates[k + 1][0] <= gates[k][0] || gates[k + 1][1] <= gates[k][1])
         return {};
-      const Path path = Solve(gates[k], gates[k + 1], {}, {});
+      const Path path = Solve(gates[k], gates[k + 1]);
       all.cost += path.cost;
       if (all.cost >= best_.cost) return {};
       all.steps.insert(all.steps.end(), path.steps.begin() + 1,
@@ -1145,8 +1112,8 @@ class Solver {
     for (size_t k = 0; k < lines.size() && cut.cuts.size() < 8; ++k) {
       const vec2 p = lines[k][0], q = lines[k][1];
       const auto isSame = [&](const Cut& x) {
-        return (la::length(x[0] - p) < same && la::length(x[1] - q) < same) ||
-               (la::length(x[1] - p) < same && la::length(x[0] - q) < same);
+        return Nearest({{x[0], x[1]}}, p).distance < same &&
+               Nearest({{x[0], x[1]}}, q).distance < same;
       };
       if (std::any_of(cut.cuts.begin(), cut.cuts.end(), isSame)) continue;
       if (!cut.Add(in_[s], p, q, scale_.size)) return false;
@@ -1268,12 +1235,25 @@ class Solver {
       for (const int s : {0, 1})
         on[s].insert(on[s].end(), own[s].begin(), own[s].end());
     }
-    Matcher matcher(outline, on, isRough, scale_, place_, avoid, work_);
-    if (work_ >= 0) matcher.Search(on, turn);
     Band band;
-    band.cost = matcher.Cost();
-    if (isRough || band.cost == kInf) return band;
-    band.pairs = matcher.Pairs();
+    const bool isFree = on[0].empty();
+    // First roughly, then through a pair of that, and once more through one on
+    // the opposite side.
+    for (const int num : {30, 100, 100}) {
+      if (num == 30 && !isFree && !isRough) continue;
+      Matcher matcher(outline, on, scale_.length / num, scale_, place_, avoid,
+                      work_);
+      if (work_ >= 0) matcher.Search(on, turn);
+      band.cost = matcher.Cost();
+      if (isRough || band.cost == kInf) return band;
+      band.pairs = matcher.Pairs();
+      if (!isFree) break;
+      const Pair& x = band.pairs[band.pairs.size() / 2];
+      for (const int s : {0, 1}) {
+        on[s] = {x.p[s]};
+        if (turn) on[s].push_back((*turn)[s](x.p[s]));
+      }
+    }
     if (i < 0) band.from = 0.25;
     if (j < 0) band.to = 0.75;
     return band;
@@ -1720,36 +1700,25 @@ class Lofter {
   Lofter(const std::vector<Polygons>& profiles,
          const std::vector<mat3x4>& poses)
       : poses_(poses), profiles_(profiles.size()), steps_(profiles.size() - 1) {
+    Box box;
     for (size_t k = 0; k < profiles.size(); ++k) {
-      double area = 0;
-      for (const SimplePolygon& poly : profiles[k]) {
-        Contour c;
+      const auto place = [&](vec2 p) { return poses[k] * vec4(p, 0.0, 1.0); };
+      const auto isSame = [&](vec2 p, vec2 q) { return place(p) == place(q); };
+      const bool isClockwise = TotalSignedArea(profiles[k]) < 0;
+      for (SimplePolygon c : profiles[k]) {
+        if (isClockwise) std::reverse(c.begin(), c.end());
         // Points at the same place share a vert, also where a pose makes a tip.
-        for (const vec2& p : poly) {
-          const vec3 v = poses[k] * vec4(p, 0.0, 1.0);
-          if (!c.vert.empty() && v == vertPos_.back()) continue;
-          c.vert.push_back(vertPos_.size());
-          c.pos.push_back(p);
-          vertPos_.push_back(v);
+        c.erase(std::unique(c.begin(), c.end(), isSame), c.end());
+        while (c.size() > 1 && isSame(c[0], c.back())) c.pop_back();
+        if (c.empty()) continue;
+        profiles_[k].first.push_back(vertPos_.size());
+        for (const vec2& p : c) {
+          vertPos_.push_back(place(p));
+          box.Union(vertPos_.back());
         }
-        if (c.vert.empty()) continue;
-        while (c.vert.size() > 1 && vertPos_.back() == vertPos_[c.vert[0]]) {
-          c.vert.pop_back();
-          c.pos.pop_back();
-          vertPos_.pop_back();
-        }
-        area += SignedArea(c.pos);
-        profiles_[k].push_back(std::move(c));
-      }
-      if (area >= 0) continue;
-      // Turn over a clockwise profile.
-      for (Contour& c : profiles_[k]) {
-        std::reverse(c.vert.begin(), c.vert.end());
-        std::reverse(c.pos.begin(), c.pos.end());
+        profiles_[k].polys.push_back(std::move(c));
       }
     }
-    Box box;
-    for (const vec3& v : vertPos_) box.Union(v);
     epsilon_ = Impl().relPrecision_ * box.Scale();
   }
 
@@ -1762,10 +1731,20 @@ class Lofter {
 
   // Finds the sides of all steps.
   void MakeSteps() {
-    for_each_n(autoPolicy(steps_.size(), 1), countAt(0_uz), steps_.size(),
-               [&](size_t k) {
-                 if (!Join(k)) Match(k);
-               });
+    for_each_n(
+        autoPolicy(steps_.size(), 1), countAt(0_uz), steps_.size(),
+        [&](size_t k) {
+          if (profiles_[k].polys.empty() || profiles_[k + 1].polys.empty())
+            return;
+          const vec3 along = Center(k + 1) - Center(k);
+          const double a = Facing(k, along);
+          const double b = Facing(k + 1, along);
+          if (a * b < 0) return;
+          if (Join(k))
+            steps_[k].direction = a + b < 0 ? -1 : 1;
+          else if (a * b > 0)
+            Match(k);
+        });
   }
 
   // Appends the solids that make up the steps between two profiles: a single
@@ -1792,11 +1771,10 @@ class Lofter {
   }
 
  private:
-  struct Contour {
-    std::vector<int> vert;  // the index of each point's vert
-    SimplePolygon pos;
+  struct Profile {
+    Polygons polys;
+    std::vector<int> first;  // the first vert of each contour
   };
-  using Profile = std::vector<Contour>;
   struct Step {
     // The triangles between the same points, and which way they go: 1 or -1 if
     // the profiles are seen from the front or from the back
@@ -1834,13 +1812,7 @@ class Lofter {
   }
 
   vec3 Center(size_t k) const {
-    vec3 sum(0.0);
-    int n = 0;
-    for (const Contour& c : profiles_[k]) {
-      for (const int v : c.vert) sum += vertPos_[v];
-      n += c.vert.size();
-    }
-    return n == 0 ? sum : sum / static_cast<double>(n);
+    return poses_[k] * vec4(Measure(profiles_[k].polys).center, 0.0, 1.0);
   }
 
   // More than zero if a profile is seen from the front in this direction
@@ -1861,27 +1833,16 @@ class Lofter {
 
   std::vector<ivec3> Cap(size_t k) const {
     PolygonsIdx polys;
-    for (const Contour& c : profiles_[k]) {
-      if (c.vert.size() < 3) continue;
+    for (size_t c = 0; c < profiles_[k].polys.size(); ++c) {
       polys.push_back({});
-      for (size_t i = 0; i < c.vert.size(); ++i)
-        polys.back().push_back({c.pos[i], c.vert[i]});
+      for (const vec2& p : profiles_[k].polys[c])
+        polys[c].push_back(
+            {p, profiles_[k].first[c] + static_cast<int>(polys[c].size())});
     }
+    polys.erase(std::remove_if(polys.begin(), polys.end(),
+                               [](const auto& c) { return c.size() < 3; }),
+                polys.end());
     return TriangulateIdx(polys);
-  }
-
-  Polygons Outlines(size_t k) const {
-    Polygons out;
-    for (const Contour& c : profiles_[k]) out.push_back(c.pos);
-    return out;
-  }
-
-  View ViewOf(size_t k) const {
-    Rect box;
-    for (const int plane : {0, 1})
-      for (const Contour& c : profiles_[k + plane])
-        for (const vec2& p : c.pos) box.Union(p);
-    return View(poses_[k], poses_[k + 1], box.Center(), epsilon_);
   }
 
   // Connects the same points of two profiles, if they only differ in size and
@@ -1889,16 +1850,13 @@ class Lofter {
   bool Join(size_t k) {
     Profile a = profiles_[k];
     Profile b = profiles_[k + 1];
-    if (a.empty() || b.empty()) return false;
-    const bool isTip[2] = {a.size() == 1 && a[0].vert.size() == 1,
-                           b.size() == 1 && b[0].vert.size() == 1};
-    if (isTip[0]) a.resize(b.size(), a[0]);
-    if (isTip[1]) b.resize(a.size(), b[0]);
-    if (a.size() != b.size()) return false;
-    const vec3 along = Center(k + 1) - Center(k);
-    const double facing[2] = {Facing(k, along), Facing(k + 1, along)};
-    if (facing[0] * facing[1] < 0) return false;
-    const Measure p(Outlines(k)), q(Outlines(k + 1));
+    for (auto [x, y] : {std::pair(&a, &b), std::pair(&b, &a)}) {
+      if (x->polys.size() > 1 || x->polys[0].size() > 1) continue;
+      x->polys.resize(y->polys.size(), x->polys[0]);
+      x->first.resize(y->polys.size(), x->first[0]);
+    }
+    if (a.polys.size() != b.polys.size()) return false;
+    const Measure p(a.polys), q(b.polys);
     std::vector<ivec3> band;
     const auto add = [&](int v0, int v1, int v2) {
       if (v0 != v1 && v1 != v2 && v2 != v0) band.push_back({v0, v1, v2});
@@ -1906,20 +1864,20 @@ class Lofter {
     const auto lengthSq = [&](int v0, int v1) {
       return la::length2(vertPos_[v0] - vertPos_[v1]);
     };
-    for (size_t c = 0; c < a.size(); ++c) {
-      const std::vector<int>& vertA = a[c].vert;
-      const std::vector<int>& vertB = b[c].vert;
-      const size_t n = std::max(vertA.size(), vertB.size());
-      if (!isTip[0] && !isTip[1] && vertA.size() != vertB.size()) return false;
-      for (size_t i = 0; i < n; ++i) {
-        const int a0 = vertA[i % vertA.size()];
-        const int a1 = vertA[(i + 1) % vertA.size()];
-        const int b0 = vertB[i % vertB.size()];
-        const int b1 = vertB[(i + 1) % vertB.size()];
-        if (!isTip[0] && !isTip[1] &&
-            la::length((a[c].pos[i] - p.center) / p.radius -
-                       (b[c].pos[i] - q.center) / q.radius) > 1e-9)
+    for (size_t c = 0; c < a.polys.size(); ++c) {
+      const SimplePolygon& u = a.polys[c];
+      const SimplePolygon& v = b.polys[c];
+      const bool isTip = std::min(u.size(), v.size()) == 1;
+      if (!isTip && u.size() != v.size()) return false;
+      const int n = std::max(u.size(), v.size());
+      for (int i = 0; i < n; ++i) {
+        if (!isTip && la::length((u[i] - p.center) / p.radius -
+                                 (v[i] - q.center) / q.radius) > 1e-9)
           return false;
+        const int a0 = a.first[c] + i % u.size();
+        const int a1 = a.first[c] + (i + 1) % u.size();
+        const int b0 = b.first[c] + i % v.size();
+        const int b1 = b.first[c] + (i + 1) % v.size();
         // the shorter diagonal, or else the one of Extrude
         if (lengthSq(a0, b1) < lengthSq(a1, b0) * (1 - kMinRelativePrecision)) {
           add(a0, b1, b0);
@@ -1931,34 +1889,19 @@ class Lofter {
       }
     }
     steps_[k].band = std::move(band);
-    steps_[k].direction = facing[0] + facing[1] < 0 ? -1 : 1;
     return true;
   }
 
   // Pairs up all points of two profiles. The step has no solid if that would
   // cross itself.
   void Match(size_t k) {
-    // Always in the same order, so the way back is the same
-    size_t index[2] = {k, k + 1};
-    Polygons p[2];
-    const auto fill = [&](int s) {
-      std::vector<double> key = {0};
-      for (const Contour& c : profiles_[index[s]]) {
-        p[s].push_back(c.pos);
-        for (const vec2& v : c.pos) key.insert(key.end(), {v.x, v.y});
-      }
-      key[0] = TotalSignedArea(p[s]);
-      return key;
-    };
-    if (fill(0) > fill(1)) {
-      std::swap(index[0], index[1]);
+    Polygons p[2] = {profiles_[k].polys, profiles_[k + 1].polys};
+    mat3x4 to[2] = {poses_[k], poses_[k + 1]};
+    // always in the same order, so the way back is the same
+    if (p[1] < p[0]) {
       std::swap(p[0], p[1]);
+      std::swap(to[0], to[1]);
     }
-    const View view = ViewOf(k);
-    if (p[0].empty() || p[1].empty() || IsFlat(k) ||
-        view.isClockwise[0] != view.isClockwise[1])
-      return;
-    const mat3x4 to[2] = {poses_[index[0]], poses_[index[1]]};
     const double tolerance =
         0.01 * Scale(p).size *
         std::max(la::length(to[0][0]), la::length(to[1][0]));
@@ -1974,17 +1917,6 @@ class Lofter {
     if (Solver(p, isGood).Solve()) steps_[k].solid = solid;
   }
 
-  // Whether both profiles are in the same plane
-  bool IsFlat(size_t k) const {
-    const View view = ViewOf(k);
-    for (const int plane : {0, 1})
-      for (const Contour& c : profiles_[k + plane])
-        for (const int v : c.vert)
-          if (std::abs(view.Height(view.Flatten(vertPos_[v]))) > epsilon_)
-            return false;
-    return true;
-  }
-
   // A step between any two profiles, seen along the direction from one to the
   // other. Where both are, it goes straight from plane to plane. Where only one
   // is, the solid ends at a height between them, which is linear from one
@@ -1993,7 +1925,11 @@ class Lofter {
   // as long as the planes don't meet inside of the profiles. If they do, this
   // returns null.
   std::shared_ptr<Impl> Blend(size_t k) const {
-    const View view = ViewOf(k);
+    Rect box;
+    for (const int plane : {0, 1})
+      for (const SimplePolygon& c : profiles_[k + plane].polys)
+        for (const vec2& p : c) box.Union(p);
+    const View view(poses_[k], poses_[k + 1], box.Center(), epsilon_);
     std::vector<vec2> in;
     std::vector<EdgeM> edges;
     double least = kInf;
@@ -2001,13 +1937,14 @@ class Lofter {
     for (const int plane : {0, 1}) {
       const int mult =
           (plane == 0 ? 1 : kSecondMult) * (view.isClockwise[plane] ? -1 : 1);
-      for (const Contour& c : profiles_[k + plane]) {
+      for (size_t c = 0; c < profiles_[k + plane].polys.size(); ++c) {
         const int start = in.size();
-        const int n = c.vert.size();
+        const int n = profiles_[k + plane].polys[c].size();
         if (n < 3) continue;
         for (int i = 0; i < n; ++i) {
           edges.push_back({start + i, start + (i + 1) % n, mult});
-          in.push_back(view.Flatten(vertPos_[c.vert[i]]));
+          in.push_back(
+              view.Flatten(vertPos_[profiles_[k + plane].first[c] + i]));
           const double height = view.Height(in.back());
           least = std::min(least, height);
           most = std::max(most, height);
