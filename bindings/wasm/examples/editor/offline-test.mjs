@@ -5,6 +5,7 @@ import {existsSync} from 'node:fs';
 import {readFile, stat} from 'node:fs/promises';
 import {createServer} from 'node:http';
 import {extname, relative, resolve} from 'node:path';
+import {deflateSync, inflateSync} from 'node:zlib';
 import puppeteer from 'puppeteer-core';
 
 const host = 'manifoldcad.test';
@@ -809,12 +810,21 @@ ${pasteCode}`;
       (await storedRuntimes(page))?.tabbed === 'alpha',
       `tabbed is stored as ${JSON.stringify(await storedRuntimes(page))}`);
 
-  // Share names the runtime and the site root.
+  // Share names the runtime and the site root. It copies the plain link, then
+  // the compressed one, which is shorter.
   await page.click('#share');
-  const shared = await page.evaluate(() => window.copied.at(-1));
-  const legacyLink =
-      site + '#v=3&' + encodeURIComponent('legacy<code>' + scripts.legacy);
-  check(shared === legacyLink, `Share wrote ${shared}`);
+  await page.waitForFunction(() => window.copied.length === 2);
+  const [plain, shared] = await page.evaluate(() => window.copied);
+  const source = 'legacy<code>' + scripts.legacy;
+  check(
+      plain === site + '#v=3&' + encodeURIComponent(source),
+      `Share wrote ${plain}`);
+  const packed = site + '#v=3&z=';
+  check(
+      shared.startsWith(packed) && shared.length < plain.length &&
+          inflateSync(Buffer.from(shared.slice(packed.length), 'base64url'))
+                  .toString() === source,
+      `Share then wrote ${shared}`);
 
   // Errors show their message, and cancel stops a run.
   await choose(page, 'bad');
@@ -1324,6 +1334,24 @@ export default node;`);
       await settle(page, '') === 'done' && await current(page) === 'opened' &&
           await runtimeOf(page) === 'alpha',
       'the offline web+manifoldcad: link did not run on alpha');
+
+  // A compressed link opens offline on its runtime. One that fails its
+  // checksum opens like any unreadable link, without saving a script.
+  await open(page, shared);
+  await waitForEditor(page);
+  check(
+      await settle(page, '') === 'done' && await runtimeOf(page) === '3' &&
+          await editorCode(page) === scripts.legacy,
+      'the compressed link did not reproduce its script and runtime offline');
+  const damaged = deflateSync('damaged<code>' + scripts.good);
+  damaged[damaged.length - 1] ^= 1;
+  await open(page, `${site}#v=4&z=${damaged.toString('base64url')}`);
+  await waitForEditor(page);
+  check(
+      await current(page) !== 'damaged' &&
+          await page.evaluate(
+              () => localStorage.getItem('ManifoldCADdamaged') === null),
+      'a damaged compressed link opened a script');
 
   // A script whose name looks like a protocol link reloads as itself.
   await choose(page, 'open=foo');
