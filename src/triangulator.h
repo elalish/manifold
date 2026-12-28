@@ -343,7 +343,8 @@ class Triangulator {
 
   // Triangulates all contours together. This is enough if none of them touches
   // itself. Otherwise parts give fewer triangles, but epsilon can make them
-  // turn some around. Then all together are used after all.
+  // turn some around. Then all together are used after all. If contours cross,
+  // that may only be edges that cancel out.
   bool AddContours() {
     if (verts_.size() < 2) return true;
     const int num = static_cast<int>(pos_.size());
@@ -365,6 +366,15 @@ class Triangulator {
       isRight = IsWithin(0, 1);
     } else {
       Clear();
+      if (CancelOpposites() && BendEdges()) {
+        if (loop_.empty()) return true;
+        FindWinding();
+        if (IsWithin(0, 1)) {
+          AddOutput();
+          return true;
+        }
+      }
+      Clear();
     }
     isStrict_ = false;
     if (AddParts(isValid) && !(isRight && IsTurned())) return true;
@@ -375,6 +385,34 @@ class Triangulator {
     FindWinding();
     AddOutput();
     return true;
+  }
+
+  bool AreOpposite(int a, int b) const {
+    return vert_[edges_[a].start] == vert_[edges_[b].end] &&
+           vert_[edges_[a].end] == vert_[edges_[b].start];
+  }
+
+  // Takes edges with another one straight back out of loop_, since nothing is
+  // between them. These may go through others: a piece of an area shares such
+  // edges with the next, and a hole can be in both. Returns whether there are
+  // any.
+  bool CancelOpposites() {
+    keys_.clear();
+    for (const int e : loop_) {
+      const double a = vert_[edges_[e].start], b = vert_[edges_[e].end];
+      if (a != b) keys_.push_back({std::min(a, b), std::max(a, b), e});
+    }
+    std::sort(keys_.begin(), keys_.end());
+    loop_.clear();
+    for (const Key& key : keys_) {
+      if (!loop_.empty() && AreOpposite(loop_.back(), key.i)) {
+        Join(edges_[loop_.back()].outer, edges_[key.i].outer);
+        loop_.pop_back();
+      } else {
+        loop_.push_back(key.i);
+      }
+    }
+    return loop_.size() < keys_.size();
   }
 
   // If the contours cross, each one is bent on its own, as the others would
@@ -453,9 +491,6 @@ class Triangulator {
         Join(edges_[order[first]].outer, edges_[order[first + 1]].outer);
       }
     };
-    const auto isSpike = [&](const Edge& a, const Edge& b) {
-      return vert_[a.start] == vert_[b.end] && vert_[a.end] == vert_[b.start];
-    };
     std::vector<int>& kept = todo_;
     kept.clear();
     for (size_t c = 0; c < pos_.size(); ++c) {
@@ -463,7 +498,7 @@ class Triangulator {
       // What goes along an edge and straight back cancels out first.
       for (int e = static_cast<int>(c); e >= 0; e = edges_[e].after) {
         if (vert_[edges_[e].start] == vert_[edges_[e].end]) continue;
-        if (!kept.empty() && isSpike(edges_[kept.back()], edges_[e])) {
+        if (!kept.empty() && AreOpposite(kept.back(), e)) {
           Join(edges_[kept.back()].outer, edges_[e].outer);
           kept.pop_back();
         } else {

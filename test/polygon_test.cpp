@@ -973,6 +973,29 @@ TEST(Triangulation, MovedContours) {
   }
 }
 
+// Edges that go there and back have nothing between them, so they can cross
+// others.
+TEST(Triangulation, OppositeEdgesCross) {
+  const std::vector<Polygons> cases = {
+      // A spike from the top goes out through the bottom.
+      {{{1, -1}, {1, 2}, {0, 2}, {0, 0}, {2, 0}, {2, 2}, {1, 2}}},
+      // Two halves of a square have a hole in the middle.
+      {{{0, 0}, {4, 4}, {0, 4}},
+       {{4, 4}, {0, 0}, {4, 0}},
+       {{1, 2}, {2, 3}, {3, 2}, {2, 1}}},
+      // Nothing is left of these.
+      {{{0, 0}, {4, 4}, {0, 4}},
+       {{4, 4}, {0, 0}, {0, 4}},
+       {{0, 3}, {4, 3}, {2, 5}},
+       {{4, 3}, {0, 3}, {2, 5}}}};
+  for (const Polygons& polys : cases) {
+    const std::vector<ivec3> triangles = Triangulate(polys);
+    // A hole in two pieces makes them one, which takes more triangles.
+    ExpectValidTriangulation(polys, triangles, 0);
+    ExpectClosed(polys, triangles);
+  }
+}
+
 // This goes around twice, and returns to its second vert up to rounding.
 TEST(Triangulation, CoveredTwice) {
   const Polygons polys = {{{-617.08161763745181, 0.00099979352671653032},
