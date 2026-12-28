@@ -120,6 +120,14 @@ def minkowski_difference_case(ctx):
     return lambda: m.minkowski_difference(other)
 
 
+def sweep_case(ctx):
+    m = evaluated(sponge()).with_context(ctx)
+    path = [
+        [[1, 0, 0, 0.1 * i], [0, 1, 0, 0.01 * i * i], [0, 0, 1, 0]] for i in range(100)
+    ]
+    return lambda: m.sweep(path)
+
+
 def hull_case(ctx):
     m = evaluated(Manifold.sphere(1, 600)).with_context(ctx)
     return lambda: m.hull()
@@ -161,6 +169,7 @@ def level_set_case(ctx):
         refine_to_tolerance_case,
         minkowski_sum_case,
         minkowski_difference_case,
+        sweep_case,
         hull_case,
         from_mesh_case,
         from_mesh64_case,

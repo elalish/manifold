@@ -24,6 +24,7 @@ add_library(
   src/tet_puzzle.cpp
   src/gyroid_module.cpp
   src/condensed_matter.cpp
+  src/gear_partner.cpp
 )
 target_sources(samples PUBLIC src/bracelet.cpp src/knot.cpp)
 
