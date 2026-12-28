@@ -152,22 +152,29 @@ test('collects a Manifold carrying an execution context', () => {
   }
 });
 
-test('collects CrossSection warp, extrusion and revolution results', () => {
-  const square = remember(module.CrossSection.square());
-  const warped = remember(square.warp(vertex => {
-    vertex[0] += 2;
-  }));
-  const batch = remember(square.warpBatch(vertices => {
-    for (let i = 0; i < vertices.length; i += 2) vertices[i] += 2;
-  }));
-  expect(batch.bounds().min[0]).toBe(2);
-  const extruded = remember(warped.extrude(3));
-  const revolved = remember(warped.revolve(8));
-  expect(warped.bounds().min[0]).toBe(2);
-  expect(extruded.volume()).toBeCloseTo(3);
-  expect(revolved.volume()).toBeGreaterThan(0);
-  expectCollected();
-});
+test(
+    'collects CrossSection warp, extrusion, revolution and sweep results',
+    () => {
+      const square = remember(module.CrossSection.square());
+      const warped = remember(square.warp(vertex => {
+        vertex[0] += 2;
+      }));
+      const batch = remember(square.warpBatch(vertices => {
+        for (let i = 0; i < vertices.length; i += 2) vertices[i] += 2;
+      }));
+      expect(batch.bounds().min[0]).toBe(2);
+      const extruded = remember(warped.extrude(3));
+      const revolved = remember(warped.revolve(8));
+      const swept = remember(warped.sweep([
+        [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1],
+        [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 4, 1]
+      ]));
+      expect(warped.bounds().min[0]).toBe(2);
+      expect(extruded.volume()).toBeCloseTo(3);
+      expect(revolved.volume()).toBeGreaterThan(0);
+      expect(swept.volume()).toBeCloseTo(4);
+      expectCollected();
+    });
 
 test('collects every handle returned by split and decompose', () => {
   const cube = remember(module.Manifold.cube(2));

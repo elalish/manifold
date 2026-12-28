@@ -1872,6 +1872,64 @@ TEST(Boolean, SweepClosesGaps) {
   }
 }
 
+// All kinds of loops close if they end with their first pose. A cross-section
+// has no thickness that could hide a gap from rounding.
+TEST(Boolean, SweepClosesLoops) {
+  const Polygons section = {
+      {{-0.4, -0.3}, {0.4, -0.3}, {0.4, 0.3}, {-0.4, 0.3}},
+      {{-0.2, -0.1}, {-0.2, 0.1}, {0.2, 0.1}, {0.2, -0.1}}};
+  const Manifold solid = Manifold::Extrude(section, 0.1);
+  for (int i = 0; i < 50; ++i) {
+    SCOPED_TRACE(i);
+    const mat3x4 turn(mat3(la::qmat(la::rotation_quat(
+                          la::normalize(vec3(1, 2, 3)), 0.1 * i))),
+                      vec3(0.7, 0.3, 0.1) * static_cast<double>(i));
+    const int n = 6 + i;
+    // The section also turns, half around if i is odd.
+    const double twist = i % 2 == 0 ? 0 : kPi;
+    std::vector<mat3x4> path;
+    for (int j = 0; j <= n; ++j) {
+      const double a = 2 * kPi * j / n, b = twist * j / n;
+      const vec3 out(std::cos(a), std::sin(a), 0), up(0, 0, 1);
+      const vec3 x = std::cos(b) * out + std::sin(b) * up;
+      const vec3 y = std::cos(b) * up - std::sin(b) * out;
+      path.push_back(turn * Mat4(mat3x4(x, y, la::cross(x, y), 2.0 * out)));
+    }
+    const Manifold ring = Manifold::Sweep(section, path);
+    // It's a tube, so its surface is two rings.
+    EXPECT_EQ(ring.Genus(), 1);
+    EXPECT_EQ(solid.Sweep(path).Genus(), 1);
+    if (twist == 0) {
+      EXPECT_NEAR(ring.Volume(), n * std::sin(2 * kPi / n) * 2 * 0.4, 1e-9);
+      EXPECT_EQ(ring.NumTri(), 16 * n);
+    }
+  }
+}
+
+TEST(Boolean, SweepCrossSection) {
+  const Polygons square = {{{0, 0}, {1, 0}, {1, 1}, {0, 1}}};
+  const auto sweep = [&](const std::vector<vec3>& path) {
+    std::vector<mat3x4> poses;
+    for (const vec3& p : path) poses.push_back(mat3x4(mat3(la::identity), p));
+    return Manifold::Sweep(square, poses);
+  };
+  const vec3 low(0.0), high(0, 0, 2);
+  EXPECT_NEAR(sweep({low, high}).Volume(), 2, 1e-12);
+  EXPECT_NEAR(sweep({high, low}).Volume(), 2, 1e-12);
+  // Where it stays in its plane, there's nothing.
+  EXPECT_TRUE(sweep({}).IsEmpty());
+  EXPECT_TRUE(sweep({low}).IsEmpty());
+  EXPECT_TRUE(sweep({low, {3, 1, 0}}).IsEmpty());
+  const Manifold two = sweep({low, high, {3, 0, 2}, {3, 0, 0}});
+  EXPECT_EQ(two.Decompose().size(), 2);
+  EXPECT_NEAR(two.SurfaceArea(), 20, 1e-12);
+
+  mat3x4 invalid(mat3(la::identity), low);
+  invalid[1].x = std::numeric_limits<double>::quiet_NaN();
+  EXPECT_EQ(Manifold::Sweep(square, {invalid}).Status(),
+            Manifold::Error::InvalidConstruction);
+}
+
 // Like MinkowskiSumTurned, for sweeps.
 TEST(Boolean, SweepTurned) {
   const struct {

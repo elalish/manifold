@@ -287,6 +287,7 @@ CATEGORIES = {
     "CrossSection.to_polygons": (C, []),
     "CrossSection.extrude": (A, [(IC, lambda: SQUARE.extrude(0))]),
     "CrossSection.revolve": (A, [(IC, lambda: SQUARE.revolve(revolve_degrees=NAN))]),
+    "CrossSection.sweep": (A, [(IC, lambda: SQUARE.sweep([np.full((3, 4), NAN)]))]),
     "ExecutionContext.__init__": (C, []),
     "ExecutionContext.cancel": (C, []),
     "ExecutionContext.cancelled": (C, []),

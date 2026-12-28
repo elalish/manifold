@@ -1209,7 +1209,8 @@ Manifold Manifold::MinkowskiSum(const Manifold& other) const {
  *
  * @param path The poses in order. Each can move, turn, scale and shear. A scale
  * of zero is fine, but a pose that mirrors gives an empty Manifold with
- * InvalidConstruction status.
+ * InvalidConstruction status. For a closed loop, repeat the first pose at the
+ * end.
  */
 Manifold Manifold::Sweep(const std::vector<mat3x4>& path) const {
   auto ctx = AtomicLoadShared(&ctx_);
@@ -1235,6 +1236,24 @@ Manifold Manifold::Sweep(const std::vector<mat3x4>& path) const {
     if (IsCancelled(ctx.get())) return PropagateStatus(Error::Cancelled);
   }
   return Manifold(result);
+}
+
+/**
+ * The space that a cross-section passes through while it moves along a path.
+ *
+ * Between two poses each vert moves in a straight line, so use enough of them
+ * for turns.
+ *
+ * @param crossSection A set of non-overlapping polygons to sweep.
+ * @param path The poses in order, of which the Z-axis is not used. For a closed
+ * loop, repeat the first one at the end.
+ */
+Manifold Manifold::Sweep(const Polygons& crossSection,
+                         const std::vector<mat3x4>& path) {
+  // a solid without any height
+  std::vector<mat3x4> flat = path;
+  for (mat3x4& pose : flat) pose[2] = vec3(0.0);
+  return Extrude(crossSection, 1).Sweep(flat);
 }
 
 /**

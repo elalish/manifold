@@ -154,6 +154,8 @@ ManifoldManifold* manifold_minkowski_difference(const ManifoldManifold* a,
 // Each pose has 12 numbers, in the order of manifold_transform.
 ManifoldManifold* manifold_sweep(const ManifoldManifold* m, const double* path,
                                  size_t n_poses);
+ManifoldManifold* manifold_sweep_polygons(const ManifoldPolygons* cs,
+                                          const double* path, size_t n_poses);
 
 // 3D to 2D
 

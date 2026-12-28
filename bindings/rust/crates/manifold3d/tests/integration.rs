@@ -1127,6 +1127,23 @@ fn minkowski_difference_produces_result() {
 }
 
 #[test]
+fn sweep_of_a_cross_section_closes_a_loop() {
+    // The section stands on the circle, and faces along it.
+    let path: Vec<[f64; 12]> = (0..=12)
+        .map(|i| {
+            let (y, x) = (f64::from(i) * std::f64::consts::PI / 6.0).sin_cos();
+            let mut pose = [0.0; 12];
+            (pose[0], pose[1], pose[5]) = (x, y, 1.0);
+            (pose[9], pose[10]) = (3.0 * x, 3.0 * y);
+            pose
+        })
+        .collect();
+    let ring = CrossSection::square(1.0, 1.0, true).sweep(&path);
+    assert_eq!(ring.genus(), 1);
+    assert!((ring.volume() - 18.0).abs() < 1e-9);
+}
+
+#[test]
 fn sweep_joins_the_poses_of_a_path() {
     let cube = Manifold::cube(1.0, 1.0, 1.0, false);
     let at = |x, y, x_scale| [x_scale, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, x, y, 0.0];

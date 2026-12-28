@@ -3,7 +3,7 @@
 import numpy as np
 import pytest
 
-from manifold3d import Manifold
+from manifold3d import CrossSection, Manifold
 
 
 def pose(x, y, scale=1):
@@ -21,3 +21,19 @@ def test_sweep_joins_the_poses_of_a_path():
 def test_sweep_scales_between_poses():
     cube = Manifold.cube(center=True)
     assert cube.sweep([pose(0, 0), pose(0, 0, 3)]).volume() == pytest.approx(27)
+
+
+def test_sweep_of_a_cross_section_closes_a_loop():
+    angles = np.radians(np.arange(0, 361, 30))
+    # The section stands on the circle, and faces along it.
+    path = [
+        [
+            [np.cos(a), 0, 0, 3 * np.cos(a)],
+            [np.sin(a), 0, 0, 3 * np.sin(a)],
+            [0, 1, 0, 0],
+        ]
+        for a in angles
+    ]
+    ring = CrossSection.square((1, 1), center=True).sweep(path)
+    assert ring.genus() == 1
+    assert ring.volume() == pytest.approx(12 * np.sin(np.radians(30)) * 3)
