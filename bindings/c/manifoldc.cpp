@@ -815,6 +815,9 @@ double manifold_surface_area(const ManifoldManifold* m) {
 double manifold_volume(const ManifoldManifold* m) {
   return from_c(m)->Volume();
 }
+ManifoldVec3 manifold_centroid(const ManifoldManifold* m) {
+  return to_c(from_c(m)->Centroid());
+}
 
 ManifoldBox* manifold_bounding_box(const ManifoldManifold* m) {
   auto box = from_c(m)->BoundingBox();

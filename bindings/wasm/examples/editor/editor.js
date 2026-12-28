@@ -798,6 +798,9 @@ function startRenameCurrentScript() {
   selection.addRange(range);
 
   function finishRename(revert = false) {
+    // Ending the edit below blurs the label, which would finish the rename a
+    // second time, even after Escape.
+    currentFileElement.onblur = null;
     const input = currentFileElement.textContent.trim();
     const shouldRename = !revert && input && input !== oldName;
     const newName = shouldRename ? uniqueName(input) : oldName;
@@ -809,7 +812,11 @@ function startRenameCurrentScript() {
       setScript('currentName', newName);
       removeScript(oldName);
       setScript(newName, code);
-      setScriptRuntime(newName, recordedRuntime(oldName));
+      // Another tab may have changed the saved runtime, so keep that one.
+      setScriptRuntime(
+          newName,
+          window.localStorage.getItem(runtimePrefix + oldName) ??
+              recordedRuntime(oldName));
       setScriptRuntime(oldName, null);
       if (heldScript?.name === oldName) heldScript.name = newName;
       if (output.name === oldName) output.name = newName;
@@ -1138,8 +1145,15 @@ async function createEditor() {
 
   monaco.languages.typescript.typescriptDefaults.setCompilerOptions({
     target: monaco.languages.typescript.ScriptTarget.ESNext,
+    // Scripts are ES modules: they can use import.meta and top-level await.
+    module: monaco.languages.typescript.ModuleKind.ESNext,
     allowNonTsExtensions: true,
   });
+  // Scripts import each other, so the type checker needs every script, not
+  // just the one it is checking. Otherwise an import of a script it has not
+  // seen yet, like a helper listed after the script that uses it, is flagged
+  // as missing.
+  monaco.languages.typescript.typescriptDefaults.setEagerModelSync(true);
 
   // A runtime that cannot load, such as offline when it was never used, gives
   // way to the last one picked, then each release from the newest, then alpha,

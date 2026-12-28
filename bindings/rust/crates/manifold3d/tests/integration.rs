@@ -414,6 +414,13 @@ fn cross_section_circle_area() {
 }
 
 #[test]
+fn cross_section_centroid() {
+    let cs = CrossSection::square(1.0, 2.0, false);
+    assert_eq!(cs.centroid(), Some([0.5, 1.0]));
+    assert_eq!(CrossSection::default().centroid(), None);
+}
+
+#[test]
 fn cross_section_winding_number() {
     // A 10x10 square with a centered 4x4 hole.
     let cs =
@@ -1335,6 +1342,15 @@ fn cube_surface_area() {
     let cube = Manifold::cube(10.0, 10.0, 10.0, true);
     // Surface area of 10x10x10 cube = 6 * 100 = 600.
     assert_relative_eq!(cube.surface_area(), 600.0, epsilon = 1.0);
+}
+
+// ── Centroid test ───────────────────────────────────────────────────
+
+#[test]
+fn cube_centroid() {
+    let cube = Manifold::cube(1.0, 2.0, 3.0, false);
+    assert_eq!(cube.centroid(), Some([0.5, 1.0, 1.5]));
+    assert_eq!(cube.difference(&cube).centroid(), None);
 }
 
 // ── nalgebra convenience tests ──────────────────────────────────────

@@ -594,6 +594,16 @@ impl Manifold {
         unsafe { manifold_volume(self.ptr) }
     }
 
+    /// Centroid of the volume, which is the center of mass if the density is
+    /// even. Returns `None` if the manifold is empty or has no volume beyond
+    /// rounding error.
+    #[must_use]
+    pub fn centroid(&self) -> Option<[f64; 3]> {
+        // SAFETY: self.ptr is valid (invariant).
+        let v = unsafe { manifold_centroid(self.ptr) };
+        (!v.x.is_nan()).then_some([v.x, v.y, v.z])
+    }
+
     /// Total surface area.
     #[must_use]
     pub fn surface_area(&self) -> f64 {

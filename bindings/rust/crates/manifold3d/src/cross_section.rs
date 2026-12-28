@@ -449,6 +449,15 @@ impl CrossSection {
         unsafe { manifold_cross_section_area(self.ptr) }
     }
 
+    /// Centroid of the area. Returns `None` if the cross-section is empty or
+    /// has no area beyond rounding error.
+    #[must_use]
+    pub fn centroid(&self) -> Option<[f64; 2]> {
+        // SAFETY: self.ptr is valid (invariant).
+        let v = unsafe { manifold_cross_section_centroid(self.ptr) };
+        (!v.x.is_nan()).then_some([v.x, v.y])
+    }
+
     /// Winding number of this cross-section around the point `(x, y)`: 1 for
     /// a point inside and 0 for a point outside, including in a hole. A
     /// point on the boundary, or within rounding of it, may give either. A
