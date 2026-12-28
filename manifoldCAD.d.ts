@@ -445,6 +445,13 @@ export declare class CrossSection {
     area(): number;
 
     /**
+     * Returns the centroid of the CrossSection's area. It is NaN if the
+     * CrossSection is empty or has no area beyond rounding error.
+     * @group Information
+     */
+    centroid(): Vec2;
+
+    /**
      * Returns the winding number of this CrossSection around each of the given
      * points: 1 for points inside and 0 for points outside, including in holes.
      * A point on or within rounding of the boundary may give either value. A
@@ -1505,6 +1512,15 @@ export declare class Manifold {
      * @group Measurement
      */
     volume(): number;
+
+    /**
+     * Returns the centroid of the manifold's volume, which is the center of mass
+     * if the density is even. It is NaN if the manifold is empty or has no volume
+     * beyond rounding error.
+     *
+     * @group Measurement
+     */
+    centroid(): Vec3;
 
     /**
      * Returns the minimum gap between two manifolds. Returns a float between
