@@ -1906,6 +1906,40 @@ TEST(Boolean, SweepClosesLoops) {
   }
 }
 
+// A circle that goes around in a circle
+TEST(Boolean, SweepMatchesRevolve) {
+  const int numSide = 32;
+  const int numStep = 48;
+  const double radius = 2;
+  SimplePolygon circle, moved;
+  for (int i = 0; i < numSide; ++i) {
+    const double a = 360.0 * i / numSide;
+    circle.push_back(0.7 * vec2(cosd(a), sind(a)));
+    moved.push_back(circle.back() + vec2(radius, 0));
+  }
+  std::vector<mat3x4> path;
+  for (int i = 0; i <= numStep; ++i) {
+    const double a = 360.0 * i / numStep;
+    const vec3 out(cosd(a), sind(a), 0), up(0, 0, 1);
+    path.push_back({out, up, la::cross(out, up), radius * out});
+  }
+  const Manifold sweep = Manifold::Sweep({circle}, path);
+  const Manifold torus = Manifold::Revolve({moved}, {numStep});
+  EXPECT_EQ(sweep.Genus(), 1);
+  EXPECT_EQ(sweep.NumTri(), torus.NumTri());
+  EXPECT_NEAR(sweep.Volume(), torus.Volume(), 1e-12);
+  EXPECT_NEAR(sweep.SurfaceArea(), torus.SurfaceArea(), 1e-12);
+  const MeshGL64 a = sweep.GetMeshGL64();
+  const MeshGL64 b = torus.GetMeshGL64();
+  ASSERT_EQ(a.NumVert(), b.NumVert());
+  for (size_t i = 0; i < a.NumVert(); ++i) {
+    double least = std::numeric_limits<double>::infinity();
+    for (size_t j = 0; j < b.NumVert(); ++j)
+      least = std::min(least, la::length(a.GetVertPos(i) - b.GetVertPos(j)));
+    EXPECT_LT(least, 1e-12);
+  }
+}
+
 TEST(Boolean, SweepCrossSection) {
   const Polygons square = {{{0, 0}, {1, 0}, {1, 1}, {0, 1}}};
   const auto sweep = [&](const std::vector<vec3>& path) {

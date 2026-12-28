@@ -55,8 +55,9 @@ class PathSweep : public Arrangement {
     for_each_n(policy, countAt(0_uz), pos_.size(), [&](size_t i) {
       const size_t step = i / numVert_;
       mat3 turn(path[step]);
-      // At both ends, a flat solid also moves along its normal, so that a loop
-      // closes.
+      // A flat solid has no thickness, so nothing moves along its normal. If a
+      // loop starts and ends with it, rounding could leave a gap there. So at
+      // both ends, it does.
       if ((step == 0 || step == numStep_) && turn[2] == vec3(0.0))
         turn[2] = SafeNormalize(la::cross(turn[0], turn[1]));
       const vec3 move = turn * outward[i % numVert_];
