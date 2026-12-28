@@ -2057,9 +2057,12 @@ export declare const MIN_RELATIVE_PRECISION: number;
  * debugging as it allows you to see objects that may be hidden in the interior
  * of the result. Multiple objects marked `only()` will all be shown.
  *
- * @param manifold The object to show - returned for chaining.
+ * A `GLTFNode` is kept along with everything below it, and a `CrossSection`
+ * wherever it is displayed.
+ *
+ * @param target The object to show - returned for chaining.
  */
-export declare function only(manifold: Manifold): Manifold;
+export declare function only<T extends Manifold | CrossSection | BaseGLTFNode>(target: T): T;
 
 export declare type Polygons = SimplePolygon|SimplePolygon[];
 
@@ -2187,9 +2190,12 @@ export declare function setMorphStart(manifold: Manifold, func: (v: Vec3) => voi
  * will allow you find the object even if it doesn't currently intersect the
  * result.
  *
- * @param manifold The object to show - returned for chaining.
+ * A `GLTFNode` is highlighted along with everything below it, and a
+ * `CrossSection` wherever it is displayed.
+ *
+ * @param target The object to show - returned for chaining.
  */
-export declare function show(manifold: Manifold): Manifold;
+export declare function show<T extends Manifold | CrossSection | BaseGLTFNode>(target: T): T;
 
 export declare type SimplePolygon = Vec2[];
 
