@@ -24,6 +24,11 @@ import manifoldWorkerUrl from 'manifold-cad/lib/worker.bundled.js?worker&url';
 import {Box3, BufferGeometry, CanvasTexture, Float32BufferAttribute, Group, LineBasicMaterial, LineSegments, Mesh, MeshBasicMaterial, PlaneGeometry, SkinnedMesh,} from 'three';
 
 const CODE_START = '<code>';
+// Starts a payload that is compressed: zlib, in base64url. No plain payload
+// starts with it, as encodeURIComponent escapes '='.
+const COMPRESSED_START = 'z=';
+const transform = (data, stream) =>
+    new Response(new Blob([data]).stream().pipeThrough(stream));
 // The current runtime's examples.
 let exampleFunctions = new Map();
 
@@ -92,7 +97,16 @@ try {
     linkVersion = versioned[1];
     sharedPayload = versioned[2] ?? '';
   }
-  fragment = decodeURIComponent(sharedPayload);
+  if (sharedPayload.startsWith(COMPRESSED_START)) {
+    const base64 = sharedPayload.slice(COMPRESSED_START.length)
+                       .replace(/-/g, '+')
+                       .replace(/_/g, '/');
+    const bytes = Uint8Array.from(atob(base64), char => char.charCodeAt(0));
+    fragment =
+        await transform(bytes, new DecompressionStream('deflate')).text();
+  } else {
+    fragment = decodeURIComponent(sharedPayload);
+  }
 } catch {
   fragment = '';
 }
@@ -428,15 +442,44 @@ undoButton.onclick = () => editor.trigger('ignored', 'undo');
 redoButton.onclick = () => editor.trigger('ignored', 'redo');
 formatButton.onclick = () =>
     editor.trigger('ignored', 'editor.action.formatDocument');
-shareButton.onclick = () => {
+
+async function compress(payload) {
+  const compressed = transform(payload, new CompressionStream('deflate'));
+  let binary = '';
+  for (const byte of new Uint8Array(await compressed.arrayBuffer())) {
+    binary += String.fromCharCode(byte);
+  }
+  return COMPRESSED_START +
+      btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+let shareCount = 0;
+shareButton.onclick = async () => {
   if (!editor || !runtimeVersion) return;
+  const share = ++shareCount;
   const name = currentFileElement.textContent;
+  const payload = name + CODE_START + editor.getValue();
+  const plain = encodeURIComponent(payload);
   const url = new URL(siteRoot);
-  url.hash = `#v=${recordedRuntime(name)}&` +
-      encodeURIComponent(name + CODE_START + editor.getValue());
-  navigator.clipboard.writeText(url.toString());
+  const version = recordedRuntime(name);
+  const copy = encoded => {
+    url.hash = `#v=${version}&${encoded}`;
+    return navigator.clipboard.writeText(url.toString());
+  };
+  const copied = copy(plain);
   console.log('Shareable link copied to clipboard!');
   console.log('Consider shortening this URL using tinyURL.com');
+  try {
+    const packed = await compress(payload);
+    await copied;
+    // A later Share may already have copied its link.
+    if (share === shareCount && packed.length < plain.length) {
+      await copy(packed);
+    }
+  } catch {
+    // The plain link stays copied in a browser that only copies during the
+    // click, like older Safari.
+  }
 };
 
 // The version picker shows the current runtime, with alpha as the Greek
