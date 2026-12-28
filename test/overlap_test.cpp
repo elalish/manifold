@@ -475,6 +475,61 @@ TEST(Overlap, KeepsProperties) {
     EXPECT_GT(la::length(mesh.GetVertPos(mesh.triVerts[i])), 0.97);
 }
 
+// Also from that fuzzer.
+TEST(Overlap, PropertiesOfNeedles) {
+  const Manifold in =
+      Soup({{1.9999999999781721, 2.9999999999781721, -2.1827872842550278e-11},
+            {2.9999999999781721, 2.0000000000145519, 1.9999999999708962},
+            {1.0000000000218279, 3.9999999999781721, 3.9999999999854481},
+            {3.9999999999636202, 2, 2},
+            {4, 3, 3},
+            {1, 3, 3},
+            {4, 4, 2},
+            {4, 4, 3}},
+           {{0, 1, 2},
+            {0, 3, 1},
+            {1, 3, 2},
+            {2, 3, 0},
+            {4, 5, 6},
+            {7, 6, 5},
+            {7, 5, 4},
+            {7, 4, 6}})
+          .Get();
+  const Manifold out =
+      Check(in.SetProperties(3, [](double* prop, vec3 pos, const double*) {
+        for (const int i : {0, 1, 2}) prop[i] = pos[i];
+      }));
+  const MeshGL64 mesh = out.GetMeshGL64();
+  for (size_t v = 0; v < mesh.NumVert(); ++v)
+    for (const int i : {0, 1, 2})
+      EXPECT_NEAR(mesh.vertProperties[6 * v + i],
+                  mesh.vertProperties[6 * v + 3 + i], 1e-9);
+}
+
+// Where faces cross, each of them keeps its own property.
+TEST(Overlap, PropertiesOfFaces) {
+  const Manifold bars = Soup()
+                            .Add(Box3({-1.5, -2, -2}, {1, 2, 2}))
+                            .Add(Box3({-2, -1.5, -2}, {2, 1, 2}))
+                            .Add(Box3({-2, -2, -1.5}, {2, 2, 1}))
+                            .Get();
+  const MeshGL64 in = bars.GetMeshGL64();
+  MeshGL64 faces;
+  faces.numProp = 4;
+  for (size_t i = 0; i < in.triVerts.size(); ++i) {
+    const vec3 v = in.GetVertPos(in.triVerts[i]);
+    faces.triVerts.push_back(i);
+    for (const double x : {v.x, v.y, v.z, i / 3 + 1.0})
+      faces.vertProperties.push_back(x);
+  }
+  const Manifold out = Check(Manifold(faces.Merge()));
+  const MeshGL64 mesh = out.GetMeshGL64();
+  for (size_t tri = 0; tri < mesh.NumTri(); ++tri)
+    for (const int i : {0, 1, 2})
+      EXPECT_EQ(mesh.vertProperties[4 * mesh.triVerts[3 * tri + i] + 3],
+                mesh.vertProperties[4 * mesh.triVerts[3 * tri] + 3]);
+}
+
 TEST(Overlap, KeepsNormals) {
   const Manifold ball = Manifold::Sphere(1, {32}).CalculateNormals(0);
   const vec3 center(1, 0, 0);
