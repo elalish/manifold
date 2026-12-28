@@ -156,6 +156,7 @@ EMSCRIPTEN_BINDINGS(whatever) {
       .function("_TrimByPlane", &Manifold::TrimByPlane)
       .function("_MinkowskiSum", &Manifold::MinkowskiSum)
       .function("_MinkowskiDifference", &Manifold::MinkowskiDifference)
+      .function("_Sweep", &man_js::Sweep)
       .function("_Slice", &Manifold::Slice)
       .function("_Project", &Manifold::Project)
       .function("_Hull", select_overload<Manifold() const>(&Manifold::Hull))
@@ -208,6 +209,7 @@ EMSCRIPTEN_BINDINGS(whatever) {
   function("_Sphere", &Manifold::Sphere);
   function("_Tetrahedron", &Manifold::Tetrahedron);
   function("_Extrude", &Manifold::Extrude);
+  function("_SweepPolygons", &man_js::SweepPolygons);
   function("_Triangulate", &js::TriangulatePacked);
   function("_Revolve", &Manifold::Revolve);
   function("_Loft", &man_js::Loft);

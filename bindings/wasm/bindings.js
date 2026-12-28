@@ -180,6 +180,11 @@ Module.setup = function() {
     }
   }
 
+  function flatPoses(path) {
+    for (const pose of path) checkMatrixSize(pose, 16);
+    return path.flatMap(pose => [...pose]);
+  }
+
   // CrossSection methods
 
   const CrossSectionCtor = Module.CrossSection;
@@ -323,6 +328,14 @@ Module.setup = function() {
     return checkedManifold(man);
   };
 
+  Module.CrossSection.prototype.sweep = function(path) {
+    const poses = flatPoses(path);
+    const polygonsVec = this._ToPolygons();
+    const man = Module._SweepPolygons(polygonsVec, poses);
+    polygonsVec.delete();
+    return checkedManifold(man);
+  };
+
   Module.CrossSection.prototype.add = function(other) {
     return withCrossSection(other, cs => this._add(cs));
   };
@@ -409,6 +422,10 @@ Module.setup = function() {
       return checkedManifold(op.apply(this, args));
     };
   }
+
+  Module.Manifold.prototype.sweep = function(path) {
+    return checkedManifold(this._Sweep(flatPoses(path)));
+  };
 
   Module.Manifold.prototype.asOriginal = function(id = -1) {
     return checkedManifold(this._AsOriginal(id));
@@ -887,10 +904,10 @@ Module.setup = function() {
   };
 
   Module.Manifold.loft = function(profiles, poses) {
-    for (const pose of poses) checkMatrixSize(pose, 16);
+    const array = flatPoses(poses);
     const v = new Module.Vector_crossSection();
     for (const p of profiles) withCrossSection(p, cs => v.push_back(cs));
-    const man = Module._Loft(v, poses.flatMap(pose => [...pose]));
+    const man = Module._Loft(v, array);
     v.delete();
     return checkedManifold(man);
   };

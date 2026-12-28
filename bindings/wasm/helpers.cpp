@@ -274,17 +274,29 @@ Manifold Transform(Manifold& manifold, const val& mat) {
   return manifold.Transform(matrix);
 }
 
+std::vector<mat3x4> ToPoses(const val& path) {
+  std::vector<double> array = convertJSArrayToNumberVector<double>(path);
+  std::vector<mat3x4> poses(array.size() / 16);
+  for (size_t i = 0; i < poses.size(); ++i)
+    for (const int col : {0, 1, 2, 3})
+      for (const int row : {0, 1, 2})
+        poses[i][col][row] = array[i * 16 + col * 4 + row];
+  return poses;
+}
+
+Manifold Sweep(Manifold& manifold, const val& path) {
+  return manifold.Sweep(ToPoses(path));
+}
+
+Manifold SweepPolygons(const Polygons& crossSection, const val& path) {
+  return Manifold::Sweep(crossSection, ToPoses(path));
+}
+
 Manifold Loft(const std::vector<CrossSection>& profiles, const val& poses) {
   std::vector<Polygons> polygons;
   for (const CrossSection& profile : profiles)
     polygons.push_back(profile.ToPolygons());
-  std::vector<double> array = convertJSArrayToNumberVector<double>(poses);
-  std::vector<mat3x4> matrices(array.size() / 16);
-  for (size_t i = 0; i < matrices.size(); ++i)
-    for (const int col : {0, 1, 2, 3})
-      for (const int row : {0, 1, 2})
-        matrices[i][col][row] = array[i * 16 + col * 4 + row];
-  return Manifold::Loft(polygons, matrices);
+  return Manifold::Loft(polygons, ToPoses(poses));
 }
 
 Manifold Warp(Manifold& manifold, uintptr_t funcPtr) {
