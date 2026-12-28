@@ -107,7 +107,7 @@ struct HalfedgeTriangulation {
 #endif
 };
 
-// Reuses ear-clipping scratch allocations across sequential calls.
+// Reuses scratch allocations across sequential calls.
 class PolygonTriangulator {
  public:
   PolygonTriangulator();

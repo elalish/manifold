@@ -158,7 +158,8 @@ void ExpectValidTriangulation(const Polygons& polys,
   double scale = 0;
   for (const vec2& v : vertices)
     scale = std::max({scale, std::abs(v.x), std::abs(v.y)});
-  if (epsilon < 0) epsilon = scale * kMinRelativePrecision;
+  const bool isExact = epsilon < 0;
+  if (isExact) epsilon = scale * kMinRelativePrecision;
 
   int expectedNumTri = vertices.size();
   double polyArea = 0;
@@ -169,7 +170,12 @@ void ExpectValidTriangulation(const Polygons& polys,
     expectedNumTri += area < 0 ? 2 : -2;
     polyArea += area;
   }
-  ASSERT_EQ(triangles.size(), expectedNumTri);
+  if (isExact) {
+    ASSERT_EQ(triangles.size(), expectedNumTri);
+  } else {
+    // An edge that is bent through a vertex near it can need more.
+    ASSERT_GE(triangles.size(), expectedNumTri);
+  }
 
   double area = 0;
   for (const ivec3& tri : triangles) {
@@ -687,6 +693,10 @@ TEST(Triangulation, NoCrossingEdgesWithHoles) {
 // their vertices, fold back or have no area.
 TEST(Triangulation, AnyInputIsClosed) {
   PolygonTriangulator triangulator;
+  const double bad[] = {std::numeric_limits<double>::quiet_NaN(),
+                        std::numeric_limits<double>::infinity(),
+                        std::numeric_limits<double>::max(),
+                        std::numeric_limits<double>::denorm_min()};
   std::mt19937_64 rng(1);
   auto random = [&rng](int end) {
     return static_cast<int>((rng() >> 32) % end);
@@ -694,7 +704,7 @@ TEST(Triangulation, AnyInputIsClosed) {
   for (int i = 0; i < 20000; ++i) {
     SCOPED_TRACE(i);
     const int size = 2 + random(5);
-    const bool hasNaN = random(4) == 0;
+    const bool isBad = random(4) == 0;
     const bool isShared = random(2) == 0;
     PolygonsIdx polys(1 + random(5));
     int numVert = 0;
@@ -707,14 +717,13 @@ TEST(Triangulation, AnyInputIsClosed) {
         if (!poly.empty() && (poly.back().idx == idx || poly[0].idx == idx))
           continue;
         poly.push_back({vec2(v), idx});
-        if (hasNaN && random(20) == 0)
-          poly.back().pos.x = std::numeric_limits<double>::quiet_NaN();
+        // The last one counts as zero, where the index can have another vertex.
+        if (isBad && random(20) == 0)
+          poly.back().pos.x = bad[random(isShared ? 3 : 4)];
       }
     }
     const double eps = std::array<double, 4>{-1, 0, 1e-3, 1}[random(4)];
-    // Without shared vertices, since a contour that winds around twice can pass
-    // for convex.
-    const bool allowConvex = !isShared && random(2) == 0;
+    const bool allowConvex = random(2) == 0;
     const std::vector<Halfedge> halfedges =
         TriangulateIdxHalfedges(polys, eps, allowConvex, triangulator,
                                 /*checkCCW=*/false)
@@ -891,6 +900,104 @@ TEST(Triangulation, FoldedContour) {
   const std::vector<ivec3> triangles = Triangulate(polys, epsilon);
   ExpectValidTriangulation(polys, triangles, 2 * epsilon);
   ExpectClosed(polys, triangles);
+}
+
+// This turns left at every vert, but goes around four times.
+TEST(Triangulation, Pinwheel) {
+  const Polygons polys = {{{2, 2},
+                           {1, 2},
+                           {1, 1},
+                           {2, 0},
+                           {2, 1},
+                           {1, 1},
+                           {0, 0},
+                           {1, 0},
+                           {1, 1},
+                           {0, 2},
+                           {0, 1},
+                           {1, 1}}};
+  const std::vector<ivec3> triangles = Triangulate(polys);
+  ExpectValidTriangulation(polys, triangles);
+  ExpectClosed(polys, triangles);
+}
+
+// Contours that touch themselves and each other, with each corner moved by up
+// to epsilon.
+TEST(Triangulation, MovedContours) {
+  const std::vector<Polygons> cases = {
+      // An outer contour that touches itself where it touches its hole.
+      {{{0, 3}, {0, 2}, {2, 0}, {4, 1}, {4, 4}, {2, 0}},
+       {{4, 3}, {3, 1}, {2, 0}}},
+      // Holes that touch each other and the outer contour.
+      {{{10, 6}, {0, 13}, {3, 9}, {0, 5}, {0, 0}},
+       {{3, 8}, {3, 9}, {4, 8}},
+       {{3, 9}, {3, 10}, {5, 8}}},
+      // Half of the first contour is a hole in the second one.
+      {{{1, 0}, {0, 1}, {1, 1}, {2, 1}, {2, 2}, {1, 1}},
+       {{2, 0}, {1, 1}, {1, 2}, {0, 2}, {0, 0}, {1, 0}}},
+      // The hole ends in an edge that goes down to (0, 0) and back.
+      {{{0, 2},
+        {0, 0},
+        {0, 2},
+        {0, 8},
+        {5, 2},
+        {0, 2},
+        {5, 0},
+        {5, 8},
+        {0, 8}}},
+      // The parts between equal corners overlap.
+      {{{0, 3}, {0, 2}, {1, 2}, {1, 3}, {2, 2}, {3, 2}, {2, 1}, {1, 1},
+        {0, 2}, {0, 1}, {1, 1}, {2, 0}, {3, 0}, {2, 1}, {3, 1}, {3, 3},
+        {2, 2}, {1, 2}, {1, 1}, {2, 2}, {2, 3}, {1, 3}}}};
+  std::mt19937 rng(1);
+  const auto random = [&rng]() { return rng() / 2147483648.0 - 1; };
+  const double epsilon = 1e-7;
+  for (const Polygons& polys : cases) {
+    for (int i = 0; i < 1000; ++i) {
+      Polygons moved = polys;
+      for (SimplePolygon& poly : moved) {
+        for (vec2& v : poly)
+          v += std::sqrt(0.5) * epsilon * vec2(random(), random());
+      }
+      const std::vector<ivec3> triangles = Triangulate(moved, epsilon);
+      ExpectClosed(moved, triangles);
+      const SimplePolygon vertices = Vertices(moved);
+      for (const ivec3& tri : triangles) {
+        const vec2 a = vertices[tri.x], b = vertices[tri.y],
+                   c = vertices[tri.z];
+        const double longest =
+            std::max({la::length(b - a), la::length(c - b), la::length(a - c)});
+        ASSERT_GE(la::cross(b - a, c - a), -2 * epsilon * longest);
+      }
+    }
+  }
+}
+
+// This goes around twice, and returns to its second vert up to rounding.
+TEST(Triangulation, CoveredTwice) {
+  const Polygons polys = {{{-617.08161763745181, 0.00099979352671653032},
+                           {-616.72917111615186, 0.00099979352671653032},
+                           {-616.88454111149861, 0.7821340890984686},
+                           {-616.95145238162638, 0.014889668979216097},
+                           {-616.95266672977857, 0.00099979352671653032},
+                           {-616.72917111615197, 0.00099979352671653032},
+                           {-616.88571100682475, 0.78801582552676275}}};
+  const std::vector<ivec3> triangles = Triangulate(polys);
+  ExpectValidTriangulation(polys, triangles);
+  ExpectClosed(polys, triangles);
+}
+
+// Nothing is inside, so no triangle may have an area.
+TEST(Triangulation, HoleCoversContour) {
+  const Polygons polys = {{{0, 0}, {1, 0}, {0.5, 0.1}, {0, 1}},
+                          {{0, 0}, {0, 1}, {0.5 + 1e-13, 0.1}, {1, 0}}};
+  const std::vector<ivec3> triangles = Triangulate(polys);
+  ExpectClosed(polys, triangles);
+  const SimplePolygon vertices = Vertices(polys);
+  for (const ivec3& tri : triangles) {
+    const vec2 a = vertices[tri.x];
+    EXPECT_NEAR(la::cross(vertices[tri.y] - a, vertices[tri.z] - a), 0, 1e-12);
+  }
 }
 
 #ifndef MANIFOLD_NO_IOSTREAM

@@ -61,6 +61,7 @@ set(
   shared.h
   svd.h
   tree2d.h
+  triangulator.h
   tri_dist.h
   utils.h
   vec.h
