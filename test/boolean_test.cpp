@@ -1872,6 +1872,38 @@ TEST(Boolean, SweepClosesGaps) {
   }
 }
 
+// Like MinkowskiSumTurned, for sweeps.
+TEST(Boolean, SweepTurned) {
+  const struct {
+    double degrees;
+    vec3 size;
+    std::vector<vec3> path;
+  } cases[] = {
+      {110, {1, 2, 1}, {{0, 0, 0}, {2, 3, 1}, {2, 3, 0}}},
+      {150, {1, 2, 3}, {{0, 0, 0}, {0, 2, 0}, {1, 1, 2}}},
+      {180, {3, 2, 2}, {{0, 0, 0}, {2, 2, 3}, {2, 2, 0}}},
+      {310, {1, 1, 3}, {{0, 0, 0}, {3, 0, 3}, {2, 0, 0}}},
+  };
+  for (const auto& c : cases) {
+    SCOPED_TRACE(c.degrees);
+    const mat3 turn = la::qmat(
+        la::rotation_quat(la::normalize(vec3(1, 2, 3)), radians(c.degrees)));
+    const Manifold box = Manifold::Cube(c.size);
+    std::vector<mat3x4> path;
+    std::vector<Manifold> steps;
+    for (size_t i = 0; i < c.path.size(); ++i) {
+      path.push_back(mat3x4(mat3(la::identity), turn * c.path[i]));
+      if (i > 0)
+        steps.push_back(Manifold::Hull(
+            {box.Translate(c.path[i - 1]), box.Translate(c.path[i])}));
+    }
+    const Manifold sweep = box.Transform(mat3x4(turn, vec3(0.0))).Sweep(path);
+    EXPECT_NEAR(sweep.Volume(),
+                Manifold::BatchBoolean(steps, OpType::Add).Volume(), 1e-9);
+    EXPECT_TRUE(sweep.MatchesTriNormals());
+  }
+}
+
 TEST(Boolean, SweepScale) {
   const Manifold cube = Manifold::Cube(vec3(1.0), true);
   // Down to a point: a pyramid on top of half of the cube.
