@@ -1825,6 +1825,17 @@ class Lofter {
     return !solid.IsOverlapping();
   }
 
+  // Whether no triangle lies flat on the next one, with nothing between them.
+  // IsOverlapping doesn't count that.
+  static bool IsUnfolded(const Impl& solid) {
+    return all_of(countAt(0_uz), countAt(solid.halfedge_.size()),
+                  [&solid](size_t e) {
+                    const int pair = solid.halfedge_.Pair(e);
+                    return la::dot(solid.faceNormal_[e / 3],
+                                   solid.faceNormal_[pair / 3]) > -1 + 1e-12;
+                  });
+  }
+
   // Whether the bands between two profiles can be used as a single solid. Steps
   // in opposite directions would cancel each other, and the ends of a closed
   // loop have to be merged.
@@ -1936,7 +1947,7 @@ class Lofter {
       // This also makes the points on both sides of a cut the same.
       solid->RemoveDegenerates();
       solid->SortGeometry();
-      return IsGood(*solid);
+      return IsGood(*solid) && IsUnfolded(*solid);
     };
     if (Solver(p, isGood).Solve()) steps_[k].solid = solid;
   }

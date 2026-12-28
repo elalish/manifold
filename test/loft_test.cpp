@@ -13,6 +13,7 @@
 // limitations under the License.
 
 #include <algorithm>
+#include <map>
 #include <random>
 
 #include "gtest/gtest.h"
@@ -45,6 +46,10 @@ SimplePolygon Scaled(const SimplePolygon& in, double scale,
 SimplePolygon Reversed(SimplePolygon in) {
   std::reverse(in.begin(), in.end());
   return in;
+}
+
+SimplePolygon Bar(vec2 min, vec2 max) {
+  return {min, {max.x, min.y}, max, {min.x, max.y}};
 }
 
 // Letters in a square from 0 to 5
@@ -344,6 +349,27 @@ TEST(Loft, SidesThatWouldCross) {
   for (const vec2& p : comb) turned.push_back({5 - p.y, p.x});
   const Manifold loft = CheckStep({comb}, {turned}, Up(0), Up(2));
   EXPECT_EQ(loft.Decompose().size(), 1);
+}
+
+TEST(Loft, SidesAreNotFolded) {
+  // Many edges have the same direction here, and the area where one side lay
+  // flat on the next one was once 0.8.
+  const Manifold loft = CheckStep({Bar({0, 0}, {2, 3}), Bar({3, 3}, {6, 5})},
+                                  {Bar({2, 0}, {4, 3})}, Up(0), Up(0.7));
+  const MeshGL64 mesh = loft.GetMeshGL64();
+  std::map<std::pair<int, int>, vec3> normals;
+  for (size_t tri = 0; tri < mesh.NumTri(); ++tri) {
+    const ivec3 verts(mesh.GetTriVerts(tri));
+    const vec3 start = mesh.GetVertPos(verts[0]);
+    const vec3 normal =
+        la::normalize(la::cross(vec3(mesh.GetVertPos(verts[1])) - start,
+                                vec3(mesh.GetVertPos(verts[2])) - start));
+    for (const int i : {0, 1, 2})
+      normals[{verts[i], verts[(i + 1) % 3]}] = normal;
+  }
+  for (const auto& [edge, normal] : normals)
+    EXPECT_GT(la::dot(normal, normals.at({edge.second, edge.first})),
+              -0.999999);
 }
 
 TEST(Loft, RandomPolygons) {
