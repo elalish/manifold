@@ -164,7 +164,8 @@ struct ToPlanes {
         vec3 rest = plane.normal;
         for (const vec3& a : axes) rest -= la::dot(rest, a) * a;
         const double l = la::length(rest);
-        const decltype(best) key(-l * plane.weight, plane.normal);
+        const decltype(best) key(static_cast<float>(-l * plane.weight),
+                                 plane.normal);
         if (!(l > minAngle) || (next && !(key < best))) continue;
         best = key;
         length = l;
