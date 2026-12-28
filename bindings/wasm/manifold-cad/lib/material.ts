@@ -108,10 +108,11 @@ export interface VertexAttribute {
    */
   name: GLTFAttribute;
   /**
-   * The index of the first channel of this attribute, counted from the start
-   * of each vertex including its x, y, z position, so it reads
-   * `mesh.vertProperties[vert * mesh.numProp + channel]` of
-   * `mesh = manifold.getMesh()`.
+   * The index of the first channel of this attribute, counted after the
+   * position, as in `numProp()`, `setProperties()` and
+   * `calculateCurvature()`. In `mesh = manifold.getMesh()`, whose
+   * `vertProperties` start each vertex with its x, y, z position, it reads
+   * `mesh.vertProperties[vert * mesh.numProp + 3 + channel]`.
    */
   channel: number;
   /**
@@ -184,10 +185,10 @@ export function listAttributes(manifold: Manifold): VertexAttribute[] {
     const block = blocks[i];
     if (block && block.start === i &&
         blocks.slice(i, i + block.width).every(other => other === block)) {
-      list.push({name: block.name, channel: 3 + i, width: block.width});
+      list.push({name: block.name, channel: i, width: block.width});
       i += block.width;
     } else {
-      list.push({name: 'SKIP_1', channel: 3 + i, width: 1});
+      list.push({name: 'SKIP_1', channel: i, width: 1});
       ++i;
     }
   }
@@ -199,15 +200,21 @@ declare module 'manifold-3d' {
     /**
      * List the vertex attributes of this manifold in channel order, after its
      * position. Each entry gives the glTF attribute name, the index of its
-     * first channel counted from the start of the vertex including x, y, z
-     * (as in `getMesh().vertProperties`), and its number of channels. A
-     * channel without a name is listed as `SKIP_1`.
+     * first channel counted after the position (as in `setProperties()`,
+     * while `getMesh().vertProperties` has it 3 channels later), and its
+     * number of channels. A channel without a name is listed as `SKIP_1`.
      *
      * ```js
      * const part = await importManifold('part.glb');
-     * // [{name: 'NORMAL', channel: 3, width: 3},
-     * //  {name: '_TEMPERATURE', channel: 6, width: 1}]
+     * // [{name: 'NORMAL', channel: 0, width: 3},
+     * //  {name: '_TEMPERATURE', channel: 3, width: 1}]
      * part.listAttributes();
+     * const temp = part.listAttributes().find(a => a.name === '_TEMPERATURE');
+     * const warmer =
+     *     part.setProperties(part.numProp(), (newProp, _, oldProp) => {
+     *       newProp.splice(0, oldProp.length, ...oldProp);
+     *       newProp[temp.channel] += 2;
+     *     });
      * ```
      *
      * @group Properties

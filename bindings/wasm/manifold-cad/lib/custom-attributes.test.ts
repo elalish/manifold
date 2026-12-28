@@ -113,10 +113,10 @@ const customAttributes: Record<string, AttributeSource> = {
 const customCube = () => cubeGLB(customAttributes);
 
 const customLayout = [
-  {name: '_TEMP_C', channel: 3, width: 1},
-  {name: '_FOO', channel: 4, width: 3},
-  {name: 'TEXCOORD_2', channel: 7, width: 2},
-  {name: 'COLOR_1', channel: 9, width: 4},
+  {name: '_TEMP_C', channel: 0, width: 1},
+  {name: '_FOO', channel: 1, width: 3},
+  {name: 'TEXCOORD_2', channel: 4, width: 2},
+  {name: 'COLOR_1', channel: 6, width: 4},
 ];
 
 // glTF numbers TEXCOORD_n and COLOR_n sets from 0 without gaps, so a valid
@@ -129,9 +129,9 @@ const validCube = () => cubeGLB({
 });
 
 const validLayout = [
-  {name: 'TEXCOORD_0', channel: 3, width: 2},
-  {name: 'TEXCOORD_1', channel: 5, width: 2},
-  {name: 'COLOR_0', channel: 7, width: 3},
+  {name: 'TEXCOORD_0', channel: 0, width: 2},
+  {name: 'TEXCOORD_1', channel: 2, width: 2},
+  {name: 'COLOR_0', channel: 4, width: 3},
   ...customLayout.map(
       ({name, channel, width}) => ({name, channel: channel + 7, width})),
 ];
@@ -147,9 +147,10 @@ function expectValues(
   const temp = layout.find(({name}) => name === '_TEMP_C')!.channel;
   const seen = new Set<number>();
   for (let vert = 0; vert < mesh.numVert; ++vert) {
-    // Each channel indexes vertProperties from the start of the vertex.
+    // Each channel counts after the position, which vertProperties starts
+    // each vertex with.
     const at = (channel: number) =>
-        mesh.vertProperties[vert * mesh.numProp + channel];
+        mesh.vertProperties[vert * mesh.numProp + 3 + channel];
     const v = (at(temp) - hotter - 0.5) / 10;
     seen.add(v);
     for (const {name, channel, width} of layout) {
@@ -178,8 +179,9 @@ test('importManifold keeps custom attributes and lists them', async () => {
 test('listAttributes keeps names after setProperties', async () => {
   const buffer = await customCube();
   const part = await importManifold(buffer, {mimetype: glb});
-  // setProperties() counts channels after the position.
-  const temp = customLayout[0].channel - 3;
+  // setProperties() counts channels after the position, as listAttributes()
+  // does.
+  const temp = customLayout[0].channel;
   const hotter = part.setProperties(part.numProp(), (newProp, _, oldProp) => {
     newProp.splice(0, oldProp.length, ...oldProp);
     newProp[temp] = oldProp[temp] + 100;
@@ -193,15 +195,15 @@ test('listAttributes keeps names after setProperties', async () => {
       });
   expect(listAttributes(wider)).toEqual([
     ...customLayout,
-    {name: 'SKIP_1', channel: 13, width: 1},
-    {name: 'SKIP_1', channel: 14, width: 1},
+    {name: 'SKIP_1', channel: 10, width: 1},
+    {name: 'SKIP_1', channel: 11, width: 1},
   ]);
 
   // Fewer channels than the named ones cut the names off.
   const narrower = part.setProperties(2, () => {});
   expect(listAttributes(narrower)).toEqual([
-    {name: '_TEMP_C', channel: 3, width: 1},
-    {name: 'SKIP_1', channel: 4, width: 1},
+    {name: '_TEMP_C', channel: 0, width: 1},
+    {name: 'SKIP_1', channel: 1, width: 1},
   ]);
 });
 
@@ -218,9 +220,9 @@ test('listAttributes lists every channel of a plain manifold', () => {
   expect(listAttributes(cube)).toEqual([]);
   const normals = cube.calculateNormals();
   expect(listAttributes(normals)).toEqual([
-    {name: 'SKIP_1', channel: 3, width: 1},
-    {name: 'SKIP_1', channel: 4, width: 1},
-    {name: 'SKIP_1', channel: 5, width: 1},
+    {name: 'SKIP_1', channel: 0, width: 1},
+    {name: 'SKIP_1', channel: 1, width: 1},
+    {name: 'SKIP_1', channel: 2, width: 1},
   ]);
   cube.delete();
   normals.delete();
@@ -244,12 +246,12 @@ test('listAttributes keeps names on which the runs agree', async () => {
   const b = await importManifold(await cubeGLB(scalar('_B')), {mimetype: glb});
   const ab = a.add(b.translate(5, 0, 0));
   expect(listAttributes(a)).toEqual([
-    {name: '_A', channel: 3, width: 1},
-    {name: 'TEXCOORD_2', channel: 4, width: 2},
+    {name: '_A', channel: 0, width: 1},
+    {name: 'TEXCOORD_2', channel: 1, width: 2},
   ]);
   expect(listAttributes(ab)).toEqual([
-    {name: 'SKIP_1', channel: 3, width: 1},
-    {name: 'TEXCOORD_2', channel: 4, width: 2},
+    {name: 'SKIP_1', channel: 0, width: 1},
+    {name: 'TEXCOORD_2', channel: 1, width: 2},
   ]);
   for (const m of [plain, both, ab]) m.delete();
 });
@@ -265,8 +267,9 @@ async function exportGLB(manifold: Manifold) {
 
 test('Custom attributes survive an edit and an export', async () => {
   const part = await importManifold(await validCube(), {mimetype: glb});
-  // setProperties() counts channels after the position.
-  const temp = validLayout.find(({name}) => name === '_TEMP_C')!.channel - 3;
+  // setProperties() counts channels after the position, as listAttributes()
+  // does.
+  const temp = validLayout.find(({name}) => name === '_TEMP_C')!.channel;
   const hotter = part.setProperties(part.numProp(), (newProp, _, oldProp) => {
     newProp.splice(0, oldProp.length, ...oldProp);
     newProp[temp] = oldProp[temp] + 100;
@@ -397,8 +400,8 @@ test('A moved node moves positions but keeps custom values', async () => {
 
   const part = await importManifold(bytes, {mimetype: glb});
   expect(listAttributes(part)).toEqual([
-    {name: 'NORMAL', channel: 3, width: 3},
-    {name: '_T', channel: 6, width: 1},
+    {name: 'NORMAL', channel: 0, width: 3},
+    {name: '_T', channel: 3, width: 1},
   ]);
   const mesh = part.getMesh();
   const seen = new Set<number>();
@@ -472,8 +475,10 @@ test('setMaterial adds attributes that start with an underscore', async () => {
     attributes: [...listAttributes(part).map(a => a.name), '_MEAN_CURVATURE'],
   });
   const layout =
-      [...validLayout, {name: '_MEAN_CURVATURE', channel: 20, width: 1}];
+      [...validLayout, {name: '_MEAN_CURVATURE', channel: 17, width: 1}];
   expect(listAttributes(named)).toEqual(layout);
+  // The channel listed is the one calculateCurvature() was given.
+  expect(layout.at(-1)!.channel).toBe(part.numProp());
   expectValues(named, validLayout);
 
   // Imported widths, like the three channels of _FOO, are kept.
@@ -496,7 +501,7 @@ test('A new attribute takes one channel', async () => {
   const curved = sphere.calculateCurvature(-1, 0);
   const named = setMaterial(curved, {attributes: ['_MEAN_CURVATURE']});
   expect(listAttributes(named)).toEqual([
-    {name: '_MEAN_CURVATURE', channel: 3, width: 1}
+    {name: '_MEAN_CURVATURE', channel: 0, width: 1}
   ]);
 
   const doc = await fromArrayBuffer(await exportGLB(named));
@@ -520,13 +525,13 @@ test('setMaterial adds no other custom attributes', async () => {
   const part = await importManifold(await validCube(), {mimetype: glb});
   const named = setMaterial(part, {attributes: ['SKIP_4', '_FOO']});
   expect(listAttributes(named)).toEqual([
+    {name: 'SKIP_1', channel: 0, width: 1},
+    {name: 'SKIP_1', channel: 1, width: 1},
+    {name: 'SKIP_1', channel: 2, width: 1},
     {name: 'SKIP_1', channel: 3, width: 1},
-    {name: 'SKIP_1', channel: 4, width: 1},
-    {name: 'SKIP_1', channel: 5, width: 1},
-    {name: 'SKIP_1', channel: 6, width: 1},
-    {name: '_FOO', channel: 7, width: 3},
+    {name: '_FOO', channel: 4, width: 3},
     ...Array.from(
-        {length: 10}, (_, i) => ({name: 'SKIP_1', channel: 10 + i, width: 1})),
+        {length: 10}, (_, i) => ({name: 'SKIP_1', channel: 7 + i, width: 1})),
   ]);
   cube.delete();
 });
@@ -542,7 +547,7 @@ test('Runs with different attributes in the same channels', async () => {
       Manifold.cube().translate(5, 0, 0).setProperties(1, property(2)),
       {attributes: ['_B']});
   const ab = a.add(b);
-  expect(listAttributes(ab)).toEqual([{name: 'SKIP_1', channel: 3, width: 1}]);
+  expect(listAttributes(ab)).toEqual([{name: 'SKIP_1', channel: 0, width: 1}]);
 
   const doc = await fromArrayBuffer(await exportGLB(ab));
   const primitives = doc.getRoot().listMeshes()[0].listPrimitives();

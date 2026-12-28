@@ -760,9 +760,10 @@ function writePrimitiveAttributes(
       }
     } else if (shareAccessors) {
       const {vert, a, b} = conflict;
+      // Channels count after the position, as in listAttributes().
       throw new Error(`Attribute ${attribute} is in channel ${
-          offsets[a]} of one run and channel ${
-          offsets[b]} of another, which share vertex ${
+          offsets[a] - 3} of one run and channel ${
+          offsets[b] - 3} of another, which share vertex ${
           vert} with different values there. EXT_mesh_manifold needs one accessor per attribute, so this mesh cannot be written with it.`);
     } else {
       // A plain mesh may give each slot its own accessor.

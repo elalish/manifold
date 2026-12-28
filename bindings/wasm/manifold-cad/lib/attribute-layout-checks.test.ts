@@ -147,7 +147,9 @@ test('COLOR_n of four channels keeps its alpha', async () => {
   const mesh = part.getMesh();
   const alphas = new Set<number>();
   for (let vert = 0; vert < mesh.numVert; ++vert) {
-    alphas.add(mesh.vertProperties[vert * mesh.numProp + color.channel + 3]);
+    // The position comes first, then the alpha is the fourth channel.
+    alphas.add(
+        mesh.vertProperties[vert * mesh.numProp + 3 + color.channel + 3]);
   }
   expect([...alphas].sort()).toEqual([0, 1]);
 });
@@ -180,7 +182,7 @@ test('COLOR_0 keeps three channels, as before', async () => {
       ]),
       {mimetype: glb});
   expect(listAttributes(part).find(({name}) => name === 'COLOR_0'))
-      .toEqual({name: 'COLOR_0', channel: 7, width: 3});
+      .toEqual({name: 'COLOR_0', channel: 4, width: 3});
 });
 
 /**
@@ -415,7 +417,7 @@ test('Runs that share a vertex must agree on its values', async () => {
   const differ = twoTriangles([5, 6, 7, 0], [0, 9, 7, 8]);
   expect(() => writeMesh(new Document(), differ, runLayouts(layoutA, layoutB)))
       .toThrowError(
-          'Attribute _F is in channel 3 of one run and channel 4 of another, which share vertex 1 with different values there.');
+          'Attribute _F is in channel 0 of one run and channel 1 of another, which share vertex 1 with different values there.');
 
   // A plain mesh gives each channel its own accessor instead.
   const plain = await writeRuns(differ, layoutA, layoutB, false);
@@ -512,9 +514,9 @@ test('setMaterial rejects TEXCOORD_n and COLOR_n sets with gaps', async () => {
   const named = setMaterial(
       part, {attributes: ['TEXCOORD_0', 'TEXCOORD_1', 'TEXCOORD_2']});
   expect(listAttributes(named).slice(0, 3)).toEqual([
-    {name: 'TEXCOORD_0', channel: 3, width: 2},
-    {name: 'TEXCOORD_1', channel: 5, width: 2},
-    {name: 'TEXCOORD_2', channel: 7, width: 2},
+    {name: 'TEXCOORD_0', channel: 0, width: 2},
+    {name: 'TEXCOORD_1', channel: 2, width: 2},
+    {name: 'TEXCOORD_2', channel: 4, width: 2},
   ]);
   const out = await exportGLB(named);
   await expectValid(out);

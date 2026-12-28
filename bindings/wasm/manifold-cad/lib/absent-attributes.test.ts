@@ -189,8 +189,8 @@ for (const ext of [true, false]) {
     const bytes = await writeRuns(threeTetrahedra, ext, leakingAccessors);
     const part = await importManifold(bytes, {mimetype: glb});
     expect(listAttributes(part)).toEqual([
-      {name: '_FLOW', channel: 3, width: 1},
-      {name: '_HUMID', channel: 4, width: 1}
+      {name: '_FLOW', channel: 0, width: 1},
+      {name: '_HUMID', channel: 1, width: 1}
     ]);
     const {numProp, numVert, vertProperties} = part.getMesh();
     expect(numVert).toBe(12);
