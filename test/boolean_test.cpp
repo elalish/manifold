@@ -2137,6 +2137,9 @@ TEST(Boolean, SweepWarpPoses) {
 // A plate bends until its inner side folds over itself. On the way back it
 // passes the same space.
 TEST(Boolean, SweepWarpFolds) {
+  // The parts of a long sweep can touch along whole faces here.
+  ManifoldParamGuard guard;
+  ManifoldParams().processOverlaps = true;
   const Manifold plate =
       Manifold::Cube({0.7, 1, 0.5}, true).RefineToLength(0.15);
   const auto bend = [](vec3& v, double time) {
@@ -2153,6 +2156,17 @@ TEST(Boolean, SweepWarpFolds) {
   EXPECT_NEAR(back.Volume(), there.Volume(), 1e-6);
   EXPECT_NEAR(back.SurfaceArea(), there.SurfaceArea(), 1e-6);
   EXPECT_EQ(there.Genus(), 0);
+
+  // Many parts of this ball are inside out for a while. They leave no cavities.
+  const Manifold waves =
+      Manifold::Sphere(1, CircularQuality{32})
+          .Sweep(12, [](vec3& v, double time) {
+            const vec3 phase = 5.0 * v + 3 * time;
+            v += 0.4 * time *
+                 vec3(std::sin(phase.y), std::sin(phase.z), std::sin(phase.x));
+          });
+  EXPECT_EQ(waves.Genus(), 0);
+  EXPECT_NEAR(waves.Volume(), 6.2164, 1e-3);
 }
 
 TEST(Boolean, SweepWarpErrors) {

@@ -21,6 +21,9 @@
 // as the solid gets there. Most of it cancels: what is left are the first and
 // last pose, and the silhouettes in between.
 //
+// Where a function turns parts of the solid inside out, those also take space
+// when they leave it. So then all of the tetrahedra count.
+//
 // All verts are rounded to a common grid first, so every decision is exact.
 // They also move outward by a quarter of the precision, so that no gap stays
 // where the path passes right beside itself. The result moves back.
@@ -33,6 +36,7 @@ using namespace manifold::arrangement;
 struct SweepPath {
   VecView<const vec3> pos;
   VecView<const vec3> outward;  // the way of each vert that Outward() gives
+  bool canFold = false;         // whether parts can be inside out
 };
 
 class PathSweep : public WindingArrangement {
@@ -44,6 +48,7 @@ class PathSweep : public WindingArrangement {
         numVert_(in.NumVert()),
         numTri_(in.NumTri()),
         numStep_(path.pos.size() / numVert_ - 1),
+        canFold_(path.canFold),
         pos_(path.pos.size()),
         move_(pos_.size()) {
     Box box;
@@ -62,6 +67,7 @@ class PathSweep : public WindingArrangement {
 
  private:
   size_t numVert_, numTri_, numStep_;
+  bool canFold_;
   Vec<vec3> pos_;   // of each vert in each pose, integers
   Vec<vec3> move_;  // how much of it is not in the input
 
@@ -111,7 +117,9 @@ class PathSweep : public WindingArrangement {
       return in_.halfedge_.Prop(s.start[i % 3]);
     };
     const size_t numPrism = numStep_ * numTri_;
-    Vec<char> enters(3 * numPrism);
+    // 1 for those that enter new space, -1 for those that leave it, and 0 for
+    // those that don't count.
+    Vec<signed char> way(3 * numPrism);
     for_each_n(autoPolicy(numPrism, 1e3), countAt(0_uz), numPrism, ctx_,
                [&](size_t i) {
                  const Sorted s = Sort(i % numTri_);
@@ -120,30 +128,31 @@ class PathSweep : public WindingArrangement {
                    for (int j : {0, 1, 2, 3})
                      p[j] = pos_[vert(i / numTri_, s, kTet[k][j])];
                    const int sign = Orient(p[0], p[1], p[2], p[3]);
-                   enters[3 * i + k] = sign == (s.isTurned ^ (k == 1) ? -1 : 1);
+                   const int w = s.isTurned ^ (k == 1) ? -sign : sign;
+                   way[3 * i + k] = canFold_ || w > 0 ? w : 0;
                  }
                });
     if (IsCancelled(ctx_)) return;
 
-    // The faces between a tetrahedron that enters and one that doesn't.
+    // The faces between two that don't go the same way.
     using Part = std::vector<Outline>;
     Vec<Outline> polygon;
-    const auto isIn = [&](size_t step, size_t tri, int k) -> bool {
-      return enters[3 * (step * numTri_ + tri) + k];
+    const auto wayOf = [&](size_t step, size_t tri, int k) -> int {
+      return way[3 * (step * numTri_ + tri) + k];
     };
     const auto parts = InChunks<Part>(
         numPrism, 1024, [&](size_t begin, size_t end, Part& out) {
           for (size_t i = begin; i < end; ++i) {
             const size_t step = i / numTri_, tri = i % numTri_;
-            if (!isIn(step, tri, 0) && !isIn(step, tri, 1) &&
-                !isIn(step, tri, 2))
-              continue;
+            const int own[3] = {wayOf(step, tri, 0), wayOf(step, tri, 1),
+                                wayOf(step, tri, 2)};
+            if (own[0] == 0 && own[1] == 0 && own[2] == 0) continue;
             const Sorted s = Sort(tri);
             // The first three corners face away from the fourth if the
             // tetrahedron is positive.
-            const auto add = [&](int k, int p, int q, int r) {
-              if (!isIn(step, tri, k)) return;
-              if (s.isTurned ^ (k == 1)) std::swap(q, r);
+            const auto add = [&](int k, int other, int p, int q, int r) {
+              if (own[k] == 0 || own[k] == other) return;
+              if (s.isTurned ^ (k == 1) ^ (own[k] < 0)) std::swap(q, r);
               Outline facet = {3};
               facet.source.tri = s.tri;
               const int corner[3] = {p, q, r};
@@ -159,32 +168,33 @@ class PathSweep : public WindingArrangement {
               const int pair = in_.halfedge_.Pair(s.side[i]);
               const Sorted t = Sort(pair / 3);
               const int j = std::find(t.side, t.side + 3, pair) - t.side;
-              return isIn(step, t.tri, kSide[j][isUpper]);
+              return wayOf(step, t.tri, kSide[j][isUpper]);
             };
             // (p0, p1, p2, p3) has the outward faces (p0, p2, p1),
-            // (p0, p1, p3), (p1, p2, p3) and (p0, p3, p2).
-            if (step > 0 && !isIn(step - 1, tri, 2)) add(0, a0, a2, a1);
-            if (!isIn(step, tri, 1)) add(0, a0, a1, b2);
-            if (!side(1, false)) add(0, a1, a2, b2);
-            if (!side(2, false)) add(0, a0, b2, a2);
+            // (p0, p1, p3), (p1, p2, p3) and (p0, p3, p2). The first pose is
+            // there as well, and cancels those that enter from it.
+            add(0, step > 0 ? wayOf(step - 1, tri, 2) : 1, a0, a2, a1);
+            add(0, own[1], a0, a1, b2);
+            add(0, side(1, false), a1, a2, b2);
+            add(0, side(2, false), a0, b2, a2);
 
-            if (!side(0, false)) add(1, a0, b1, a1);
-            if (!isIn(step, tri, 0)) add(1, a0, a1, b2);
-            if (!side(1, true)) add(1, a1, b1, b2);
-            if (!isIn(step, tri, 2)) add(1, a0, b2, b1);
+            add(1, side(0, false), a0, b1, a1);
+            add(1, own[0], a0, a1, b2);
+            add(1, side(1, true), a1, b1, b2);
+            add(1, own[2], a0, b2, b1);
 
-            if (!side(0, true)) add(2, a0, b1, b0);
-            if (!side(2, true)) add(2, a0, b0, b2);
-            if (step + 1 == numStep_ || !isIn(step + 1, tri, 0))
-              add(2, b0, b1, b2);
-            if (!isIn(step, tri, 1)) add(2, a0, b2, b1);
+            add(2, side(0, true), a0, b1, b0);
+            add(2, side(2, true), a0, b0, b2);
+            add(2, step + 1 < numStep_ ? wayOf(step + 1, tri, 0) : 0, b0, b1,
+                b2);
+            add(2, own[1], a0, b2, b1);
           }
         });
     if (IsCancelled(ctx_)) return;
     // The first pose, where nothing enters from it.
     Part first;
     for (size_t tri = 0; tri < numTri_; ++tri) {
-      if (numStep_ > 0 && isIn(0, tri, 0)) continue;
+      if (numStep_ > 0 && wayOf(0, tri, 0) > 0) continue;
       Outline p = {3, {}};
       p.source.tri = tri;
       for (int i : {0, 1, 2}) {
@@ -200,6 +210,36 @@ class PathSweep : public WindingArrangement {
     SetFacets(polygon);
   }
 };
+
+// Where a flat face folds over within its plane, its triangles face both ways.
+// Turns the normals of the smaller part, so that all of it moves the same way.
+void TurnFolds(Impl& pose, const Impl& in) {
+  const size_t numTri = in.NumTri();
+  const auto dot = [](const Impl& solid, int a, int b) {
+    return la::dot(solid.faceNormal_[a], solid.faceNormal_[b]);
+  };
+  constexpr double kSame = 1 - 1e-9;
+  DisjointSets faces(numTri);
+  for (size_t e = 0; e < in.halfedge_.size(); ++e) {
+    const int a = e / 3, b = in.halfedge_.Pair(e) / 3;
+    if (dot(in, a, b) > kSame && std::abs(dot(pose, a, b)) > kSame)
+      faces.unite(a, b);
+  }
+  std::vector<double> area(numTri, 0.0);  // by face, along its first normal
+  std::vector<char> isTurned(numTri);
+  for (size_t tri = 0; tri < numTri; ++tri) {
+    const int face = faces.find(tri);
+    vec3 v[3];
+    for (int i : {0, 1, 2})
+      v[i] = pose.vertPos_[in.halfedge_.Start(3 * tri + i)];
+    area[face] +=
+        la::dot(la::cross(v[1] - v[0], v[2] - v[0]), pose.faceNormal_[face]);
+    isTurned[tri] = dot(pose, tri, face) < 0;
+  }
+  for (size_t tri = 0; tri < numTri; ++tri)
+    if (isTurned[tri] != (area[faces.find(tri)] < 0))
+      pose.faceNormal_[tri] = -pose.faceNormal_[tri];
+}
 
 Impl SweepAlong(const Impl& in, const SweepPath& path,
                 ExecutionContext::Impl* ctx) {
@@ -222,7 +262,7 @@ Impl SweepAlong(const Impl& in, const SweepPath& path,
     const size_t end = i == 0 ? (middle + 1) * numVert : path.pos.size();
     half[i] = SweepAlong(in,
                          {path.pos.view(begin, end - begin),
-                          path.outward.view(begin, end - begin)},
+                          path.outward.view(begin, end - begin), path.canFold},
                          ctx);
   });
   // Both count their faces from zero, and equal numbers would let them merge.
@@ -287,12 +327,13 @@ Manifold::Impl Manifold::Impl::Sweep(
       return pose;
     }
     pose.SetFaceAndVertNormals();
+    TurnFolds(pose, *this);
     int numTilted;
     const Vec<vec3> outward = PathSweep::Outward(pose, numTilted);
     std::copy(pose.vertPos_.begin(), pose.vertPos_.end(),
               pos.begin() + step * numVert);
     std::copy(outward.begin(), outward.end(), out.begin() + step * numVert);
   }
-  return SweepAlong(*this, {pos, out}, ctx);
+  return SweepAlong(*this, {pos, out, true}, ctx);
 }
 }  // namespace manifold

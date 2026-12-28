@@ -1040,7 +1040,7 @@ export class Manifold {
    * without normals.
    *
    * The result never overlaps itself, even if the function makes the solid do
-   * so for a while. Where that turns parts of it inside out, they can count as
+   * so for a while. Where that turns parts of it inside out, they also count as
    * space that it passes through.
    *
    * @param numSteps The number of steps, at least one.
