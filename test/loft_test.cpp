@@ -47,6 +47,23 @@ SimplePolygon Reversed(SimplePolygon in) {
   return in;
 }
 
+// Letters in a square from 0 to 5
+const SimplePolygon kF = {{0, 0}, {1, 0}, {1, 2}, {4, 2}, {4, 3},
+                          {1, 3}, {1, 4}, {5, 4}, {5, 5}, {0, 5}};
+const SimplePolygon kH = {{0, 0}, {1, 0}, {1, 2}, {4, 2}, {4, 0}, {5, 0},
+                          {5, 5}, {4, 5}, {4, 3}, {1, 3}, {1, 5}, {0, 5}};
+const SimplePolygon kI = {{2, 0}, {3, 0}, {3, 5}, {2, 5}};
+const SimplePolygon kM = {{0, 0}, {1, 0}, {1, 3}, {2.5, 1}, {4, 3}, {4, 0},
+                          {5, 0}, {5, 5}, {4, 5}, {2.5, 3}, {1, 5}, {0, 5}};
+const SimplePolygon kS = {{0, 0}, {5, 0}, {5, 3}, {1, 3}, {1, 4}, {5, 4},
+                          {5, 5}, {0, 5}, {0, 2}, {4, 2}, {4, 1}, {0, 1}};
+const SimplePolygon kT = {{2, 0}, {3, 0}, {3, 4}, {5, 4},
+                          {5, 5}, {0, 5}, {0, 4}, {2, 4}};
+const SimplePolygon kU = {{0, 0}, {5, 0}, {5, 5}, {4, 5},
+                          {4, 1}, {1, 1}, {1, 5}, {0, 5}};
+const Polygons kO = {{{0, 0}, {5, 0}, {5, 5}, {0, 5}},
+                     {{1, 1}, {1, 4}, {4, 4}, {4, 1}}};
+
 mat3x4 Up(double z, double scale = 1) {
   return {{scale, 0, 0}, {0, scale, 0}, {0, 0, scale}, {0, 0, z}};
 }
@@ -202,10 +219,6 @@ TEST(Loft, OtherNumberOfContours) {
 TEST(Loft, NarrowConnections) {
   // The profiles overlap in several small places, with gaps between them that
   // must not become tunnels.
-  const SimplePolygon t = {{2, 0}, {3, 0}, {3, 4}, {5, 4},
-                           {5, 5}, {0, 5}, {0, 4}, {2, 4}};
-  const SimplePolygon h = {{0, 0}, {1, 0}, {1, 2}, {4, 2}, {4, 0}, {5, 0},
-                           {5, 5}, {4, 5}, {4, 3}, {1, 3}, {1, 5}, {0, 5}};
   const auto check = [](const Polygons& a, const Polygons& b, int genus) {
     const Manifold loft = CheckStep(a, b, Up(0), Up(2));
     EXPECT_EQ(loft.Genus(), genus);
@@ -214,8 +227,8 @@ TEST(Loft, NarrowConnections) {
     for (int i = 1; i < 20; ++i)
       EXPECT_GE(Area(loft.Slice(0.1 * i)), 0.99 * std::min(Area(a), Area(b)));
   };
-  check({t}, {h}, 0);
-  check({h}, {t}, 0);
+  check({kT}, {kH}, 0);
+  check({kH}, {kT}, 0);
 
   // The gap between two brackets has a part of the first profile inside.
   const SimplePolygon left = {{0, 0}, {3, 0}, {3, 1}, {1, 1},
@@ -227,6 +240,97 @@ TEST(Loft, NarrowConnections) {
   // A hole with a bar over it
   const Polygons ring = {kSquare, Reversed(Scaled(kSquare, 0.5))};
   check(ring, {{{-2, -0.2}, {2, -0.2}, {2, 0.2}, {-2, 0.2}}}, 0);
+}
+
+TEST(Loft, KeepsSymmetry) {
+  const auto check = [](const Polygons& a, const Polygons& b,
+                        const mat3x4& image) {
+    const Manifold loft = CheckStep(a, b, Up(0), Up(2));
+    EXPECT_EQ(loft.Decompose().size(), 1);
+    // Up to the tolerance of the mesh
+    EXPECT_NEAR((loft + loft.Transform(image)).Volume(), loft.Volume(),
+                5e-3 * loft.Volume());
+  };
+  const mat3x4 leftRight = {{-1, 0, 0}, {0, 1, 0}, {0, 0, 1}, {5, 0, 0}};
+  const mat3x4 halfTurn = {{-1, 0, 0}, {0, -1, 0}, {0, 0, 1}, {5, 5, 0}};
+  check({kT}, {kH}, leftRight);
+  check({kM}, {kI}, leftRight);
+  check(kO, {kU}, leftRight);
+  check({kS}, {kI}, halfTurn);
+}
+
+TEST(Loft, BothDirections) {
+  const auto check = [](const Polygons& a, const Polygons& b) {
+    const Manifold up = CheckStep(a, b, Up(0), Up(2));
+    const Manifold down = CheckStep(b, a, Up(2), Up(0));
+    EXPECT_EQ(up.NumTri(), down.NumTri());
+    EXPECT_NEAR(up.Volume(), down.Volume(), 1e-9);
+    EXPECT_NEAR((up + down).Volume(), up.Volume(), 1e-5 * up.Volume());
+  };
+  check({kF}, {kS});
+  check({kM}, {kT});
+  check(kO, {kH});
+}
+
+TEST(Loft, HoleOpens) {
+  // The hole of the O leads to the gap of the U, and starts to open behind the
+  // first profile.
+  const Manifold loft = CheckStep(kO, {kU}, Up(0), Up(2));
+  EXPECT_EQ(loft.Genus(), 1);
+  EXPECT_EQ(loft.Decompose().size(), 1);
+  EXPECT_EQ(loft.Slice(0.1).size(), 2);
+  EXPECT_EQ(loft.Slice(0.3).size(), 1);
+}
+
+TEST(Loft, ManyHoles) {
+  // They all end at three quarters of the height.
+  const int n = 12;
+  Polygons plate = {kSquare};
+  for (int i = 0; i < n * n; ++i)
+    plate.push_back(Reversed(
+        Circle(16, 0.5 / n,
+               vec2(2 * (i % n) + 1 - n, 2 * (i / n) + 1 - n) / double(n))));
+  const Manifold loft = CheckStep(plate, {kSquare}, Up(0), Up(1));
+  EXPECT_EQ(loft.Genus(), 0);
+  EXPECT_NEAR(loft.Volume(), 4 - 0.75 * (4 - Area(plate)) / 3, 1e-5);
+}
+
+TEST(Loft, LastResort) {
+  // All ways to pair up nine squares with four cross themselves. The overlay
+  // that's left goes straight up where both profiles are.
+  const auto grid = [](int n) {
+    Polygons out;
+    for (int i = 0; i < n * n; ++i)
+      out.push_back(
+          Scaled(kSquare, 0.7 / n,
+                 vec2(2 * (i % n) + 1 - n, 2 * (i / n) + 1 - n) / double(n)));
+    return out;
+  };
+  const Polygons a = grid(3), b = grid(2);
+  const Manifold both = Manifold::Extrude(a, 1) ^ Manifold::Extrude(b, 1);
+  for (const Manifold& loft :
+       {CheckStep(a, b, Up(0), Up(1)), CheckStep(b, a, Up(0), Up(1))})
+    EXPECT_NEAR((loft ^ both).Volume(), both.Volume(), 1e-5);
+}
+
+TEST(Loft, SeveralProfiles) {
+  // Letters on an arc
+  const std::vector<Polygons> letters = {{kF}, {kS}, kO, {kU}, {kH}, {kT}};
+  std::vector<mat3x4> poses;
+  for (size_t i = 0; i < letters.size(); ++i)
+    poses.push_back(Around(30.0 * i, 10));
+  const Manifold all = Manifold::Loft(letters, poses);
+  EXPECT_EQ(all.Status(), kNoError);
+  EXPECT_EQ(all.Decompose().size(), 1);
+  EXPECT_NEAR((all + all).Volume(), all.Volume(), 1e-5 * all.Volume());
+  double sum = 0;
+  for (size_t i = 0; i + 1 < letters.size(); ++i)
+    sum +=
+        CheckStep(letters[i], letters[i + 1], poses[i], poses[i + 1]).Volume();
+  EXPECT_NEAR(all.Volume(), sum, 1e-5 * sum);
+  // The profiles between the steps leave no faces.
+  for (size_t i = 1; i + 1 < letters.size(); ++i)
+    EXPECT_NEAR(AreaInPlane(all, poses[i]), 0, 1e-5);
 }
 
 TEST(Loft, SidesThatWouldCross) {
@@ -356,6 +460,11 @@ TEST(Loft, Degenerate) {
       {}, {{-1, -1}, {-1, -1}, {0, -1}, {1, -1}, {1, 1}, {-1, 1}, {-1, -1}}};
   EXPECT_NEAR(Manifold::Loft({repeated, square}, {Up(0), Up(3)}).Volume(), 12,
               1e-9);
+  // Contours that are only a point
+  EXPECT_NEAR(
+      Manifold::Loft({{kSquare, {{5, 5}}}, {kSquare, {{6, 5}}}}, {Up(0), Up(3)})
+          .Volume(),
+      12, 1e-9);
   // Two squares that overlap are taken as their union.
   const Polygons overlap = {kSquare, Scaled(kSquare, 1, {1, 1})};
   EXPECT_NEAR(Manifold::Loft({overlap, overlap}, {Up(0), Up(1)}).Volume(), 7,
