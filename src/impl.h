@@ -155,6 +155,7 @@ struct Manifold::Impl {
   // properties.cpp
   enum class Property { Volume, SurfaceArea };
   double GetProperty(Property prop) const;
+  vec3 Centroid() const;
   void CalculateCurvature(int gaussianIdx, int meanIdx);
   void CalculateBBox();
   bool IsFinite() const;

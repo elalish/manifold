@@ -531,6 +531,15 @@ double Manifold::Volume() const {
 }
 
 /**
+ * Returns the centroid of the manifold's volume, which is the center of mass if
+ * the density is even. It is NaN if the manifold is empty or has no volume
+ * beyond rounding error.
+ */
+vec3 Manifold::Centroid() const {
+  return GetCsgLeafNode().GetImpl()->Centroid();
+}
+
+/**
  * If this mesh is an original, this returns its meshID that can be referenced
  * by product manifolds' MeshRelation. If this manifold is a product, this
  * returns -1. The ID 0 is special, indicating this ID is not unique to this

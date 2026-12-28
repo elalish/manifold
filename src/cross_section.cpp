@@ -16,6 +16,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <queue>
 
 #include "boolean2.h"
@@ -822,6 +823,37 @@ CrossSection CrossSection::Hull(const Polygons& polys) {
  */
 double CrossSection::Area() const {
   return TotalSignedArea(GetPaths()->paths_);
+}
+
+/**
+ * Returns the centroid of the CrossSection's area. It is NaN if the
+ * CrossSection is empty or has no area beyond rounding error.
+ */
+vec2 CrossSection::Centroid() const {
+  const auto paths = GetPaths();
+  const Rect bounds = Bounds();
+  const vec2 center = bounds.Center();
+  // The same as Manifold::Impl::Centroid(), with triangles.
+  int exponent;
+  std::frexp(bounds.Scale(), &exponent);
+  const double scale = std::ldexp(1.0, -exponent);
+  KahanSum<double> area;  // times 2
+  KahanSum<vec2> moment;
+  double rounding = 0;
+  for (const SimplePolygon& path : paths->paths_) {
+    for (size_t i = 0; i < path.size(); ++i) {
+      const vec2 v0 = scale * (path[i] - center);
+      const vec2 v1 = scale * (path[(i + 1) % path.size()] - center);
+      const double area1 = la::cross(v0, v1 - v0);
+      area += area1;
+      moment += area1 * (v0 + v1);
+      rounding += la::length(v1 - v0);
+    }
+  }
+  rounding *= std::numeric_limits<double>::epsilon() * scale * bounds.Scale();
+  if (!(std::abs(area.Sum()) > rounding))
+    return vec2(std::numeric_limits<double>::quiet_NaN());
+  return center + moment.Sum() / (3 * scale * area.Sum());
 }
 
 /**

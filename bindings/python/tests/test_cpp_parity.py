@@ -1,5 +1,5 @@
-"""Mesh run transforms, project(), remove_degenerates(), winding_number() and
-version() behave as they do in C++."""
+"""Mesh run transforms, project(), remove_degenerates(), centroid(),
+winding_number() and version() behave as they do in C++."""
 
 import numpy as np
 import pytest
@@ -121,6 +121,13 @@ def test_nearest_point():
     assert outside.original_id == cube.original_id()
     assert tuple(outside.position) == (1, 0.25, 0.75)
     assert inside.crossing == -1
+
+
+def test_centroid():
+    assert Manifold.cube((1, 2, 3)).centroid() == [0.5, 1, 1.5]
+    assert CrossSection.square((1, 2)).centroid() == [0.5, 1]
+    assert np.isnan(Manifold().centroid()).all()
+    assert np.isnan(CrossSection().centroid()).all()
 
 
 def test_cross_section_winding_number():

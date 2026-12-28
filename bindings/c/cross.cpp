@@ -234,6 +234,10 @@ double manifold_cross_section_area(const ManifoldCrossSection* cs) {
   return from_c(cs)->Area();
 }
 
+ManifoldVec2 manifold_cross_section_centroid(const ManifoldCrossSection* cs) {
+  return to_c(from_c(cs)->Centroid());
+}
+
 int manifold_cross_section_winding_number(const ManifoldCrossSection* cs,
                                           double x, double y) {
   return from_c(cs)->WindingNumber({{x, y}})[0];
