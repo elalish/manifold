@@ -329,7 +329,7 @@ std::vector<Symmetries> CommonSymmetries(const Polygons (&profiles)[2]) {
       if (la::dot(axis, x.axis) < 0) axis = -axis;
       if (x.IsTurn() || round == 12 || (round > 1 && off > 0.5) ||
           la::length(axis - x.axis) < 1e-6)
-        return off < 0.22;
+        return off < 0.23;
       x.axis = axis;
     }
   };
@@ -421,13 +421,13 @@ class Matcher {
       gates.push_back({a_.Closest(on[0][k]), b_.Closest(on[1][k])});
     std::sort(gates.begin(), gates.end(),
               [](ivec2 p, ivec2 q) { return p[0] < q[0]; });
-    if (!gates.empty()) best_ = Through(gates);
+    if (!gates.empty()) best_ = Through(gates, !turn);
     for (int j = 0; gates.empty() && j < m_; j += 4) {
       std::vector<ivec2> start = {{0, j}};
       if (turn)
         start.push_back({a_.Closest((*turn)[0](a_.pos[0])),
                          b_.Closest((*turn)[1](b_.pos[j]))});
-      const Path path = Through(start);
+      const Path path = Through(start, false);
       if (path.cost < best_.cost) best_ = path;
     }
   }
@@ -443,9 +443,7 @@ class Matcher {
       int side, point;
     };
     std::vector<Stop> stops;
-    const auto at = [&](size_t k, int s) {
-      return side[s]->At(best_.steps[k][s]);
-    };
+    const auto at = [&](size_t k, int s) { return best_.steps[k][s]; };
     for (size_t k = 0; k + 1 < best_.steps.size(); ++k) {
       stops.push_back({static_cast<double>(k), 0, -1});
       for (const int s : {0, 1}) {
@@ -480,10 +478,9 @@ class Matcher {
   static constexpr ivec2 kMoves[] = {{1, 1}, {1, 0}, {0, 1}, {1, 2}, {2, 1},
                                      {1, 3}, {3, 1}, {2, 3}, {3, 2}};
 
-  // A path around both outlines, as the numbers of the samples. They go on
-  // after the last one.
+  // A path around both outlines, by the length along them
   struct Path {
-    std::vector<ivec2> steps;
+    std::vector<vec2> steps;
     double cost = kInf;
   };
 
@@ -546,33 +543,41 @@ class Matcher {
     }
     path.cost = sum_.back();
     if (path.cost == kInf) return path;
-    path.steps = {to};
-    while (path.steps.back() != from)
-      path.steps.push_back(path.steps.back() -
-                           kMoves[from_[at(path.steps.back())]]);
+    for (ivec2 p = to; p != from; p -= kMoves[from_[at(p)]])
+      path.steps.push_back({a_.At(p[0]), b_.At(p[1])});
+    path.steps.push_back({a_.At(from[0]), b_.At(from[1])});
     std::reverse(path.steps.begin(), path.steps.end());
     return path;
   }
 
-  // The best path from each of these pairs to the next one, and back to the
-  // first one. Infinite cost if they aren't in the same order in both outlines.
-  Path Through(std::vector<ivec2> gates) {
+  // The best path from the first one of these pairs to the second one. The
+  // other parts of the outlines repeat it, so the sides stay symmetric.
+  // isMirrored: every other part goes backwards. Infinite cost if the pairs
+  // aren't in the same order in both outlines.
+  Path Through(std::vector<ivec2> gates, bool isMirrored) {
+    const int num = gates.size();
     for (ivec2& p : gates)
       if (p[1] < gates[0][1]) p[1] += m_;
     gates.push_back(gates[0] + ivec2(n_, m_));
-    Path all;
-    all.cost = 0;
-    all.steps = {gates[0]};
-    for (size_t k = 0; k + 1 < gates.size(); ++k) {
-      if (gates[k + 1][0] <= gates[k][0] || gates[k + 1][1] <= gates[k][1])
-        return {};
-      const Path path = Solve(gates[k], gates[k + 1]);
-      all.cost += path.cost;
-      if (all.cost >= best_.cost) return {};
-      all.steps.insert(all.steps.end(), path.steps.begin() + 1,
-                       path.steps.end());
+    for (int k = 0; k < num; ++k)
+      if (la::any(la::lequal(gates[k + 1], gates[k]))) return {};
+    Path path = Solve(gates[0], gates[1]);
+    path.cost *= num;
+    if (path.cost >= best_.cost) return {};
+    const std::vector<vec2> first = path.steps;
+    const vec2 start = first[0];
+    const vec2 length = first.back() - start;
+    for (int k = 1; k < num; ++k) {
+      const vec2 from = path.steps.back();
+      const vec2 to(a_.At(gates[k + 1][0]), b_.At(gates[k + 1][1]));
+      for (size_t i = 1; i < first.size(); ++i)
+        path.steps.push_back(
+            isMirrored && k % 2 == 1
+                ? la::lerp(to, from,
+                           (first[first.size() - 1 - i] - start) / length)
+                : la::lerp(from, to, (first[i] - start) / length));
     }
-    return all;
+    return path;
   }
 };
 

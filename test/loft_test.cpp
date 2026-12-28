@@ -61,6 +61,8 @@ const SimplePolygon kT = {{2, 0}, {3, 0}, {3, 4}, {5, 4},
                           {5, 5}, {0, 5}, {0, 4}, {2, 4}};
 const SimplePolygon kU = {{0, 0}, {5, 0}, {5, 5}, {4, 5},
                           {4, 1}, {1, 1}, {1, 5}, {0, 5}};
+const SimplePolygon kZ = {{0, 0}, {5, 0}, {5, 1}, {1.5, 1}, {5, 4},
+                          {5, 5}, {0, 5}, {0, 4}, {3.5, 4}, {0, 1}};
 const Polygons kO = {{{0, 0}, {5, 0}, {5, 5}, {0, 5}},
                      {{1, 1}, {1, 4}, {4, 4}, {4, 1}}};
 
@@ -257,6 +259,7 @@ TEST(Loft, KeepsSymmetry) {
   check({kM}, {kI}, leftRight);
   check(kO, {kU}, leftRight);
   check({kS}, {kI}, halfTurn);
+  check({kZ}, {kH}, halfTurn);
 }
 
 TEST(Loft, BothDirections) {
