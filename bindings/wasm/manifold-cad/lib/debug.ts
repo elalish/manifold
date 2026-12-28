@@ -225,6 +225,10 @@ const SHOW_DOUBLE_SIDED = {
   ...SHOW,
   doubleSided: true
 } as GLTFMaterial;
+const GHOST_DOUBLE_SIDED = {
+  ...GHOST,
+  doubleSided: true
+} as GLTFMaterial;
 
 // The material a primitive prints with, for exports that ignore debugging.
 const printMaterial = (primitive: Primitive): GLTFMaterial|undefined => {
@@ -239,7 +243,8 @@ const printMaterial = (primitive: Primitive): GLTFMaterial|undefined => {
 /**
  * Give a node flagged with `show()` or `only()`, and any glTF nodes under it
  * such as an imported model, debug materials: red for `show()`, and the real
- * ones for `only()`, which ghosts everything else.
+ * ones for `only()`, which ghosts everything else, CrossSections and imported
+ * models included.
  *
  * Each mesh is replaced by a copy that shares its geometry, so other nodes
  * using it are unchanged.  The copy records the materials it prints with, so
@@ -250,7 +255,10 @@ const printMaterial = (primitive: Primitive): GLTFMaterial|undefined => {
 export function highlightNode(
     doc: Document, node: Node, nodeDef: BaseGLTFNode) {
   const shown = isNodeShown(nodeDef);
-  if (!shown && !isNodeSingled(nodeDef)) return;
+  // Under only(), everything else is ghosted: Manifolds already are, so this
+  // ghosts CrossSections and imported models too.
+  const ghosted = ghost && !shown && !isNodeSingled(nodeDef);
+  if (!ghost && !shown) return;
 
   node.traverse(target => {
     const mesh = target.getMesh();
@@ -264,12 +272,16 @@ export function highlightNode(
     for (const primitive of mesh.listPrimitives()) {
       const clone = primitive.clone();
       const print = printMaterial(primitive);
+      const doubleSided = primitive.getMaterial()?.getDoubleSided();
       if (shown) {
-        const doubleSided = primitive.getMaterial()?.getDoubleSided();
         clone.setMaterial(
             getCachedMaterial(doc, doubleSided ? SHOW_DOUBLE_SIDED : SHOW));
         changed = true;
-      } else if (realMaterials.has(primitive)) {
+      } else if (ghosted && !realMaterials.has(primitive)) {
+        clone.setMaterial(
+            getCachedMaterial(doc, doubleSided ? GHOST_DOUBLE_SIDED : GHOST));
+        changed = true;
+      } else if (!ghosted && realMaterials.has(primitive)) {
         clone.setMaterial(getCachedMaterial(doc, print!));
         changed = true;
       }

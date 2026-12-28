@@ -128,6 +128,38 @@ export default [shown, plain];`);
         expect(colors(node(doc, 'plain'))).not.toEqual([SHOW]);
       });
 
+  test('only() ghosts other CrossSections and imported models', async () => {
+    const source = await run(`
+const a = new GLTFNode();
+a.manifold = Manifold.cube(5);
+export default a;`);
+    const options = {mimetype: 'model/gltf-binary'};
+    const bytes = [...new Uint8Array(await toArrayBuffer(source, options))];
+    const doc = await run(`
+const outline = new CrossSectionGLTFNode();
+outline.name = 'outline';
+outline.crossSection = CrossSection.square(10);
+const other = new CrossSectionGLTFNode();
+other.name = 'other';
+other.crossSection = CrossSection.circle(5);
+const model = await importModel(new Uint8Array(${
+        JSON.stringify(bytes)}).buffer, ${JSON.stringify(options)});
+model.name = 'model';
+only(outline);
+export default [outline, other, model];`);
+    expect(colors(node(doc, 'outline'))).not.toEqual([GHOST]);
+    expect(colors(node(doc, 'other'))).toEqual([GHOST]);
+    // Flat, so still visible from both sides.
+    expect(node(doc, 'other')
+               .getMesh()!.listPrimitives()[0]
+               .getMaterial()!.getDoubleSided())
+        .toBe(true);
+    const imported = doc.getRoot().listNodes().filter(
+        n => n.getMesh() && !['outline', 'other'].includes(n.getName()));
+    expect(imported.length).toBe(1);
+    expect(colors(imported[0])).toEqual([GHOST]);
+  });
+
   test('nodes sharing a Manifold only highlight the flagged one', async () => {
     // A cached mesh is reused for the second node, in either order.
     for (const order of ['[flagged, plain]', '[plain, flagged]']) {
