@@ -220,6 +220,16 @@ Box ToBox(const std::vector<double>& bounds) {
   return box;
 }
 
+using RangeCallback = std::function<bool(
+    std::tuple<double, double, double, double, double, double>)>;
+
+LevelSetRangeQuery RangeQuery(const RangeCallback& range) {
+  if (!range) return {};
+  return [&range](const Box& b) {
+    return range({b.min.x, b.min.y, b.min.z, b.max.x, b.max.y, b.max.z});
+  };
+}
+
 // Wraps sdf, a function from an (N, 3) array of points to their N values, as
 // the batch function of LevelSetBatch. LevelSetBatch calls it only from the
 // calling thread, so it is safe to call into Python.
@@ -728,17 +738,18 @@ NB_MODULE(manifold3d, m) {
       .def_static(
           "level_set",
           [](const std::function<double(double, double, double)>& f,
-             std::vector<double> bounds, double edgeLength, double level = 0.0,
-             double tolerance = -1) {
+             std::vector<double> bounds, double edgeLength, double level,
+             double tolerance, const RangeCallback& range) {
             std::function<double(vec3)> cppToPython = [&f](vec3 v) {
               return f(v.x, v.y, v.z);
             };
-            return Check(Manifold::LevelSet(cppToPython, ToBox(bounds),
-                                            edgeLength, level, tolerance,
-                                            false));
+            return Check(Manifold::LevelSet(cppToPython, RangeQuery(range),
+                                            ToBox(bounds), edgeLength, level,
+                                            tolerance, false));
           },
           nb::arg("sdf"), nb::arg("bounds"), nb::arg("edge_length"),
           nb::arg("level") = 0.0, nb::arg("tolerance") = -1,
+          nb::arg("range") = nb::none(),
           manifold__level_set__sdf__bounds__edge_length__level__tolerance__can_parallel)
       .def_static(
           "level_set_batch",
@@ -1157,15 +1168,17 @@ NB_MODULE(manifold3d, m) {
           [](ExecutionContext& ctx,
              const std::function<double(double, double, double)>& f,
              std::vector<double> bounds, double edgeLength, double level,
-             double tolerance) {
+             double tolerance, const RangeCallback& range) {
             std::function<double(vec3)> cppToPython = [&f](vec3 v) {
               return f(v.x, v.y, v.z);
             };
-            return Check(ctx.LevelSet(cppToPython, ToBox(bounds), edgeLength,
-                                      level, tolerance, false));
+            return Check(ctx.LevelSet(cppToPython, RangeQuery(range),
+                                      ToBox(bounds), edgeLength, level,
+                                      tolerance, false));
           },
           nb::arg("sdf"), nb::arg("bounds"), nb::arg("edge_length"),
           nb::arg("level") = 0.0, nb::arg("tolerance") = -1,
+          nb::arg("range") = nb::none(),
           "Like Manifold.level_set, run under this context so the level-set "
           "evaluation reports progress and observes cancellation.")
       .def(
