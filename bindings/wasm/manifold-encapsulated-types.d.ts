@@ -1023,9 +1023,9 @@ export class Manifold {
    * nothing to take. Solids that only touch in an edge or a vert stay apart, as
    * separate components.
    *
-   * Without any overlaps, the result is this manifold, unchanged. Faces that
-   * touch within the precision are joined, as in a Boolean, and properties are
-   * kept in the same way.
+   * If nothing overlaps or touches, the result is this manifold, unchanged.
+   * Faces that touch within the precision are joined, as in a Boolean, and
+   * properties are kept in the same way.
    *
    * @group Boolean
    */

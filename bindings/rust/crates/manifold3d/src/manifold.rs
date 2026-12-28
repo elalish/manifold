@@ -966,8 +966,8 @@ impl Manifold {
     /// there is nothing to take. Solids that only touch in an edge or a vertex
     /// stay apart, as separate components.
     ///
-    /// Without any overlaps, the result is this manifold, unchanged. Faces that
-    /// touch within the precision are joined, as in a boolean.
+    /// If nothing overlaps or touches, the result is this manifold, unchanged.
+    /// Faces that touch within the precision are joined, as in a boolean.
     #[must_use]
     pub fn remove_overlaps(&self) -> Self {
         // SAFETY: self.ptr is valid (invariant), and the call returns a new handle.
