@@ -41,6 +41,7 @@ using OutEdge = EdgeM;
 
 double SignedArea(const SimplePolygon& loop);
 double TotalSignedArea(const Polygons& polys);
+int PointWinding(vec2 p, const Polygons& paths);
 double EpsilonFromScale(double L, int k_budget = 1000);
 double Coord(vec2 p, int axis);
 

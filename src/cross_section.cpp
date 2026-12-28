@@ -49,21 +49,6 @@ bool AllFinite(const mat2x3& m) {
   return true;
 }
 
-// Signed crossings of the ray from p towards +x.
-int PointWinding(vec2 p, const Polygons& paths) {
-  int winding = 0;
-  for (const auto& path : paths) {
-    if (path.empty()) continue;
-    vec2 a = path.back();
-    for (const vec2& b : path) {
-      if (a.y <= p.y && b.y > p.y && la::cross(b - a, p - a) > 0) ++winding;
-      if (b.y <= p.y && a.y > p.y && la::cross(b - a, p - a) < 0) --winding;
-      a = b;
-    }
-  }
-  return winding;
-}
-
 Polygons TransformPolygons(const Polygons& paths, const mat2x3& transform) {
   // Only the determinant's sign is needed. Compare its two products with a
   // common exponent so tiny scales cannot underflow to zero and large shears
