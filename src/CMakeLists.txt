@@ -39,7 +39,6 @@ set(
   smoothing.cpp
   sort.cpp
   subdivision.cpp
-  tree2d.cpp
 )
 
 set(
@@ -60,7 +59,6 @@ set(
   polygon_internal.h
   shared.h
   svd.h
-  tree2d.h
   triangulator.h
   tri_dist.h
   utils.h
