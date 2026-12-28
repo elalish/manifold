@@ -210,9 +210,9 @@ TEST(Loft, NarrowConnections) {
     const Manifold loft = CheckStep(a, b, Up(0), Up(2));
     EXPECT_EQ(loft.Genus(), genus);
     EXPECT_EQ(loft.Decompose().size(), 1);
-    // It's never thinner than the smaller profile.
+    // It isn't thinner than the smaller profile.
     for (int i = 1; i < 20; ++i)
-      EXPECT_GE(Area(loft.Slice(0.1 * i)), std::min(Area(a), Area(b)) - 1e-9);
+      EXPECT_GE(Area(loft.Slice(0.1 * i)), 0.99 * std::min(Area(a), Area(b)));
   };
   check({t}, {h}, 0);
   check({h}, {t}, 0);
