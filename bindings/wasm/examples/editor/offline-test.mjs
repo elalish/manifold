@@ -533,6 +533,11 @@ export default Manifold.cube([12, 8, 4]);
       await current(staleTab) === newName &&
           await editorCode(staleTab) === pasteCode,
       'a second tab did not open the same script');
+  // If a tab closes while its script runs, the page takes it for a crash, and
+  // does not run the script at the next visit.
+  check(
+      await settle(staleTab, '') === 'done',
+      'the script did not run in a second tab');
   await page.bringToFront();
   const editedCode = pasteCode.replace('[12, 8, 4]', '[4, 8, 12]');
   await page.evaluate(
@@ -1413,14 +1418,14 @@ export default node;`);
   server.renameMenus(false);
 
   // A reload while a run still loads its files is not the script's fault, so
-  // the script runs again.
+  // the script runs again. One that uses another script needs esbuild.wasm.
   const slowContext = await browser.createBrowserContext();
   const slowVisitor = await newPage(slowContext);
   server.hold('esbuild.wasm');
   await open(
       slowVisitor,
       site + '?no-sw#v=alpha&' +
-          encodeURIComponent('waits<code>' + scripts.good));
+          encodeURIComponent(`waits<code>export {default} from './good';`));
   await slowVisitor.waitForSelector('#compile.cancel', {timeout: 30000});
   server.hold(null);
   await slowVisitor.reload({waitUntil: 'domcontentloaded', timeout: 15000});
