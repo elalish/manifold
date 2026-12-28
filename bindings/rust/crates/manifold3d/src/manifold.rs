@@ -886,12 +886,13 @@ impl Manifold {
     /// needs enough profiles. The result is the union of all steps: a path can
     /// cross itself, and is closed if it ends where it starts.
     ///
-    /// The profiles can be of any shape. The outlines are paired by the place,
-    /// the direction and the length of their parts, and keep mirror lines and
-    /// half turns that both have. This only looks at the 2D coordinates, so to
-    /// twist the solid, turn the poses, and by less than 90 degrees for each
-    /// step. Twisted sides are divided, to be closer than 1% of the size of the
-    /// profiles.
+    /// The profiles can be of any shape. If two of them hardly differ in more
+    /// than size and place, the same points are pairs. If not, the outlines are
+    /// paired by the place, the direction and the length of their parts, keep
+    /// mirror lines and half turns that both have, and twisted sides are
+    /// divided, to be closer than 1% of the size of the profiles. This only
+    /// looks at the 2D coordinates, so to twist the solid, turn the poses, and
+    /// by less than 90 degrees for each step.
     ///
     /// If one profile has more holes or parts than the other one, a hole opens
     /// to the side or ends at a point on the way, and a part divides. If the

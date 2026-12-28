@@ -341,6 +341,32 @@ TEST(Loft, SeveralProfiles) {
     EXPECT_NEAR(AreaInPlane(all, poses[i]), 0, 1e-5);
 }
 
+TEST(Loft, ManyCloseProfiles) {
+  // A blade that gets thinner. The same points are close, so they are pairs.
+  const int n = 30;
+  std::vector<Polygons> profiles;
+  std::vector<mat3x4> poses;
+  double volume = 0;
+  for (int i = 0; i <= n; ++i) {
+    profiles.push_back({Circle(20, 1)});
+    for (vec2& p : profiles[i][0]) p.y *= 1 - 0.8 * i / n;
+    poses.push_back(Up(0.1 * i));
+    if (i > 0) volume += 0.05 * (Area(profiles[i - 1]) + Area(profiles[i]));
+  }
+  const Manifold blade = Manifold::Loft(profiles, poses);
+  EXPECT_EQ(blade.Status(), kNoError);
+  EXPECT_EQ(blade.NumVert(), 20 * (n + 1));
+  EXPECT_NEAR(blade.Volume(), volume, 1e-3 * volume);
+
+  // Here the tip of the triangle would go through a corner of the square.
+  const auto profile = [](vec2 tip) {
+    return Polygons{Bar({0, 0}, {1, 1}), {{-1, -1}, {-0.9, -1}, tip}};
+  };
+  const Manifold loft =
+      CheckStep(profile({-0.01, 0.02}), profile({0.02, -0.01}), Up(0), Up(1));
+  EXPECT_EQ(loft.Decompose().size(), 2);
+}
+
 TEST(Loft, SidesThatWouldCross) {
   // Three arms to the right, and three arms up
   const SimplePolygon comb = {{0, 0}, {5, 0}, {5, 1}, {1, 1}, {1, 2}, {5, 2},

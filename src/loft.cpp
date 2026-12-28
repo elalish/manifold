@@ -26,8 +26,9 @@
 // A loft is made of steps, each from one profile to the next. There are three
 // ways to make a step:
 //
-// Join() connects the same points of two profiles that only differ in size and
-// place, or all points with a tip.
+// Join() connects the same points of two profiles that hardly differ in more
+// than size and place, like in a finely divided curve, or all points with a
+// tip.
 //
 // Solver pairs up any two profiles, so that the sides are straight lines from
 // one outline to the other. A hole or a part without a partner is connected to
@@ -1766,10 +1767,10 @@ class Lofter {
           const double a = Facing(k, along);
           const double b = Facing(k + 1, along);
           if (a * b < 0) return;
-          if (Join(k))
+          if (Join(k, a * b > 0))
             steps_[k].direction = a + b < 0 ? -1 : 1;
           else if (a * b > 0)
-            Match(k);
+            steps_[k].solid = Match(k);
         });
   }
 
@@ -1783,7 +1784,10 @@ class Lofter {
       solid = Solid(first, last);
       if (!IsGood(*solid)) solid = nullptr;
     }
-    if (!solid && last - first == 1) solid = Blend(first);
+    if (!solid && last - first == 1) {
+      if (steps_[first].isClose) solid = Match(first);
+      if (!solid) solid = Blend(first);
+    }
     if (solid) {
       using Property = Manifold::Impl::Property;
       if (solid->GetProperty(Property::Volume) >
@@ -1806,8 +1810,12 @@ class Lofter {
     // the profiles are seen from the front or from the back
     std::vector<ivec3> band;
     int direction = 0;
+    bool isClose = false;  // whether the points are only close to each other
     std::shared_ptr<Impl> solid;  // with other sides
   };
+
+  // How far the same points can be apart, as a part of the radius
+  static constexpr double kClose = 0.05;
 
   const std::vector<mat3x4>& poses_;
   Vec<vec3> vertPos_;
@@ -1882,9 +1890,9 @@ class Lofter {
     return TriangulateIdx(polys);
   }
 
-  // Connects the same points of two profiles, if they only differ in size and
-  // place. A single point is the tip of all contours.
-  bool Join(size_t k) {
+  // Connects the same points of two profiles, if they hardly differ in more
+  // than size and place. A single point is the tip of all contours.
+  bool Join(size_t k, bool canMatch) {
     Profile a = profiles_[k];
     Profile b = profiles_[k + 1];
     for (auto [x, y] : {std::pair(&a, &b), std::pair(&b, &a)}) {
@@ -1908,9 +1916,12 @@ class Lofter {
       if (!isTip && u.size() != v.size()) return false;
       const int n = std::max(u.size(), v.size());
       for (int i = 0; i < n; ++i) {
-        if (!isTip && la::length((u[i] - p.center) / p.radius -
-                                 (v[i] - q.center) / q.radius) > 1e-9)
-          return false;
+        if (!isTip) {
+          const double off = la::length((u[i] - p.center) / p.radius -
+                                        (v[i] - q.center) / q.radius);
+          if (off > (canMatch ? kClose : 1e-9)) return false;
+          steps_[k].isClose |= off > 1e-9;
+        }
         const int a0 = a.first[c] + i % u.size();
         const int a1 = a.first[c] + (i + 1) % u.size();
         const int b0 = b.first[c] + i % v.size();
@@ -1929,9 +1940,9 @@ class Lofter {
     return true;
   }
 
-  // Pairs up all points of two profiles. The step has no solid if that would
-  // cross itself.
-  void Match(size_t k) {
+  // Pairs up all points of two profiles. Returns null if that would cross
+  // itself.
+  std::shared_ptr<Impl> Match(size_t k) const {
     Polygons p[2] = {profiles_[k].polys, profiles_[k + 1].polys};
     mat3x4 to[2] = {poses_[k], poses_[k + 1]};
     // always in the same order, so the way back is the same
@@ -1949,7 +1960,7 @@ class Lofter {
       solid->SortGeometry();
       return IsGood(*solid) && IsUnfolded(*solid);
     };
-    if (Solver(p, isGood).Solve()) steps_[k].solid = solid;
+    return Solver(p, isGood).Solve() ? solid : nullptr;
   }
 
   // A step between any two profiles, seen along the direction from one to the
@@ -2030,11 +2041,12 @@ namespace manifold {
  * enough profiles. The result is the union of all steps: a path can cross
  * itself, and is closed if it ends where it starts.
  *
- * The profiles can be of any shape. The outlines are paired by the place, the
- * direction and the length of their parts, and keep mirror lines and half turns
- * that both have. This only looks at the 2D coordinates, so to twist the solid,
- * turn the poses, and by less than 90 degrees for each step. Twisted sides are
- * divided, to be closer than 1% of the size of the profiles.
+ * The profiles can be of any shape. If two of them hardly differ in more than
+ * size and place, the same points are pairs. If not, the outlines are paired by
+ * the place, the direction and the length of their parts, keep mirror lines and
+ * half turns that both have, and twisted sides are divided, to be closer than
+ * 1% of the size of the profiles. This only looks at the 2D coordinates, so to
+ * twist the solid, turn the poses, and by less than 90 degrees for each step.
  *
  * If one profile has more holes or parts than the other one, a hole opens to
  * the side or ends at a point on the way, and a part divides. If the sides
