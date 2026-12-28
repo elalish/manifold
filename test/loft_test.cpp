@@ -223,6 +223,43 @@ TEST(Loft, OtherNumberOfContours) {
   EXPECT_EQ(CheckStep({Circle(40, 1)}, legs, Up(0), tilted).Genus(), 0);
 }
 
+TEST(Loft, DividesEvenly) {
+  // A disc becomes four legs that are alike, also for each angle in between.
+  const auto legs = [](double degrees) {
+    Polygons out;
+    for (int i = 0; i < 4; ++i) {
+      const double at = degrees + 90 * i;
+      out.push_back(Circle(32, 0.35, 0.7 * vec2(cosd(at), sind(at))));
+    }
+    return out;
+  };
+  const Polygons disc = {Circle(64, 1)};
+  for (const double degrees : {0.0, 7.0, 22.5, 45.0, 61.0}) {
+    const Manifold loft = CheckStep(disc, legs(degrees), Up(0), Up(2));
+    EXPECT_EQ(loft.Genus(), 0);
+    const Polygons slice = loft.Slice(1);
+    EXPECT_EQ(slice.size(), 4);
+    for (const SimplePolygon& leg : slice)
+      EXPECT_NEAR(RawSignedArea(leg), Area(slice) / 4, 0.01 * Area(slice));
+    // A small change of a profile is a small change of the solid.
+    const Manifold next =
+        Manifold::Loft({disc, legs(degrees + 0.1)}, {Up(0), Up(2)});
+    EXPECT_LT((loft - next).Volume(), 0.01 * loft.Volume());
+  }
+
+  // Many parts, in both directions
+  Polygons discs;
+  for (int x = -3; x <= 3; ++x)
+    for (int y = -3; y <= 3; ++y)
+      if (x * x + y * y <= 10)
+        discs.push_back(Circle(12, 0.1, vec2(x, y) * 0.27));
+  for (const Manifold& loft : {CheckStep(disc, discs, Up(0), Up(2)),
+                               CheckStep(discs, disc, Up(2), Up(0))}) {
+    EXPECT_EQ(loft.Genus(), 0);
+    EXPECT_EQ(loft.Slice(1).size(), discs.size());
+  }
+}
+
 TEST(Loft, NarrowConnections) {
   // The profiles overlap in several small places, with gaps between them that
   // must not become tunnels.
@@ -304,20 +341,19 @@ TEST(Loft, ManyHoles) {
 }
 
 TEST(Loft, LastResort) {
-  // All ways to pair up nine squares with four cross themselves. The overlay
+  // All ways to pair up a ring with 25 squares cross themselves. The overlay
   // that's left goes straight up where both profiles are.
-  const auto grid = [](int n) {
-    Polygons out;
-    for (int i = 0; i < n * n; ++i)
-      out.push_back(
-          Scaled(kSquare, 0.7 / n,
-                 vec2(2 * (i % n) + 1 - n, 2 * (i / n) + 1 - n) / double(n)));
-    return out;
-  };
-  const Polygons a = grid(3), b = grid(2);
-  const Manifold both = Manifold::Extrude(a, 1) ^ Manifold::Extrude(b, 1);
-  for (const Manifold& loft :
-       {CheckStep(a, b, Up(0), Up(1)), CheckStep(b, a, Up(0), Up(1))})
+  const int n = 5;
+  Polygons squares;
+  for (int i = 0; i < n * n; ++i)
+    squares.push_back(
+        Scaled(kSquare, 0.7 / n,
+               vec2(2 * (i % n) + 1 - n, 2 * (i / n) + 1 - n) / double(n)));
+  const Polygons ring = {kSquare, Reversed(Scaled(kSquare, 0.6))};
+  const Manifold both =
+      Manifold::Extrude(ring, 1) ^ Manifold::Extrude(squares, 1);
+  for (const Manifold& loft : {CheckStep(ring, squares, Up(0), Up(1)),
+                               CheckStep(squares, ring, Up(0), Up(1))})
     EXPECT_NEAR((loft ^ both).Volume(), both.Volume(), 1e-5);
 }
 

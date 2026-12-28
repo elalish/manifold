@@ -905,11 +905,12 @@ impl Manifold {
     /// by less than 90 degrees for each step.
     ///
     /// If one profile has more holes or parts than the other one, a hole opens
-    /// to the side or ends at a point on the way, and a part divides. If the
-    /// sides would cross in any case, the step connects the profiles where they
-    /// overlap, seen along its direction. This is not possible if the plane of
-    /// one profile cuts through the other. That gives an invalid manifold
-    /// (check [`status`](Self::status)), and so do fewer than two profiles.
+    /// to the side or ends at a point on the way, and a part divides in the
+    /// middle between those that it becomes. If the sides would cross in any
+    /// case, the step connects the profiles where they overlap, seen along its
+    /// direction. This is not possible if the plane of one profile cuts through
+    /// the other. That gives an invalid manifold (check
+    /// [`status`](Self::status)), and so do fewer than two profiles.
     ///
     /// A pose with a scale of zero makes a tip. A step within a plane adds
     /// nothing, so it can be used for a sudden change.
