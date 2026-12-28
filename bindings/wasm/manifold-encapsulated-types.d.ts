@@ -167,6 +167,20 @@ export class CrossSection {
    */
   revolve(quality?: CircularQuality, revolveDegrees?: number): Manifold;
 
+  /**
+   * The space that this cross-section passes through while it moves along a
+   * path. Throws a ManifoldError with code 'InvalidConstruction' if a pose or a
+   * vertex is not finite.
+   *
+   * Between two poses each vert moves in a straight line, so use enough of them
+   * for turns.
+   *
+   * @param path The poses in order, of which the Z-axis is not used. For a
+   *     closed loop, repeat the first one at the end.
+   * @group Transformations
+   */
+  sweep(path: readonly Readonly<Mat4>[]): Manifold;
+
   // Transformations
 
   /**
@@ -1007,7 +1021,8 @@ export class Manifold {
    *
    * @param path The poses in order. Each can move, turn, scale and shear. A
    *     scale of zero is fine, but a pose that mirrors throws an error with the
-   *     code InvalidConstruction.
+   *     code InvalidConstruction. For a closed loop, repeat the first pose at
+   *     the end.
    * @group Boolean
    */
   sweep(path: readonly Readonly<Mat4>[]): Manifold;
@@ -1035,6 +1050,17 @@ export class Manifold {
    * @group Boolean
    */
   sweep(numSteps: number, warpFunc: (vert: Vec3, time: number) => void):
+      Manifold;
+
+  /**
+   * Batch version of sweep() with a function. The callback is called once for
+   * each time. It receives a flat array of xyzxyz... (length = count * 3) and
+   * may modify it in-place.
+   * @group Boolean
+   */
+  sweepBatch(
+      numSteps: number,
+      warpFunc: (verts: Float64Array, count: number, time: number) => void):
       Manifold;
 
   /**
@@ -1671,7 +1697,8 @@ export class Mesh64 {
  * example the Manifold constructor on an invalid mesh, cube() with a negative
  * size, or warp() when the result has a non-finite vertex. Queries throw for an
  * errored input. Booleans, transforms, trimByPlane(), withContext(), status()
- * and CrossSection operations other than extrude() and revolve() never throw.
+ * and CrossSection operations other than extrude(), revolve() and sweep() never
+ * throw.
  * A detected cancel throws with code 'Cancelled'. Its message is a short
  * description of the status.
  *

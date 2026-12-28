@@ -127,6 +127,8 @@ class Manifold {
   static Manifold Revolve(const Polygons& crossSection,
                           CircularQuality quality = {},
                           double revolveDegrees = 360.0f);
+  static Manifold Sweep(const Polygons& crossSection,
+                        const std::vector<mat3x4>& path);
   ///@}
 
   enum class Error {
@@ -254,6 +256,8 @@ class Manifold {
   Manifold Sweep(const std::vector<mat3x4>& path) const;
   Manifold Sweep(int numSteps,
                  std::function<void(vec3&, double)> warpFunc) const;
+  Manifold SweepBatch(
+      int numSteps, std::function<void(VecView<vec3>, double)> warpFunc) const;
   ///@}
 
   /** @name Properties

@@ -180,6 +180,11 @@ Module.setup = function() {
     }
   }
 
+  function flatPoses(path) {
+    for (const pose of path) checkMatrixSize(pose, 16);
+    return path.flatMap(pose => [...pose]);
+  }
+
   // CrossSection methods
 
   const CrossSectionCtor = Module.CrossSection;
@@ -323,6 +328,14 @@ Module.setup = function() {
     return checkedManifold(man);
   };
 
+  Module.CrossSection.prototype.sweep = function(path) {
+    const poses = flatPoses(path);
+    const polygonsVec = this._ToPolygons();
+    const man = Module._SweepPolygons(polygonsVec, poses);
+    polygonsVec.delete();
+    return checkedManifold(man);
+  };
+
   Module.CrossSection.prototype.add = function(other) {
     return withCrossSection(other, cs => this._add(cs));
   };
@@ -377,27 +390,30 @@ Module.setup = function() {
         pointCallback(func), 'vi', pointer => this._Warp(pointer)));
   };
 
-  Module.Manifold.prototype.warpBatch = function(func) {
-    const out = withCallback(state => function(ptr, count) {
-      if (state.failed) return;
-      try {
-        const heapF64 = Module.HEAPF64 ?? HEAPF64;
-        if (!heapF64) {
-          throw new Error('WASM heap is not initialized (HEAPF64 unavailable)');
-        }
-        // Commit only after success, as in scalar warp. The temporary also
-        // stays valid if the callback allocates enough to grow WASM memory.
-        const verts = new Float64Array(heapF64.buffer, ptr, count * 3).slice();
-        func(verts, count);
-        const currentHeap = Module.HEAPF64 ?? HEAPF64;
-        new Float64Array(currentHeap.buffer, ptr, count * 3).set(verts);
-      } catch (error) {
-        // Return normally so C++ can destroy its local allocations.
-        state.failed = true;
-        state.failure = error;
+  // The same for all points at once.
+  const batchCallback = func => state => function(ptr, count, ...args) {
+    if (state.failed) return;
+    try {
+      const heapF64 = Module.HEAPF64 ?? HEAPF64;
+      if (!heapF64) {
+        throw new Error('WASM heap is not initialized (HEAPF64 unavailable)');
       }
-    }, 'vii', pointer => this._WarpBatch(pointer));
-    return checkedManifold(out);
+      // Commit only after success, as in scalar warp. The temporary also
+      // stays valid if the callback allocates enough to grow WASM memory.
+      const verts = new Float64Array(heapF64.buffer, ptr, count * 3).slice();
+      func(verts, count, ...args);
+      const currentHeap = Module.HEAPF64 ?? HEAPF64;
+      new Float64Array(currentHeap.buffer, ptr, count * 3).set(verts);
+    } catch (error) {
+      // Return normally so C++ can destroy its local allocations.
+      state.failed = true;
+      state.failure = error;
+    }
+  };
+
+  Module.Manifold.prototype.warpBatch = function(func) {
+    return checkedManifold(withCallback(
+        batchCallback(func), 'vii', pointer => this._WarpBatch(pointer)));
   };
 
   // These evaluate this Manifold and return a new one, which carries any error
@@ -419,8 +435,13 @@ Module.setup = function() {
           pointCallback(func), 'vid',
           pointer => this._SweepWarp(path, pointer)));
     }
-    for (const pose of path) checkMatrixSize(pose, 16);
-    return checkedManifold(this._Sweep(path.flatMap(pose => [...pose])));
+    return checkedManifold(this._Sweep(flatPoses(path)));
+  };
+
+  Module.Manifold.prototype.sweepBatch = function(numSteps, func) {
+    return checkedManifold(withCallback(
+        batchCallback(func), 'viid',
+        pointer => this._SweepBatch(numSteps, pointer)));
   };
 
   Module.Manifold.prototype.asOriginal = function(id = -1) {

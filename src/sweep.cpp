@@ -265,9 +265,14 @@ Manifold::Impl Manifold::Impl::Sweep(const std::vector<mat3x4>& path,
   const Vec<vec3> outward = PathSweep::Outward(*this, numTilted);
   Vec<vec3> pos(path.size() * numVert), out(pos.size());
   for_each_n(autoPolicy(pos.size()), countAt(0_uz), pos.size(), [&](size_t i) {
-    const mat3x4& pose = path[i / numVert];
-    pos[i] = pose * vec4(vertPos_[i % numVert], 1.0);
-    out[i] = mat3(pose) * outward[i % numVert];
+    const size_t step = i / numVert;
+    pos[i] = path[step] * vec4(vertPos_[i % numVert], 1.0);
+    mat3 turn(path[step]);
+    // At both ends, a flat solid also moves along its normal, so that a loop
+    // closes.
+    if ((step == 0 || step == path.size() - 1) && turn[2] == vec3(0.0))
+      turn[2] = SafeNormalize(la::cross(turn[0], turn[1]));
+    out[i] = turn * outward[i % numVert];
   });
   return SweepAlong(*this, {pos, out}, ctx);
 }
@@ -276,7 +281,7 @@ Manifold::Impl Manifold::Impl::Sweep(const std::vector<mat3x4>& path,
  * The same, but warpFunc gives the poses, at times from zero to one.
  */
 Manifold::Impl Manifold::Impl::Sweep(
-    int numSteps, std::function<void(vec3&, double)> warpFunc,
+    int numSteps, std::function<void(VecView<vec3>, double)> warpFunc,
     ExecutionContext::Impl* ctx) const {
   const size_t numVert = NumVert();
   Impl pose = *this;
@@ -284,12 +289,10 @@ Manifold::Impl Manifold::Impl::Sweep(
   for (int step = 0; step <= numSteps; ++step) {
     if (IsCancelled(ctx)) return pose;
     const double time = static_cast<double>(step) / numSteps;
+    pose.vertPos_ = vertPos_;
+    warpFunc(pose.vertPos_, time);
     Box box;
-    for (size_t v = 0; v < numVert; ++v) {
-      vec3& p = pose.vertPos_[v] = vertPos_[v];
-      warpFunc(p, time);
-      box.Union(p);
-    }
+    for (const vec3& p : pose.vertPos_) box.Union(p);
     // Rounding can turn a flat pose over, but its volume stays tiny.
     constexpr double kFlat = 1e-12;
     const bool isFinite = pose.IsFinite();

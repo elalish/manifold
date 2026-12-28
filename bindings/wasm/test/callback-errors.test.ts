@@ -75,6 +75,12 @@ const mutations: MutationCase[] = [
     call: (input, callback) => input.sweep(2, callback)
   },
   {
+    name: 'Manifold.sweepBatch',
+    nativeMethod: '_SweepBatch',
+    create: () => module.Manifold.cube(),
+    call: (input, callback) => input.sweepBatch(2, callback)
+  },
+  {
     name: 'Manifold.setProperties',
     nativeMethod: '_SetProperties',
     create: () => module.Manifold.cube(),

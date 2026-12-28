@@ -864,6 +864,17 @@ TEST(CBIND, sweep) {
   EXPECT_NEAR(manifold_volume(line), 4, 1e-9);
   ManifoldManifold* all = manifold_sweep(cube, path, 3);
   EXPECT_NEAR(manifold_volume(all), 4 + 2 + 2, 1e-9);
+  // A cross-section only fills space where it leaves its plane.
+  ManifoldPolygons* square = manifold_slice(cube, 0.5);
+  ManifoldManifold* slope = manifold_sweep_polygons(square, path, 3);
+  EXPECT_TRUE(manifold_is_empty(slope));
+  const double up[] = {1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0,  //
+                       1, 0, 0, 0, 1, 0, 0, 0, 1, 3, 0, 2};
+  ManifoldManifold* leaning = manifold_sweep_polygons(square, up, 2);
+  EXPECT_NEAR(manifold_volume(leaning), 2, 1e-9);
+  manifold_delete_manifold(leaning);
+  manifold_delete_manifold(slope);
+  manifold_delete_polygons(square);
   manifold_delete_manifold(all);
   manifold_delete_manifold(line);
   manifold_delete_manifold(cube);

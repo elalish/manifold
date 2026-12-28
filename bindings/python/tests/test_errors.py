@@ -229,6 +229,14 @@ CATEGORIES = {
             (NFV, lambda: CUBE.sweep(1, lambda v, t: (v[0], v[1], np.nan))),
         ],
     ),
+    "Manifold.sweep_batch": (
+        D,
+        [
+            (NFV, lambda: bad().sweep_batch(1, lambda v, t: v)),
+            (IC, lambda: CUBE.sweep_batch(0, lambda v, t: v)),
+            (NFV, lambda: CUBE.sweep_batch(1, lambda v, t: v * np.nan)),
+        ],
+    ),
     "Manifold.with_precision": (D, [(NFV, lambda: bad().with_precision(1e-3))]),
     "Manifold.get_precision": (D, [(NFV, lambda: bad().get_precision())]),
     "Manifold.to_mesh": (B, [(NFV, lambda: bad().to_mesh())]),
@@ -289,6 +297,7 @@ CATEGORIES = {
     "CrossSection.to_polygons": (C, []),
     "CrossSection.extrude": (A, [(IC, lambda: SQUARE.extrude(0))]),
     "CrossSection.revolve": (A, [(IC, lambda: SQUARE.revolve(revolve_degrees=NAN))]),
+    "CrossSection.sweep": (A, [(IC, lambda: SQUARE.sweep([np.full((3, 4), NAN)]))]),
     "ExecutionContext.__init__": (C, []),
     "ExecutionContext.cancel": (C, []),
     "ExecutionContext.cancelled": (C, []),
@@ -357,6 +366,9 @@ CANCEL = {
     "Manifold.sweep": [
         lambda ctx: cancelled_tree(ctx).sweep([POSE]),
         lambda ctx: cancelled_tree(ctx).sweep(1, lambda v, t: v),
+    ],
+    "Manifold.sweep_batch": [
+        lambda ctx: cancelled_tree(ctx).sweep_batch(1, lambda v, t: v)
     ],
     "Manifold.with_precision": [lambda ctx: cancelled_tree(ctx).with_precision(1e-3)],
     "Manifold.get_precision": [lambda ctx: cancelled_tree(ctx).get_precision()],

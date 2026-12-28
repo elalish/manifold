@@ -287,7 +287,7 @@ struct Manifold::Impl {
   // sweep.cpp
   Impl Sweep(const std::vector<mat3x4>& path,
              ExecutionContext::Impl* ctx) const;
-  Impl Sweep(int numSteps, std::function<void(vec3&, double)> warpFunc,
+  Impl Sweep(int numSteps, std::function<void(VecView<vec3>, double)> warpFunc,
              ExecutionContext::Impl* ctx) const;
 };
 

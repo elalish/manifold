@@ -33,6 +33,15 @@ using namespace manifold;
 static_assert(MANIFOLD_MIN_RELATIVE_PRECISION == kMinRelativePrecision);
 
 namespace {
+std::vector<mat3x4> ToPoses(const double* path, size_t n_poses) {
+  std::vector<mat3x4> poses(n_poses);
+  for (size_t i = 0; i < n_poses; ++i)
+    for (const int col : {0, 1, 2, 3})
+      for (const int row : {0, 1, 2})
+        poses[i][col][row] = path[12 * i + 3 * col + row];
+  return poses;
+}
+
 ManifoldManifold* level_set(double (*sdf_context)(double, double, double,
                                                   void*),
                             const ManifoldBox* bounds, double edge_length,
@@ -288,12 +297,13 @@ ManifoldManifold* manifold_minkowski_difference(const ManifoldManifold* a,
 
 ManifoldManifold* manifold_sweep(const ManifoldManifold* m, const double* path,
                                  size_t n_poses) {
-  std::vector<mat3x4> poses(n_poses);
-  for (size_t i = 0; i < n_poses; ++i)
-    for (const int col : {0, 1, 2, 3})
-      for (const int row : {0, 1, 2})
-        poses[i][col][row] = path[12 * i + 3 * col + row];
-  return to_c(new Manifold(from_c(m)->Sweep(poses)));
+  return to_c(new Manifold(from_c(m)->Sweep(ToPoses(path, n_poses))));
+}
+
+ManifoldManifold* manifold_sweep_polygons(const ManifoldPolygons* cs,
+                                          const double* path, size_t n_poses) {
+  return to_c(
+      new Manifold(Manifold::Sweep(*from_c(cs), ToPoses(path, n_poses))));
 }
 
 ManifoldManifold* manifold_sweep_warp(const ManifoldManifold* m, int num_steps,

@@ -170,9 +170,29 @@ suite('Manifold Bindings', () => {
       vert[0] += 2 * vert[2] * time;
     });
     expect(lean.volume()).toBeCloseTo(2);
+    const batch = cube.sweepBatch(2, (verts, count, time) => {
+      for (let i = 0; i < count; ++i)
+        verts[3 * i] += 2 * verts[3 * i + 2] * time;
+    });
+    expect(batch.volume()).toBeCloseTo(2);
     expect(() => cube.sweep(0, () => {})).toThrow(expect.objectContaining({
       code: 'InvalidConstruction'
     }));
+  });
+
+  test('sweep of a cross-section closes a loop', () => {
+    const {CrossSection} = manifoldModule;
+    // The section stands on the circle, and faces along it.
+    const path = Array.from({length: 13}, (_, i): Mat4 => {
+      const x = Math.cos(i * Math.PI / 6), y = Math.sin(i * Math.PI / 6);
+      return [x, y, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 3 * x, 3 * y, 0, 1];
+    });
+    const square = CrossSection.square(1, true);
+    const ring = square.sweep(path);
+    expect(ring.genus()).toBe(1);
+    expect(ring.volume()).toBeCloseTo(18);
+    expect(() => square.sweep([[1, 2, 3] as unknown as Mat4]))
+        .toThrow(TypeError);
   });
 
   test('asOriginal assigns distinct IDs by default', () => {

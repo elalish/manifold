@@ -192,6 +192,12 @@ const CATEGORIES: Record<string, Entry> = {
     cancel: ctx => lazy().withContext(ctx).sweep(
         [[1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]])
   },
+  'Manifold.sweepBatch': {
+    cat: 'D',
+    call: () => good().sweepBatch(0, () => {}),
+    code: 'InvalidConstruction',
+    cancel: ctx => lazy().withContext(ctx).sweepBatch(1, () => {})
+  },
   'Manifold.withPrecision': {
     cat: 'D',
     call: () => bad().withPrecision(1e-3),
@@ -226,7 +232,7 @@ const CATEGORIES: Record<string, Entry> = {
   'Manifold.slice': {cat: 'B', call: () => bad().slice(0.5)},
   'Manifold.project': {cat: 'B', call: () => bad().project()},
 
-  // CrossSection has no status, so only extrude and revolve can throw.
+  // CrossSection has no status, so only extrude, revolve and sweep can throw.
   'CrossSection.constructor':
       {cat: 'C', call: () => new wasm.CrossSection([[0, 0], [1, 0], [0, 1]])},
   'CrossSection.evenOdd': {
@@ -259,6 +265,12 @@ const CATEGORIES: Record<string, Entry> = {
   'CrossSection.revolve': {
     cat: 'A',
     call: () => square().revolve(0, NaN),
+    code: 'InvalidConstruction'
+  },
+  'CrossSection.sweep': {
+    cat: 'A',
+    call: () =>
+        square().sweep([[NaN, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]]),
     code: 'InvalidConstruction'
   },
   'CrossSection.area': {cat: 'C', call: () => square().area()},
