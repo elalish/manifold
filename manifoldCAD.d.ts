@@ -204,6 +204,20 @@ export declare class CrossSection {
      */
     revolve(quality?: CircularQuality, revolveDegrees?: number): Manifold;
 
+    /**
+     * The space that this cross-section passes through while it moves along a
+     * path. Throws a ManifoldError with code 'InvalidConstruction' if a pose or a
+     * vertex is not finite.
+     *
+     * Between two poses each vert moves in a straight line, so use enough of them
+     * for turns.
+     *
+     * @param path The poses in order, of which the Z-axis is not used. For a
+     *     closed loop, repeat the first one at the end.
+     * @group Transformations
+     */
+    sweep(path: readonly Readonly<Mat4>[]): Manifold;
+
     // Transformations
 
     /**
@@ -543,10 +557,10 @@ export declare type ErrorStatus = 'NoError'|'NonFiniteVertex'|'NotManifold'|
  * Observe and control a long-running Manifold evaluation. Attach to a
  * Manifold via Manifold.withContext(); the next eager op invoked on the
  * result (status(), withPrecision(), getPrecision(), one of the refine*
- * family, hull(), convexDecomposition(), or minkowskiSum() /
- * minkowskiDifference()) snapshots the ctx and reports progress / observes
- * cancellation through it. Deferred ops (Boolean, transforms, batch ops) ignore
- * any attached ctx. Safe to read/write from any thread/worker.
+ * family, hull(), convexDecomposition(), minkowskiSum() /
+ * minkowskiDifference(), or sweep()) snapshots the ctx and reports progress /
+ * observes cancellation through it. Deferred ops (Boolean, transforms, batch
+ * ops) ignore any attached ctx. Safe to read/write from any thread/worker.
  *
  * Cancellation is permanent for a Manifold: once cancelled and detected,
  * the Manifold's status becomes 'Cancelled' and stays 'Cancelled'. The eager
@@ -1352,6 +1366,25 @@ export declare class Manifold {
     minkowskiDifference(other: Manifold): Manifold;
 
     /**
+     * The space that this manifold passes through while it moves along a path.
+     *
+     * Between two poses each vert moves in a straight line, so use enough of them
+     * for turns. A large face that turns can reach a bit too far, so split it
+     * with refineToLength() first if that matters. If it only moves, the result
+     * is exact.
+     *
+     * Each point of the result has the properties of the point that came there,
+     * without normals.
+     *
+     * @param path The poses in order. Each can move, turn, scale and shear. A
+     *     scale of zero is fine, but a pose that mirrors throws an error with the
+     *     code InvalidConstruction. For a closed loop, repeat the first pose at
+     *     the end.
+     * @group Boolean
+     */
+    sweep(path: readonly Readonly<Mat4>[]): Manifold;
+
+    /**
      * Returns the cross section of this object parallel to the X-Y plane at the
      * specified height. Using a height equal to the bottom
      * of the bounding box will return the bottom faces, while using a height
@@ -1581,7 +1614,7 @@ export declare class Manifold {
      * The attachment is consumed by the next eager op invoked on the result:
      * status(), withPrecision() or getPrecision() for a deferred CSG tree,
      * refine() / refineToLength() / refineToTolerance(), hull(),
-     * convexDecomposition(), or minkowskiSum() / minkowskiDifference().
+     * convexDecomposition(), minkowskiSum() / minkowskiDifference(), or sweep().
      * Deferred ops (Boolean operators, transforms, batch ops) ignore any
      * attached ctx and produce a result with no attached ctx. See
      * ExecutionContext for the full model.
@@ -1699,7 +1732,8 @@ export declare class Manifold {
  * example the Manifold constructor on an invalid mesh, cube() with a negative
  * size, or warp() when the result has a non-finite vertex. Queries throw for an
  * errored input. Booleans, transforms, trimByPlane(), withContext(), status()
- * and CrossSection operations other than extrude() and revolve() never throw.
+ * and CrossSection operations other than extrude(), revolve() and sweep() never
+ * throw.
  * A detected cancel throws with code 'Cancelled'. Its message is a short
  * description of the status.
  *
