@@ -52,6 +52,15 @@ using Impl = Manifold::Impl;
 
 constexpr double kInf = std::numeric_limits<double>::infinity();
 
+// The indices below n in this order, and equal ones as they are. All sorts use
+// this one, as each other type would add several KB to the WASM bundle.
+std::vector<int> Order(int n, const std::function<bool(int, int)>& isBefore) {
+  std::vector<int> order(n);
+  std::iota(order.begin(), order.end(), 0);
+  std::stable_sort(order.begin(), order.end(), std::cref(isBefore));
+  return order;
+}
+
 // Some outlines, averaged along their edges
 struct Measure {
   double length = 0;
@@ -146,6 +155,17 @@ struct Nearest {
   }
 };
 
+// How far a point is from the line between two others
+double Distance(vec2 v, vec2 a, vec2 b) {
+  const double sq = la::length2(b - a);
+  const double part =
+      sq > 0 ? la::clamp(la::dot(v - a, b - a) / sq, 0.0, 1.0) : 0;
+  return la::length(v - la::lerp(a, b, part));
+}
+
+// Numbers for places
+using Places = std::map<std::array<double, 3>, int>;
+
 // By how much an outline turns from a to b to c, in radians
 double Turn(vec2 a, vec2 b, vec2 c) {
   return std::abs(std::atan2(la::cross(b - a, c - b), la::dot(b - a, c - b)));
@@ -166,7 +186,8 @@ struct Samples {
       : outline(c) {
     step = std::min(step, outline.Length() / 8);
     const double sharp = radians(25);
-    for (const vec2& v : on) at.push_back(Nearest({c}, v).at);
+    std::vector<double> all;
+    for (const vec2& v : on) all.push_back(Nearest({c}, v).at);
     double last = -kInf;
     for (int i = 0; i < outline.NumPoint(); ++i) {
       const double from = outline.At(i);
@@ -178,11 +199,12 @@ struct Samples {
       last = from;
       const int num = std::max(1.0, std::ceil((to - from) / step - 1e-9));
       for (int k = 0; k < num; ++k)
-        at.push_back(la::lerp(from, to, static_cast<double>(k) / num));
+        all.push_back(la::lerp(from, to, static_cast<double>(k) / num));
     }
-    manifold::stable_sort(at.begin(), at.end());
-    const auto isSame = [&](double s, double t) { return t - s < 1e-3 * step; };
-    at.erase(std::unique(at.begin(), at.end(), isSame), at.end());
+    for (const int i :
+         Order(all.size(), [&](int i, int j) { return all[i] < all[j]; }))
+      if (at.empty() || !(all[i] - at.back() < 1e-3 * step))
+        at.push_back(all[i]);
     for (const double s : at) pos.push_back(outline(s));
     const auto point = [&](size_t i) { return pos[i % pos.size()]; };
     chord.resize(pos.size());
@@ -353,6 +375,8 @@ std::vector<Symmetries> CommonSymmetries(const Polygons (&profiles)[2]) {
   return out;
 }
 
+constexpr int kNumRow = 64;
+
 // A point of the first outline and its partner on the second one. The next pair
 // can have one of the two points again.
 struct Pair {
@@ -361,8 +385,9 @@ struct Pair {
   bool onCut[2] = {false, false};
   // whether the outline goes along a cut from here to the next pair
   bool isCut[2] = {false, false};
-  // where the side from here to the next pair is divided
-  std::set<double> rows;
+  // where the side from here to the next pair is divided: a bit for each of
+  // the kNumRow parts
+  uint64_t rows = 0;
 };
 
 // A closed row of pairs, or an outline that starts or ends at a point on the
@@ -417,11 +442,13 @@ class Matcher {
   // turn: opposite points go to opposite points
   void Search(const SimplePolygon (&on)[2],
               const std::array<Symmetry, 2>* turn) {
-    std::vector<ivec2> gates;
+    std::vector<ivec2> gates, unsorted;
     for (size_t k = 0; k < on[0].size(); ++k)
-      gates.push_back({a_.Closest(on[0][k]), b_.Closest(on[1][k])});
-    std::sort(gates.begin(), gates.end(),
-              [](ivec2 p, ivec2 q) { return p[0] < q[0]; });
+      unsorted.push_back({a_.Closest(on[0][k]), b_.Closest(on[1][k])});
+    for (const int k : Order(unsorted.size(), [&](int i, int j) {
+           return unsorted[i][0] < unsorted[j][0];
+         }))
+      gates.push_back(unsorted[k]);
     if (!gates.empty()) best_ = Through(gates, !turn);
     for (int j = 0; gates.empty() && j < m_; j += 4) {
       std::vector<ivec2> start = {{0, j}};
@@ -455,11 +482,12 @@ class Matcher {
                i});
       }
     }
-    std::stable_sort(stops.begin(), stops.end(),
-                     [](const Stop& x, const Stop& y) { return x.at < y.at; });
     std::vector<Pair> out;
     double last = -1;
-    for (const Stop& stop : stops) {
+    for (const int i : Order(stops.size(), [&](int i, int j) {
+           return stops[i].at < stops[j].at;
+         })) {
+      const Stop& stop = stops[i];
       if (stop.at > last + 1e-9) {
         last = stop.at;
         const int k = std::min<int>(last, best_.steps.size() - 2);
@@ -597,9 +625,8 @@ void Tidy(std::vector<Pair>& pairs, double close, double tolerance) {
   if (std::none_of(p.begin(), p.end(), isCorner)) return;
   std::rotate(p.begin(), std::find_if(p.begin(), p.end(), isCorner), p.end());
   for (size_t i = 0; i < p.size(); ++i)
-    if (isCorner(p[i]) ||
-        Nearest({{half(pairs.back()), half(p[(i + 1) % p.size()])}}, half(p[i]))
-                .distance > tolerance)
+    if (isCorner(p[i]) || Distance(half(p[i]), half(pairs.back()),
+                                   half(p[(i + 1) % p.size()])) > tolerance)
       pairs.push_back(p[i]);
   p = pairs;
   const size_t n = p.size();
@@ -640,7 +667,7 @@ void MarkCuts(Band& band, int s, const std::vector<Cut>& cuts, double tiny) {
     const vec2 next = band.pairs[(i + 1) % band.pairs.size()].p[s];
     for (const Cut& cut : cuts) {
       const auto isOn = [&](vec2 v) {
-        return Nearest({{cut[0], cut[1]}}, v).distance < tiny;
+        return Distance(v, cut[0], cut[1]) < tiny;
       };
       if (!isOn(x.p[s])) continue;
       x.onCut[s] = true;
@@ -715,12 +742,10 @@ bool FindCrossings(const std::vector<Band>& sides, int64_t& work,
           {z.pair->p[0].x, z.pair->p[0].y, z.pair->p[1].x, z.pair->p[1].y});
     }
   };
-  std::vector<int> order(e.size()), active;
-  std::iota(order.begin(), order.end(), 0);
-  manifold::stable_sort(order.begin(), order.end(), [&](int i, int j) {
-    return e[i].box.min.x < e[j].box.min.x;
-  });
-  for (const int k : order) {
+  std::vector<int> active;
+  for (const int k : Order(e.size(), [&](int i, int j) {
+         return e[i].box.min.x < e[j].box.min.x;
+       })) {
     if ((work -= active.size() + 1) < 0) return false;
     size_t num = 0;
     for (const int i : active) {
@@ -768,10 +793,10 @@ class Mesher {
   };
   mat3x4 to_[2];
   std::vector<vec2> flat_;
-  std::map<std::array<double, 3>, int> vert_;
+  Places vert_;
   // The faces at both ends by their height. Where both sides of a cut start,
   // they have different points on the same line. That's a face without area.
-  std::map<double, std::vector<OutEdge>> outlines_;
+  std::vector<std::pair<double, std::vector<OutEdge>>> outlines_;
 
   void Add(int v0, int v1, int v2) {
     if (v0 != v1 && v1 != v2 && v2 != v0) tris.push_back({v0, v1, v2});
@@ -816,18 +841,19 @@ class Mesher {
       const bool isWide =
           std::min(la::length(a), la::length(b)) > tolerance / 10;
       // always in halves, so the rows next to each other fit
-      const std::function<void(double, double)> split = [&](double from,
-                                                            double to) {
+      const std::function<void(int, int)> split = [&](int first, int last) {
+        const double from = static_cast<double>(first) / kNumRow;
+        const double to = static_cast<double>(last) / kNumRow;
         const double off = gap(from, to);
         const bool isTurned = isWide && off > 1e-3 * tolerance &&
                               la::angle(at(from), at(to)) > radians(20);
-        if ((off <= tolerance * num && !isTurned) || to - from < 0.02) return;
-        const double middle = (from + to) / 2;
-        split(from, middle);
-        x.rows.insert(middle);
-        split(middle, to);
+        if ((off <= tolerance * num && !isTurned) || last - first == 1) return;
+        const int middle = (first + last) / 2;
+        x.rows |= uint64_t(1) << middle;
+        split(first, middle);
+        split(middle, last);
       };
-      split(0, 1);
+      split(0, kNumRow);
       const Pair first = x;
       for (int k = 0; k < num; ++k) {
         for (const int s : {0, 1}) {
@@ -849,12 +875,13 @@ class Mesher {
       const vec2 range = Range(band, x);
       const vec3 start = Place(x.p[0], range[0]);
       const vec3 stop = Place(x.p[1], range[1]);
-      std::set<double> rows = band.pairs[(i + n - 1) % n].rows;
-      rows.insert(x.rows.begin(), x.rows.end());
+      const uint64_t rows = band.pairs[(i + n - 1) % n].rows | x.rows;
       if (x.onCut[0]) lines[i] = {{band.from, Vert(Place(x.p[0], band.from))}};
       lines[i].push_back({range[0], Vert(start)});
-      for (const double row : rows) {
-        const double at = la::lerp(band.from, band.to, row);
+      for (int row = 1; row < kNumRow; ++row) {
+        if (!(rows >> row & 1)) continue;
+        const double at =
+            la::lerp(band.from, band.to, static_cast<double>(row) / kNumRow);
         const double part = (at - range[0]) / (range[1] - range[0]);
         if (part > 1e-3 && part < 1 - 1e-3)
           lines[i].push_back({at, Vert(la::lerp(start, stop, part))});
@@ -896,7 +923,11 @@ class Mesher {
         const int v = Vert(Place(x.p[s], at));
         flat_.resize(pos.size());
         flat_[v] = x.p[s];
-        outlines_[at].push_back({v, Vert(Place(y.p[s], at))});
+        const OutEdge edge = {v, Vert(Place(y.p[s], at))};
+        size_t k = 0;
+        while (k < outlines_.size() && outlines_[k].first != at) ++k;
+        if (k == outlines_.size()) outlines_.push_back({at, {}});
+        outlines_[k].second.push_back(edge);
       }
     }
   }
@@ -940,7 +971,7 @@ struct CutProfile {
       for (size_t i = 0; i < c.size(); ++i) {
         const vec2 a = c[i];
         const vec2 b = c[(i + 1) % c.size()];
-        if (Nearest({{v1, w1}}, a).distance < 1e-9 * size ||
+        if (Distance(a, v1, w1) < 1e-9 * size ||
             (CCW(v1, w1, a, 0) * CCW(v1, w1, b, 0) < 0 &&
              CCW(a, b, v1, 0) * CCW(a, b, w1, 0) < 0))
           return false;
@@ -999,7 +1030,7 @@ class Solver {
       work_ = part;
       for (const double place : {1.0, 4.0, 16.0, 64.0, 0.25}) {
         place_ = place;
-        known_.clear();
+        known_.assign((in_[0].size() + 1) * (in_[1].size() + 1), -1);
         if (Search()) return true;
       }
       left -= part - std::max<int64_t>(work_, 0);
@@ -1022,7 +1053,7 @@ class Solver {
   Symmetries symmetries_;
   double place_;                 // how much the distance counts
   std::vector<vec2> center_[2];  // where each hole can end in the other profile
-  std::map<std::pair<int, int>, double> known_;
+  std::vector<double> known_;    // the cost of each pair, or -1
 
   // A place in the other profile that's well inside of it, and close to the
   // center of this hole. Not finite if there is none.
@@ -1083,11 +1114,11 @@ class Solver {
       next.cost = kInf;
       for (const int s : {0, 1}) AddCut(last, s, least, next);
     }
-    std::stable_sort(
-        plans.begin(), plans.end(),
-        [](const State& x, const State& y) { return x.cost < y.cost; });
-    return std::any_of(plans.begin(), plans.end(),
-                       [this](const State& x) { return Finish(x); });
+    for (const int i : Order(plans.size(), [&](int i, int j) {
+           return plans[i].cost < plans[j].cost;
+         }))
+      if (Finish(plans[i])) return true;
+    return false;
   }
 
   // Finds the cheapest way to get closer to the same number of holes and parts
@@ -1135,8 +1166,7 @@ class Solver {
     for (size_t k = 0; k < lines.size() && cut.cuts.size() < 8; ++k) {
       const vec2 p = lines[k][0], q = lines[k][1];
       const auto isSame = [&](const Cut& x) {
-        return Nearest({{x[0], x[1]}}, p).distance < same &&
-               Nearest({{x[0], x[1]}}, q).distance < same;
+        return Distance(p, x[0], x[1]) < same && Distance(q, x[0], x[1]) < same;
       };
       if (std::any_of(cut.cuts.begin(), cut.cuts.end(), isSame)) continue;
       if (!cut.Add(in_[s], p, q, scale_.size)) return false;
@@ -1214,18 +1244,23 @@ class Solver {
     int from[2];
     for (const int s : {0, 1})
       from[s] = index[s] < 0 ? -2 : state.cut[s].from[index[s]];
-    const auto it = known_.find({from[0], from[1]});
-    if (it != known_.end()) return it->second;
+    const bool canKnow = from[0] != -1 && from[1] != -1;
+    // A point is the last one.
+    const auto place = [&](int s) -> size_t {
+      return from[s] < 0 ? in_[s].size() : from[s];
+    };
+    double unknown = -1;
+    double& known =
+        canKnow ? known_[place(0) * (in_[1].size() + 1) + place(1)] : unknown;
+    if (known >= 0) return known;
     bool isPossible = true;
     for (const int s : {0, 1})
       if (from[s] == -2)
         isPossible &=
             from[1 - s] >= 0 && std::isfinite(center_[1 - s][from[1 - s]].x);
-    const double cost =
-        isPossible ? std::min(kNever, Match(state, i, j, {}, true).cost)
-                   : kNever;
-    if (from[0] != -1 && from[1] != -1) known_[{from[0], from[1]}] = cost;
-    return cost;
+    known = isPossible ? std::min(kNever, Match(state, i, j, {}, true).cost)
+                       : kNever;
+    return known;
   }
 
   // Pairs up two contours. One of them can be a point, where the other one
@@ -1475,7 +1510,7 @@ class Overlay {
   const View& view_;
   int numLayer_ = 1;
   std::vector<vec2> point_;
-  std::map<std::pair<double, double>, int> pointOf_;
+  Places pointOf_;
 
   Loops AddLoops(const std::vector<vec2>& verts,
                  const std::vector<OutEdge>& edges) {
@@ -1484,7 +1519,7 @@ class Overlay {
       loops.push_back({});
       for (const vec2& p : poly) {
         const auto it =
-            pointOf_.insert({{p.x, p.y}, static_cast<int>(point_.size())});
+            pointOf_.insert({{p.x, p.y, 0}, static_cast<int>(point_.size())});
         if (it.second) point_.push_back(p);
         loops.back().push_back(it.first->second);
       }
@@ -1661,9 +1696,9 @@ class Overlay {
       middle.push_back(p);
       return firstMiddle + static_cast<int>(middle.size()) - 1;
     };
-    std::map<int, int> middleOf;
     const int contourEnd = tri.contourEnd;
     const int numHalfedge = tri.halfedges.size();
+    std::vector<int> middleOf(numHalfedge, -1);
     for (int edge = contourEnd; edge < numHalfedge; edge += 3) {
       int v[3];
       for (const int i : {0, 1, 2}) v[i] = tri.halfedges[edge + i].startVert;
@@ -1677,11 +1712,10 @@ class Overlay {
         const int pair = tri.halfedges[edge + i].pairedHalfedge;
         const int end = v[Next3(i)];
         if (pair < contourEnd || (v[i] ^ end) & 1) continue;
-        const auto it = middleOf.insert({std::min(edge + i, pair), 0});
-        if (it.second)
-          it.first->second =
-              addMiddle((point_[v[i] / 2] + point_[end / 2]) / 2.0);
-        center = it.first->second;
+        int& there = middleOf[std::min(edge + i, pair)];
+        if (there < 0)
+          there = addMiddle((point_[v[i] / 2] + point_[end / 2]) / 2.0);
+        center = there;
         ring.push_back(center);
       }
       const bool isFlat = !((v[0] ^ v[1]) & 1 || (v[0] ^ v[2]) & 1);
