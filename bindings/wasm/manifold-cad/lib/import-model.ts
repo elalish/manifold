@@ -223,7 +223,8 @@ export async function importModel(
  * which may or may not be manifold.  This method will convert each child node,
  * and then union the results together.  If a child node has no mesh, the mesh
  * has no geometry, or the mesh is not manifold, that child node will be
- * silently excluded.
+ * silently excluded. Application-specific glTF vertex attributes (names
+ * starting with an underscore) are not transferred to the solid.
  *
  * The result has float relative precision, since the file does not store a
  * precision. Use `withPrecision()` to change it.

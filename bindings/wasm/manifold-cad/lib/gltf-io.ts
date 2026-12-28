@@ -130,13 +130,12 @@ function triangleIndices(primitive: GLTFTransform.Primitive):
  * @param mesh The Mesh to read.
  * @param attributes An array of attributes representing the order of desired
  *     properties returned in the vertProperties array of the output mesh. If
- *     omitted, this will be populated with the union of all attributes defined
- *     in the primitives of the input mesh. This function never modifies the
- *     supplied array. In the effective returned layout, the first entry must
- *     be 'POSITION', and 'NORMAL', when present on any primitive, is directly
- *     after it. Attributes in the primitives but not in this list are ignored;
- *     attributes in the list but absent from a primitive are populated with
- *     zeros.
+ *     omitted, this will be populated with the union of the primitives'
+ *     attributes, excluding application-specific glTF semantics (names starting
+ *     with an underscore). This function never modifies the supplied array.
+ *     The first entry must be 'POSITION'. If a primitive has 'NORMAL', that
+ *     attribute follows 'POSITION'. Attributes outside this list are ignored.
+ *     Missing attributes from the list are filled with zeros.
  * @returns The returned mesh is suitable for initializing a Manifold or Mesh of
  *     the Manifold library if desired. See Manifold documentation if you prefer
  *     to use these GL arrays in a different library. The runProperties array
@@ -158,22 +157,20 @@ export function readMesh(
   const hasNormals = primitives.some(
       (primitive) => primitive.listSemantics().includes('NORMAL'));
   if (attributes.length === 0) {
-    const attributeSet = new Set<Attribute>();
+    const attributeSet = new Set<string>();
     for (const primitive of primitives) {
-      const semantics = primitive.listSemantics() as Attribute[];
-      for (const semantic of semantics) {
+      for (const semantic of primitive.listSemantics()) {
         attributeSet.add(semantic);
       }
     }
     let semantic: Attribute;
     for (semantic in attributeDefs) {
-      if (attributeSet.has(semantic)) {
-        attributes.push(semantic);
-        attributeSet.delete(semantic);
-      }
+      if (attributeSet.delete(semantic)) attributes.push(semantic);
     }
-    for (const semantic of attributeSet.keys()) {
-      attributes.push(semantic);
+    for (const semantic of attributeSet) {
+      if (!semantic.startsWith('_')) {
+        throw new Error(`Unsupported glTF vertex attribute: ${semantic}`);
+      }
     }
   }
 

@@ -76,6 +76,36 @@ suite('importManifold()', () => {
     expect(model.volume()).to.be.closeTo(100 * 100 * 100, 1);
   });
 
+  test.each(['box.glb', 'boxExtMeshManifold.glb'])(
+      'imports %s with an application-specific vertex attribute',
+      async name => {
+        const bytes = await fs.readFile(
+            new URL(`../test/fixtures/models/${name}`, import.meta.url));
+        const source = await fromArrayBuffer(Uint8Array.from(bytes).buffer);
+        const root = source.getRoot();
+        for (const mesh of root.listMeshes()) {
+          for (const primitive of mesh.listPrimitives()) {
+            const count = primitive.getAttribute('POSITION')!.getCount();
+            primitive.setAttribute(
+                '_TEMPERATURE',
+                source.createAccessor()
+                    .setBuffer(root.listBuffers()[0])
+                    .setType(Accessor.Type.SCALAR)
+                    .setArray(Float32Array.from({length: count}, (_, i) => i)));
+          }
+        }
+
+        const mimetype = 'model/gltf-binary';
+        const model = await importer.importManifold(
+            await toArrayBuffer(source, {mimetype}), {mimetype});
+        try {
+          expect(model.numTri()).toBe(12);
+          expect(model.volume()).to.be.closeTo(100 * 100 * 100, 1);
+        } finally {
+          model.delete();
+        }
+      });
+
   test('preserves material extensions when exporting to GLB', async () => {
     const mimetype = 'model/gltf-binary';
     const bytes = await fs.readFile(
