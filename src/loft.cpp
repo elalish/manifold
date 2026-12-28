@@ -581,27 +581,22 @@ class Matcher {
 // strips. Points that aren't corners stay only where the sides would change by
 // more than the tolerance.
 void Tidy(std::vector<Pair>& pairs, double close, double tolerance) {
-  std::vector<Pair> p = pairs;
-  size_t n = p.size();
-  // Where one side waits at a corner, only the first and the last pair count.
-  for (size_t i = 0; i < n; ++i)
-    for (const int s : {0, 1})
-      if (pairs[(i + n - 1) % n].p[s] == pairs[i].p[s] &&
-          pairs[(i + 1) % n].p[s] == pairs[i].p[s])
-        p[i].isCorner[s] = false;
   const auto isCorner = [](const Pair& x) {
     return x.isCorner[0] || x.isCorner[1];
   };
   const auto half = [](const Pair& x) { return (x.p[0] + x.p[1]) / 2.0; };
+  std::vector<Pair> p;
+  std::swap(p, pairs);
+  // Nothing is between two points.
+  if (std::none_of(p.begin(), p.end(), isCorner)) return;
   std::rotate(p.begin(), std::find_if(p.begin(), p.end(), isCorner), p.end());
-  pairs.clear();
-  for (size_t i = 0; i < n; ++i)
+  for (size_t i = 0; i < p.size(); ++i)
     if (isCorner(p[i]) ||
-        Nearest({{half(pairs.back()), half(p[(i + 1) % n])}}, half(p[i]))
+        Nearest({{half(pairs.back()), half(p[(i + 1) % p.size()])}}, half(p[i]))
                 .distance > tolerance)
       pairs.push_back(p[i]);
   p = pairs;
-  n = p.size();
+  const size_t n = p.size();
   for (size_t i = 0; i < n && n > 3; ++i) {
     const int s = p[i].isCorner[0];
     if (p[i].isCorner[s] || !p[i].isCorner[1 - s]) continue;
@@ -675,7 +670,7 @@ bool FindCrossings(const std::vector<Band>& sides, int64_t& work,
       if (x.onCut[0]) start = kHold;
       if (x.onCut[1]) stop = 1 - kHold;
     }
-    e.back().next = first;
+    if (e.size() > first) e.back().next = first;
   }
   Rect all;
   for (Edge& x : e) {
