@@ -59,7 +59,9 @@ constexpr double kInf = std::numeric_limits<double>::infinity();
 std::vector<int> Order(int n, const std::function<bool(int, int)>& isBefore) {
   std::vector<int> order(n);
   std::iota(order.begin(), order.end(), 0);
-  std::stable_sort(order.begin(), order.end(), std::cref(isBefore));
+  // Not std::cref, which older versions of clang can't compile here.
+  std::stable_sort(order.begin(), order.end(),
+                   [&isBefore](int a, int b) { return isBefore(a, b); });
   return order;
 }
 
