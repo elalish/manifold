@@ -236,8 +236,9 @@ void Manifold::Impl::SetFaceAndVertNormals() {
                        vertPos_[halfedge_.End(3 * tri)],
                        vertPos_[halfedge_.End(3 * tri + 1)]};
     vec3 n = la::cross(v[1] - v[0], v[2] - v[0]);
-    // The cross product of a thin triangle has few correct digits. Making it
-    // square to the longest edge keeps the whole triangle in its plane.
+    // The cross product of a thin triangle has few correct digits. If its
+    // height is less than 1/10,000 of its longest edge, making the normal
+    // square to that edge keeps the whole triangle in its plane.
     vec3 edge = v[1] - v[0];
     for (const vec3& e : {v[2] - v[1], v[0] - v[2]})
       if (la::length2(e) > la::length2(edge)) edge = e;
