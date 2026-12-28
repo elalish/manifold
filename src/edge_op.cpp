@@ -191,10 +191,22 @@ bool Manifold::Impl::Colinear(int edge) const {
            epsilon_ * epsilon_ * length2(across);
   };
 
+  // Where the surface folds back onto itself, the part that lies on itself must
+  // not grow, or it could go through other faces.
+  auto growsFold = [&](int current) {
+    const vec3 normal = faceNormal_[current / 3];
+    if (la::dot(normal, faceNormal_[halfedge_.Pair(current) / 3]) > -0.5)
+      return false;
+    const vec3 begin = vertPos_[halfedge_.Start(current)];
+    const vec3 along = vertPos_[halfedge_.End(current)] - begin;
+    return la::dot(cross(along, pNew - begin), normal) <
+           -epsilon_ * la::length(along);
+  };
+
   // Orbit startVert
   int start = halfedge_.Pair(tri1edge[1]);
   vec3 pLast = vertPos_[halfedge_.Start(tri1edge[2])];
-  if (!alignedProps(start, pLast)) return false;
+  if (!alignedProps(start, pLast) || growsFold(start)) return false;
 
   int current = start;
   while (current != tri0edge[2]) {
@@ -210,7 +222,8 @@ bool Manifold::Impl::Colinear(int edge) const {
     const mat2x3 projection = GetAxisAlignedProjection(faceNormal_[tri]);
     const int ccw = CCW(projection * pNext, projection * pLast,
                         projection * pNew, epsilon_);
-    if (ccw <= 0 || !alignedProps(current, pNext)) return false;
+    if (ccw <= 0 || !alignedProps(current, pNext) || growsFold(current))
+      return false;
     // A third set of properties belongs to a triangle without an area, between
     // two seams along the edge. It has no value for the new place.
     const int prop = halfedge_.Prop(current);
