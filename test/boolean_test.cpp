@@ -1632,6 +1632,45 @@ TEST(Boolean, MinkowskiSumTouchingTowers) {
   EXPECT_EQ(sum.Genus(), 0);
 }
 
+// Verts that should be on an edge can be a bit off it once everything is
+// turned, which makes thin triangles. Their normals still have to be right.
+TEST(Boolean, MinkowskiSumTurned) {
+  const auto check = [](const Manifold& sum, double volume) {
+    EXPECT_EQ(sum.Status(), Manifold::Error::NoError);
+    EXPECT_NEAR(sum.Volume(), volume, 1e-9);
+    EXPECT_TRUE(sum.MatchesTriNormals());
+  };
+  // Both are convex.
+  for (int i = 1; i <= 60; ++i) {
+    SCOPED_TRACE(i);
+    const auto turned = [i](vec3 size) {
+      return Manifold::Cube(size).Rotate(10 * i, 20 * i, 30 * i);
+    };
+    check(turned({2, 1, 1}).MinkowskiSum(turned({1, 1, 1})), 3 * 2 * 2);
+  }
+  // The sums of the two boxes of the first solid touch each other.
+  const struct {
+    double degrees;
+    vec3 size0, size1, position1, other;
+    double volume;
+  } cases[] = {
+      {280, {1, 1, 3}, {1, 1, 1}, {2, 0, 2}, {1, 2, 1}, 24 + 12},
+      {140, {2, 2, 1}, {1, 1, 2}, {3, 0, 2}, {1, 2, 1}, 24 + 18},
+      {120, {2, 1, 1}, {1, 1, 1}, {2, 0, 2}, {1, 3, 1}, 24 + 16},
+  };
+  for (const auto& c : cases) {
+    SCOPED_TRACE(c.degrees);
+    const mat3x4 turn(la::qmat(la::rotation_quat(la::normalize(vec3(1, 2, 3)),
+                                                 radians(c.degrees))),
+                      vec3(0.0));
+    const Manifold boxes = Manifold::Cube(c.size0) +
+                           Manifold::Cube(c.size1).Translate(c.position1);
+    check(boxes.Transform(turn).MinkowskiSum(
+              Manifold::Cube(c.other).Transform(turn)),
+          c.volume);
+  }
+}
+
 TEST(Boolean, MinkowskiSumThinCavity) {
   const Manifold hollow =
       Manifold::Cube(vec3(3.0), true).WithPrecision(kMinRelativePrecision) -
@@ -1830,6 +1869,38 @@ TEST(Boolean, SweepClosesGaps) {
     const double x = length + 1, y = 2 * width;
     EXPECT_NEAR(sweep.Volume(), x * y, 1e-9);
     EXPECT_NEAR(sweep.SurfaceArea(), 2 * (x * y + x + y), 1e-9);
+  }
+}
+
+// Like MinkowskiSumTurned, for sweeps.
+TEST(Boolean, SweepTurned) {
+  const struct {
+    double degrees;
+    vec3 size;
+    std::vector<vec3> path;
+  } cases[] = {
+      {110, {1, 2, 1}, {{0, 0, 0}, {2, 3, 1}, {2, 3, 0}}},
+      {150, {1, 2, 3}, {{0, 0, 0}, {0, 2, 0}, {1, 1, 2}}},
+      {180, {3, 2, 2}, {{0, 0, 0}, {2, 2, 3}, {2, 2, 0}}},
+      {310, {1, 1, 3}, {{0, 0, 0}, {3, 0, 3}, {2, 0, 0}}},
+  };
+  for (const auto& c : cases) {
+    SCOPED_TRACE(c.degrees);
+    const mat3 turn = la::qmat(
+        la::rotation_quat(la::normalize(vec3(1, 2, 3)), radians(c.degrees)));
+    const Manifold box = Manifold::Cube(c.size);
+    std::vector<mat3x4> path;
+    std::vector<Manifold> steps;
+    for (size_t i = 0; i < c.path.size(); ++i) {
+      path.push_back(mat3x4(mat3(la::identity), turn * c.path[i]));
+      if (i > 0)
+        steps.push_back(Manifold::Hull(
+            {box.Translate(c.path[i - 1]), box.Translate(c.path[i])}));
+    }
+    const Manifold sweep = box.Transform(mat3x4(turn, vec3(0.0))).Sweep(path);
+    EXPECT_NEAR(sweep.Volume(),
+                Manifold::BatchBoolean(steps, OpType::Add).Volume(), 1e-9);
+    EXPECT_TRUE(sweep.MatchesTriNormals());
   }
 }
 
