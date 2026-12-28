@@ -102,6 +102,33 @@ class Overlaps : public Arrangement {
 
   vec3 MoveOf(const Point& p) const override { return move_[p.a]; }
 
+  // All ids follow from the order of the facets. By position, the result has
+  // the same triangles for any order of the input.
+  static Vec<Outline> SortedByPosition(const Vec<Outline>& polygon) {
+    const size_t num = polygon.size();
+    const auto policy = autoPolicy(num, 1e3);
+    const vec3 end(std::ldexp(1.0, kGridBits));
+    Vec<IntPair> code(num);
+    for_each_n(policy, countAt(0), num, [&](int i) {
+      code[i] = {Collider::MortonCode(polygon[i].corner[0], {-end, end}), i};
+    });
+    manifold::stable_sort(code.begin(), code.end());
+    std::vector<int> order;
+    order.reserve(num);
+    for (size_t i = 0, first = 0; i < num; ++i) {
+      order.push_back(code[i].second);
+      if (i + 1 < num && code[i + 1].first == code[i].first) continue;
+      SortBy(&order[first], &order[i] + 1, [&](int a, int b) {
+        return std::tie(polygon[a].corner, a) < std::tie(polygon[b].corner, b);
+      });
+      first = i + 1;
+    }
+    Vec<Outline> sorted(num);
+    for_each_n(policy, countAt(0), num,
+               [&](int i) { sorted[i] = polygon[order[i]]; });
+    return sorted;
+  }
+
   void MakeFacets() override {
     using Part = std::vector<Outline>;
     Vec<Outline> polygon;
@@ -111,16 +138,25 @@ class Overlaps : public Arrangement {
                for (size_t tri = begin; tri < end; ++tri) {
                  Outline p = {3};
                  p.source.tri = tri;
+                 vec3 corner[3];
                  for (int i : {0, 1, 2}) {
                    const int v = in_.halfedge_.Start(3 * tri + i);
-                   p.corner[i] =
+                   corner[i] =
                        Round((in_.vertPos_[v] - offset_) / grid_) + move_[v];
-                   p.verts[i] = {v, 0};
+                 }
+                 // Start at the lowest corner, for the order below.
+                 int first = 0;
+                 for (int i : {1, 2})
+                   if (corner[i] < corner[first]) first = i;
+                 for (int i : {0, 1, 2}) {
+                   const int k = (first + i) % 3;
+                   p.corner[i] = corner[k];
+                   p.verts[i] = {in_.halfedge_.Start(3 * tri + k), 0};
                  }
                  AddOutline(p, out);
                }
              }));
-    if (!IsCancelled(ctx_)) SetFacets(polygon);
+    if (!IsCancelled(ctx_)) SetFacets(SortedByPosition(polygon));
   }
 
   // A vert of the input stays where it is, without rounding it to the grid.

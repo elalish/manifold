@@ -147,7 +147,9 @@ struct Target {
 };
 
 // Moves a point onto one plane after the other, along those before. Next is the
-// one that differs most, by weight. Leaves out those that are almost parallel.
+// one that differs most, by weight, or the one with the lowest normal of equal
+// ones. As floats, neither rounding nor the order of the planes changes that.
+// Leaves out those that are almost parallel.
 struct ToPlanes {
   vec3 pos;
   std::vector<vec3> axes;
@@ -156,13 +158,15 @@ struct ToPlanes {
     while (axes.size() < 3) {
       const Target* next = nullptr;
       vec3 axis;
-      double length, most = 0;
+      double length;
+      std::pair<float, la::vec<float, 3>> best;
       for (const Target& plane : planes) {
         vec3 rest = plane.normal;
         for (const vec3& a : axes) rest -= la::dot(rest, a) * a;
         const double l = la::length(rest);
-        if (!(l > minAngle && l * plane.weight > most)) continue;
-        most = l * plane.weight;
+        const decltype(best) key(-l * plane.weight, plane.normal);
+        if (!(l > minAngle) || (next && !(key < best))) continue;
+        best = key;
         length = l;
         axis = rest / l;
         next = &plane;

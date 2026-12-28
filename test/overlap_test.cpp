@@ -342,6 +342,51 @@ TEST(Overlap, Tube) {
   }
 }
 
+// The same surface gives the same mesh, however its verts and triangles are
+// numbered.
+TEST(Overlap, AnyOrder) {
+  std::mt19937 random(1);
+  Soup turned, balls;
+  for (int i = 0; i < 6; ++i) {
+    // Faces that touch, up to rounding.
+    const vec3 min(i % 3, i % 2, i / 2);
+    turned.Add(Box3(min, min + vec3(2, 1 + i % 2, 2)).Rotate(30, 50, 70),
+               i == 4);
+    balls.Add(Manifold::Sphere(1, {16}).Translate(0.3 * i * min));
+  }
+  for (const Manifold& in : {turned.Get(), balls.Get()}) {
+    const MeshGL64 mesh = in.GetMeshGL64();
+    const MeshGL64 expected = Check(in).GetMeshGL64();
+    const auto shuffled = [&random](size_t num) {
+      std::vector<size_t> order(num);
+      for (size_t i = 0; i < num; ++i) order[i] = i;
+      for (size_t i = num; i > 1; --i)
+        std::swap(order[i - 1], order[random() % i]);
+      return order;
+    };
+    for (int run = 0; run < 10; ++run) {
+      const std::vector<size_t> vert = shuffled(mesh.NumVert());
+      MeshGL64 other = mesh;
+      for (size_t v = 0; v < vert.size(); ++v)
+        for (const int i : {0, 1, 2})
+          other.vertProperties[3 * vert[v] + i] =
+              mesh.vertProperties[3 * v + i];
+      other.triVerts.clear();
+      for (const size_t tri : shuffled(mesh.NumTri())) {
+        const int first = random() % 3;
+        for (const int i : {0, 1, 2})
+          other.triVerts.push_back(
+              vert[mesh.triVerts[3 * tri + (first + i) % 3]]);
+      }
+      const Manifold input(other);
+      ASSERT_EQ(input.Status(), Manifold::Error::NoError);
+      const MeshGL64 out = input.RemoveOverlaps().GetMeshGL64();
+      EXPECT_EQ(expected.vertProperties, out.vertProperties);
+      EXPECT_EQ(expected.triVerts, out.triVerts);
+    }
+  }
+}
+
 TEST(Overlap, KeepsProperties) {
   const auto setPos = [](double* prop, vec3 pos, const double*) {
     for (const int i : {0, 1, 2}) prop[i] = pos[i];
