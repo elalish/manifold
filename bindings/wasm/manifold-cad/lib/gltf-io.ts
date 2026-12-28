@@ -534,13 +534,15 @@ export const debugMeshes = new WeakSet<GLTFTransform.Mesh>();
  *     no attributes beyond 'POSITION'. Each attributes array must correspond to
  *     the manifoldMesh vertProperties, thus the first attribute must always be
  *     'POSITION'. Any properties that should not be output for a given
- *     primitive must use the 'SKIP_*' attributes. This function normalizes
- *     each nonzero emitted NORMAL vector and canonicalizes NORMAL directly
- *     after POSITION. Custom attributes take the number of channels given in
- *     `attributeWidths`, and are written under their own names as float
- *     accessors of that many components. Each attribute gets one accessor,
- *     shared by every primitive that has it, as EXT_mesh_manifold requires,
- *     even when runs have it in different channels or have different
+ *     primitive must use the 'SKIP_*' attributes. Runs may have different
+ *     attributes, of different widths, in the same channels: each attribute is
+ *     found by its first channel and width in each run's list. This function
+ *     normalizes each nonzero emitted NORMAL vector and canonicalizes NORMAL
+ *     directly after POSITION. Custom attributes take the number of channels
+ *     given in `attributeWidths`, and are written under their own names as
+ *     float accessors of that many components. Each attribute gets one
+ *     accessor, shared by every primitive that has it, as EXT_mesh_manifold
+ *     requires, even when runs have it in different channels or have different
  *     attributes in the same channels: each vertex takes its values from the
  *     channels of the runs whose triangles use it. A custom attribute is zero
  *     at vertices that only runs without it use; a vertex shared by runs with
@@ -548,9 +550,9 @@ export const debugMeshes = new WeakSet<GLTFTransform.Mesh>();
  *     attributeDefs hold their channels at every vertex, as before, when all
  *     runs that have them have them in the same channels. Every run must give
  *     an attribute the same number of channels, and runs that share a vertex
- *     but have an attribute in different channels must give it the same
- *     values there. Otherwise this function throws, except that a plain mesh
- *     then gives each of those channels its own accessor.
+ *     but have an attribute in different channels must give it the same values
+ *     there. Otherwise this function throws, except that a plain mesh then
+ *     gives each of those channels its own accessor.
  * @param EXT_mesh_manifold If false, emit a plain glTF mesh.  In this case,
  *     the mesh is not required to be fully manifold when written.  Use this
  *     to write explicitly non-manifold meshes, e.g.: CrossSections.
@@ -588,11 +590,16 @@ function writePrimitiveAttributes(
     doc: GLTFTransform.Document, mesh: GLTFTransform.Mesh,
     manifoldMesh: ManifoldMesh, id2properties: Map<number, Properties>,
     shareAccessors: boolean) {
-  // For each attribute slot, its number of channels, the first attribute
-  // found there and the attributes each written under their own name.
-  const slots = Array<{width: number, first: Attribute, names: Attribute[]}>();
+  // For each attribute slot, its first channel, its number of channels and
+  // the attributes each written under their own name. A slot is found by its
+  // first channel and width, so runs may have attributes of different widths
+  // in the same channels.
+  const slots = Array<{offset: number, width: number, names: Attribute[]}>();
+  const slotIndex = new Map<string, number>();
   const primitives = Array<GLTFTransform.Primitive>();
-  const primitive2attributes = new Map<GLTFTransform.Primitive, Attribute[]>();
+  // The slot of each attribute of each primitive.
+  const primitive2slots =
+      new Map<GLTFTransform.Primitive, Map<Attribute, number>>();
 
   // For each run, create a primitive, set material and collate attributes.
   const buffer = doc.getRoot().listBuffers()[0];
@@ -612,33 +619,39 @@ function writePrimitiveAttributes(
     checkAttributeSets(
         attributes.filter(attribute => !isSkipAttribute(attribute)), false);
     if (properties) primitive.setMaterial(properties.material);
-    primitive2attributes.set(primitive, attributes);
 
-    attributes.forEach((attribute, i) => {
+    const attributeSlot = new Map<Attribute, number>();
+    let offset = 0;
+    for (const attribute of attributes) {
       const width = attributeWidth(attribute, properties?.attributeWidths);
-      if (i >= slots.length) {
-        slots.push({width, first: attribute, names: []});
-      } else if (width != slots[i].width) {
-        throw new Error(
-            'Attribute sizes do not correspond: ' + attribute + ' and ' +
-            slots[i].first);
+      const key = offset + ':' + width;
+      let slot = slotIndex.get(key);
+      if (slot === undefined) {
+        slot = slots.length;
+        slotIndex.set(key, slot);
+        slots.push({offset, width, names: []});
       }
-      if (isSkipAttribute(attribute)) return;
-      if (!slots[i].names.includes(attribute)) slots[i].names.push(attribute);
-    });
+      offset += width;
+      if (isSkipAttribute(attribute)) continue;
+      attributeSlot.set(attribute, slot);
+      if (!slots[slot].names.includes(attribute)) {
+        slots[slot].names.push(attribute);
+      }
+    }
+    primitive2slots.set(primitive, attributeSlot);
 
     mesh.addPrimitive(primitive);
     primitives.push(primitive);
   }
 
+  const slotIn = (primitive: GLTFTransform.Primitive, attribute: Attribute) =>
+      primitive2slots.get(primitive)!.get(attribute) ?? -1;
+
   const {numVert, numProp, vertProperties, triVerts, runIndex} = manifoldMesh;
-  const offsets = Array<number>();
-  let offset = 0;
-  for (const {width, names} of slots) {
+  const offsets = slots.map(({offset}) => offset);
+  for (const {offset, width, names} of slots) {
     if (names.length > 0 && offset + width > numProp)
       throw new Error('Too many attribute channels.');
-    offsets.push(offset);
-    offset += width;
   }
 
   // The slots of each attribute, in the order of the first one.
@@ -721,7 +734,7 @@ function writePrimitiveAttributes(
     if (inSlots.length === 1 && !custom) {
       const accessor = createAccessor(attribute, n, () => inSlots[0]);
       for (const primitive of primitives) {
-        if (primitive2attributes.get(primitive)![inSlots[0]] === attribute) {
+        if (slotIn(primitive, attribute) === inSlots[0]) {
           primitive.setAttribute(attribute, accessor);
         }
       }
@@ -733,7 +746,7 @@ function writePrimitiveAttributes(
     const vertSlot = new Int32Array(numVert).fill(-1);
     let conflict: {vert: number, a: number, b: number}|null = null;
     for (const [run, primitive] of primitives.entries()) {
-      const slot = primitive2attributes.get(primitive)!.indexOf(attribute);
+      const slot = slotIn(primitive, attribute);
       if (slot < 0) continue;
       for (let i = runIndex[run]; i < runIndex[run + 1] && !conflict; ++i) {
         const vert = triVerts[i];
@@ -754,7 +767,7 @@ function writePrimitiveAttributes(
               custom && isUsed(vert)  ? -1 :
                                         inSlots[0]);
       for (const primitive of primitives) {
-        if (primitive2attributes.get(primitive)!.includes(attribute)) {
+        if (slotIn(primitive, attribute) >= 0) {
           primitive.setAttribute(attribute, accessor);
         }
       }
@@ -770,8 +783,7 @@ function writePrimitiveAttributes(
       for (const slot of inSlots) {
         const inSlot = new Uint8Array(numVert);
         for (const [run, primitive] of primitives.entries()) {
-          if (primitive2attributes.get(primitive)![slot] !== attribute)
-            continue;
+          if (slotIn(primitive, attribute) !== slot) continue;
           for (let i = runIndex[run]; i < runIndex[run + 1]; ++i) {
             inSlot[triVerts[i]] = 1;
           }
@@ -780,7 +792,7 @@ function writePrimitiveAttributes(
             attribute, n,
             vert => !custom || inSlot[vert] || !isUsed(vert) ? slot : -1);
         for (const primitive of primitives) {
-          if (primitive2attributes.get(primitive)![slot] === attribute) {
+          if (slotIn(primitive, attribute) === slot) {
             primitive.setAttribute(attribute, accessor);
           }
         }
