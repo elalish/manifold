@@ -31,15 +31,16 @@ manifold__loft__profiles__poses:
   Each step from one profile to the next has straight sides, so a curve needs
   enough profiles. The result is the union of all steps: a path can cross
   itself, and is closed if it ends where it starts.
-  The profiles can have different numbers of verts. Contours are paired by
-  their center and size, and verts by their place and the direction of the
-  outline. This only looks at the 2D coordinates, so to twist the solid, turn
-  the poses, and by less than 90 degrees for each step.
-  If the numbers of contours differ, or the sides would cross, a step connects
-  the profiles where they overlap, seen along its direction. Parts with nothing
-  on the other side end on the way. This is not possible if the plane of one
-  profile cuts through the other, which raises ManifoldError with code
-  InvalidConstruction.
+  The profiles can be of any shape. The outlines are paired by the place, the
+  direction and the length of their parts, and keep mirror lines and half turns
+  that both have. This only looks at the 2D coordinates, so to twist the solid,
+  turn the poses, and by less than 90 degrees for each step. Twisted sides are
+  divided, to be closer than 1% of the size of the profiles.
+  If one profile has more holes or parts than the other one, a hole opens to the
+  side or ends at a point on the way, and a part divides. If the sides would
+  cross in any case, the step connects the profiles where they overlap, seen
+  along its direction. This is not possible if the plane of one profile cuts
+  through the other, which raises ManifoldError with code InvalidConstruction.
   A pose with a scale of zero makes a tip. A step within a plane adds nothing,
   so it can be used for a sudden change. If no step has a volume, the result is
   an empty Manifold with no error.
