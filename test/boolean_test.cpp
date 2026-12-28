@@ -2134,6 +2134,27 @@ TEST(Boolean, SweepWarpPoses) {
   EXPECT_EQ(batch.Volume(), same.Volume());
 }
 
+// A plate bends until its inner side folds over itself. On the way back it
+// passes the same space.
+TEST(Boolean, SweepWarpFolds) {
+  const Manifold plate =
+      Manifold::Cube({0.7, 1, 0.5}, true).RefineToLength(0.15);
+  const auto bend = [](vec3& v, double time) {
+    if (time == 0) return;
+    const double radius = 0.25 / time;
+    const double angle = v.x / radius, r = radius - v.y;
+    v.x = r * std::sin(angle);
+    v.y = radius - r * std::cos(angle);
+  };
+  const Manifold there = plate.Sweep(20, bend);
+  const Manifold back =
+      plate.Sweep(20, [&](vec3& v, double time) { bend(v, 1 - time); });
+  EXPECT_NEAR(there.Volume(), 0.5536, 1e-4);
+  EXPECT_NEAR(back.Volume(), there.Volume(), 1e-6);
+  EXPECT_NEAR(back.SurfaceArea(), there.SurfaceArea(), 1e-6);
+  EXPECT_EQ(there.Genus(), 0);
+}
+
 TEST(Boolean, SweepWarpErrors) {
   const Manifold cube = Manifold::Cube();
   const auto stay = [](vec3&, double) {};

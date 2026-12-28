@@ -35,18 +35,17 @@ struct SweepPath {
   VecView<const vec3> outward;  // the way of each vert that Outward() gives
 };
 
-class PathSweep : public Arrangement {
+class PathSweep : public WindingArrangement {
  public:
   using Arrangement::Outward;
 
   PathSweep(const Impl& in, const SweepPath& path, ExecutionContext::Impl* ctx)
-      : Arrangement(in, ctx),
+      : WindingArrangement(in, ctx),
         numVert_(in.NumVert()),
         numTri_(in.NumTri()),
         numStep_(path.pos.size() / numVert_ - 1),
         pos_(path.pos.size()),
         move_(pos_.size()) {
-    canCancel_ = true;
     Box box;
     for (const vec3& p : path.pos) box.Union(p);
     step_ = in.relPrecision_ * box.Scale() / 4;
@@ -199,22 +198,6 @@ class PathSweep : public Arrangement {
     Join(polygon, std::vector<Part>{first});
     Join(polygon, parts);
     SetFacets(polygon);
-  }
-
-  // Counts the facets above the point.
-  bool IsInSolid(vec3 point) const override {
-    Box query(point, point);
-    query.max.z = std::numeric_limits<double>::infinity();
-    int winding = 0;
-    ForNear(collider_, query, [&](int i) {
-      const int f = order_[i];
-      Vec3<Int<1>> v[3];
-      for (int j : {0, 1, 2})
-        v[j] = ToInt(Value(points_[facets_[f].vert[j]].pos) - point);
-      winding += count_[f] * CrossingAbove(v);
-    });
-    // It is negative where the solid is inside out. Leave that out as well.
-    return winding != 0;
   }
 };
 

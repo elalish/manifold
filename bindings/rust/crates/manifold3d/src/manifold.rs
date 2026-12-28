@@ -966,11 +966,11 @@ impl Manifold {
     /// straight line, so use enough steps, and split large faces with
     /// [`refine_to_length`](Self::refine_to_length) first.
     ///
-    /// As with [`warp`](Self::warp), it is up to the user to choose a function
-    /// that doesn't make the solid overlap itself at any time. Parts that are
-    /// inside out there count as space that it passes through. A solid that is
-    /// inside out at one of the times gives an invalid manifold, and so does a
-    /// `num_steps` below one.
+    /// The result never overlaps itself, even if the function makes the solid do
+    /// so for a while. Where that turns parts of it inside out, they can count
+    /// as space that it passes through. A solid that is inside out as a whole at
+    /// one of the times gives an invalid manifold, and so does a `num_steps`
+    /// below one.
     #[must_use]
     pub fn sweep_warp<F>(&self, num_steps: i32, f: F) -> Self
     where

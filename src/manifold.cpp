@@ -1249,14 +1249,14 @@ Manifold Manifold::Sweep(const std::vector<mat3x4>& path) const {
  * Each point of the result has the properties of the point that came there,
  * without normals.
  *
- * As with Warp(), it is up to the user to choose a function that doesn't make
- * the solid overlap itself at any time. Parts that are inside out there count
- * as space that it passes through.
+ * The result never overlaps itself, even if the function makes the solid do so
+ * for a while. Where that turns parts of it inside out, they can count as space
+ * that it passes through.
  *
  * @param numSteps The number of steps, at least one.
  * @param warpFunc A function that modifies a given vertex position. It also
- * gets the time from 0 to 1. A solid that is inside out at one of the times
- * gives an empty Manifold with InvalidConstruction status.
+ * gets the time from 0 to 1. A solid that is inside out as a whole at one of
+ * the times gives an empty Manifold with InvalidConstruction status.
  */
 Manifold Manifold::Sweep(int numSteps,
                          std::function<void(vec3&, double)> warpFunc) const {

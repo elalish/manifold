@@ -33,16 +33,16 @@ manifold__sweep__num_steps__warp_func:
   use enough steps, and split large faces with refine_to_length() first.
   Each point of the result has the properties of the point that came there,
   without normals.
-  As with warp(), it is up to the user to choose a function that doesn't make
-  the solid overlap itself at any time. Parts that are inside out there count
-  as space that it passes through.
+  The result never overlaps itself, even if the function makes the solid do so
+  for a while. Where that turns parts of it inside out, they can count as space
+  that it passes through.
   :param num_steps: The number of steps, at least one.
   :param warp_func: A function that takes the original vertex position and the
-  time from 0 to 1, and returns the new position. A solid that is inside out at
-  one of the times raises an error with InvalidConstruction status.
+  time from 0 to 1, and returns the new position. A solid that is inside out as
+  a whole at one of the times raises an error with InvalidConstruction status.
 manifold__sweep_batch__num_steps__warp_func:
   Same as sweep() with a function, but calls it only once for each time, with
-  all vertices. This is much faster.
+  all vertices.
   :param num_steps: The number of steps, at least one.
   :param warp_func: A function that takes the original vertex positions as an
   ndarray[n, 3] and the time from 0 to 1, and returns the new positions. The
