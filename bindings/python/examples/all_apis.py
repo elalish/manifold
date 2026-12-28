@@ -19,6 +19,7 @@ def all_cross_section():
     c = CrossSection.even_odd([poly])
     c = CrossSection() + c
     a = c.area()
+    p = c.centroid()
     w = c.winding_number([(0, 0)])
     c = CrossSection.batch_boolean(
         [
@@ -80,6 +81,7 @@ def all_manifold():
     g = m.genus()
     a = m.surface_area()
     v = m.volume()
+    p = m.centroid()
     m = m.hull()
     m = m.hull_points(mesh.vert_properties)
     e = m.is_empty()
