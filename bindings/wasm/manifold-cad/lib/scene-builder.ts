@@ -31,7 +31,7 @@ import {addAnimationToDoc, addComposedMotion, addMotion, cleanup as cleanupAnima
 import {cleanup as cleanupDebug, getDebugGLTFMesh, getMaterialByID, highlightNode, isHighlighting, realMaterials, recordRealMaterials} from './debug.ts'
 import {cleanup as cleanupExport, getPropertyResolver} from './export-model.ts';
 import type {Properties} from './gltf-io.ts';
-import {writeMesh} from './gltf-io.ts';
+import {exportTransformNodes, writeMesh} from './gltf-io.ts';
 import type {GLTFMaterial} from './gltf-node.ts';
 import {BaseGLTFNode, CrossSectionGLTFNode, GLTFNode, VisualizationGLTFNode} from './gltf-node.ts';
 import {cleanup as cleanupImport} from './import-model.ts';
@@ -468,6 +468,7 @@ function exportTransform(doc: Document) {
   const mm2m = 1 / 1000;
 
   const wrapper = doc.createNode('wrapper');
+  exportTransformNodes.add(wrapper);
   wrapper.setRotation(euler2quat([-90, 0, 0]));
   wrapper.setScale([mm2m, mm2m, mm2m]);
   doc.createScene().addChild(wrapper);

@@ -31,7 +31,7 @@ import type {Mat4} from 'manifold-3d/manifold-global-types.d.ts';
 
 import {realMaterials} from './debug.ts';
 import type {ExportOptions} from './export-model.ts';
-import {debugMeshes} from './gltf-io.ts';
+import {debugMeshes, exportTransformNodes} from './gltf-io.ts';
 import {ManifoldPrimitive} from './manifold-gltf.ts';
 import {baseColorOf} from './material.ts';
 
@@ -441,7 +441,8 @@ const removeEmptyComponents = (to3mf: To3MF, components: Component3MF[]) => {
  *
  * Finally, build items define what the slicer software actually sees.
  * ManifoldCAD doesn't have an equivalent comprehension.  We assume that top
- * level objects -- nodes with no parents -- are build objects.
+ * level objects are build objects. For ManifoldCAD scenes, skip the synthetic
+ * glTF coordinate conversion root: 3MF already uses millimetres and Z-up.
  *
  * @param doc The GLTF document to convert.
  * @returns A blob containing the converted model.
@@ -544,6 +545,7 @@ export async function toArrayBuffer(
   // Create our components...
   const components: Component3MF[] = [];
   for (const node of doc.getRoot().listNodes()) {
+    if (exportTransformNodes.has(node)) continue;
     const meshID = node.getMesh() && getMeshID(node.getMesh()!);
     components.push({
       id: setObjectID(node),
@@ -555,6 +557,7 @@ export async function toArrayBuffer(
 
   // ...work out our component hierarchy...
   for (const node of doc.getRoot().listNodes()) {
+    if (exportTransformNodes.has(node)) continue;
     const objectID = getObjectID(node)
     if (!objectID) {
       console.log(`Could not find object ID for ${node.getName()}`)
@@ -570,7 +573,11 @@ export async function toArrayBuffer(
     };
     const parent = node.getParentNode();
 
-    if (parent) {
+    if (parent && exportTransformNodes.has(parent)) {
+      // The synthetic root only converts units and axes for glTF. Keep
+      // each original top-level object's local transform as its build item.
+      to3mf.items.push(child);
+    } else if (parent) {
       // This is a child node, add it to its parent.
       const parentID = getObjectID(parent);
       const parent3mf = components.find((comp) => comp.id == parentID)!;

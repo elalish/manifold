@@ -203,6 +203,11 @@ const CATEGORIES: Record<string, Entry> = {
     code: 'InvalidConstruction',
     cancel: ctx => lazy().withContext(ctx).sweepBatch(1, () => {})
   },
+  'Manifold.removeOverlaps': {
+    cat: 'D',
+    call: () => bad().removeOverlaps(),
+    cancel: ctx => lazy().withContext(ctx).removeOverlaps()
+  },
   'Manifold.withPrecision': {
     cat: 'D',
     call: () => bad().withPrecision(1e-3),

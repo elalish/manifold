@@ -1191,6 +1191,19 @@ fn sweep_warp_callback_panic_resumes_after_ffi() {
     assert_panic_message(result, "sweep panic");
 }
 
+#[test]
+fn remove_overlaps_after_a_warp() {
+    // Drags one corner of a cube through the opposite one.
+    let poked = Manifold::cube(1.0, 1.0, 1.0, true).warp(|x, y, z| {
+        if x > 0.0 && y > 0.0 && z > 0.0 {
+            [-1.0; 3]
+        } else {
+            [x, y, z]
+        }
+    });
+    assert!((poked.remove_overlaps().volume() - 0.25).abs() < 1e-9);
+}
+
 // ── Extrude with options test ───────────────────────────────────────
 
 #[test]

@@ -16,7 +16,7 @@ manifold__warp__warp_func:
   moved according to any arbitrary input function. It is easy to create a
   function that warps a geometrically valid object into one which overlaps, but
   that is not checked here, so it is up to the user to choose their function
-  with discretion.
+  with discretion. remove_overlaps() resolves them.
   :param warp_func: A function that takes the original vertex position and
   return the new position.
 manifold__warp_batch__warp_func:

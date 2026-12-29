@@ -695,6 +695,10 @@ NB_MODULE(manifold3d, m) {
           nb::arg("num_steps"), nb::arg("warp_func"),
           manifold__sweep_batch__num_steps__warp_func)
       .def(
+          "remove_overlaps",
+          [](const Manifold& self) { return Check(self.RemoveOverlaps()); },
+          manifold__remove_overlaps, release_gil())
+      .def(
           "slice",
           [](const Manifold& self, double height) {
             return CrossSection(Check(self).Slice(height));
@@ -1177,8 +1181,9 @@ NB_MODULE(manifold3d, m) {
       m, "ExecutionContext",
       "Reports progress and allows cancellation. Another thread can call "
       "cancel() while Manifold.status(), with_precision(), get_precision(), "
-      "refine*(), minkowski_*(), sweep() or hull(), or this class's "
-      "from_mesh() or level_set(), runs. Those calls raise ManifoldCancelled "
+      "refine*(), minkowski_*(), sweep(), remove_overlaps() or hull(), or this "
+      "class's from_mesh() or level_set(), runs. Those calls raise "
+      "ManifoldCancelled "
       "when they observe the cancel, except status(), which returns "
       "Error.Cancelled. On Python before 3.13.8, join any thread running these "
       "calls before the interpreter exits.")

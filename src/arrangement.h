@@ -147,7 +147,9 @@ struct Target {
 };
 
 // Moves a point onto one plane after the other, along those before. Next is the
-// one that differs most, by weight. Leaves out those that are almost parallel.
+// one that differs most, by weight, or the one with the lowest normal of equal
+// ones. They are compared as floats, so that rounding and the order of the
+// planes rarely change that. Leaves out those that are almost parallel.
 struct ToPlanes {
   vec3 pos;
   std::vector<vec3> axes;
@@ -156,13 +158,16 @@ struct ToPlanes {
     while (axes.size() < 3) {
       const Target* next = nullptr;
       vec3 axis;
-      double length, most = 0;
+      double length;
+      std::pair<float, la::vec<float, 3>> best;
       for (const Target& plane : planes) {
         vec3 rest = plane.normal;
         for (const vec3& a : axes) rest -= la::dot(rest, a) * a;
         const double l = la::length(rest);
-        if (!(l > minAngle && l * plane.weight > most)) continue;
-        most = l * plane.weight;
+        const decltype(best) key(static_cast<float>(-l * plane.weight),
+                                 plane.normal);
+        if (!(l > minAngle) || (next && !(key < best))) continue;
+        best = key;
         length = l;
         axis = rest / l;
         next = &plane;
@@ -271,7 +276,7 @@ class Arrangement {
     // Most sweeps have about 40 and 2.
     constexpr double kMaxNear = 64, kMaxCuts = 8;
     MakeFacets();
-    if (IsCancelled(ctx_)) return true;
+    if (IsStopped()) return true;
     SortFacets();
     // That keeps the two halves of the facets apart, but adds about one facet
     // for each triangle of the solid.
@@ -286,18 +291,20 @@ class Arrangement {
     for (const auto step : {&A::DropCovered, &A::CrossFacets, &A::CrossSegments,
                             &A::SplitSegments, &A::TraceLoops, &A::GroupHalves,
                             &A::PairHalves, &A::Classify}) {
-      if (IsCancelled(ctx_)) return true;
+      if (IsStopped()) return true;
       (this->*step)();
       if (canGiveUp && step == &A::CrossFacets &&
           refs_.size() > kMaxCuts * facets_.size() &&
           isFaster(refs_.size(), CountApart()))
         return false;
     }
-    if (!IsCancelled(ctx_)) Output(out);
+    if (!IsStopped()) Output(out);
     return true;
   }
 
  protected:
+  // Whether to skip the rest of the work.
+  virtual bool IsStopped() const { return IsCancelled(ctx_); }
   // Calls SetFacets with all polygons, on the grid.
   virtual void MakeFacets() = 0;
   // Whether a point of the grid is in the solid.
@@ -306,6 +313,10 @@ class Arrangement {
   virtual void DropCovered() {}
   // How far a corner of a facet was moved.
   virtual vec3 MoveOf(const Point&) const { return vec3(0.0); }
+  // Where a point goes in the result.
+  virtual vec3 WorldPoint(int p) const {
+    return ToWorld(Value(points_[p].pos));
+  }
 
   // One of 2^50 steps for half the size. Orientation tests don't mind a
   // different scale for each axis, and it keeps thin solids accurate.
@@ -320,7 +331,8 @@ class Arrangement {
   const Impl& in_;
   vec3 grid_;
   vec3 offset_ = vec3(0.0);
-  double step_ = 0;  // how far planes were moved outward
+  double step_ = 0;          // how far planes were moved outward
+  vec3 margin_ = vec3(0.0);  // how far apart facets can be to count as near
   ExecutionContext::Impl* ctx_;
 
   Vec<Point> points_;
@@ -780,7 +792,7 @@ class Arrangement {
     return c;
   }
 
-  void CrossPair(int f, int g, Added& added) const {
+  virtual void CrossPair(int f, int g, Added& added) const {
     const int id[2] = {f, g};
     std::array<int, 4> side[2];
     for (int k : {0, 1}) {
@@ -1008,6 +1020,11 @@ class Arrangement {
     return box;
   }
 
+  int WidestAxis(int f) const {
+    const vec3 size = FacetBox(f).Size();
+    return size.x >= size.y && size.x >= size.z ? 0 : size.y >= size.z ? 1 : 2;
+  }
+
   void SortFacets() {
     const size_t n = facets_.size();
     const auto policy = autoPolicy(n, 1e3);
@@ -1035,7 +1052,10 @@ class Arrangement {
 
   // Calls f with each i for which facet order_[i] is near a facet.
   void ForNearFacet(int facet, FunctionRef<void(int)> f) const {
-    ForNear(collider_, FacetBox(facet), f);
+    Box query = FacetBox(facet);
+    query.min -= margin_;
+    query.max += margin_;
+    ForNear(collider_, query, f);
   }
 
   // Whether one facet is in the first half of them and the other one isn't.
@@ -1151,10 +1171,34 @@ class Arrangement {
           box[i].min -= vec3(e);
           box[i].max += vec3(e);
         });
-    AddAll(refs_.size(), 64, [&](size_t i, Added& added) {
-      for (size_t j = i + 1;
-           j < refs_.size() && refs_[j].facet == refs_[i].facet; ++j)
-        if (box[i].DoesOverlap(box[j])) CrossRefs(refs_[i], refs_[j], added);
+    // Sort those of each facet along its widest axis. Then each one only has to
+    // be compared with the next ones, up to the first that starts behind it.
+    Vec<int> sorted(refs_.size());
+    for_each_n(autoPolicy(sorted.size()), countAt(0_uz), sorted.size(),
+               [&](size_t begin) {
+                 const int f = refs_[begin].facet;
+                 if (begin > 0 && refs_[begin - 1].facet == f) return;
+                 size_t end = begin;
+                 for (; end < refs_.size() && refs_[end].facet == f; ++end)
+                   sorted[end] = end;
+                 const int axis = WidestAxis(f);
+                 SortBy(&sorted[begin], &sorted[begin] + (end - begin),
+                        [&](int i, int j) {
+                          const double a = box[i].min[axis];
+                          const double b = box[j].min[axis];
+                          return a != b ? a < b : i < j;
+                        });
+               });
+    AddAll(refs_.size(), 64, [&](size_t k, Added& added) {
+      const int i = sorted[k];
+      const int f = refs_[i].facet;
+      const int axis = WidestAxis(f);
+      for (size_t l = k + 1; l < refs_.size() && refs_[l].facet == f; ++l) {
+        const int j = sorted[l];
+        if (box[j].min[axis] > box[i].max[axis]) break;
+        if (box[i].DoesOverlap(box[j]))
+          CrossRefs(refs_[std::min(i, j)], refs_[std::max(i, j)], added);
+      }
     });
   }
 
@@ -1185,29 +1229,36 @@ class Arrangement {
       for (size_t i = chainStart_[seg] - 2 * seg;
            i < chainStart_[seg + 1] - 2 * (seg + 1); ++i)
         if (end[-1] != inserts_[i].second) *end++ = inserts_[i].second;
+      if (end - begin > 2) {
+        for (int* p = begin; p < end; ++p) *p = sets.find(*p);
+        SortBy(begin, end, [](int p, int q) { return p < q; });
+        end = std::unique(begin, end);
+        int flip;
+        const int axis = MainAxis(s, flip);
+        // Points that are almost the same are compared often, and it takes
+        // longer to find an exact point than to compare it.
+        std::map<int, Homogeneous> exact;
+        const auto exactly = [&](int p) -> const Homogeneous& {
+          const auto it = exact.find(p);
+          return it != exact.end()
+                     ? it->second
+                     : exact.emplace(p, Exact(points_[p])).first->second;
+        };
+        // It takes the exact numbers to see that points are equal, so remember
+        // it.
+        const auto compare = [&](int p, int q) {
+          const Point &P = points_[p], &Q = points_[q];
+          int sign = Sign(P.pos[axis] - Q.pos[axis]);
+          if (sign != 0 || sets.find(p) == sets.find(q)) return sign;
+          if (!SameRecipe(P, Q)) sign = Compare(exactly(p), exactly(q), axis);
+          if (sign == 0) sets.unite(p, q);
+          return sign;
+        };
+        SortBy(begin, end,
+               [&](int p, int q) { return flip * compare(p, q) < 0; });
+        for (int* p = begin + 1; p < end; ++p) compare(p[-1], p[0]);
+      }
       chainEnd_[seg] = end - chain_.data();
-      if (end - begin == 2) return;
-      int flip;
-      const int axis = MainAxis(s, flip);
-      // Points that are almost the same are compared often, and it takes longer
-      // to find an exact point than to compare it.
-      std::map<int, Homogeneous> exact;
-      const auto exactly = [&](int p) -> const Homogeneous& {
-        const auto it = exact.find(p);
-        return it != exact.end()
-                   ? it->second
-                   : exact.emplace(p, Exact(points_[p])).first->second;
-      };
-      const auto compare = [&](int p, int q) {
-        const Point &P = points_[p], &Q = points_[q];
-        const int sign = p == q ? 0 : Sign(P.pos[axis] - Q.pos[axis]);
-        if (sign != 0 || p == q || SameRecipe(P, Q)) return sign;
-        return Compare(exactly(p), exactly(q), axis);
-      };
-      SortBy(begin, end,
-             [&](int p, int q) { return flip * compare(p, q) < 0; });
-      for (int* p = begin + 1; p < end; ++p)
-        if (compare(p[-1], p[0]) == 0) sets.unite(p[-1], p[0]);
     });
     // Keep the lowest, since sums are exact and come first.
     same_.resize_nofill(points_.size());
@@ -1520,7 +1571,6 @@ class Arrangement {
   }
 
   vec3 ToWorld(vec3 p) const { return p * grid_ + offset_; }
-  vec3 WorldPoint(int p) const { return ToWorld(Value(points_[p].pos)); }
   vec3 WorldNormal(int f) const {
     return la::normalize(Value(planes_[f].n) * (grid_.x / grid_));
   }
@@ -1894,13 +1944,36 @@ class Arrangement {
     out.CalculateBBox();
   }
 
-  void Output(Impl& out) {
+  // Makes a mesh of the loops that are left. Each triangle knows its facet by
+  // the triID. Returns the point that each vert is from.
+  std::vector<int> MakeMesh(Impl& out) {
     const int numHalf = half_.size();
     const auto keep = [&](int h) { return keepLoop_[half_[h].loop]; };
     // Drop edges inside of a facet.
     const auto isFlat = [&](int h) {
       return half_[half_[h].pair].facet == half_[h].facet;
     };
+    // Two halves can make a loop that has no area, where something touches the
+    // middle of a facet with an edge. Connect what is on both sides of it
+    // instead. That can leave another such loop.
+    const auto after = [&](int h) {
+      for (h = half_[h].next; isFlat(h);) h = half_[half_[h].pair].next;
+      return h;
+    };
+    for (bool isDone = false; !isDone;) {
+      isDone = true;
+      for (int h = 0; h < numHalf; ++h) {
+        if (!keep(h) || isFlat(h)) continue;
+        const int g = after(h);
+        if (after(g) != h) continue;
+        const int p = half_[h].pair, q = half_[g].pair;
+        half_[p].pair = q;
+        half_[q].pair = p;
+        half_[h].pair = g;
+        half_[g].pair = h;
+        isDone = false;
+      }
+    }
     // The halves around a vert, linked through their pairs, share one vert. But
     // a face must not have a vert twice, since its triangles could then connect
     // it to itself. So where a facet comes back, continue with a copy.
@@ -1991,9 +2064,23 @@ class Arrangement {
       faceHalfedge[e.second].pairedHalfedge =
           between.at({e.first.second, e.first.first});
     faceEdge.push_back(faceHalfedge.size());
-    if (faceHalfedge.empty()) return;
+    if (faceHalfedge.empty()) return point;
     out.CalculateBBox();
     out.Face2Tri(faceEdge, faceHalfedge, halfedgeRef);
+    return point;
+  }
+
+  // Faces in one plane can be apart by rounding, with a film between them that
+  // nothing above can see as empty. Its two sides now lie on each other.
+  static void RemoveFolds(Impl& out) {
+    constexpr int kMaxPasses = 4;
+    for (int i = 0; i < kMaxPasses && out.SwapFolds(); ++i)
+      out.RemoveDegenerates();
+  }
+
+  virtual void Output(Impl& out) {
+    std::vector<int> point = MakeMesh(out);
+    if (out.IsEmpty()) return;
     out.meshRelation_.originalID = 0;
     out.meshRelation_.meshIDtransform[0] = {0};
     out.meshRelation_.meshIDtransform[1] = {0, la::identity, false, true};
@@ -2029,7 +2116,8 @@ class Arrangement {
       if (std::any_of(countAt(0_uz), countAt(out.halfedge_.size()), isShort))
         out.RemoveDegenerates();
     }
-    if (hasProp) AddProperties(out);
+    RemoveFolds(out);
+    if (in_.NumProp() > 0) AddProperties(out);
     out.RemoveUnreferencedVerts();
     out.SortGeometry();
     // An erosion must not merge them either.
@@ -2134,6 +2222,13 @@ class WindingArrangement : public Arrangement {
     }
     std::vector<std::pair<int, int>> loop(numLoop_);
     for (int i = 0; i < numLoop_; ++i) loop[i] = find(i);
+    DEBUG_ASSERT(std::all_of(relations_.begin(), relations_.end(),
+                             [&](const Relation& r) {
+                               const auto &a = loop[r.a], &b = loop[r.b];
+                               return a.first == b.first &&
+                                      b.second - a.second == r.difference;
+                             }),
+                 logicErr, "the windings around two edges disagree!");
 
     // Without a test, a part is too thin to matter, and all of it goes.
     constexpr int kUnknown = std::numeric_limits<int>::min() / 2;
@@ -2170,6 +2265,11 @@ class WindingArrangement : public Arrangement {
     keepLoop_.resize(numLoop_, false);
     for (const Half& h : half_)
       if (h.pair >= 0) keepLoop_[h.loop] = true;
+    DEBUG_ASSERT(std::all_of(half_.begin(), half_.end(),
+                             [&](const Half& h) {
+                               return !keepLoop_[h.loop] || h.pair >= 0;
+                             }),
+                 logicErr, "a piece that stays has an open edge!");
   }
 };
 }  // namespace arrangement

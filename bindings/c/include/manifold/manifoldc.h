@@ -174,6 +174,8 @@ ManifoldManifold* manifold_sweep_warp(const ManifoldManifold* m, int num_steps,
                                                           void* ctx),
                                       void* ctx);
 
+ManifoldManifold* manifold_remove_overlaps(const ManifoldManifold* m);
+
 // 3D to 2D
 
 ManifoldPolygons* manifold_slice(const ManifoldManifold* m, double height);
@@ -272,7 +274,8 @@ const char* manifold_error_string(ManifoldError error);
 // Only manifold_status, manifold_with_precision, manifold_get_precision and
 // the eager ops (the manifold_refine* family, manifold_hull,
 // manifold_convex_decomposition, manifold_minkowski_sum,
-// manifold_minkowski_difference and manifold_sweep*) observe it,
+// manifold_minkowski_difference, manifold_sweep* and
+// manifold_remove_overlaps) observe it,
 // reporting progress and cancellation through it. Other queries that force
 // evaluation, such as manifold_volume or manifold_get_meshgl, do not. Every
 // other op that returns a manifold ignores the attached ctx and returns a

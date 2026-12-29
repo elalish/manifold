@@ -521,6 +521,14 @@ export function readMesh(
 export const debugMeshes = new WeakSet<GLTFTransform.Mesh>();
 
 /**
+ * Synthetic scene roots that convert ManifoldCAD's millimetres and Z-up
+ * coordinates to glTF's metres and Y-up coordinates. Track them in memory
+ * without reserving a user-visible name or serializing extra metadata.
+ * @internal
+ */
+export const exportTransformNodes = new WeakSet<GLTFTransform.Node>();
+
+/**
  * Write a Manifold Mesh into a glTF Mesh object, using the EXT_mesh_manifold
  * extension to allow for lossless roundtrip of the manifold mesh through the
  * glTF file.

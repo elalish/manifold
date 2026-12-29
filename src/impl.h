@@ -241,6 +241,7 @@ struct Manifold::Impl {
   int SwapDegenerateEdges(Vec<int>& scratch, bool nearFlatOnly);
   bool SplitQuad(int edge, bool nextDiag);
   void RemoveIfFolded(int edge);
+  bool SwapFolds();
   void PairUp(int edge0, int edge1);
   void UpdateVert(int vert, int startEdge, int endEdge);
   void FormLoop(int current, int end);
@@ -291,6 +292,9 @@ struct Manifold::Impl {
              ExecutionContext::Impl* ctx) const;
   Impl Sweep(int numSteps, std::function<void(VecView<vec3>, double)> warpFunc,
              ExecutionContext::Impl* ctx) const;
+
+  // overlap.cpp
+  Impl RemoveOverlaps(ExecutionContext::Impl* ctx) const;
 };
 
 extern Mutex dump_lock;

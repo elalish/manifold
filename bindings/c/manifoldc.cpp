@@ -315,6 +315,10 @@ ManifoldManifold* manifold_sweep_warp(const ManifoldManifold* m, int num_steps,
   return to_c(new Manifold(from_c(m)->Sweep(num_steps, warp)));
 }
 
+ManifoldManifold* manifold_remove_overlaps(const ManifoldManifold* m) {
+  return to_c(new Manifold(from_c(m)->RemoveOverlaps()));
+}
+
 ManifoldPolygons* manifold_slice(const ManifoldManifold* m, double height) {
   auto poly = from_c(m)->Slice(height);
   return to_c(new Polygons(poly));

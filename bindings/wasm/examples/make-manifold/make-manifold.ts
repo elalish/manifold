@@ -16,7 +16,7 @@ import {Document, WebIO} from '@gltf-transform/core';
 import {KHRONOS_EXTENSIONS} from '@gltf-transform/extensions';
 import {prune} from '@gltf-transform/functions';
 import Module from 'manifold-3d';
-import {disposeMesh, Properties, readMesh, writeMesh} from 'manifold-cad/lib/gltf-io';
+import {makeManifoldMeshes} from 'manifold-cad/lib/make-manifold';
 import {EXTManifold} from 'manifold-cad/manifold-gltf';
 import {SimpleDropzone} from 'simple-dropzone';
 
@@ -28,7 +28,6 @@ io.registerExtensions(KHRONOS_EXTENSIONS);
 // Set up Manifold WASM library
 const wasm = await Module();
 wasm.setup();
-const {Manifold, Mesh} = wasm;
 
 // UX elements
 const mv = document.querySelector('model-viewer');
@@ -108,40 +107,8 @@ async function readGLB(url: string): Promise<Document> {
   allManifold = false;
   anyManifold = false;
   updateUI();
-  allManifold = true;
   const docIn = await io.read(url);
-  const nodes = docIn.getRoot().listNodes();
-  for (const node of nodes) {
-    const mesh = node.getMesh();
-    if (!mesh) continue;
-
-    const tmp = readMesh(mesh);
-    if (!tmp) continue;
-
-    const id2properties = new Map<number, Properties>();
-    const numID = tmp.runProperties.length;
-    const firstID = Manifold.reserveIDs(numID);
-    tmp.mesh.runOriginalID = new Uint32Array(numID);
-    for (let i = 0; i < numID; ++i) {
-      tmp.mesh.runOriginalID[i] = firstID + i;
-      id2properties.set(firstID + i, tmp.runProperties[i]);
-    }
-    disposeMesh(mesh);
-    // Make the mesh manifold if it's close.
-    const manifoldMesh = new Mesh(tmp.mesh).merge();
-
-    try {
-      // Test manifoldness - will throw if not.
-      const manifold = new Manifold(manifoldMesh);
-      // Replace the mesh with a manifold version
-      node.setMesh(writeMesh(docIn, manifold.getMesh(), id2properties));
-      manifold.delete();
-      anyManifold = true;
-    } catch (e) {
-      console.log(mesh.getName(), e);
-      allManifold = false;
-    }
-  }
+  ({allManifold, anyManifold} = makeManifoldMeshes(docIn, wasm));
 
   // Prune the leftovers after non-manifold mesh removal.
   await docIn.transform(prune());
