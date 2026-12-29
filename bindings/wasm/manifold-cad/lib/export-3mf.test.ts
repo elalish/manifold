@@ -191,6 +191,67 @@ suite('toArrayBuffer with manifold models', () => {
         const model = await importManifold3MF(result, {mimetype: 'model/3mf'});
         expect(model.volume()).toBeCloseTo(16, 1);
       });
+
+  // glTF splits vertices where their properties differ, so these models have
+  // more glTF vertices than Manifold vertices.  Their 3MF meshes must still
+  // be closed, with one vertex per Manifold vertex.
+  test.each([
+    [
+      'smooth normals',
+      `Manifold.sphere(10, 32).scale([2, 1, 0.5]).calculateNormals(0, 40)`,
+      `['NORMAL']`
+    ],
+    [
+      'hard-edged normals',
+      `Manifold.cylinder(10, 5, 5, 24).calculateNormals(0, 60)`, `['NORMAL']`
+    ],
+    [
+      'vertex colors that differ across a seam',
+      `Manifold.union(Manifold.cube(4).setProperties(3, c => c.fill(1)),
+                      Manifold.cube(4).translate([4, 0, 0])
+                          .setProperties(3, c => c.fill(0)))`,
+      `['COLOR_0']`
+    ],
+  ])('%s: 3MF mesh is closed', async (_, manifold, attributes) => {
+    const doc = await worker.evaluate(`
+      import {GLTFNode, Manifold} from 'manifold-cad/manifoldCAD';
+      const node = new GLTFNode();
+      node.manifold = ${manifold};
+      node.material = {attributes: ${attributes}};
+      export default node;
+    `);
+    const numVert = doc.getRoot()
+                        .listMeshes()[0]
+                        .listPrimitives()[0]
+                        .getAttribute('POSITION')!.getCount();
+
+    const result = await toArrayBuffer3MF(doc);
+    const files = unzipSync(new Uint8Array(result));
+    const xml = new TextDecoder().decode(files['3D/3dmodel.model']);
+    const vertices = xml.match(/<vertex /g)!.length;
+    expect(vertices).toBeLessThan(numVert);
+    const triangles =
+        [...xml.matchAll(/<triangle v1="(\d+)" v2="(\d+)" v3="(\d+)"/g)].map(
+            ([, ...v]) => v.map(Number));
+
+    // Closed: every edge is used once in each direction.
+    const edges = new Map<string, number>();
+    for (const [a, b, c] of triangles) {
+      expect(new Set([a, b, c]).size).toBe(3);
+      for (const [i, j] of [[a, b], [b, c], [c, a]]) {
+        edges.set(`${i},${j}`, (edges.get(`${i},${j}`) ?? 0) + 1);
+      }
+    }
+    for (const [edge, uses] of edges) {
+      const [i, j] = edge.split(',');
+      expect(uses).toBe(1);
+      expect(edges.get(`${j},${i}`)).toBe(1);
+    }
+    // Euler characteristic of a closed mesh: V - E + F = 2 - 2 * genus.
+    const model = await importManifold3MF(result, {mimetype: 'model/3mf'});
+    expect(vertices - edges.size / 2 + triangles.length)
+        .toBe(2 - 2 * model.genus());
+  });
 });
 
 suite('Sorts components topologically', () => {
