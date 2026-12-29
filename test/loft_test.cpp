@@ -195,7 +195,7 @@ TEST(Loft, OtherNumberOfVerts) {
   const Polygons circle = {Circle(32, 1)};
   const Manifold loft = CheckStep(circle, {kSquare}, Up(0), Up(1));
   // Each point has a partner on the other outline.
-  EXPECT_LT(loft.NumTri(), 6 * (32 + 4));
+  EXPECT_LT(loft.NumTri(), 12 * (32 + 4));
   // Simpson's rule is exact for straight lines from one outline to the other,
   // and the triangles are close to them.
   EXPECT_NEAR(loft.Volume(),
@@ -270,6 +270,57 @@ TEST(Loft, DividesEvenly) {
                                CheckStep(discs, disc, Up(2), Up(0))}) {
     EXPECT_EQ(loft.Genus(), 0);
     EXPECT_EQ(loft.Slice(1).size(), discs.size());
+  }
+}
+
+TEST(Loft, PipesBranch) {
+  const auto pipe = [](int n, double radius, vec2 center) {
+    return Polygons{Circle(n, radius, center),
+                    Reversed(Circle(n, 0.85 * radius, center))};
+  };
+  const Polygons one = pipe(48, 1, {0.1, 0});
+  for (const int n : {2, 3, 5}) {
+    Polygons several;
+    for (int i = 0; i < n; ++i) {
+      const double degrees = 10 + 360.0 * i / n;
+      for (const SimplePolygon& c :
+           pipe(24, 0.5, 1.2 * vec2(cosd(degrees), sind(degrees))))
+        several.push_back(c);
+    }
+    for (const Manifold& loft : {CheckStep(one, several, Up(0), Up(2)),
+                                 CheckStep(several, one, Up(2), Up(0))}) {
+      // No side has a gap: there are only the ways from pipe to pipe.
+      EXPECT_EQ(loft.Genus(), n);
+      EXPECT_EQ(loft.Decompose().size(), 1);
+      // The hole divides first, and then what is around it.
+      EXPECT_EQ(loft.Slice(0.1).size(), 2);
+      EXPECT_EQ(loft.Slice(0.4).size(), 1 + n);
+      EXPECT_EQ(loft.Slice(1).size(), 2 * n);
+    }
+  }
+}
+
+TEST(Loft, SmoothSides) {
+  // The upper side turns by 33 degrees on its way, between sharp corners.
+  const Manifold loft =
+      CheckStep({{{-1, -1}, {1, -1}, {1, 1.3}, {-1, 0.7}}},
+                {{{-1, -1}, {1, -1}, {1, 0.7}, {-1, 1.3}}}, Up(0), Up(1));
+  EXPECT_LT(loft.NumTri(), 200);
+  const MeshGL64 mesh = loft.GetMeshGL64();
+  std::map<std::pair<int, int>, vec3> normals;
+  for (size_t tri = 0; tri < mesh.NumTri(); ++tri) {
+    const ivec3 v(mesh.GetTriVerts(tri));
+    const vec3 p = mesh.GetVertPos(v[0]);
+    const vec3 normal = la::normalize(
+        la::cross(mesh.GetVertPos(v[1]) - p, mesh.GetVertPos(v[2]) - p));
+    for (const int i : {0, 1, 2}) normals[{v[i], v[(i + 1) % 3]}] = normal;
+  }
+  for (const auto& edge : normals) {
+    const auto pair = normals.find({edge.first.second, edge.first.first});
+    ASSERT_NE(pair, normals.end());
+    const double angle =
+        degrees(std::acos(std::min(1.0, la::dot(edge.second, pair->second))));
+    EXPECT_TRUE(angle < 10 || angle > 60) << angle;
   }
 }
 

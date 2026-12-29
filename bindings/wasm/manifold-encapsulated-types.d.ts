@@ -646,17 +646,18 @@ export class Manifold {
    * size and place, the same points are pairs. If not, the outlines are paired
    * by the place, the direction and the length of their parts, keep mirror
    * lines and half turns that both have, and twisted sides are divided, to be
-   * closer than 1% of the size of the profiles. This only looks at the 2D
-   * coordinates, so to twist the solid, turn the poses, and by less than 90
-   * degrees for each step. Of two profiles that face opposite ways, one is seen
-   * from the back.
+   * smooth and closer than 1% of the size of the profiles. This only looks at
+   * the 2D coordinates, so to twist the solid, turn the poses, and by less than
+   * 90 degrees for each step. Of two profiles that face opposite ways, one is
+   * seen from the back.
    *
    * If one profile has more holes or parts than the other one, a hole opens to
    * the side or ends at a point on the way, and a part divides in the middle
-   * between those that it becomes. If the sides would cross in any case, the
-   * step connects the profiles where they overlap, seen along its direction.
-   * This is not possible if the plane of one profile cuts through the other,
-   * which throws an error with the code InvalidConstruction.
+   * between those that it becomes. So does the hole of a pipe that becomes
+   * several ones. If the sides would cross in any case, the step connects the
+   * profiles where they overlap, seen along its direction. This is not possible
+   * if the plane of one profile cuts through the other, which throws an error
+   * with the code InvalidConstruction.
    *
    * A pose with a scale of zero makes a tip. A step within a plane adds
    * nothing, so it can be used for a sudden change. If no step has a volume,
