@@ -20,6 +20,7 @@
 
 #include "boolean2.h"
 #include "impl.h"
+#include "manifold/math.h"
 #include "parallel.h"
 #include "polygon_internal.h"
 
@@ -180,7 +181,7 @@ using Places = std::map<std::array<double, 3>, int>;
 
 // By how much an outline turns from a to b to c, in radians
 double Turn(vec2 a, vec2 b, vec2 c) {
-  return std::abs(std::atan2(la::cross(b - a, c - b), la::dot(b - a, c - b)));
+  return std::abs(math::atan2(la::cross(b - a, c - b), la::dot(b - a, c - b)));
 }
 
 // Points of an outline at about the same distances, and sharp corners between
@@ -359,8 +360,8 @@ std::vector<Symmetries> CommonSymmetries(const Polygons (&profiles)[2]) {
         }
       }
       const double off = std::sqrt(sumSq / num) / thickness[s];
-      const double angle = std::atan2(turn.y, turn.x) / 2;
-      vec2 axis(std::cos(angle), std::sin(angle));
+      const double angle = math::atan2(turn.y, turn.x) / 2;
+      vec2 axis(math::cos(angle), math::sin(angle));
       if (la::dot(axis, x.axis) < 0) axis = -axis;
       if (x.IsTurn() || round == 12 || (round > 1 && off > 0.5) ||
           la::length(axis - x.axis) < 1e-6)
@@ -435,9 +436,12 @@ class Matcher {
         distance_[i * m_ + j] =
             place * la::length2(a_.pos[i] - b_.pos[j] + scale.offset) / 4 /
             (scale.radius * scale.radius);
+    // About exp(-d), but the same on all platforms.
     const auto weight = [&](vec2 p, vec2 q) {
       const double d = 50 * la::length2(p - q) / (scale.size * scale.size);
-      return d < 7 ? std::exp(-d) : 0;
+      const double w = std::max(0.0, 1 - d / 8);
+      const double sq = w * w;
+      return sq * sq * sq * sq;
     };
     for (const vec4& v : avoid) {
       std::vector<double> weights;
@@ -859,8 +863,10 @@ class Mesher {
         const double from = static_cast<double>(first) / kNumRow;
         const double to = static_cast<double>(last) / kNumRow;
         const double off = gap(from, to);
-        const bool isTurned = isWide && off > 1e-3 * tolerance &&
-                              la::angle(at(from), at(to)) > radians(20);
+        const double cosine =
+            la::dot(SafeNormalize(at(from)), SafeNormalize(at(to)));
+        const bool isTurned =
+            isWide && off > 1e-3 * tolerance && cosine < cosd(20);
         if ((off <= tolerance * num && !isTurned) || last - first == 1) return;
         const int middle = (first + last) / 2;
         x.rows |= uint64_t(1) << middle;
