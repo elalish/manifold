@@ -19,15 +19,15 @@ import subprocess
 TITLE = "Failures on master"
 MARKER = "<!-- master-failures: the workflow finds this issue by this line -->"
 INTRO = f"""{MARKER}
-These runs failed on master. Jobs that never got a runner are not listed. Other setup failures in CI and macOS are listed only if reruns fail too.
+These runs failed on master. Jobs that never got a runner are not listed. A run that failed only during setup may be rerun first, and is listed if the last rerun fails too.
 
 New failures are added to the table. A comment is posted only for a job that the table doesn't list yet. Write notes above or below the table, since old rows are removed when it gets long. Close this issue once the failures are dealt with. The next failure opens a new one."""
 HEADER = (
     "| Run | Started | Failed jobs | Commits since the last green run | Passed again |"
 )
 DIVIDER = "|---|---|---|---|---|"
-# rerun_infra_failures.yml reruns these workflows when every failed job stopped
-# during setup, until this attempt.
+# rerun_infra_failures.yml reruns a failed run of these workflows when every
+# failed job stopped during setup, until this attempt.
 RERUN_WORKFLOWS = {"CI", "macOS"}
 LAST_ATTEMPT = 3
 # In characters. An issue body holds 65536.
@@ -66,8 +66,12 @@ def find_failures(repo, run, workflow):
     # "CI passed" fails whenever another job does.
     if len(bad) > 1:
         bad = [j for j in bad if j["name"] != "CI passed"]
-    will_rerun = workflow in RERUN_WORKFLOWS and run["run_attempt"] < LAST_ATTEMPT
-    if will_rerun and all(map(failed_in_setup, bad)):
+    may_rerun = (
+        workflow in RERUN_WORKFLOWS
+        and run["conclusion"] == "failure"
+        and run["run_attempt"] < LAST_ATTEMPT
+    )
+    if may_rerun and all(map(failed_in_setup, bad)):
         return {}
     failures = {}
     for job in bad:

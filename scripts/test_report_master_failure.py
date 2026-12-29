@@ -112,6 +112,7 @@ def test_setup_failure_is_listed_at_once_without_a_rerun(github):
     assert len(github(1, failed, sibling)) == 1
     assert "`A`" in github(2, failed, job("B"))[0]
     assert len(github(3, failed, workflow="Deploy documentation")) == 3
+    assert len(github(4, failed, conclusion="cancelled")) == 4
 
 
 def test_comment_only_for_a_job_not_listed(github):
