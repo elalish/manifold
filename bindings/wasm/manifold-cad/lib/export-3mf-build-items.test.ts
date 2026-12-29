@@ -24,7 +24,8 @@ async function modelItems(doc: Document) {
       [...xml.matchAll(/<item objectid="(\d+)" transform="([^"]+)"/g)].map(
           ([, id, transform]) => ({
             object: objects.find(object => object.id === id)!,
-            transform: transform.split(' ').map(Number).map(value => value === 0 ? 0 : value)
+            transform: transform.split(' ').map(Number).map(
+                value => value === 0 ? 0 : value)
           }));
   return {objects, items};
 }
@@ -45,8 +46,9 @@ test('independent ManifoldCAD parts are separate 3MF build items', async () => {
     const doc = await GLTFNodesToGLTFDoc([base, lid]);
     const {objects, items} = await modelItems(doc);
     expect(items.map(item => item.object.name)).toEqual(['Base', 'Lid']);
-    expect(items[1].transform).toEqual(
-        [0, 2, 0, -3, 0, 0, 0, 0, 4, 10, 20, 30]);
+    expect(items[1].transform).toEqual([
+      0, 2, 0, -3, 0, 0, 0, 0, 4, 10, 20, 30
+    ]);
     expect(objects.some(object => object.name === 'wrapper')).toBe(false);
   } finally {
     cube.delete();
