@@ -1028,6 +1028,43 @@ export class Manifold {
   sweep(path: readonly Readonly<Mat4>[]): Manifold;
 
   /**
+   * The space that this manifold passes through while it changes its shape.
+   *
+   * The function gives each vert its own way, so that a solid can bend, twist
+   * or turn into another one while it moves. It is called for each vert at the
+   * times 0, 1 / numSteps, ..., 1. In between each vert moves in a straight
+   * line, so use enough steps, and split large faces with refineToLength()
+   * first.
+   *
+   * Each point of the result has the properties of the point that came there,
+   * without normals.
+   *
+   * The result never overlaps itself, even if the function makes the solid do
+   * so for a while. Where that turns parts of it inside out, they also count as
+   * space that it passes through. Only if they are already inside out at time
+   * 0, some of the space there can be missing.
+   *
+   * @param numSteps The number of steps, at least one.
+   * @param warpFunc A function that modifies a given vertex position. It also
+   *     gets the time from 0 to 1. A solid that is inside out as a whole at one
+   *     of the times throws an error with the code InvalidConstruction.
+   * @group Boolean
+   */
+  sweep(numSteps: number, warpFunc: (vert: Vec3, time: number) => void):
+      Manifold;
+
+  /**
+   * Batch version of sweep() with a function. The callback is called once for
+   * each time. It receives a flat array of xyzxyz... (length = count * 3) and
+   * may modify it in-place.
+   * @group Boolean
+   */
+  sweepBatch(
+      numSteps: number,
+      warpFunc: (verts: Float64Array, count: number, time: number) => void):
+      Manifold;
+
+  /**
    * Returns the cross section of this object parallel to the X-Y plane at the
    * specified height. Using a height equal to the bottom
    * of the bounding box will return the bottom faces, while using a height

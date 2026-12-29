@@ -249,6 +249,18 @@ std::function<void(VecView<const vec3>, VecView<double>)> BatchSdf(
   };
 }
 
+// Copies the array that a batch warp function returned.
+void CopyVerts(const nb::object& array, VecView<vec3> verts) {
+  nb::ndarray<double, nb::shape<-1, 3>, nanobind::c_contig> points;
+  if (!nb::try_cast(array, points) || points.ndim() != 2 ||
+      points.shape(0) != verts.size())
+    throw std::runtime_error("Invalid vector shape, expected (" +
+                             std::to_string(verts.size()) + ", 3)");
+  if (verts.size() > 0)
+    std::copy(points.data(), points.data() + verts.size() * 3,
+              &verts.data()->x);
+}
+
 // Releases the GIL while the C++ call runs. Used on the calls that observe an
 // ExecutionContext, so another Python thread can cancel them.
 using release_gil = nb::call_guard<nb::gil_scoped_release>;
@@ -434,17 +446,8 @@ NB_MODULE(manifold3d, m) {
           [](const Manifold& self,
              std::function<nb::object(VecView<vec3>)> warp_func) {
             // need a wrapper because python cant modify a reference in-place
-            return Check(self.WarpBatch([&warp_func](VecView<vec3> v) {
-              auto tmp = warp_func(v);
-              nb::ndarray<double, nb::shape<-1, 3>, nanobind::c_contig> tmpnd;
-              if (!nb::try_cast(tmp, tmpnd) || tmpnd.ndim() != 2 ||
-                  tmpnd.shape(0) != v.size())
-                throw std::runtime_error("Invalid vector shape, expected (" +
-                                         std::to_string(v.size()) + ", 3)");
-              if (v.size() > 0)
-                std::copy(tmpnd.data(), tmpnd.data() + v.size() * 3,
-                          &v.data()->x);
-            }));
+            return Check(self.WarpBatch(
+                [&warp_func](VecView<vec3> v) { CopyVerts(warp_func(v), v); }));
           },
           nb::arg("warp_func"), manifold__warp_batch__warp_func)
       .def(
@@ -658,6 +661,28 @@ NB_MODULE(manifold3d, m) {
             return Check(self.Sweep(path));
           },
           nb::arg("path"), manifold__sweep__path, release_gil())
+      .def(
+          "sweep",
+          [](const Manifold& self, int numSteps,
+             std::function<vec3(vec3, double)> warp_func) {
+            return Check(
+                self.Sweep(numSteps, [&warp_func](vec3& v, double time) {
+                  v = warp_func(v, time);
+                }));
+          },
+          nb::arg("num_steps"), nb::arg("warp_func"),
+          manifold__sweep__num_steps__warp_func)
+      .def(
+          "sweep_batch",
+          [](const Manifold& self, int numSteps,
+             std::function<nb::object(VecView<vec3>, double)> warp_func) {
+            return Check(self.SweepBatch(
+                numSteps, [&warp_func](VecView<vec3> v, double time) {
+                  CopyVerts(warp_func(v, time), v);
+                }));
+          },
+          nb::arg("num_steps"), nb::arg("warp_func"),
+          manifold__sweep_batch__num_steps__warp_func)
       .def(
           "slice",
           [](const Manifold& self, double height) {
