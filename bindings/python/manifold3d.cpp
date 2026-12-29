@@ -220,13 +220,14 @@ Box ToBox(const std::vector<double>& bounds) {
   return box;
 }
 
-using RangeCallback = std::function<bool(
+using RangeCallback = std::function<nb::object(
     std::tuple<double, double, double, double, double, double>)>;
 
 LevelSetRangeQuery RangeQuery(const RangeCallback& range) {
   if (!range) return {};
   return [&range](const Box& b) {
-    return range({b.min.x, b.min.y, b.min.z, b.max.x, b.max.y, b.max.z});
+    return bool(nb::bool_(
+        range({b.min.x, b.min.y, b.min.z, b.max.x, b.max.y, b.max.z})));
   };
 }
 

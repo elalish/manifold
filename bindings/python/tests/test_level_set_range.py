@@ -8,7 +8,8 @@ from manifold3d import ExecutionContext, Manifold
 BOUNDS = (-2, -2, -2, 2, 2, 2)
 
 
-def test_level_set_range():
+@pytest.mark.parametrize("bool_type", [bool, np.bool_])
+def test_level_set_range(bool_type):
     calls = 0
 
     def sdf(x, y, z):
@@ -18,7 +19,7 @@ def test_level_set_range():
 
     def skip(box):
         xmin, _, _, xmax, _, _ = box
-        return xmin > 1 or xmax < -1
+        return bool_type(xmin > 1 or xmax < -1)
 
     dense = Manifold.level_set(sdf, BOUNDS, 0.125).to_mesh64()
     count = calls
