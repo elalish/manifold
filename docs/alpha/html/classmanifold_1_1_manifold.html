@@ -236,6 +236,7 @@ Boolean</h2></td></tr>
 <tr class="memitem:a8769643ff42a0d7a123f4bcd55afaa57" id="r_a8769643ff42a0d7a123f4bcd55afaa57"><td class="memItemLeft"><a class="el" href="#ad5f60691d05e3402630122740cdf3a0b">Manifold</a>&#160;</td><td class="memItemRight"><a class="el" href="#a8769643ff42a0d7a123f4bcd55afaa57">Sweep</a> (const std::vector&lt; mat3x4 &gt; &amp;path) const</td></tr>
 <tr class="memitem:a7bef4ae6d7b27416dee13d6c34ab849a" id="r_a7bef4ae6d7b27416dee13d6c34ab849a"><td class="memItemLeft"><a class="el" href="#ad5f60691d05e3402630122740cdf3a0b">Manifold</a>&#160;</td><td class="memItemRight"><a class="el" href="#a7bef4ae6d7b27416dee13d6c34ab849a">Sweep</a> (int numSteps, std::function&lt; void(vec3 &amp;, double)&gt; warpFunc) const</td></tr>
 <tr class="memitem:a338cd76a2457936017520bf843026479" id="r_a338cd76a2457936017520bf843026479"><td class="memItemLeft"><a class="el" href="#ad5f60691d05e3402630122740cdf3a0b">Manifold</a>&#160;</td><td class="memItemRight"><a class="el" href="#a338cd76a2457936017520bf843026479">SweepBatch</a> (int numSteps, std::function&lt; void(<a class="el" href="classmanifold_1_1_vec_view.html">VecView</a>&lt; vec3 &gt;, double)&gt; warpFunc) const</td></tr>
+<tr class="memitem:a0f640d95dc14b37e879e2dbc34494870" id="r_a0f640d95dc14b37e879e2dbc34494870"><td class="memItemLeft"><a class="el" href="#ad5f60691d05e3402630122740cdf3a0b">Manifold</a>&#160;</td><td class="memItemRight"><a class="el" href="#a0f640d95dc14b37e879e2dbc34494870">RemoveOverlaps</a> () const</td></tr>
 <tr class="memitem:a1b30c42e224bda7e71a3ed3cf02319c1" id="r_a1b30c42e224bda7e71a3ed3cf02319c1"><td class="memItemLeft">static <a class="el" href="#ad5f60691d05e3402630122740cdf3a0b">Manifold</a>&#160;</td><td class="memItemRight"><a class="el" href="#a1b30c42e224bda7e71a3ed3cf02319c1">BatchBoolean</a> (const std::vector&lt; <a class="el" href="#ad5f60691d05e3402630122740cdf3a0b">Manifold</a> &gt; &amp;manifolds, <a class="el" href="group___structs.html#ga0ed30505d756fcdf62b6492ae1c57ed6">OpType</a> op)</td></tr>
 </table><table class="memberdecls">
 <tr class="heading"><td colspan="2"><h2 id="header-member-group" class="groupheader"><a id="member-group" name="member-group"></a>
@@ -988,7 +989,7 @@ Testing Hooks</h2></td></tr>
         </tr>
       </table>
 </div><div class="memdoc">
-<p>Returns a copy of this <a class="el" href="classmanifold_1_1_manifold.html" title="This library&#39;s internal representation of an oriented, 2-manifold, triangle mesh - a simple boundary-...">Manifold</a> with the given <a class="el" href="classmanifold_1_1_execution_context.html" title="Observe and control a long-running Manifold evaluation.">ExecutionContext</a> attached. The attachment is consumed only by <span class="tt"><a class="el" href="#a423e2f2a67ccc0662a97e018b2c3886d">Status()</a></span>, <span class="tt"><a class="el" href="#ad33066348fa63e1e84e21e78472d9599">WithPrecision()</a></span> and <span class="tt"><a class="el" href="#a243b359d61ee67f5c5b333bfb31c3f7c">GetPrecision()</a></span> (for deferred CSG trees) and the eager ops (<span class="tt"><a class="el" href="#a5d9227a2d10d8ad7b005555213ecd1ac">Refine</a></span> / <span class="tt"><a class="el" href="#a1381728e52975862d954032f717106d5">RefineToLength</a></span> / <span class="tt"><a class="el" href="#a723efa99b25f74d4099f004a47313be1">RefineToTolerance</a></span>, <span class="tt"><a class="el" href="#a9dc9e00112e2b063cfa6fe8482b1afe8">Hull</a></span>, <span class="tt"><a class="el" href="#a640ed5b6e7ab79ce9fe3ea22b8d5d184">ConvexDecomposition</a></span>, <span class="tt"><a class="el" href="#ae174a8240802779eca5a0416af7ea78b">MinkowskiSum</a></span> / <span class="tt"><a class="el" href="#a47715067c292eeaafdc48aab3a604829">MinkowskiDifference</a></span>, <span class="tt"><a class="el" href="#a606a7f6acda73f8946e968b894824d0f">Sweep</a></span>); those snapshot the ctx and report progress / observe cancellation through it. Other queries that force evaluation (<span class="tt"><a class="el" href="#a678f606b1ff10c8959240d2985e022ad">Volume</a></span>, <span class="tt"><a class="el" href="#a1417d4f6b8e85cb40cabf15e0ce4f7d5">GetMeshGL</a></span>, <span class="tt"><a class="el" href="#a3d711d458596b520edd4cd7948a53e67">BoundingBox</a></span>, etc.) do not currently observe attached ctx.</p>
+<p>Returns a copy of this <a class="el" href="classmanifold_1_1_manifold.html" title="This library&#39;s internal representation of an oriented, 2-manifold, triangle mesh - a simple boundary-...">Manifold</a> with the given <a class="el" href="classmanifold_1_1_execution_context.html" title="Observe and control a long-running Manifold evaluation.">ExecutionContext</a> attached. The attachment is consumed only by <span class="tt"><a class="el" href="#a423e2f2a67ccc0662a97e018b2c3886d">Status()</a></span>, <span class="tt"><a class="el" href="#ad33066348fa63e1e84e21e78472d9599">WithPrecision()</a></span> and <span class="tt"><a class="el" href="#a243b359d61ee67f5c5b333bfb31c3f7c">GetPrecision()</a></span> (for deferred CSG trees) and the eager ops (<span class="tt"><a class="el" href="#a5d9227a2d10d8ad7b005555213ecd1ac">Refine</a></span> / <span class="tt"><a class="el" href="#a1381728e52975862d954032f717106d5">RefineToLength</a></span> / <span class="tt"><a class="el" href="#a723efa99b25f74d4099f004a47313be1">RefineToTolerance</a></span>, <span class="tt"><a class="el" href="#a9dc9e00112e2b063cfa6fe8482b1afe8">Hull</a></span>, <span class="tt"><a class="el" href="#a640ed5b6e7ab79ce9fe3ea22b8d5d184">ConvexDecomposition</a></span>, <span class="tt"><a class="el" href="#ae174a8240802779eca5a0416af7ea78b">MinkowskiSum</a></span> / <span class="tt"><a class="el" href="#a47715067c292eeaafdc48aab3a604829">MinkowskiDifference</a></span>, <span class="tt"><a class="el" href="#a606a7f6acda73f8946e968b894824d0f">Sweep</a></span>, <span class="tt"><a class="el" href="#a0f640d95dc14b37e879e2dbc34494870">RemoveOverlaps</a></span>); those snapshot the ctx and report progress / observe cancellation through it. Other queries that force evaluation (<span class="tt"><a class="el" href="#a678f606b1ff10c8959240d2985e022ad">Volume</a></span>, <span class="tt"><a class="el" href="#a1417d4f6b8e85cb40cabf15e0ce4f7d5">GetMeshGL</a></span>, <span class="tt"><a class="el" href="#a3d711d458596b520edd4cd7948a53e67">BoundingBox</a></span>, etc.) do not currently observe attached ctx.</p>
 <p>Every other op that returns a <a class="el" href="classmanifold_1_1_manifold.html" title="This library&#39;s internal representation of an oriented, 2-manifold, triangle mesh - a simple boundary-...">Manifold</a> ignores any attached ctx and produces a result with no attached ctx. That includes the deferred ops (Boolean operators, Translate / Rotate / Scale / Transform / Mirror, BatchBoolean, the vector-of-Manifold Hull) and the ones that evaluate their input right away (Warp, Simplify, Split, SetProperties, etc.). Inputs are not mutated. The idiom for observing a deferred tree is therefore:</p>
 <p>(a + b - c).WithContext(ctx).<a class="el" href="#a423e2f2a67ccc0662a97e018b2c3886d">Status()</a>;</p>
 <p>while the idiom for observing an eager op is:</p>
@@ -1558,7 +1559,7 @@ Testing Hooks</h2></td></tr>
         </tr>
       </table>
 </div><div class="memdoc">
-<p>This function does not change the topology, but allows the vertices to be moved according to any arbitrary input function. It is easy to create a function that warps a geometrically valid object into one which overlaps, but that is not checked here, so it is up to the user to choose their function with discretion.</p>
+<p>This function does not change the topology, but allows the vertices to be moved according to any arbitrary input function. It is easy to create a function that warps a geometrically valid object into one which overlaps, but that is not checked here, so it is up to the user to choose their function with discretion. <a class="el" href="#a0f640d95dc14b37e879e2dbc34494870">RemoveOverlaps()</a> resolves them.</p>
 <p>Clears smoothing tangents and the recorded-normal flags. All property values, including previous normals, are preserved; those normals may no longer match the warped surface. Re-call <span class="tt"><a class="el" href="#a7f6e8c31bd3602fcbfa93bfb349c1457">CalculateNormals()</a></span> and <span class="tt"><a class="el" href="#af97abee92407e3c97e721c80eb10d057">SmoothByNormals()</a></span> to smooth the new geometry, or use <span class="tt"><a class="el" href="#a69976677a7a332a1ad69c3fcf216e2bf">Transform()</a></span> to preserve smoothing under an affine change.</p>
 <dl class="params"><dt>Parameters</dt><dd>
   <table class="params">
@@ -2021,6 +2022,28 @@ Testing Hooks</h2></td></tr>
   </table>
   </dd>
 </dl>
+
+</div>
+</div>
+<a id="a0f640d95dc14b37e879e2dbc34494870" name="a0f640d95dc14b37e879e2dbc34494870"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a0f640d95dc14b37e879e2dbc34494870">&#9670;&#160;</a></span>RemoveOverlaps()</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname"><a class="el" href="#ad5f60691d05e3402630122740cdf3a0b">Manifold</a> RemoveOverlaps </td>
+          <td>(</td>
+          <td class="paramname"><span class="paramname"><em></em></span></td><td>)</td>
+          <td> const</td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+<p>Resolves the places where this manifold overlaps itself, for example after a <a class="el" href="#a5366f7082adcbb2be63fcf2b4c57eb51">Warp()</a> or because the input mesh already does.</p>
+<p>The surface is closed, even if it crosses itself, so it winds around each point a whole number of times. The result is the space where that number is positive: parts that overlap or contain each other become one solid. Parts that are inside out take away from the others, and vanish where there is nothing to take. Solids that only touch in an edge or a vert stay apart, as separate components.</p>
+<p>If nothing overlaps or touches, the result is this manifold, unchanged. Faces that touch within the precision are joined, as in a Boolean, and properties are kept in the same way.</p>
+<p>Where many faces touch or cross in one place, rounding leaves some limits: the result can still cross itself by a tiny bit, or keep a sheet without a volume, and calling this again can change the mesh there. Parts of less than about 100 times the precision can get lost.</p>
+<dl class="section note"><dt>Note</dt><dd>This takes a few times longer than a Boolean of two solids that have as many triangles together. To join separate solids, use <a class="el" href="#a1b30c42e224bda7e71a3ed3cf02319c1">BatchBoolean()</a>. </dd></dl>
 
 </div>
 </div>

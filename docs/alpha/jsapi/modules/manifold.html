@@ -7,9 +7,10 @@
 Manifold via Manifold.withContext(); the next eager op invoked on the
 result (status(), withPrecision(), getPrecision(), one of the refine*
 family, hull(), convexDecomposition(), minkowskiSum() /
-minkowskiDifference(), or sweep()) snapshots the ctx and reports progress /
-observes cancellation through it. Deferred ops (Boolean, transforms, batch
-ops) ignore any attached ctx. Safe to read/write from any thread/worker.</p>
+minkowskiDifference(), sweep(), or removeOverlaps()) snapshots the ctx and
+reports progress / observes cancellation through it. Deferred ops (Boolean,
+transforms, batch ops) ignore any attached ctx. Safe to read/write from any
+thread/worker.</p>
 <p>Cancellation is permanent for a Manifold: once cancelled and detected,
 the Manifold's status becomes 'Cancelled' and stays 'Cancelled'. The eager
 ops above, other than status(), and the factories below then throw a
