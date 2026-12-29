@@ -500,6 +500,54 @@ TEST(Boolean, PropertySeams) {
   }
 }
 
+// The boxes share planes, but one is turned by a tiny angle, which leaves
+// needles between them. Each face has its own verts, with its normal and the
+// position.
+TEST(Boolean, PropertiesAtNeedles) {
+  const struct {
+    vec3 size0, size1, offset, turn, turnBoth;
+  } cases[] = {{{2, 1, 2}, {2, 1, 1}, {0, 0, 1}, {-1e-5, 0, 0}, {20, 0, 50}},
+               {{1, 1, 1}, {1, 2, 1}, {0, 0, 1}, {0, 1e-5, 0}, {0, 0, 0}},
+               {{1, 1, 1}, {1, 2, 1}, {0, 0, 0}, {0, 1e-5, 0}, {0, 0, 0}},
+               {{1, 1, 3}, {3, 1, 1}, {0, 0, 1}, {1e-5, 0, 0}, {0, 0, 50}}};
+  for (const auto& c : cases) {
+    const auto withFaces = [&c](const Manifold& box) {
+      return box.Rotate(c.turnBoth.x, c.turnBoth.y, c.turnBoth.z)
+          .CalculateNormals(0)
+          .SetProperties(6, [](double* prop, vec3 pos, const double* normal) {
+            for (const int i : {0, 1, 2}) {
+              prop[i] = normal[i];
+              prop[i + 3] = pos[i];
+            }
+          });
+    };
+    const Manifold a = withFaces(Manifold::Cube(c.size0));
+    const Manifold b =
+        withFaces(Manifold::Cube(c.size1).Translate(c.offset).Rotate(
+            c.turn.x, c.turn.y, c.turn.z));
+    for (const Manifold& result : {a + b, a - b, a ^ b}) {
+      const MeshGL64 mesh = result.GetMeshGL64();
+      for (size_t tri = 0; tri < mesh.NumTri(); ++tri) {
+        mat3 pos, normal, original;
+        for (const int i : {0, 1, 2}) {
+          const double* v =
+              &mesh.vertProperties[9 * mesh.triVerts[3 * tri + i]];
+          pos[i] = {v[0], v[1], v[2]};
+          normal[i] = {v[3], v[4], v[5]};
+          original[i] = {v[6], v[7], v[8]};
+        }
+        const vec3 area = la::cross(pos[1] - pos[0], pos[2] - pos[0]);
+        const bool isNeedle = la::length(area) < 1e-4;
+        for (const int i : {0, 1, 2}) {
+          EXPECT_LT(la::length(original[i] - pos[i]), 1e-5);
+          const double cosine = la::dot(la::normalize(area), normal[i]);
+          EXPECT_TRUE(isNeedle || la::abs(cosine) > 0.999);
+        }
+      }
+    }
+  }
+}
+
 TEST(Boolean, CreatePropertiesSlow) {
   Manifold a =
       Manifold::Sphere(10, {1024})

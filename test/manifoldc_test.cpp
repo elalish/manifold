@@ -1,5 +1,6 @@
 #include "manifold/manifoldc.h"
 
+#include <atomic>
 #include <cfloat>
 #include <cmath>
 #include <cstddef>
@@ -615,6 +616,43 @@ TEST(CBIND, level_set) {
   manifold_delete_manifold(sdf_man_context);
   manifold_delete_box(bounds);
   free(context);
+}
+
+TEST(CBIND, level_set_with_range) {
+  struct Data {
+    double radius = 1;
+    std::atomic<int> queries{0};
+  } data;
+  ManifoldSdf sdf = [](double x, double y, double z, void* ctx) {
+    return static_cast<Data*>(ctx)->radius - std::sqrt(x * x + y * y + z * z);
+  };
+  ManifoldLevelSetRangeQuery range = [](const ManifoldBox* box,
+                                        void* ctx) -> int {
+    auto& d = *static_cast<Data*>(ctx);
+    ++d.queries;
+    return manifold_box_min(box).x > d.radius ||
+           manifold_box_max(box).x < -d.radius;
+  };
+  auto* bounds = manifold_box(-2, -2, -2, 2, 2, 2);
+  auto* dense = manifold_level_set(sdf, bounds, 0.125, 0, -1, &data);
+  auto* ec = manifold_execution_context();
+  auto check = [&](ManifoldManifold* result) {
+    EXPECT_GT(data.queries.exchange(0), 0);
+    EXPECT_EQ(manifold_status(result), MANIFOLD_NO_ERROR);
+    EXPECT_DOUBLE_EQ(manifold_volume(result), manifold_volume(dense));
+    manifold_delete_manifold(result);
+  };
+  check(manifold_level_set_with_range(sdf, range, bounds, 0.125, 0, -1, &data));
+  check(manifold_level_set_with_range_seq(sdf, range, bounds, 0.125, 0, -1,
+                                          &data));
+  check(manifold_execution_context_level_set_with_range(ec, sdf, range, bounds,
+                                                        0.125, 0, -1, &data));
+  check(manifold_execution_context_level_set_with_range_seq(
+      ec, sdf, range, bounds, 0.125, 0, -1, &data));
+  EXPECT_DOUBLE_EQ(manifold_execution_context_progress(ec), 1.0);
+  manifold_delete_execution_context(ec);
+  manifold_delete_manifold(dense);
+  manifold_delete_box(bounds);
 }
 
 TEST(CBIND, level_set_batch) {

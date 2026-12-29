@@ -130,6 +130,10 @@ manifold__level_set__sdf__bounds__edge_length__level__tolerance__can_parallel:
   surface. Defaults to -1, which will return the interpolated
   crossing-point based on the two nearest grid points. Small positive values
   will require more sdf evaluations per output vertex.
+  :param range: Optional callback taking a box in the same format as bounds.
+  Return True to skip it only if the SDF is strictly above or strictly below
+  the level throughout the box. Return False if unsure. Skipping a crossing
+  can omit geometry or raise ManifoldError with code InvalidConstruction.
 manifold__level_set_batch__sdf__bounds__edge_length__level__tolerance__can_parallel:
   The same as level_set(), but sdf is evaluated on many points per call, which
   is much faster than one Python call per point. The result is identical to

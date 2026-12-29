@@ -52,15 +52,19 @@ Module.setup = function() {
     return result;
   }
 
-  function withCallback(makeCallback, signature, operation) {
-    const state = {failed: false, failure: undefined};
-    const pointer = addFunction(makeCallback(state), signature);
-    let result;
+  function withFunction(callback, signature, operation) {
+    const pointer = addFunction(callback, signature);
     try {
-      result = operation(pointer);
+      return operation(pointer);
     } finally {
       removeFunction(pointer);
     }
+  }
+
+  function withCallback(makeCallback, signature, operation) {
+    const state = {failed: false, failure: undefined};
+    const result = withFunction(
+        makeCallback(state), signature, pointer => operation(pointer, state));
     if (state.failed) {
       result.delete();
       throw state.failure;
@@ -948,34 +952,48 @@ Module.setup = function() {
   Module.Manifold.difference = manifoldBatchbool('Difference');
   Module.Manifold.intersection = manifoldBatchbool('Intersection');
 
-  function withLevelSetCallback(sdf, level, operation) {
-    return withCallback(state => function(vec3Ptr) {
-      // Outside the surface, so later evaluations add no geometry.
-      if (state.failed) return level - 1;
-      try {
-        const x = getValue(vec3Ptr, 'double');
-        const y = getValue(vec3Ptr + 8, 'double');
-        const z = getValue(vec3Ptr + 16, 'double');
-        return sdf([x, y, z]);
-      } catch (error) {
-        // Return normally so C++ can destroy its local allocations.
-        state.failed = true;
-        state.failure = error;
-        return level - 1;
-      }
-    }, 'di', operation);
-  }
-
-  Module.Manifold.levelSet = function(
-      sdf, bounds, edgeLength, level = 0, tolerance = -1) {
+  function levelSet(target, sdf, bounds, edgeLength, level, tolerance, range) {
     const bounds2 = {
       min: {x: bounds.min[0], y: bounds.min[1], z: bounds.min[2]},
       max: {x: bounds.max[0], y: bounds.max[1], z: bounds.max[2]},
     };
-    return checkedManifold(withLevelSetCallback(
-        sdf, level,
-        pointer =>
-            Module._LevelSet(pointer, bounds2, edgeLength, level, tolerance)));
+    const point = ptr =>
+        [getValue(ptr, 'double'), getValue(ptr + 8, 'double'),
+         getValue(ptr + 16, 'double')];
+    // Share the first failure so neither user callback runs again. Return
+    // normally through WASM to release native allocations before rethrowing.
+    return checkedManifold(withCallback(
+        state => function(ptr) {
+          if (state.failed) return level - 1;
+          try {
+            return sdf(point(ptr));
+          } catch (error) {
+            state.failed = true;
+            state.failure = error;
+            return level - 1;
+          }
+        },
+        'di',
+        (sdfPtr, state) => {
+          const run = rangePtr => target._LevelSet(
+              sdfPtr, bounds2, edgeLength, level, tolerance, rangePtr);
+          if (range == null) return run(0);
+          return withFunction((min, max) => {
+            if (state.failed) return 1;
+            try {
+              return range({min: point(min), max: point(max)}) ? 1 : 0;
+            } catch (error) {
+              state.failed = true;
+              state.failure = error;
+              return 1;
+            }
+          }, 'iii', run);
+        }));
+  }
+
+  Module.Manifold.levelSet = function(
+      sdf, bounds, edgeLength, level = 0, tolerance = -1, range) {
+    return levelSet(Module, sdf, bounds, edgeLength, level, tolerance, range);
   };
 
   function withLevelSetBatchCallback(sdf, level, operation) {
@@ -1030,15 +1048,8 @@ Module.setup = function() {
   };
 
   Module.ExecutionContext.prototype.levelSet = function(
-      sdf, bounds, edgeLength, level = 0, tolerance = -1) {
-    const bounds2 = {
-      min: {x: bounds.min[0], y: bounds.min[1], z: bounds.min[2]},
-      max: {x: bounds.max[0], y: bounds.max[1], z: bounds.max[2]},
-    };
-    return checkedManifold(withLevelSetCallback(
-        sdf, level,
-        pointer =>
-            this._LevelSet(pointer, bounds2, edgeLength, level, tolerance)));
+      sdf, bounds, edgeLength, level = 0, tolerance = -1, range) {
+    return levelSet(this, sdf, bounds, edgeLength, level, tolerance, range);
   };
 
   Module.ExecutionContext.prototype.levelSetBatch = function(

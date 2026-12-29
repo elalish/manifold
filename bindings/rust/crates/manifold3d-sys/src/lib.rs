@@ -325,6 +325,11 @@ pub const MANIFOLD_MIN_RELATIVE_PRECISION: f64 = 1e-12;
 /// SDF callback: `fn(x, y, z, ctx) -> distance`
 pub type ManifoldSdf = Option<unsafe extern "C" fn(f64, f64, f64, *mut std::ffi::c_void) -> f64>;
 
+/// Return nonzero only if the SDF is strictly on one side of the level
+/// throughout the box. The box is borrowed for the duration of the call.
+pub type ManifoldLevelSetRangeQuery =
+    Option<unsafe extern "C" fn(*const ManifoldBox, *mut c_void) -> c_int>;
+
 /// Batch SDF callback: `fn(points, values, n, ctx)`, which writes the signed
 /// distance of each of the `n` points, stored as x, y, z triples, to `values`.
 pub type ManifoldBatchSdf =
@@ -660,6 +665,28 @@ unsafe extern "C" {
     /// preventing parallel execution of closures.
     pub fn manifold_level_set_seq(
         sdf: ManifoldSdf,
+        bounds: *const ManifoldBox,
+        edge_length: f64,
+        level: f64,
+        tolerance: f64,
+        ctx: *mut c_void,
+    ) -> *mut ManifoldManifold;
+
+    /// Like [`manifold_level_set`], with an optional range query sharing `ctx`.
+    pub fn manifold_level_set_with_range(
+        sdf: ManifoldSdf,
+        range: ManifoldLevelSetRangeQuery,
+        bounds: *const ManifoldBox,
+        edge_length: f64,
+        level: f64,
+        tolerance: f64,
+        ctx: *mut c_void,
+    ) -> *mut ManifoldManifold;
+
+    /// Sequential [`manifold_level_set_with_range`].
+    pub fn manifold_level_set_with_range_seq(
+        sdf: ManifoldSdf,
+        range: ManifoldLevelSetRangeQuery,
         bounds: *const ManifoldBox,
         edge_length: f64,
         level: f64,
@@ -1142,6 +1169,30 @@ unsafe extern "C" {
     pub fn manifold_execution_context_level_set_seq(
         ec: *mut ManifoldExecutionContext,
         sdf: ManifoldSdf,
+        bounds: *const ManifoldBox,
+        edge_length: f64,
+        level: f64,
+        tolerance: f64,
+        sdf_context: *mut c_void,
+    ) -> *mut ManifoldManifold;
+
+    /// Context-aware [`manifold_level_set_with_range`].
+    pub fn manifold_execution_context_level_set_with_range(
+        ec: *mut ManifoldExecutionContext,
+        sdf: ManifoldSdf,
+        range: ManifoldLevelSetRangeQuery,
+        bounds: *const ManifoldBox,
+        edge_length: f64,
+        level: f64,
+        tolerance: f64,
+        sdf_context: *mut c_void,
+    ) -> *mut ManifoldManifold;
+
+    /// Context-aware [`manifold_level_set_with_range_seq`].
+    pub fn manifold_execution_context_level_set_with_range_seq(
+        ec: *mut ManifoldExecutionContext,
+        sdf: ManifoldSdf,
+        range: ManifoldLevelSetRangeQuery,
         bounds: *const ManifoldBox,
         edge_length: f64,
         level: f64,

@@ -42,23 +42,21 @@ std::vector<mat3x4> ToPoses(const double* path, size_t n_poses) {
   return poses;
 }
 
-ManifoldManifold* level_set(double (*sdf_context)(double, double, double,
-                                                  void*),
+ManifoldManifold* level_set(ManifoldSdf sdf, ManifoldLevelSetRangeQuery range,
                             const ManifoldBox* bounds, double edge_length,
                             double level, double tolerance, bool seq, void* ctx,
                             ExecutionContext* ec = nullptr) {
-  // Bind function with context argument to one without
-  using namespace std::placeholders;
-  std::function<double(double, double, double)> sdf =
-      std::bind(sdf_context, _1, _2, _3, ctx);
-  std::function<double(vec3)> fun = [sdf](vec3 v) {
-    return (sdf(v.x, v.y, v.z));
-  };
+  auto fun = [sdf, ctx](vec3 v) { return sdf(v.x, v.y, v.z, ctx); };
+  LevelSetRangeQuery query;
+  if (range) {
+    query = [range, ctx](Box box) { return range(to_c(&box), ctx) != 0; };
+  }
   // Run under the ExecutionContext when given, so progress/cancel are observed.
-  Manifold result = ec ? ec->LevelSet(fun, *from_c(bounds), edge_length, level,
-                                      tolerance, !seq)
-                       : Manifold::LevelSet(fun, *from_c(bounds), edge_length,
-                                            level, tolerance, !seq);
+  Manifold result =
+      ec ? ec->LevelSet(fun, query, *from_c(bounds), edge_length, level,
+                        tolerance, !seq)
+         : Manifold::LevelSet(fun, query, *from_c(bounds), edge_length, level,
+                              tolerance, !seq);
   return to_c(new Manifold(result));
 }
 
@@ -412,13 +410,31 @@ ManifoldManifold* manifold_warp_batch(const ManifoldManifold* m,
 ManifoldManifold* manifold_level_set(
     double (*sdf)(double, double, double, void*), const ManifoldBox* bounds,
     double edge_length, double level, double tolerance, void* ctx) {
-  return level_set(sdf, bounds, edge_length, level, tolerance, false, ctx);
+  return level_set(sdf, nullptr, bounds, edge_length, level, tolerance, false,
+                   ctx);
 }
 
 ManifoldManifold* manifold_level_set_seq(
     double (*sdf)(double, double, double, void*), const ManifoldBox* bounds,
     double edge_length, double level, double tolerance, void* ctx) {
-  return level_set(sdf, bounds, edge_length, level, tolerance, true, ctx);
+  return level_set(sdf, nullptr, bounds, edge_length, level, tolerance, true,
+                   ctx);
+}
+
+ManifoldManifold* manifold_level_set_with_range(
+    ManifoldSdf sdf, ManifoldLevelSetRangeQuery range,
+    const ManifoldBox* bounds, double edge_length, double level,
+    double tolerance, void* ctx) {
+  return level_set(sdf, range, bounds, edge_length, level, tolerance, false,
+                   ctx);
+}
+
+ManifoldManifold* manifold_level_set_with_range_seq(
+    ManifoldSdf sdf, ManifoldLevelSetRangeQuery range,
+    const ManifoldBox* bounds, double edge_length, double level,
+    double tolerance, void* ctx) {
+  return level_set(sdf, range, bounds, edge_length, level, tolerance, true,
+                   ctx);
 }
 
 ManifoldManifold* manifold_level_set_batch(ManifoldBatchSdf sdf,
@@ -960,7 +976,7 @@ ManifoldManifold* manifold_execution_context_level_set(
     ManifoldExecutionContext* ec, double (*sdf)(double, double, double, void*),
     const ManifoldBox* bounds, double edge_length, double level,
     double tolerance, void* sdf_context) {
-  return level_set(sdf, bounds, edge_length, level, tolerance, false,
+  return level_set(sdf, nullptr, bounds, edge_length, level, tolerance, false,
                    sdf_context, from_c(ec));
 }
 
@@ -968,7 +984,23 @@ ManifoldManifold* manifold_execution_context_level_set_seq(
     ManifoldExecutionContext* ec, double (*sdf)(double, double, double, void*),
     const ManifoldBox* bounds, double edge_length, double level,
     double tolerance, void* sdf_context) {
-  return level_set(sdf, bounds, edge_length, level, tolerance, true,
+  return level_set(sdf, nullptr, bounds, edge_length, level, tolerance, true,
+                   sdf_context, from_c(ec));
+}
+
+ManifoldManifold* manifold_execution_context_level_set_with_range(
+    ManifoldExecutionContext* ec, ManifoldSdf sdf,
+    ManifoldLevelSetRangeQuery range, const ManifoldBox* bounds,
+    double edge_length, double level, double tolerance, void* sdf_context) {
+  return level_set(sdf, range, bounds, edge_length, level, tolerance, false,
+                   sdf_context, from_c(ec));
+}
+
+ManifoldManifold* manifold_execution_context_level_set_with_range_seq(
+    ManifoldExecutionContext* ec, ManifoldSdf sdf,
+    ManifoldLevelSetRangeQuery range, const ManifoldBox* bounds,
+    double edge_length, double level, double tolerance, void* sdf_context) {
+  return level_set(sdf, range, bounds, edge_length, level, tolerance, true,
                    sdf_context, from_c(ec));
 }
 
