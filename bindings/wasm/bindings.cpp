@@ -159,6 +159,7 @@ EMSCRIPTEN_BINDINGS(whatever) {
       .function("_Sweep", &man_js::Sweep)
       .function("_SweepWarp", &man_js::SweepWarp)
       .function("_SweepBatch", &man_js::SweepBatch)
+      .function("_RemoveOverlaps", &Manifold::RemoveOverlaps)
       .function("_Slice", &Manifold::Slice)
       .function("_Project", &Manifold::Project)
       .function("_Hull", select_overload<Manifold() const>(&Manifold::Hull))

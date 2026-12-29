@@ -195,6 +195,15 @@ suite('Manifold Bindings', () => {
         .toThrow(TypeError);
   });
 
+  test('removeOverlaps resolves a warp through itself', () => {
+    const {Manifold} = manifoldModule;
+    // Drags one corner of a cube through the opposite one.
+    const poked = Manifold.cube(1, true).warp(v => {
+      if (v[0] > 0 && v[1] > 0 && v[2] > 0) v[0] = v[1] = v[2] = -1;
+    });
+    expect(poked.removeOverlaps().volume()).toBeCloseTo(0.25);
+  });
+
   test('asOriginal assigns distinct IDs by default', () => {
     const {Manifold} = manifoldModule;
     const first = Manifold.cube().asOriginal();

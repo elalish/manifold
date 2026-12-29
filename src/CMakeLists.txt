@@ -32,6 +32,7 @@ set(
   impl.cpp
   manifold.cpp
   minkowski.cpp
+  overlap.cpp
   polygon.cpp
   properties.cpp
   hull.cpp
