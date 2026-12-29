@@ -1,6 +1,7 @@
-# Reruns a failed CI or macOS run when no job failed on its own, e.g. when a
-# hosted runner was never assigned. Any job that ran and failed blocks the
-# rerun, so real failures still need a manual look.
+# Reruns a failed CI or macOS run, up to twice, when no job got as far as its own
+# steps, e.g. when a hosted runner was never assigned or an action failed to
+# download. Any other failed job blocks the rerun, so real failures still need a
+# manual look.
 name: Rerun infrastructure failures
 
 on:
@@ -28,22 +29,27 @@ jobs:
         HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
         HEAD_REPO: ${{ github.event.workflow_run.head_repository.full_name }}
       run: |
-        # A job that never got a runner ends with no steps. Anything else that
-        # did not succeed or get skipped counts as a real failure. "CI passed"
-        # fails whenever another job does, so it only counts when it has no
-        # steps either.
+        # A job that never got a runner ends with no steps. One that failed to
+        # download its actions or start its container failed in a step that
+        # GitHub adds before the job's own. Anything else that did not succeed
+        # or get skipped counts as a real failure. "CI passed" fails whenever
+        # another job does, so it only counts when it didn't get to its steps.
         jobs=$(gh api --paginate \
           "repos/$GH_REPO/actions/runs/$RUN_ID/jobs?filter=latest&per_page=100" \
-          --jq '.jobs[] | select(.conclusion != "success" and .conclusion != "skipped"
-                  and (.name != "CI passed" or (.steps | length) == 0))
-                | [.name, .conclusion, (.steps | length)] | @tsv')
+          --jq '.jobs[] | select(.conclusion != "success" and .conclusion != "skipped")
+                | ([.steps[] | select(.conclusion == "failure") | .name][0]) as $failed
+                | (if (.steps | length) == 0 or $failed == "Set up job"
+                      or $failed == "Initialize containers"
+                   then "setup" else "ran" end) as $kind
+                | select(.name != "CI passed" or $kind == "setup")
+                | [.name, .conclusion, $kind] | @tsv')
         echo "$jobs"
         if [ -z "$jobs" ]; then
           echo "Only CI passed failed, so not rerunning."
           exit 0
         fi
-        if echo "$jobs" | awk -F'\t' '$3 != 0 { found = 1 } END { exit !found }'; then
-          echo "A job ran and did not succeed, so not rerunning."
+        if echo "$jobs" | awk -F'\t' '$3 != "setup" { found = 1 } END { exit !found }'; then
+          echo "A job got to its own steps and did not succeed, so not rerunning."
           exit 0
         fi
         # A rerun joins the workflow's concurrency group, so it would cancel
