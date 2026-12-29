@@ -118,10 +118,12 @@ export const getSourceMappedStackTrace =
         if ((frame.line! + lineOffset) < 1) {
           return frame;  // Line number is out of range.
         }
+        // Column numbers are 1 indexed in a stack trace, and 0 indexed in a
+        // source map.
         const {line, column, source: file} = originalPositionFor(
-            tracer, {line: frame.line! + lineOffset, column: frame.column!});
+            tracer,
+            {line: frame.line! + lineOffset, column: frame.column! - 1});
         const {methodName} = frame;
-        // column numbers should be 1 indexed.  Results are 0 indexed.
         return {
           line,
           column: column! + 1,

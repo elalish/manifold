@@ -254,6 +254,10 @@ class Manifold {
   Manifold MinkowskiSum(const Manifold&) const;
   Manifold MinkowskiDifference(const Manifold&) const;
   Manifold Sweep(const std::vector<mat3x4>& path) const;
+  Manifold Sweep(int numSteps,
+                 std::function<void(vec3&, double)> warpFunc) const;
+  Manifold SweepBatch(
+      int numSteps, std::function<void(VecView<vec3>, double)> warpFunc) const;
   ///@}
 
   /** @name Properties

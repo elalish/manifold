@@ -292,6 +292,19 @@ Manifold SweepPolygons(const Polygons& crossSection, const val& path) {
   return Manifold::Sweep(crossSection, ToPoses(path));
 }
 
+Manifold SweepWarp(Manifold& manifold, int numSteps, uintptr_t funcPtr) {
+  void (*f)(vec3&, double) = reinterpret_cast<void (*)(vec3&, double)>(funcPtr);
+  return manifold.Sweep(numSteps, f);
+}
+
+Manifold SweepBatch(Manifold& manifold, int numSteps, uintptr_t funcPtr) {
+  void (*f)(vec3*, size_t, double) =
+      reinterpret_cast<void (*)(vec3*, size_t, double)>(funcPtr);
+  return manifold.SweepBatch(numSteps, [f](VecView<vec3> verts, double time) {
+    f(verts.data(), verts.size(), time);
+  });
+}
+
 Manifold Warp(Manifold& manifold, uintptr_t funcPtr) {
   void (*f)(vec3&) = reinterpret_cast<void (*)(vec3&)>(funcPtr);
   return manifold.Warp(f);

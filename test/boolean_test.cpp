@@ -20,6 +20,11 @@
 #include <random>
 #include <thread>
 
+#if MANIFOLD_PAR == 1
+#include <tbb/global_control.h>
+#include <tbb/task_arena.h>
+#endif
+
 #include "../src/shared.h"
 #include "../src/utils.h"
 #include "gtest/gtest.h"
@@ -2154,6 +2159,124 @@ TEST(Boolean, SweepInsideOut) {
       1e-6);
 }
 
+// Each vert goes its own way.
+TEST(Boolean, SweepWarp) {
+  const Manifold cube = Manifold::Cube().SetProperties(
+      3, [](double* prop, vec3 pos, const double*) {
+        for (int i : {0, 1, 2}) prop[i] = pos[i];
+      });
+  // The top moves, but the bottom stays.
+  const Manifold lean =
+      cube.Sweep(2, [](vec3& v, double time) { v.x += 2 * v.z * time; });
+  EXPECT_NEAR(lean.Volume(), 2, 1e-9);
+  const MeshGL64 mesh = lean.GetMeshGL64();
+  ASSERT_EQ(mesh.numProp, 6u);
+  for (size_t i = 0; i < mesh.vertProperties.size(); i += 6)
+    for (int j : {1, 2})
+      EXPECT_NEAR(mesh.vertProperties[i + j], mesh.vertProperties[i + j + 3],
+                  1e-9);
+
+  // A ball grows into a cube, which moves on and becomes flat.
+  const Manifold ball = Manifold::Sphere(1, CircularQuality{32});
+  const auto grow = [](vec3& v, double time) {
+    v *= la::lerp(1.0, 1 / la::maxelem(la::abs(v)), time);
+  };
+  const auto move = [&](vec3& v, double time) {
+    grow(v, std::min(2 * time, 1.0));
+    if (time <= 0.5) return;
+    v.z = v.z * (2 - 2 * time) + 6 * time - 3;
+  };
+  const double volume = ball.Warp([&](vec3& v) { grow(v, 1); }).Volume();
+  EXPECT_GT(volume, 7.5);
+  EXPECT_NEAR(ball.Sweep(5, grow).Volume(), volume, 1e-9);
+  const Manifold moved = ball.Sweep(20, move);
+  EXPECT_NEAR(moved.BoundingBox().max.z, 3, 1e-9);
+  EXPECT_NEAR(moved.Volume(), 4 * 4, 0.1);
+}
+
+// It makes no difference who moves the verts.
+TEST(Boolean, SweepWarpPoses) {
+  const Manifold tool = Manifold::Cube({3, 1, 2}) -
+                        Manifold::Cube({1, 1, 1}).Translate({1, 0, 1});
+  const auto pose = [](double time) {
+    return Pose(time, 1 + time, {4 * time, time * time, 0});
+  };
+  std::vector<mat3x4> path;
+  for (int i = 0; i <= 10; ++i) path.push_back(pose(i / 10.0));
+  const Manifold sweep = tool.Sweep(path);
+  const Manifold same = tool.Sweep(
+      10, [&](vec3& v, double time) { v = pose(time) * vec4(v, 1); });
+  EXPECT_NEAR(sweep.Volume(), same.Volume(), 1e-9);
+  EXPECT_NEAR(sweep.SurfaceArea(), same.SurfaceArea(), 1e-9);
+  int numCall = 0;
+  const Manifold batch =
+      tool.SweepBatch(10, [&](VecView<vec3> verts, double time) {
+        ++numCall;
+        for (vec3& v : verts) v = pose(time) * vec4(v, 1);
+      });
+  EXPECT_EQ(numCall, 11);
+  EXPECT_EQ(batch.Volume(), same.Volume());
+}
+
+// Like SweepCrossSectionInPlace.
+TEST(Boolean, SweepWarpFlatInPlace) {
+  const Manifold ball =
+      Manifold::Cylinder(1, 1, 1, {32}).Sweep(200, [](vec3& v, double time) {
+        v = {cosd(90 * time) * v.x, v.y, -sind(90 * time) * v.x};
+      });
+  EXPECT_NEAR(ball.Volume(), 2 * kPi / 3, 0.02);
+  EXPECT_LT(ball.SurfaceArea(), 4 * kPi);
+  EXPECT_GT(ball.SurfaceArea(), 4 * kPi - 0.1);
+}
+
+// A plate bends until its inner side folds over itself. On the way back it
+// passes the same space.
+TEST(Boolean, SweepWarpFolds) {
+  // The parts of a long sweep can touch along whole faces here.
+  ManifoldParamGuard guard;
+  ManifoldParams().processOverlaps = true;
+  const Manifold plate =
+      Manifold::Cube({0.7, 1, 0.5}, true).RefineToLength(0.15);
+  const auto bend = [](vec3& v, double time) {
+    if (time == 0) return;
+    const double radius = 0.25 / time;
+    const double angle = v.x / radius, r = radius - v.y;
+    v.x = r * std::sin(angle);
+    v.y = radius - r * std::cos(angle);
+  };
+  const Manifold there = plate.Sweep(20, bend);
+  const Manifold back =
+      plate.Sweep(20, [&](vec3& v, double time) { bend(v, 1 - time); });
+  EXPECT_NEAR(there.Volume(), 0.5536, 1e-4);
+  EXPECT_NEAR(back.Volume(), there.Volume(), 1e-6);
+  EXPECT_NEAR(back.SurfaceArea(), there.SurfaceArea(), 1e-6);
+  EXPECT_EQ(there.Genus(), 0);
+
+  // Many parts of this ball are inside out for a while. They leave no cavities.
+  const Manifold waves =
+      Manifold::Sphere(1, CircularQuality{32})
+          .Sweep(12, [](vec3& v, double time) {
+            const vec3 phase = 5.0 * v + 3 * time;
+            v += 0.4 * time *
+                 vec3(std::sin(phase.y), std::sin(phase.z), std::sin(phase.x));
+          });
+  EXPECT_EQ(waves.Genus(), 0);
+  EXPECT_NEAR(waves.Volume(), 6.2164, 1e-3);
+}
+
+TEST(Boolean, SweepWarpErrors) {
+  const Manifold cube = Manifold::Cube();
+  const auto stay = [](vec3&, double) {};
+  EXPECT_EQ(cube.Sweep(0, stay).Status(), Manifold::Error::InvalidConstruction);
+  EXPECT_NEAR(cube.Sweep(1, stay).Volume(), 1, 1e-9);
+  EXPECT_TRUE(Manifold().Sweep(1, stay).IsEmpty());
+  const auto mirror = [](vec3& v, double time) { v.x *= 1 - 2 * time; };
+  EXPECT_EQ(cube.Sweep(1, mirror).Status(),
+            Manifold::Error::InvalidConstruction);
+  const auto divide = [](vec3& v, double time) { v.x /= 1 - time; };
+  EXPECT_EQ(cube.Sweep(1, divide).Status(), Manifold::Error::NonFiniteVertex);
+}
+
 TEST(Boolean, SweepCancelled) {
   ExecutionContext ctx;
   ctx.Cancel();
@@ -2162,6 +2285,8 @@ TEST(Boolean, SweepCancelled) {
     std::vector<mat3x4> path;
     for (int i = 0; i < n; ++i) path.push_back(Pose(0.02 * i, 1, vec3(0.0)));
     EXPECT_EQ(cube.WithContext(ctx).Sweep(path).Status(),
+              Manifold::Error::Cancelled);
+    EXPECT_EQ(cube.WithContext(ctx).Sweep(n, [](vec3&, double) {}).Status(),
               Manifold::Error::Cancelled);
   }
 }
@@ -3132,3 +3257,21 @@ TEST(Boolean, BatchBooleanWithTransformedEmpty) {
     EXPECT_NEAR(u.Volume(), 0.125, 1e-6);
   }
 }
+
+#if MANIFOLD_PAR == 1
+// A thread that waits in an isolated region only runs tasks of that region.
+// This never finishes if the triangulation waits for tasks of another one and
+// there are no other threads to run them.
+TEST(Boolean, IsolatedSingleThread) {
+  tbb::global_control limit(tbb::global_control::max_allowed_parallelism, 1);
+  // Large enough for the triangulation to go parallel (1e5 faces).
+  const Manifold sphere = Manifold::Sphere(1, {512});
+  Manifold result;
+  tbb::this_task_arena::isolate([&] {
+    result = sphere - sphere.Translate({0.3, 0.2, 0.1});
+    EXPECT_EQ(result.Status(), Manifold::Error::NoError);
+  });
+  EXPECT_GT(result.NumTri(), 100000);
+  EXPECT_EQ(result.Genus(), 0);
+}
+#endif  // MANIFOLD_PAR == 1
