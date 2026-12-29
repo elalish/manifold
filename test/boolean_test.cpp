@@ -20,6 +20,11 @@
 #include <random>
 #include <thread>
 
+#if MANIFOLD_PAR == 1
+#include <tbb/global_control.h>
+#include <tbb/task_arena.h>
+#endif
+
 #include "../src/shared.h"
 #include "../src/utils.h"
 #include "gtest/gtest.h"
@@ -3132,3 +3137,21 @@ TEST(Boolean, BatchBooleanWithTransformedEmpty) {
     EXPECT_NEAR(u.Volume(), 0.125, 1e-6);
   }
 }
+
+#if MANIFOLD_PAR == 1
+// A thread that waits in an isolated region only runs tasks of that region.
+// This never finishes if the triangulation waits for tasks of another one and
+// there are no other threads to run them.
+TEST(Boolean, IsolatedSingleThread) {
+  tbb::global_control limit(tbb::global_control::max_allowed_parallelism, 1);
+  // Large enough for the triangulation to go parallel (1e5 faces).
+  const Manifold sphere = Manifold::Sphere(1, {512});
+  Manifold result;
+  tbb::this_task_arena::isolate([&] {
+    result = sphere - sphere.Translate({0.3, 0.2, 0.1});
+    EXPECT_EQ(result.Status(), Manifold::Error::NoError);
+  });
+  EXPECT_GT(result.NumTri(), 100000);
+  EXPECT_EQ(result.Genus(), 0);
+}
+#endif  // MANIFOLD_PAR == 1
