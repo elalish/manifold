@@ -241,6 +241,43 @@ const plainMeshTriangles = (mesh: GLTFTransform.Mesh) => {
 };
 
 /**
+ * Weld the vertices of a mesh with the EXT_mesh_manifold extension.  glTF
+ * splits a vertex wherever its properties differ, such as normals for smooth
+ * shading or vertex colors, and the extension's merge vectors list which of
+ * those vertices are the same point.  3MF has positions only, so merge them
+ * back, and keep only the vertices the triangles use, so the mesh is closed.
+ *
+ * As in gltf-io's reader, each merge index is a position in `triVerts`, and
+ * its merge value is the vertex that triangle vertex becomes.
+ */
+export const weldManifoldMesh =
+    (positions: ArrayLike<number>, triVerts: ArrayLike<number>,
+     mergeTriVert?: ArrayLike<number>|null,
+     mergeTo?: ArrayLike<number>|null) => {
+      const numVert = positions.length / 3;
+      const merged = new Uint32Array(numVert).map((_, i) => i);
+      if (mergeTriVert && mergeTo) {
+        for (let i = 0; i < mergeTriVert.length; ++i) {
+          merged[triVerts[mergeTriVert[i]]] = mergeTo[i];
+        }
+      }
+      const newIndex = new Int32Array(numVert).fill(-1);
+      const vertices: number[] = [];
+      const indices = new Uint32Array(triVerts.length);
+      for (let i = 0; i < triVerts.length; ++i) {
+        const vert = merged[triVerts[i]];
+        if (newIndex[vert] < 0) {
+          newIndex[vert] = vertices.length / 3;
+          vertices.push(
+              positions[3 * vert], positions[3 * vert + 1],
+              positions[3 * vert + 2]);
+        }
+        indices[i] = newIndex[vert];
+      }
+      return {vertices: new Float32Array(vertices), indices};
+    };
+
+/**
  * Expand a Manifold run index, in triangle vertex units, into the run of
  * each triangle.  Runs map one to one onto glTF primitives.
  */
@@ -459,9 +496,12 @@ export async function toArrayBuffer(
 
       const objectID = setObjectID(mesh)
       const triVerts = indices.getArray()! as Uint32Array;
+      const welded = weldManifoldMesh(
+          positionAccessor.getArray()!, triVerts,
+          manifoldPrimitive.getMergeIndices()?.getArray(),
+          manifoldPrimitive.getMergeValues()?.getArray());
       to3mf.meshes.push({
-        vertices: positionAccessor.getArray()! as Float32Array,
-        indices: triVerts,
+        ...welded,
         id: objectID,
         triPrimitive: runsToTriangles(
             manifoldPrimitive.getRunIndex(), triVerts.length / 3),

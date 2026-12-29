@@ -34,7 +34,7 @@ you need direct C-level control, it's there.
 
 - **3D solids** ([`Manifold`](https://github.com/elalish/manifold/blob/master/bindings/rust/crates/manifold3d/src/manifold.rs)) - primitives
   (cube, sphere, cylinder, tetrahedron), boolean operations (union, difference,
-  intersection), transforms, convex hull, decomposition, Minkowski sum/difference,
+  intersection), transforms, convex hull, decomposition, Minkowski sum/difference, sweeps,
   mesh refinement, smoothing, SDF level sets, warp deformation, and OBJ I/O
 - **2D regions** ([`CrossSection`](https://github.com/elalish/manifold/blob/master/bindings/rust/crates/manifold3d/src/cross_section.rs)) -
   primitives (square, circle, polygons), boolean operations,

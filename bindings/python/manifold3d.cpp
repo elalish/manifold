@@ -249,6 +249,18 @@ std::function<void(VecView<const vec3>, VecView<double>)> BatchSdf(
   };
 }
 
+// Copies the array that a batch warp function returned.
+void CopyVerts(const nb::object& array, VecView<vec3> verts) {
+  nb::ndarray<double, nb::shape<-1, 3>, nanobind::c_contig> points;
+  if (!nb::try_cast(array, points) || points.ndim() != 2 ||
+      points.shape(0) != verts.size())
+    throw std::runtime_error("Invalid vector shape, expected (" +
+                             std::to_string(verts.size()) + ", 3)");
+  if (verts.size() > 0)
+    std::copy(points.data(), points.data() + verts.size() * 3,
+              &verts.data()->x);
+}
+
 // Releases the GIL while the C++ call runs. Used on the calls that observe an
 // ExecutionContext, so another Python thread can cancel them.
 using release_gil = nb::call_guard<nb::gil_scoped_release>;
@@ -434,17 +446,8 @@ NB_MODULE(manifold3d, m) {
           [](const Manifold& self,
              std::function<nb::object(VecView<vec3>)> warp_func) {
             // need a wrapper because python cant modify a reference in-place
-            return Check(self.WarpBatch([&warp_func](VecView<vec3> v) {
-              auto tmp = warp_func(v);
-              nb::ndarray<double, nb::shape<-1, 3>, nanobind::c_contig> tmpnd;
-              if (!nb::try_cast(tmp, tmpnd) || tmpnd.ndim() != 2 ||
-                  tmpnd.shape(0) != v.size())
-                throw std::runtime_error("Invalid vector shape, expected (" +
-                                         std::to_string(v.size()) + ", 3)");
-              if (v.size() > 0)
-                std::copy(tmpnd.data(), tmpnd.data() + v.size() * 3,
-                          &v.data()->x);
-            }));
+            return Check(self.WarpBatch(
+                [&warp_func](VecView<vec3> v) { CopyVerts(warp_func(v), v); }));
           },
           nb::arg("warp_func"), manifold__warp_batch__warp_func)
       .def(
@@ -652,6 +655,34 @@ NB_MODULE(manifold3d, m) {
           },
           nb::arg("other"), manifold__minkowski_difference__other,
           release_gil())
+      .def(
+          "sweep",
+          [](const Manifold& self, const std::vector<mat3x4>& path) {
+            return Check(self.Sweep(path));
+          },
+          nb::arg("path"), manifold__sweep__path, release_gil())
+      .def(
+          "sweep",
+          [](const Manifold& self, int numSteps,
+             std::function<vec3(vec3, double)> warp_func) {
+            return Check(
+                self.Sweep(numSteps, [&warp_func](vec3& v, double time) {
+                  v = warp_func(v, time);
+                }));
+          },
+          nb::arg("num_steps"), nb::arg("warp_func"),
+          manifold__sweep__num_steps__warp_func)
+      .def(
+          "sweep_batch",
+          [](const Manifold& self, int numSteps,
+             std::function<nb::object(VecView<vec3>, double)> warp_func) {
+            return Check(self.SweepBatch(
+                numSteps, [&warp_func](VecView<vec3> v, double time) {
+                  CopyVerts(warp_func(v, time), v);
+                }));
+          },
+          nb::arg("num_steps"), nb::arg("warp_func"),
+          manifold__sweep_batch__num_steps__warp_func)
       .def(
           "slice",
           [](const Manifold& self, double height) {
@@ -1123,12 +1154,11 @@ NB_MODULE(manifold3d, m) {
       m, "ExecutionContext",
       "Reports progress and allows cancellation. Another thread can call "
       "cancel() while Manifold.status(), with_precision(), get_precision(), "
-      "refine*(), minkowski_*() or hull(), or this class's from_mesh() or "
-      "level_set(), runs. Those calls raise ManifoldCancelled when they "
-      "observe the cancel, except status(), which returns Error.Cancelled. "
-      "On Python before "
-      "3.13.8, join any thread running these calls before the interpreter "
-      "exits.")
+      "refine*(), minkowski_*(), sweep() or hull(), or this class's "
+      "from_mesh() or level_set(), runs. Those calls raise ManifoldCancelled "
+      "when they observe the cancel, except status(), which returns "
+      "Error.Cancelled. On Python before 3.13.8, join any thread running these "
+      "calls before the interpreter exits.")
       .def(nb::init<>())
       .def("cancel", &ExecutionContext::Cancel)
       .def("cancelled", &ExecutionContext::Cancelled)
@@ -1352,6 +1382,12 @@ NB_MODULE(manifold3d, m) {
           },
           nb::arg("quality") = nb::none(), nb::arg("revolve_degrees") = 360.0,
           manifold__revolve__cross_section__quality__revolve_degrees)
+      .def(
+          "sweep",
+          [](const CrossSection& self, const std::vector<mat3x4>& path) {
+            return Check(Manifold::Sweep(self.ToPolygons(), path));
+          },
+          nb::arg("path"), manifold__sweep__cross_section__path)
 
       .def_static("square", &CrossSection::Square, nb::arg("size"),
                   nb::arg("center") = false,

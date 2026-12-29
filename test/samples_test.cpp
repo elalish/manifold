@@ -214,6 +214,35 @@ TEST(Samples, Sponge4) {
 }
 #endif
 
+TEST(Samples, GearPartner) {
+  SimplePolygon heart, star;
+  for (int i = 0; i < 90; ++i) {
+    const double t = kTwoPi * i / 90, x = std::sin(t), r = 10 + 2 * cos(5 * t);
+    const double y = 13 * std::cos(t) - 5 * std::cos(2 * t) -
+                     2 * std::cos(3 * t) - std::cos(4 * t);
+    heart.push_back({-16 * x * x * x, y + 1.6});
+    star.push_back({r * std::cos(t), r * std::sin(t)});
+  }
+  const auto check = [](const Manifold& wheel, double distance, double ratio) {
+    const Manifold partner = GearPartner(wheel, distance, ratio, 120);
+    EXPECT_EQ(partner.Genus(), 0);
+    EXPECT_EQ(partner.Decompose().size(), 1);
+    CheckGL(partner);
+    // They run together without cutting into each other, and always touch.
+    for (int i = 0; i < 20; ++i) {
+      const double angle = 19.3 * i;
+      const Manifold a = wheel.Rotate(0, 0, angle);
+      const Manifold b =
+          partner.Rotate(0, 0, -angle / ratio).Translate({distance, 0, 0});
+      EXPECT_LT((a ^ b).Volume(), 1e-4 * partner.Volume());
+      EXPECT_LT(a.MinGap(b, 1), 0.05);
+    }
+    if (options.exportModels) WriteTestOBJ("gearPartner.obj", partner);
+  };
+  check(Manifold::Extrude({heart}, 5), 32, 1);
+  check(Manifold::Extrude({star}, 5, 8, 40), 24, 1.4);
+}
+
 TEST(Samples, CondensedMatter16) {
   Manifold cm = CondensedMatter(16);
   CheckGL(cm);

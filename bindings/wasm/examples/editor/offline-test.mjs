@@ -407,6 +407,20 @@ try {
       await shown() === firstModel,
       `the first run changed ${firstModel} to ${await shown()}`);
   await earlyContext.close();
+  // A model that needs nothing but manifoldCAD runs without esbuild.wasm. Every
+  // release so far waits for it.
+  const simpleContext = await browser.createBrowserContext();
+  const simple = await newPage(simpleContext);
+  server.hold('esbuild.wasm');
+  await open(
+      simple,
+      `${site}?no-sw#v=alpha&` +
+          encodeURIComponent(`Shared<code>${scripts.good}`));
+  check(
+      await settle(simple, '') === 'done',
+      'a shared model did not run without esbuild.wasm');
+  server.hold(null);
+  await simpleContext.close();
   check(
       !(await consoleNotes(page)).includes('retired'),
       'the newest release says it will be retired');
@@ -548,6 +562,11 @@ export default Manifold.cube([12, 8, 4]);
       await current(staleTab) === newName &&
           await editorCode(staleTab) === pasteCode,
       'a second tab did not open the same script');
+  // If a tab closes while its script runs, the page takes it for a crash, and
+  // does not run the script at the next visit.
+  check(
+      await settle(staleTab, '') === 'done',
+      'the script did not run in a second tab');
   await page.bringToFront();
   const editedCode = pasteCode.replace('[12, 8, 4]', '[4, 8, 12]');
   await page.evaluate(
@@ -1459,14 +1478,14 @@ export default node;`);
   server.renameMenus(false);
 
   // A reload while a run still loads its files is not the script's fault, so
-  // the script runs again.
+  // the script runs again. One that uses another script needs esbuild.wasm.
   const slowContext = await browser.createBrowserContext();
   const slowVisitor = await newPage(slowContext);
   server.hold('esbuild.wasm');
   await open(
       slowVisitor,
       site + '?no-sw#v=alpha&' +
-          encodeURIComponent('waits<code>' + scripts.good));
+          encodeURIComponent(`waits<code>export {default} from './good';`));
   await slowVisitor.waitForSelector('#compile.cancel', {timeout: 30000});
   server.hold(null);
   await slowVisitor.reload({waitUntil: 'domcontentloaded', timeout: 15000});

@@ -576,6 +576,17 @@ impl CrossSection {
         crate::Manifold::extrude(self, height)
     }
 
+    /// The space that this cross-section passes through while it moves along a
+    /// path.
+    ///
+    /// Between two poses each vertex moves in a straight line, so use enough of
+    /// them for turns. Their Z axis is not used. For a closed loop, repeat the
+    /// first pose at the end.
+    #[must_use]
+    pub fn sweep(&self, path: &[[f64; 12]]) -> crate::Manifold {
+        crate::Manifold::sweep_cross_section(self, path)
+    }
+
     // ── Warp ─────────────────────────────────────────────────────────
 
     /// Apply a warp function to deform each vertex.

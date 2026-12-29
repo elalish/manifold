@@ -385,6 +385,23 @@ TEST(CBIND, warp_translation) {
   free(context);
 }
 
+TEST(CBIND, sweep_warp) {
+  // The top moves, but the bottom stays.
+  double slope = 2;
+  ManifoldVec3 (*lean)(double, double, double, double, void*) =
+      [](double x, double y, double z, double time, void* ctx) {
+        return ManifoldVec3{x + *static_cast<double*>(ctx) * z * time, y, z};
+      };
+  ManifoldManifold* cube = manifold_cube(1., 1., 1., 0);
+  ManifoldManifold* sweep = manifold_sweep_warp(cube, 2, lean, &slope);
+  EXPECT_NEAR(manifold_volume(sweep), 2, 1e-9);
+  ManifoldManifold* none = manifold_sweep_warp(cube, 0, lean, &slope);
+  EXPECT_EQ(manifold_status(none), MANIFOLD_INVALID_CONSTRUCTION);
+  manifold_delete_manifold(cube);
+  manifold_delete_manifold(sweep);
+  manifold_delete_manifold(none);
+}
+
 struct BatchCalls {
   int calls = 0;
   size_t count = 0;
@@ -835,6 +852,32 @@ TEST(CBIND, extrude) {
   manifold_delete_manifold(diff);
   manifold_delete_simple_polygon(sq[0]);
   manifold_delete_polygons(polys);
+}
+
+TEST(CBIND, sweep) {
+  ManifoldManifold* cube = manifold_cube(1, 1, 1, 0);
+  // It moves along x, and then along y while it grows in z.
+  const double path[] = {1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0,  //
+                         1, 0, 0, 0, 1, 0, 0, 0, 1, 3, 0, 0,  //
+                         1, 0, 0, 0, 1, 0, 0, 0, 3, 3, 1, 0};
+  ManifoldManifold* line = manifold_sweep(cube, path, 2);
+  EXPECT_NEAR(manifold_volume(line), 4, 1e-9);
+  ManifoldManifold* all = manifold_sweep(cube, path, 3);
+  EXPECT_NEAR(manifold_volume(all), 4 + 2 + 2, 1e-9);
+  // A cross-section only fills space where it leaves its plane.
+  ManifoldPolygons* square = manifold_slice(cube, 0.5);
+  ManifoldManifold* slope = manifold_sweep_polygons(square, path, 3);
+  EXPECT_TRUE(manifold_is_empty(slope));
+  const double up[] = {1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0,  //
+                       1, 0, 0, 0, 1, 0, 0, 0, 1, 3, 0, 2};
+  ManifoldManifold* leaning = manifold_sweep_polygons(square, up, 2);
+  EXPECT_NEAR(manifold_volume(leaning), 2, 1e-9);
+  manifold_delete_manifold(leaning);
+  manifold_delete_manifold(slope);
+  manifold_delete_polygons(square);
+  manifold_delete_manifold(all);
+  manifold_delete_manifold(line);
+  manifold_delete_manifold(cube);
 }
 
 TEST(CBIND, centroid) {

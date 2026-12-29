@@ -752,6 +752,35 @@ unsafe extern "C" {
         b: *const ManifoldManifold,
     ) -> *mut ManifoldManifold;
 
+    /// The space that a manifold passes through while it moves along a path.
+    ///
+    /// Each pose has 12 numbers, in the order of [`manifold_transform`].
+    pub fn manifold_sweep(
+        m: *const ManifoldManifold,
+        path: *const f64,
+        n_poses: usize,
+    ) -> *mut ManifoldManifold;
+
+    /// Like [`manifold_sweep`], but `fun` gives each vertex its own way, so
+    /// that the manifold can change its shape. It gets the position and the
+    /// time, and is called for each at time 0, 1 / `num_steps`, ..., 1.
+    pub fn manifold_sweep_warp(
+        m: *const ManifoldManifold,
+        num_steps: c_int,
+        fun: Option<
+            unsafe extern "C" fn(f64, f64, f64, f64, *mut std::ffi::c_void) -> ManifoldVec3,
+        >,
+        ctx: *mut std::ffi::c_void,
+    ) -> *mut ManifoldManifold;
+
+    /// The space that a 2D polygon set passes through while it moves along a
+    /// path.
+    pub fn manifold_sweep_polygons(
+        cs: *const ManifoldPolygons,
+        path: *const f64,
+        n_poses: usize,
+    ) -> *mut ManifoldManifold;
+
     // ── Plane operations ────────────────────────────────────────────────
 
     /// Split a manifold into two halves along a plane.
@@ -963,7 +992,7 @@ unsafe extern "C" {
     pub fn manifold_error_string(error: ManifoldError) -> *const c_char;
     /// Returns a copy of `m` with `ctx` attached. Only `manifold_status`,
     /// `manifold_with_precision`, `manifold_get_precision` and the eager ops (`manifold_refine*`, `manifold_hull`,
-    /// `manifold_convex_decomposition`, `manifold_minkowski_sum`, `manifold_minkowski_difference`) observe it.
+    /// `manifold_convex_decomposition`, `manifold_minkowski_sum`, `manifold_minkowski_difference`, `manifold_sweep`) observe it.
     /// Other ops ignore it and return results with no attached context.
     /// Copies keep the attachment.
     pub fn manifold_with_context(

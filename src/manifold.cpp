@@ -1194,6 +1194,120 @@ Manifold Manifold::MinkowskiSum(const Manifold& other) const {
 }
 
 /**
+ * The space that this manifold passes through while it moves along a path.
+ *
+ * Between two poses each vert moves in a straight line, so use enough of them
+ * for turns. A large face that turns can reach a bit too far, so split it with
+ * RefineToLength() first if that matters. If it only moves, the result is
+ * exact.
+ *
+ * Each point of the result has the properties of the point that came there,
+ * without normals.
+ *
+ * @note Large turns from one pose to the next are slow, above all for round
+ * solids, since many faces cross each other. More poses can even be faster.
+ *
+ * @param path The poses in order. Each can move, turn, scale and shear. A scale
+ * of zero is fine, but a pose that mirrors gives an empty Manifold with
+ * InvalidConstruction status. For a closed loop, repeat the first pose at the
+ * end.
+ */
+Manifold Manifold::Sweep(const std::vector<mat3x4>& path) const {
+  auto ctx = AtomicLoadShared(&ctx_);
+  auto impl = GetCsgLeafNode(ctx.get()).GetImpl();
+  if (impl->status_ != Error::NoError) return PropagateStatus(impl->status_);
+  for (const mat3x4& pose : path) {
+    // Rounding can turn a flat pose over, but it stays much thinner than long.
+    constexpr double kFlat = 1e-12;
+    const vec3 x = pose[0], y = pose[1], z = pose[2];
+    const double length =
+        la::maxelem(vec3(la::length(x), la::length(y), la::length(z)));
+    const double area = la::maxelem(vec3(la::length(la::cross(x, y)),
+                                         la::length(la::cross(y, z)),
+                                         la::length(la::cross(z, x))));
+    if (!(la::determinant(mat3(x, y, z)) >= -kFlat * length * area) ||
+        !la::all(la::isfinite(pose)))
+      return Invalid();
+  }
+  auto result = std::make_shared<Impl>();
+  result->relPrecision_ = impl->relPrecision_;
+  if (!impl->IsEmpty() && !path.empty()) {
+    *result = impl->Sweep(path, ctx.get());
+    if (IsCancelled(ctx.get())) return PropagateStatus(Error::Cancelled);
+  }
+  return Manifold(result);
+}
+
+/**
+ * The space that this manifold passes through while it changes its shape.
+ *
+ * The function gives each vert its own way, so that a solid can bend, twist or
+ * turn into another one while it moves. It is called for each vert at the times
+ * 0, 1 / numSteps, ..., 1. In between each vert moves in a straight line, so
+ * use enough steps, and split large faces with RefineToLength() first.
+ *
+ * Each point of the result has the properties of the point that came there,
+ * without normals.
+ *
+ * The result never overlaps itself, even if the function makes the solid do so
+ * for a while. Where that turns parts of it inside out, they also count as
+ * space that it passes through. Only if they are already inside out at time 0,
+ * some of the space there can be missing.
+ *
+ * @param numSteps The number of steps, at least one.
+ * @param warpFunc A function that modifies a given vertex position. It also
+ * gets the time from 0 to 1. A solid that is inside out as a whole at one of
+ * the times gives an empty Manifold with InvalidConstruction status.
+ */
+Manifold Manifold::Sweep(int numSteps,
+                         std::function<void(vec3&, double)> warpFunc) const {
+  return SweepBatch(numSteps, [&warpFunc](VecView<vec3> verts, double time) {
+    for (vec3& v : verts) warpFunc(v, time);
+  });
+}
+
+/**
+ * Same as Sweep() with a function, but calls it only once for each time, with a
+ * VecView of all verts to be modified in-place.
+ *
+ * @param numSteps The number of steps, at least one.
+ * @param warpFunc A function that modifies multiple vertex positions. It also
+ * gets the time from 0 to 1.
+ */
+Manifold Manifold::SweepBatch(
+    int numSteps, std::function<void(VecView<vec3>, double)> warpFunc) const {
+  auto ctx = AtomicLoadShared(&ctx_);
+  auto impl = GetCsgLeafNode(ctx.get()).GetImpl();
+  if (impl->status_ != Error::NoError) return PropagateStatus(impl->status_);
+  if (numSteps < 1) return Invalid();
+  auto result = std::make_shared<Impl>();
+  result->relPrecision_ = impl->relPrecision_;
+  if (!impl->IsEmpty()) {
+    *result = impl->Sweep(numSteps, warpFunc, ctx.get());
+    if (IsCancelled(ctx.get())) return PropagateStatus(Error::Cancelled);
+  }
+  return Manifold(result);
+}
+
+/**
+ * The space that a cross-section passes through while it moves along a path.
+ *
+ * Between two poses each vert moves in a straight line, so use enough of them
+ * for turns.
+ *
+ * @param crossSection A set of non-overlapping polygons to sweep.
+ * @param path The poses in order, of which the Z-axis is not used. For a closed
+ * loop, repeat the first one at the end.
+ */
+Manifold Manifold::Sweep(const Polygons& crossSection,
+                         const std::vector<mat3x4>& path) {
+  // The poses flatten the solid, so its height makes no difference.
+  std::vector<mat3x4> flat = path;
+  for (mat3x4& pose : flat) pose[2] = vec3(0.0);
+  return Extrude(crossSection, 1).Sweep(flat);
+}
+
+/**
  * Subtract the sweep of the other manifold across this manifold's surface.
  * This corresponds to the morphological erosion of the manifold. The result has
  * the properties of this manifold in the same way as a MinkowskiSum.
