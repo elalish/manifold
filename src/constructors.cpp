@@ -652,9 +652,9 @@ std::vector<Manifold> Manifold::Decompose() const {
            impl->vertNormal_.begin());
 
     Vec<int> faceNew2Old;
-    faceNew2Old.reserve(NumTri());
+    faceNew2Old.reserve(numTri);
     const auto& halfedge = pImpl_->halfedge_;
-    for (size_t face = 0; face < NumTri(); ++face) {
+    for (size_t face = 0; face < numTri; ++face) {
       const int component =
           vertLabel[halfedge.Start(static_cast<int>(3 * face))];
       if (outputByComponent[component] == i) {
