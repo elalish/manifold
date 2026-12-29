@@ -136,6 +136,56 @@ TEST(Utils, ColliderLeafCounts) {
   }
 }
 
+TEST(Utils, ColliderDuplicatePointsAndDegenerateQueries) {
+  struct Item {
+    uint32_t morton;
+    int id;
+    vec3 pos;
+  };
+  const std::vector<Box> queries = {
+      Box(vec3(-10, -10, 0), vec3(10, 10, 0)),
+      Box(vec3(-3, -4, 0), vec3(4, 5, 0)),
+      Box(vec3(0, -10, 0), vec3(0, 10, 0)),
+      Box(vec3(-10, 0, 0), vec3(10, 0, 0)),
+      Box(vec3(0, 0, 0), vec3(0, 0, 0)),
+      Box(vec3(20, 20, 0), vec3(30, 30, 0)),
+  };
+  const Box bounds(vec3(-6, -8, 0), vec3(6, 8, 0));
+  for (const int count : {0, 1, 8, 9, 17, 64, 257}) {
+    SCOPED_TRACE(count);
+    std::vector<Item> items;
+    items.reserve(count);
+    for (int i = 0; i < count; ++i) {
+      const vec3 pos((i * 11) % 13 - 6, (i * 7) % 17 - 8, 0);
+      items.push_back({Collider::MortonCode(pos, bounds), i, pos});
+    }
+    std::sort(items.begin(), items.end(), [](const Item& a, const Item& b) {
+      return a.morton < b.morton || (a.morton == b.morton && a.id < b.id);
+    });
+    Vec<Box> leafBoxes(count);
+    Vec<uint32_t> leafMorton(count);
+    for (int i = 0; i < count; ++i) {
+      leafMorton[i] = items[i].morton;
+      leafBoxes[i] = Box(items[i].pos, items[i].pos);
+    }
+    const Collider collider(leafBoxes, leafMorton);
+    for (const Box& query : queries) {
+      std::vector<int> expected;
+      for (int i = 0; i < count; ++i) {
+        if (leafBoxes[i].DoesOverlap(query)) expected.push_back(items[i].id);
+      }
+      std::sort(expected.begin(), expected.end());
+      std::vector<int> actual;
+      auto record = [&](int, int leaf) { actual.push_back(items[leaf].id); };
+      auto recorder = MakeSimpleRecorder(record);
+      collider.Collisions(
+          recorder, [&query](int) -> const Box& { return query; }, 1, false);
+      std::sort(actual.begin(), actual.end());
+      EXPECT_EQ(actual, expected);
+    }
+  }
+}
+
 TEST(Utils, TwoDTreeSkipsDisabledPoints) {
   const std::vector<Rect> queries = {
       Rect(vec2(-10.0), vec2(10.0)),   Rect(vec2(-3, -4), vec2(4, 5)),

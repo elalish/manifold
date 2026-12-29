@@ -325,10 +325,50 @@ class EarClip {
   using EarQueue = std::multiset<VertItr, MinCost, NodeListAllocator>;
   using qItr = typename EarQueue::iterator;
 
-  struct IdxCollider {
-    Vec<PolyVert> points;
-    std::vector<VertItr> itr;
-    size_t clipsUntilRebuild = 0;
+  class IdxCollider {
+   public:
+    void Clear() {
+      points_.clear(false);
+      itr_.clear();
+      clipsUntilRebuild_ = 0;
+    }
+
+    bool Empty() const { return itr_.empty(); }
+
+    template <typename ForEach>
+    void Build(ForEach forEachVert) {
+      ZoneScoped;
+      points_.clear(false);
+      itr_.clear();
+      forEachVert([this](VertItr v) {
+        points_.push_back({v->pos, static_cast<int>(itr_.size())});
+        itr_.push_back(v);
+      });
+
+      BuildTwoDTree(points_);
+      // Rebuilding small trees costs more than retaining their disabled points.
+      clipsUntilRebuild_ = points_.size() > 1024 ? (points_.size() + 1) / 2 : 0;
+      for (size_t i = 0; i < points_.size(); ++i) {
+        itr_[points_[i].idx]->collider_idx = static_cast<int>(i);
+      }
+    }
+
+    // Excludes a point from later queries. Returns true when the caller should
+    // rebuild.
+    bool Disable(int idx) {
+      points_[idx].idx = -1;
+      return clipsUntilRebuild_ > 0 && --clipsUntilRebuild_ == 0;
+    }
+
+    template <typename F>
+    void Query(Rect box, F f) {
+      QueryTwoDTree(points_, box, [&](PolyVert point) { f(itr_[point.idx]); });
+    }
+
+   private:
+    Vec<PolyVert> points_;
+    std::vector<VertItr> itr_;
+    size_t clipsUntilRebuild_ = 0;
   };
 
   // The flat list where all the Verts are stored. Not used much for traversal.
@@ -552,8 +592,7 @@ class EarClip {
 
       const int lid = left->mesh_idx;
       const int rid = right->mesh_idx;
-      QueryTwoDTree(collider.points, earBox, [&](PolyVert point) {
-        const VertItr test = collider.itr[point.idx];
+      collider.Query(earBox, [&](VertItr test) {
         if (test->mesh_idx != mesh_idx && test->mesh_idx != lid &&
             test->mesh_idx != rid) {  // Skip duplicated verts
           const double cost = Cost(test, openSide, epsilon);
@@ -598,8 +637,7 @@ class EarClip {
     starts_.clear();
     outers_.clear();
     simples_.clear();
-    collider_.itr.clear();
-    collider_.points.clear(false);
+    collider_.Clear();
     polygon_.clear();
 
     result_ = {};
@@ -665,15 +703,8 @@ class EarClip {
   void ClipEar(VertItrC ear) {
     Link(ear->left, ear->right);
     UpdateEdge(ear->left);
-    if (ear->collider_idx >= 0) {
-      collider_.points[ear->collider_idx].idx = -1;
-      // Disabled points still occupy tree nodes and leaves. Rebuild large
-      // colliders after half have been clipped, so later ears search the
-      // remaining polygon. Small colliders have no rebuild scheduled.
-      if (collider_.clipsUntilRebuild > 0 &&
-          --collider_.clipsUntilRebuild == 0) {
-        BuildVertCollider(ear->right);
-      }
+    if (ear->collider_idx >= 0 && collider_.Disable(ear->collider_idx)) {
+      BuildVertCollider(ear->right);
     }
     if (ear->left->mesh_idx != ear->mesh_idx &&
         ear->mesh_idx != ear->right->mesh_idx &&
@@ -954,26 +985,8 @@ class EarClip {
     }
   }
 
-  // Create a collider of all vertices in this polygon, each expanded by
-  // epsilon_. Each ear uses this BVH to quickly find a subset of vertices to
-  // check for cost.
   void BuildVertCollider(VertItr start) {
-    ZoneScoped;
-    collider_.points.clear(false);
-    collider_.itr.clear();
-    Loop(start, [this](VertItr v) {
-      collider_.points.push_back(
-          {v->pos, static_cast<int>(collider_.itr.size())});
-      collider_.itr.push_back(v);
-    });
-
-    BuildTwoDTree(collider_.points);
-    // Rebuilding small trees costs more than retaining their disabled points.
-    collider_.clipsUntilRebuild =
-        collider_.points.size() > 1024 ? (collider_.points.size() + 1) / 2 : 0;
-    for (size_t i = 0; i < collider_.points.size(); ++i)
-      collider_.itr[collider_.points[i].idx]->collider_idx =
-          static_cast<int>(i);
+    collider_.Build([&](auto visit) { Loop(start, visit); });
   }
 
   // The main ear-clipping loop. This is called once for each simple polygon -
@@ -983,7 +996,7 @@ class EarClip {
 
     BuildVertCollider(start);
 
-    if (collider_.itr.empty()) {
+    if (collider_.Empty()) {
       PRINT("Empty poly");
       return;
     }
