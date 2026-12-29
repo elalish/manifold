@@ -197,6 +197,12 @@ const CATEGORIES: Record<string, Entry> = {
     cancel: ctx => lazy().withContext(ctx).sweep(
         [[1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]])
   },
+  'Manifold.sweepBatch': {
+    cat: 'D',
+    call: () => good().sweepBatch(0, () => {}),
+    code: 'InvalidConstruction',
+    cancel: ctx => lazy().withContext(ctx).sweepBatch(1, () => {})
+  },
   'Manifold.withPrecision': {
     cat: 'D',
     call: () => bad().withPrecision(1e-3),

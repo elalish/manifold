@@ -17,7 +17,7 @@ import type {Mesh as ManifoldMesh} from 'manifold-3d';
 import {expect, test} from 'vitest';
 
 import {readMesh, writeMesh} from './gltf-io.ts';
-import type {Attribute} from './gltf-io.ts';
+import type {Attribute, Properties} from './gltf-io.ts';
 import {EXTManifold} from './manifold-gltf.ts';
 
 test('readMesh places normals in the standard slot and marks their run', () => {
@@ -296,3 +296,54 @@ test.each([false, true])(
         0, 1, 2, 3
       ].flatMap(vertex));
     });
+
+test('writeMesh names each run\'s custom attributes', () => {
+  const doc = new Document();
+  const material = doc.createMaterial();
+  // Two triangles with one extra channel, then a VEC2 one.
+  const manifoldMesh = {
+    numProp: 6,
+    numVert: 4,
+    vertProperties: new Float32Array([
+      0, 0, 0, 1, 10, 11,  //
+      1, 0, 0, 2, 20, 21,  //
+      0, 1, 0, 3, 30, 31,  //
+      1, 1, 0, 4, 40, 41,
+    ]),
+    triVerts: new Uint32Array([0, 1, 2, 1, 3, 2]),
+    runIndex: new Uint32Array([0, 3, 6]),
+    runOriginalID: new Uint32Array([1, 2])
+  } as unknown as ManifoldMesh;
+  const properties = new Map<number, Properties>([
+    [
+      1, {
+        material,
+        attributes: ['POSITION', '_A', '_UV'] as Attribute[],
+        attributeWidths: {_A: 1, _UV: 2}
+      }
+    ],
+    [
+      2, {
+        material,
+        attributes: ['POSITION', '_B', 'TEXCOORD_0'] as Attribute[],
+        attributeWidths: {_B: 1}
+      }
+    ],
+  ]);
+
+  const [a, b] =
+      writeMesh(doc, manifoldMesh, properties, false).listPrimitives();
+  expect(a.listSemantics()).toEqual(['POSITION', '_A', '_UV']);
+  expect(b.listSemantics()).toEqual(['POSITION', '_B', 'TEXCOORD_0']);
+  // A custom attribute is zero at the vertex that only the other run uses.
+  expect(Array.from(a.getAttribute('_A')!.getArray()!)).toEqual([1, 2, 3, 0]);
+  expect(Array.from(b.getAttribute('_B')!.getArray()!)).toEqual([0, 2, 3, 4]);
+  expect(Array.from(a.getAttribute('_UV')!.getArray()!)).toEqual([
+    10, 11, 20, 21, 30, 31, 0, 0
+  ]);
+  expect(a.getAttribute('_A')!.getType()).toBe('SCALAR');
+  expect(a.getAttribute('_UV')!.getType()).toBe('VEC2');
+  expect(Array.from(b.getAttribute('TEXCOORD_0')!.getArray()!)).toEqual([
+    10, 11, 20, 21, 30, 31, 40, 41
+  ]);
+});

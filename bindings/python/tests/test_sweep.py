@@ -1,4 +1,4 @@
-"""sweep() gives the space that a solid passes through along a path."""
+"""sweep() gives the space that a solid passes through."""
 
 import numpy as np
 import pytest
@@ -21,6 +21,31 @@ def test_sweep_joins_the_poses_of_a_path():
 def test_sweep_scales_between_poses():
     cube = Manifold.cube(center=True)
     assert cube.sweep([pose(0, 0), pose(0, 0, 3)]).volume() == pytest.approx(27)
+
+
+def test_sweep_gives_each_vert_its_own_way():
+    # The top moves, but the bottom stays.
+    def lean(vert, time):
+        return vert[0] + 2 * vert[2] * time, vert[1], vert[2]
+
+    cube = Manifold.cube()
+    assert cube.sweep(2, lean).volume() == pytest.approx(2)
+    assert cube.sweep(num_steps=1, warp_func=lean).volume() == pytest.approx(2)
+
+    def lean_batch(verts, time):
+        return verts + 2 * time * verts[:, 2:] * [1, 0, 0]
+
+    assert cube.sweep_batch(2, lean_batch).volume() == pytest.approx(2)
+    with pytest.raises(RuntimeError):
+        cube.sweep_batch(2, lambda verts, time: verts[1:])
+
+
+def test_sweep_passes_on_what_the_function_raises():
+    def fail(vert, time):
+        raise KeyError(time)
+
+    with pytest.raises(KeyError):
+        Manifold.cube().sweep(1, fail)
 
 
 def test_sweep_of_a_cross_section_closes_a_loop():

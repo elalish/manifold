@@ -49,6 +49,29 @@ manifold__loft__profiles__poses:
   an empty Manifold with no error.
   :param profiles: Two or more cross-sections.
   :param poses: The transform of each profile from the XY plane to its place.
+manifold__sweep__num_steps__warp_func:
+  The space that this manifold passes through while it changes its shape.
+  The function gives each vert its own way, so that a solid can bend, twist or
+  turn into another one while it moves. It is called for each vert at the times
+  0, 1 / num_steps, ..., 1. In between each vert moves in a straight line, so
+  use enough steps, and split large faces with refine_to_length() first.
+  Each point of the result has the properties of the point that came there,
+  without normals.
+  The result never overlaps itself, even if the function makes the solid do so
+  for a while. Where that turns parts of it inside out, they also count as
+  space that it passes through. Only if they are already inside out at time 0,
+  some of the space there can be missing.
+  :param num_steps: The number of steps, at least one.
+  :param warp_func: A function that takes the original vertex position and the
+  time from 0 to 1, and returns the new position. A solid that is inside out as
+  a whole at one of the times raises an error with InvalidConstruction status.
+manifold__sweep_batch__num_steps__warp_func:
+  Same as sweep() with a function, but calls it only once for each time, with
+  all vertices.
+  :param num_steps: The number of steps, at least one.
+  :param warp_func: A function that takes the original vertex positions as an
+  ndarray[n, 3] and the time from 0 to 1, and returns the new positions. The
+  result should have the same shape as the input.
 manifold__convex_decomposition__tolerance:
   Split this manifold into convex pieces, by cutting it along planes through
   its concave edges. The pieces do not overlap and together fill the same

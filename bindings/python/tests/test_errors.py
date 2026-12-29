@@ -226,6 +226,16 @@ CATEGORIES = {
         [
             (NFV, lambda: bad().sweep([POSE])),
             (IC, lambda: CUBE.sweep([[[-1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0]]])),
+            (IC, lambda: CUBE.sweep(0, lambda v, t: v)),
+            (NFV, lambda: CUBE.sweep(1, lambda v, t: (v[0], v[1], np.nan))),
+        ],
+    ),
+    "Manifold.sweep_batch": (
+        D,
+        [
+            (NFV, lambda: bad().sweep_batch(1, lambda v, t: v)),
+            (IC, lambda: CUBE.sweep_batch(0, lambda v, t: v)),
+            (NFV, lambda: CUBE.sweep_batch(1, lambda v, t: v * np.nan)),
         ],
     ),
     "Manifold.with_precision": (D, [(NFV, lambda: bad().with_precision(1e-3))]),
@@ -354,7 +364,13 @@ CANCEL = {
     "Manifold.minkowski_difference": [
         lambda ctx: cancelled_tree(ctx).minkowski_difference(CUBE)
     ],
-    "Manifold.sweep": [lambda ctx: cancelled_tree(ctx).sweep([POSE])],
+    "Manifold.sweep": [
+        lambda ctx: cancelled_tree(ctx).sweep([POSE]),
+        lambda ctx: cancelled_tree(ctx).sweep(1, lambda v, t: v),
+    ],
+    "Manifold.sweep_batch": [
+        lambda ctx: cancelled_tree(ctx).sweep_batch(1, lambda v, t: v)
+    ],
     "Manifold.with_precision": [lambda ctx: cancelled_tree(ctx).with_precision(1e-3)],
     "Manifold.get_precision": [lambda ctx: cancelled_tree(ctx).get_precision()],
     "ExecutionContext.from_mesh": [

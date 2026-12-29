@@ -264,8 +264,8 @@ class Arrangement {
   virtual ~Arrangement() = default;
 
   // Leaves the result unfinished if cancelled. Where many facets cross each
-  // other, the time goes with the square of their number. If this can give up
-  // then, it returns false and does nothing.
+  // other, the time goes with the square of their number. If this can give up,
+  // it returns false and does nothing where two halves would be faster.
   bool Run(Impl& out, bool canGiveUp = false) {
     // The mean number of others near a facet, and that of its cuts by them.
     // Most sweeps have about 40 and 2.
@@ -273,15 +273,24 @@ class Arrangement {
     MakeFacets();
     if (IsCancelled(ctx_)) return true;
     SortFacets();
-    if (canGiveUp && CountNear() > kMaxNear) return false;
+    // That keeps the two halves of the facets apart, but adds about one facet
+    // for each triangle of the solid.
+    const auto isFaster = [&](double num, double numApart) {
+      return numApart * facets_.size() > num * in_.NumTri();
+    };
+    if (canGiveUp) {
+      const vec2 crowd = CountNear();
+      if (crowd[0] > kMaxNear && isFaster(crowd[0], crowd[1])) return false;
+    }
     using A = Arrangement;
-    for (const auto step :
-         {&A::DropCovered, &A::CrossFacets, &A::CrossSegments,
-          &A::SplitSegments, &A::TraceLoops, &A::PairHalves, &A::Classify}) {
+    for (const auto step : {&A::DropCovered, &A::CrossFacets, &A::CrossSegments,
+                            &A::SplitSegments, &A::TraceLoops, &A::GroupHalves,
+                            &A::PairHalves, &A::Classify}) {
       if (IsCancelled(ctx_)) return true;
       (this->*step)();
       if (canGiveUp && step == &A::CrossFacets &&
-          refs_.size() > kMaxCuts * facets_.size())
+          refs_.size() > kMaxCuts * facets_.size() &&
+          isFaster(refs_.size(), CountApart()))
         return false;
     }
     if (!IsCancelled(ctx_)) Output(out);
@@ -292,7 +301,7 @@ class Arrangement {
   // Calls SetFacets with all polygons, on the grid.
   virtual void MakeFacets() = 0;
   // Whether a point of the grid is in the solid.
-  virtual bool IsInSolid(vec3 point) const = 0;
+  virtual bool IsInSolid(vec3 point) const { return WindingAt(point) > 0; }
   // Can set the number of corners to zero, for facets that are not needed.
   virtual void DropCovered() {}
   // How far a corner of a facet was moved.
@@ -312,9 +321,6 @@ class Arrangement {
   vec3 grid_;
   vec3 offset_ = vec3(0.0);
   double step_ = 0;  // how far planes were moved outward
-  // Whether facets in one place that face opposite ways cancel each other.
-  // Otherwise the solid is on both sides of them.
-  bool canCancel_ = false;
   ExecutionContext::Impl* ctx_;
 
   Vec<Point> points_;
@@ -331,6 +337,7 @@ class Arrangement {
   Vec<int> same_;         // the lowest of equal points
   Vec<int> chainStart_, chainEnd_, chain_;
   Vec<Half> half_;
+  Vec<int> edgeStart_, edgeHalf_;  // the halves by the lower vert of their edge
   int numLoop_ = 0;
   Vec<char> keepLoop_;
 
@@ -699,9 +706,11 @@ class Arrangement {
   int Compare(const Point& P, const Point& Q, int axis) const {
     const int sign = Sign(P.pos[axis] - Q.pos[axis]);
     if (sign != 0 || SameRecipe(P, Q)) return sign;
-    const Homogeneous h = Exact(P);
-    const Homogeneous k = Exact(Q);
-    return Sign(h.x[axis] * k.w - k.x[axis] * h.w);
+    return Compare(Exact(P), Exact(Q), axis);
+  }
+
+  static int Compare(const Homogeneous& p, const Homogeneous& q, int axis) {
+    return Sign(p.x[axis] * q.w - q.x[axis] * p.w);
   }
 
   // The direction of a segment from its first point to the last.
@@ -1029,14 +1038,34 @@ class Arrangement {
     ForNear(collider_, FacetBox(facet), f);
   }
 
-  // The mean number of facets near a facet, from a sample of them.
-  double CountNear() const {
+  // Whether one facet is in the first half of them and the other one isn't.
+  bool AreApart(size_t f, size_t g) const {
+    return (f < facets_.size() / 2) != (g < facets_.size() / 2);
+  }
+
+  // The mean number of facets near a facet, from a sample of them, and of those
+  // in the other half.
+  vec2 CountNear() const {
     const size_t n = order_.size(), step = 1 + n / 1024;
-    Vec<size_t> num((n + step - 1) / step, 0);
-    for_each_n(
-        autoPolicy(num.size(), 64), countAt(0_uz), num.size(),
-        [&](size_t i) { ForNearFacet(i * step, [&](int) { ++num[i]; }); });
-    return std::accumulate(num.begin(), num.end(), 0.0) / num.size();
+    Vec<vec2> num((n + step - 1) / step, vec2(0.0));
+    for_each_n(autoPolicy(num.size(), 64), countAt(0_uz), num.size(),
+               [&](size_t i) {
+                 ForNearFacet(i * step, [&](int j) {
+                   num[i] += vec2(1, AreApart(i * step, order_[j]));
+                 });
+               });
+    return std::accumulate(num.begin(), num.end(), vec2(0.0)) /
+           static_cast<double>(num.size());
+  }
+
+  // The number of cuts by facets in the other half.
+  size_t CountApart() const {
+    const int n = facets_.size();
+    return std::count_if(refs_.begin(), refs_.end(), [&](const Ref& r) {
+      // The plane is that of a facet or of one of its borders.
+      return r.cut >= 0 &&
+             AreApart(r.facet, r.cut < n ? r.cut : (r.cut - n) / 4);
+    });
   }
 
   void CrossFacets() {
@@ -1160,10 +1189,25 @@ class Arrangement {
       if (end - begin == 2) return;
       int flip;
       const int axis = MainAxis(s, flip);
+      // Points that are almost the same are compared often, and it takes longer
+      // to find an exact point than to compare it.
+      std::map<int, Homogeneous> exact;
+      const auto exactly = [&](int p) -> const Homogeneous& {
+        const auto it = exact.find(p);
+        return it != exact.end()
+                   ? it->second
+                   : exact.emplace(p, Exact(points_[p])).first->second;
+      };
+      const auto compare = [&](int p, int q) {
+        const Point &P = points_[p], &Q = points_[q];
+        const int sign = p == q ? 0 : Sign(P.pos[axis] - Q.pos[axis]);
+        if (sign != 0 || p == q || SameRecipe(P, Q)) return sign;
+        return Compare(exactly(p), exactly(q), axis);
+      };
       SortBy(begin, end,
-             [&](int p, int q) { return flip * Compare(p, q, axis) < 0; });
+             [&](int p, int q) { return flip * compare(p, q) < 0; });
       for (int* p = begin + 1; p < end; ++p)
-        if (Compare(p[-1], p[0], axis) == 0) sets.unite(p[-1], p[0]);
+        if (compare(p[-1], p[0]) == 0) sets.unite(p[-1], p[0]);
     });
     // Keep the lowest, since sums are exact and come first.
     same_.resize_nofill(points_.size());
@@ -1361,43 +1405,55 @@ class Arrangement {
     return Sign(Dot(P.n, Q.n)) > 0;
   }
 
-  void PairHalves() {
-    // Group by the lower vert, then by the other one.
+  // Groups the halves by their lower vert, then by the other one.
+  void GroupHalves() {
     const size_t numPoint = points_.size();
     const auto policy = autoPolicy(half_.size());
-    Vec<int> begin(numPoint + 1, 0);
+    edgeStart_.resize(numPoint + 1, 0);
     for_each(policy, half_.begin(), half_.end(), [&](const Half& h) {
-      AtomicAdd(begin[std::min(h.start, h.end) + 1], 1);
+      AtomicAdd(edgeStart_[std::min(h.start, h.end) + 1], 1);
     });
-    manifold::inclusive_scan(begin.begin(), begin.end(), begin.begin());
-    Vec<int> order(half_.size());
-    Vec<int> next = begin;
+    manifold::inclusive_scan(edgeStart_.begin(), edgeStart_.end(),
+                             edgeStart_.begin());
+    edgeHalf_.resize_nofill(half_.size());
+    Vec<int> next = edgeStart_;
     for_each_n(policy, countAt(0_uz), half_.size(), [&](size_t i) {
-      order[AtomicAdd(next[std::min(half_[i].start, half_[i].end)], 1)] = i;
+      edgeHalf_[AtomicAdd(next[std::min(half_[i].start, half_[i].end)], 1)] = i;
     });
-    // The sum of both ends stands for the other one.
-    const auto ends = [&](int h) { return half_[h].start + half_[h].end; };
     for_each_n(policy, countAt(0_uz), numPoint, [&](size_t v) {
-      SortBy(order.data() + begin[v], order.data() + begin[v + 1],
-             [&](int a, int b) {
-               return ends(a) != ends(b) ? ends(a) < ends(b) : a < b;
+      SortBy(edgeHalf_.data() + edgeStart_[v],
+             edgeHalf_.data() + edgeStart_[v + 1], [&](int a, int b) {
+               return Ends(a) != Ends(b) ? Ends(a) < Ends(b) : a < b;
              });
-      for (int i = begin[v]; i < begin[v + 1];) {
-        const int first = i;
-        while (i < begin[v + 1] && ends(order[i]) == ends(order[first])) ++i;
-        PairAround(&order[first], i - first);
-      }
     });
   }
 
-  // The halves around one edge.
-  void PairAround(const int* list, int num) {
-    if (num == 1) {
-      half_[list[0]].isInner = true;
-      return;
+  // The sum of both ends stands for the higher one, where the lower is known.
+  int Ends(int h) const { return half_[h].start + half_[h].end; }
+
+  // Calls f with the halves of each edge that has v as its lower vert.
+  void ForEdges(size_t v, FunctionRef<void(int*, int)> f) {
+    for (int i = edgeStart_[v]; i < edgeStart_[v + 1];) {
+      const int first = i;
+      while (i < edgeStart_[v + 1] &&
+             Ends(edgeHalf_[i]) == Ends(edgeHalf_[first]))
+        ++i;
+      f(&edgeHalf_[first], i - first);
     }
-    // Look along the first half. Halves in that direction have their outside
-    // on the counter-clockwise side, the others on the clockwise side.
+  }
+
+  // Facets at the same angle around an edge act as one. The lowest one stands
+  // for all that face the same way.
+  struct Sheet {
+    int up = -1, down = -1;
+    int numUp = 0, numDown = 0;
+    int end;  // of its halves in the list
+  };
+
+  // Sorts the halves around an edge counter-clockwise, seen along the first
+  // one. Halves in that direction, which are up, have their outside on the
+  // counter-clockwise side, the others on the clockwise side.
+  std::vector<Sheet> SheetsAround(int* list, int num) const {
     const int h0 = list[0];
     const Half first = half_[h0];
     const auto isUp = [&](int h) { return half_[h].start == first.start; };
@@ -1421,42 +1477,46 @@ class Arrangement {
       if (quadrant[a] != quadrant[b]) return quadrant[a] < quadrant[b];
       return quadrant[a] % 2 == 1 && turn(list[a], list[b]) > 0;
     };
-    if (sorted.size() > 2) SortBy(sorted, before);
+    // The first one stays, so that it still tells what is up.
+    SortBy(sorted.data() + 1, sorted.data() + num, before);
 
-    // Facets at the same angle act as one. The lowest one stands for all that
-    // face the same way.
-    struct Sheet {
-      int up = -1, down = -1;
-      int numUp = 0, numDown = 0;
-    };
     std::vector<Sheet> sheets;
-    for (size_t i = 0; i < sorted.size(); ++i) {
+    for (int i = 0; i < num; ++i) {
       const int h = list[sorted[i]];
       if (i == 0 || before(sorted[i - 1], sorted[i])) sheets.push_back({});
       Sheet& s = sheets.back();
       int& lowest = isUp(h) ? s.up : s.down;
       (isUp(h) ? s.numUp : s.numDown) += count_[half_[h].facet];
       if (lowest < 0 || half_[h].facet < half_[lowest].facet) lowest = h;
-      half_[h].isInner = true;
+      s.end = i + 1;
     }
-    // The sheet where a solid ends goes with the one where it starts again,
-    // like a pair of brackets. Other pairs can be between them if something is
-    // inside out there. The second time around finds the pairs with the first
-    // sheet between them. What is left faces something solid.
-    std::vector<int> open;
-    for (size_t i = 0; i < 2 * sheets.size(); ++i) {
-      const Sheet& s = sheets[i % sheets.size()];
-      if (canCancel_ ? s.numUp == s.numDown : s.up >= 0 && s.down >= 0)
-        continue;
-      if (s.numUp > s.numDown) {
-        if (i < sheets.size()) open.push_back(s.up);
-      } else if (!open.empty() && half_[s.down].pair < 0) {
-        half_[s.down].pair = open.back();
-        half_[open.back()].pair = s.down;
-        half_[s.down].isInner = half_[open.back()].isInner = false;
-        open.pop_back();
-      }
+    for (int& i : sorted) i = list[i];
+    std::copy(sorted.begin(), sorted.end(), list);
+    return sheets;
+  }
+
+  void PairAround(int* list, int num) {
+    for (int i = 0; i < num; ++i) half_[list[i]].isInner = true;
+    if (num == 1) return;
+    const std::vector<Sheet> sheets = SheetsAround(list, num);
+    // Between a sheet where a solid ends and the next one where a solid starts
+    // can be the outside. All others face something solid.
+    for (size_t i = 0; i < sheets.size(); ++i) {
+      const Sheet& s = sheets[i];
+      const Sheet& t = sheets[(i + 1) % sheets.size()];
+      if (s.down >= 0 || t.up >= 0) continue;
+      half_[s.up].pair = t.down;
+      half_[t.down].pair = s.up;
+      half_[s.up].isInner = half_[t.down].isInner = false;
     }
+  }
+
+  // Sets the pair of each half that can be on the boundary.
+  virtual void PairHalves() {
+    for_each_n(
+        autoPolicy(half_.size()), countAt(0_uz), points_.size(), [&](size_t v) {
+          ForEdges(v, [&](int* list, int num) { PairAround(list, num); });
+        });
   }
 
   vec3 ToWorld(vec3 p) const { return p * grid_ + offset_; }
@@ -1605,18 +1665,28 @@ class Arrangement {
     return room >= 8;
   }
 
-  void Classify() {
-    const auto policy = autoPolicy(half_.size());
-    DisjointSets sets(numLoop_);
-    for_each(policy, half_.begin(), half_.end(), [&](const Half& h) {
-      if (h.pair >= 0) sets.unite(h.loop, half_[h.pair].loop);
+  // How often the surface winds around a point of the grid that is not on it,
+  // if all facets are triangles. It counts those above.
+  int WindingAt(vec3 point) const {
+    Box query(point, point);
+    query.max.z = std::numeric_limits<double>::infinity();
+    int winding = 0;
+    ForNear(collider_, query, [&](int i) {
+      const int f = order_[i];
+      Vec3<Int<1>> v[3];
+      for (int j : {0, 1, 2})
+        v[j] = ToInt(Value(points_[facets_[f].vert[j]].pos) - point);
+      winding += count_[f] * CrossingAbove(v);
     });
-    std::vector<std::atomic<bool>> isInner(numLoop_);  // by set
-    for_each(policy, half_.begin(), half_.end(), [&](const Half& h) {
-      if (h.isInner) isInner[sets.find(h.loop)] = true;
-    });
-    // For each surface left, test a point next to it, by the longest edge that
-    // has one.
+    return winding;
+  }
+
+  // Calls test(set, half, point) for each set of halves, with a point outside
+  // of the half's facet and next to it. It takes the longest one that has room
+  // for a point. Without any, the cells are too thin to matter. Halves of set
+  // -1 are left out.
+  void TestSets(FunctionRef<int(const Half&)> setOf,
+                FunctionRef<void(int, const Half&, vec3)> test) const {
     const auto length = [&](int h) {
       return la::distance(Value(points_[half_[h].end].pos),
                           Value(points_[half_[h].start].pos));
@@ -1627,9 +1697,8 @@ class Arrangement {
          InChunks<Samples>(
              half_.size(), 4096, [&](size_t begin, size_t end, Samples& out) {
                for (int h = begin; h < static_cast<int>(end); ++h) {
-                 const int set = sets.find(half_[h].loop);
-                 if (half_[h].pair >= 0 && !isInner[set] &&
-                     length(h) > 16 * kDistance)
+                 const int set = setOf(half_[h]);
+                 if (set >= 0 && length(h) > 16 * kDistance)
                    out.push_back({set, h});
                }
              }));
@@ -1646,8 +1715,6 @@ class Arrangement {
       const double lengthA = length(a), lengthB = length(b);
       return lengthA != lengthB ? lengthA < lengthB : a > b;
     };
-    // Without such a point, the cell is too thin to matter.
-    Vec<char> keepSet(numLoop_, false);
     for_each_n(autoPolicy(first.size(), 2), countAt(0_uz), first.size() - 1,
                ctx_, [&](size_t i) {
                  int* const begin = order.data() + first[i];
@@ -1657,10 +1724,31 @@ class Arrangement {
                  for (; begin < end; std::pop_heap(begin, end--, isLess)) {
                    vec3 p;
                    if (!PointOutside(*begin, p)) continue;
-                   keepSet[samples[first[i]].first] = !IsInSolid(p);
+                   test(samples[first[i]].first, half_[*begin], p);
                    return;
                  }
                });
+  }
+
+  // Finds out which loops are on the boundary.
+  virtual void Classify() {
+    const auto policy = autoPolicy(half_.size());
+    DisjointSets sets(numLoop_);
+    for_each(policy, half_.begin(), half_.end(), [&](const Half& h) {
+      if (h.pair >= 0) sets.unite(h.loop, half_[h.pair].loop);
+    });
+    std::vector<std::atomic<bool>> isInner(numLoop_);  // by set
+    for_each(policy, half_.begin(), half_.end(), [&](const Half& h) {
+      if (h.isInner) isInner[sets.find(h.loop)] = true;
+    });
+    // For each surface left, test a point next to it.
+    Vec<char> keepSet(numLoop_, false);
+    TestSets(
+        [&](const Half& h) {
+          const int set = sets.find(h.loop);
+          return h.pair >= 0 && !isInner[set] ? set : -1;
+        },
+        [&](int set, const Half&, vec3 p) { keepSet[set] = !IsInSolid(p); });
     keepLoop_.resize_nofill(numLoop_);
     for_each_n(autoPolicy(numLoop_), countAt(0), numLoop_,
                [&](int i) { keepLoop_[i] = keepSet[sets.find(i)]; });
@@ -1950,6 +2038,138 @@ class Arrangement {
     for (size_t tri = 0; tri < facetRef.size(); ++tri)
       out.meshRelation_.triRef[tri].faceID = facetRef[tri].faceID;
     out.SetFaceAndVertNormals();
+  }
+};
+
+// For surfaces that wind around each point a whole number of times, even a
+// negative one where they are inside out. Keeps the boundary of the space where
+// that number is positive.
+//
+// Around each edge, the order of the facets tells how the winding changes from
+// one side of each to the next. That connects all pieces that meet, so a single
+// point test for each connected part of the surface gives the winding on both
+// sides of all of its pieces. A piece stays if the winding is positive behind
+// it and not in front of it. Around an edge, each such piece ends a solid
+// sector that another one starts, so they come in pairs, and what is left is
+// closed.
+class WindingArrangement : public Arrangement {
+ public:
+  using Arrangement::Arrangement;
+
+ private:
+  // The winding in front of the loop b minus that in front of a.
+  struct Relation {
+    int a, b;
+    int difference;
+  };
+  // What is next to a half, by its place in edgeHalf_.
+  struct Change {
+    int front;     // the winding, relative to what is before the first sheet
+    int gain = 0;  // from there to behind the facet, or 0 if another facet in
+                   // the same place stands for it
+  };
+  Vec<Change> change_;
+  Vec<Relation> relations_;
+
+  // Finds how the winding changes around each edge.
+  void PairHalves() override {
+    change_.resize(half_.size());
+    using Part = std::vector<Relation>;
+    const auto around = [&](int* list, int num, Part& out) {
+      int winding = 0;
+      int i = 0;
+      Change* const change = &change_[list - edgeHalf_.data()];
+      for (const Sheet& s : SheetsAround(list, num)) {
+        const int before = winding;
+        winding += s.numDown - s.numUp;
+        for (; i < s.end; ++i) {
+          const bool isUp = half_[list[i]].start == half_[list[0]].start;
+          change[i].front = isUp ? winding : before;
+          if (list[i] == s.up || list[i] == s.down)
+            change[i].gain = (isUp ? before : winding) - change[i].front;
+          if (i > 0)
+            out.push_back({half_[list[i - 1]].loop, half_[list[i]].loop,
+                           change[i].front - change[i - 1].front});
+        }
+      }
+    };
+    Join(relations_, InChunks<Part>(points_.size(), 1024,
+                                    [&](size_t begin, size_t end, Part& out) {
+                                      for (size_t v = begin; v < end; ++v)
+                                        ForEdges(v, [&](int* list, int num) {
+                                          around(list, num, out);
+                                        });
+                                    }));
+  }
+
+  void Classify() override {
+    // Most relations are between neighbors with the same winding. Only those
+    // left need a union-find that also knows the difference to the parent.
+    DisjointSets sets(numLoop_);
+    for_each(autoPolicy(relations_.size()), relations_.begin(),
+             relations_.end(), [&](const Relation& r) {
+               if (r.difference == 0) sets.unite(r.a, r.b);
+             });
+    std::vector<std::pair<int, int>> parent(numLoop_);
+    for (int i = 0; i < numLoop_; ++i) parent[i] = {i, 0};
+    const auto find = [&](int loop) {
+      int root = sets.find(loop), difference = 0;
+      const int start = root;
+      for (; parent[root].first != root; root = parent[root].first)
+        difference += parent[root].second;
+      int rest = difference;
+      for (int i = start; i != root;) {
+        const auto old = parent[i];
+        parent[i] = {root, rest};
+        rest -= old.second;
+        i = old.first;
+      }
+      return std::make_pair(root, difference);
+    };
+    for (const Relation& r : relations_) {
+      if (r.difference == 0) continue;
+      const auto a = find(r.a), b = find(r.b);
+      if (a.first != b.first)
+        parent[b.first] = {a.first, a.second + r.difference - b.second};
+    }
+    std::vector<std::pair<int, int>> loop(numLoop_);
+    for (int i = 0; i < numLoop_; ++i) loop[i] = find(i);
+
+    // Without a test, a part is too thin to matter, and all of it goes.
+    constexpr int kUnknown = std::numeric_limits<int>::min() / 2;
+    Vec<int> winding(numLoop_, kUnknown);
+    TestSets([&](const Half& h) { return loop[h.loop].first; },
+             [&](int set, const Half& h, vec3 p) {
+               winding[set] = WindingAt(p) - loop[h.loop].second;
+             });
+
+    // Pair what stays around each edge: a solid sector starts at a half that is
+    // down, and ends at the next one, which is up.
+    const auto keep = [&](const int* h) {
+      const Change& change = change_[h - edgeHalf_.data()];
+      const auto& l = loop[half_[*h].loop];
+      const int front = winding[l.first] + l.second;
+      return front <= 0 && front + change.gain > 0;
+    };
+    for_each_n(autoPolicy(half_.size()), countAt(0_uz), points_.size(),
+               [&](size_t v) {
+                 ForEdges(v, [&](int* list, int num) {
+                   int last = -1;
+                   for (int i = 0; i < 2 * num; ++i) {
+                     const int h = list[i % num];
+                     if (!keep(list + i % num)) continue;
+                     const bool isUp = half_[h].start == half_[list[0]].start;
+                     if (isUp && last >= 0) {
+                       half_[h].pair = last;
+                       half_[last].pair = h;
+                     }
+                     last = isUp ? -1 : h;
+                   }
+                 });
+               });
+    keepLoop_.resize(numLoop_, false);
+    for (const Half& h : half_)
+      if (h.pair >= 0) keepLoop_[h.loop] = true;
   }
 };
 }  // namespace arrangement

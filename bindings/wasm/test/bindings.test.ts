@@ -162,6 +162,24 @@ suite('Manifold Bindings', () => {
     expect(() => cube.sweep([[1, 2, 3] as unknown as Mat4])).toThrow(TypeError);
   });
 
+  test('sweep gives each vert its own way', () => {
+    const {Manifold} = manifoldModule;
+    const cube = Manifold.cube();
+    // The top moves, but the bottom stays.
+    const lean = cube.sweep(2, (vert, time) => {
+      vert[0] += 2 * vert[2] * time;
+    });
+    expect(lean.volume()).toBeCloseTo(2);
+    const batch = cube.sweepBatch(2, (verts, count, time) => {
+      for (let i = 0; i < count; ++i)
+        verts[3 * i] += 2 * verts[3 * i + 2] * time;
+    });
+    expect(batch.volume()).toBeCloseTo(2);
+    expect(() => cube.sweep(0, () => {})).toThrow(expect.objectContaining({
+      code: 'InvalidConstruction'
+    }));
+  });
+
   test('sweep of a cross-section closes a loop', () => {
     const {CrossSection} = manifoldModule;
     // The section stands on the circle, and faces along it.
