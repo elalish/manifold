@@ -662,7 +662,7 @@ export declare function getGLTFNodes(): BaseGLTFNode[];
  * @inline
  * @internal
  */
-export declare type GLTFAttribute = 'POSITION' | 'NORMAL' | 'TANGENT' | 'TEXCOORD_0' | 'TEXCOORD_1' | 'COLOR_0' | 'JOINTS_0' | 'WEIGHTS_0' | 'SKIP_1' | 'SKIP_2' | 'SKIP_3' | 'SKIP_4';
+export declare type GLTFAttribute = 'POSITION' | 'NORMAL' | 'TANGENT' | 'TEXCOORD_0' | 'TEXCOORD_1' | 'COLOR_0' | 'JOINTS_0' | 'WEIGHTS_0' | 'SKIP_1' | 'SKIP_2' | 'SKIP_3' | 'SKIP_4' | `TEXCOORD_${number}` | `COLOR_${number}` | `_${string}`;
 
 /**
  * Define a material using the glTF metallic-roughness physically-based
@@ -692,7 +692,14 @@ export declare interface GLTFMaterial {
      * normals follow the surface.
      *
      * Some properties such as `TEXCOORD_0` or `COLOR_0` may be set when importing
-     * a model that has a texture or material.
+     * a model that has a texture or material. An imported model also keeps its
+     * other floating point attributes, such as `TEXCOORD_2`, `COLOR_1` or
+     * application-specific ones like `_TEMPERATURE`, with as many channels as
+     * they have in the file. `manifold.listAttributes()` lists them.
+     *
+     * A name that starts with an underscore, such as `_MEAN_CURVATURE`, is
+     * exported as an application-specific attribute of one channel, or of as
+     * many channels as the manifold given to `setMaterial()` already has for it.
      *
      * When vertex property `COLOR_0` is specified, it will be multiplied
      * against {@link baseColorFactor}.
@@ -760,6 +767,12 @@ export declare interface GLTFMaterial {
      * @internal
      */
     sourceRunID?: number;
+    /**
+     * The number of channels of each attribute in {@link attributes} that does
+     * not have a fixed size, such as `TEXCOORD_2` or `_TEMPERATURE`.
+     * @internal
+     */
+    attributeWidths?: Record<string, number>;
     /**
      * Treat this material as double sided.
      * This is implied for translucent materials (`alpha < 1.0`) and
@@ -2189,7 +2202,19 @@ export declare function segmentsFor(radius: number, quality?: CircularQuality): 
  * If `material.attributes` is omitted, a shared registered attribute layout,
  * such as one from `importManifold()`, is kept when it matches all runs and
  * the mesh's property count. An explicit list, including `[]`, takes
- * precedence.
+ * precedence. In it, an attribute that the manifold already has, such as one
+ * from `listAttributes()`, keeps its number of channels. A new attribute
+ * whose name starts with an underscore takes one channel:
+ *
+ * ```js
+ * const curved = part.calculateCurvature(-1, part.numProp());
+ * export default setMaterial(curved, {
+ *   attributes: [...part.listAttributes().map(a => a.name), '_MEAN_CURVATURE'],
+ * });
+ * ```
+ *
+ * The list may not give a name twice, and a `TEXCOORD_n` or `COLOR_n` set in
+ * it needs every set of its kind numbered below it, as glTF requires.
  *
  * @param manifold The input object.
  * @param material A set of material properties to apply to this manifold.
@@ -2268,6 +2293,30 @@ export declare type Vec3 = [number, number, number];
 export declare function version(): Vec3;
 
 /**
+ * A vertex attribute of a Manifold, as listed by `listAttributes()`.
+ *
+ * @group Material
+ */
+export declare interface VertexAttribute {
+    /**
+     * The glTF attribute name, or `SKIP_1` for a channel that has no name.
+     */
+    name: GLTFAttribute;
+    /**
+     * The index of the first channel of this attribute, counted after the
+     * position, as in `numProp()`, `setProperties()` and
+     * `calculateCurvature()`. In `mesh = manifold.getMesh()`, whose
+     * `vertProperties` start each vertex with its x, y, z position, it reads
+     * `mesh.vertProperties[vert * mesh.numProp + 3 + channel]`.
+     */
+    channel: number;
+    /**
+     * The number of channels this attribute takes.
+     */
+    width: number;
+}
+
+/**
  * Include an imported model for visualization purposes.
  *
  * These nodes contain models that will be exported into the final GLTF
@@ -2296,3 +2345,30 @@ export declare class VisualizationGLTFNode extends BaseGLTFNode {
 }
 
 export { }
+
+// Methods that ManifoldCAD adds to manifold-3d classes.
+export declare interface Manifold {
+    /**
+     * List the vertex attributes of this manifold in channel order, after its
+     * position. Each entry gives the glTF attribute name, the index of its
+     * first channel counted after the position (as in `setProperties()`,
+     * while `getMesh().vertProperties` has it 3 channels later), and its
+     * number of channels. A channel without a name is listed as `SKIP_1`.
+     *
+     * ```js
+     * const part = await importManifold('part.glb');
+     * // [{name: 'NORMAL', channel: 0, width: 3},
+     * //  {name: '_TEMPERATURE', channel: 3, width: 1}]
+     * part.listAttributes();
+     * const temp = part.listAttributes().find(a => a.name === '_TEMPERATURE');
+     * const warmer =
+     *     part.setProperties(part.numProp(), (newProp, _, oldProp) => {
+     *       newProp.splice(0, oldProp.length, ...oldProp);
+     *       newProp[temp.channel] += 2;
+     *     });
+     * ```
+     *
+     * @group Properties
+     */
+    listAttributes(): VertexAttribute[];
+}
