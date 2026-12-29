@@ -156,6 +156,13 @@ ManifoldManifold* manifold_sweep(const ManifoldManifold* m, const double* path,
                                  size_t n_poses);
 ManifoldManifold* manifold_sweep_polygons(const ManifoldPolygons* cs,
                                           const double* path, size_t n_poses);
+// Like manifold_sweep, but fun gives each vertex its own way, so that m can
+// change its shape. It is called for each at time 0, 1 / num_steps, ..., 1.
+ManifoldManifold* manifold_sweep_warp(const ManifoldManifold* m, int num_steps,
+                                      ManifoldVec3 (*fun)(double x, double y,
+                                                          double z, double time,
+                                                          void* ctx),
+                                      void* ctx);
 
 ManifoldManifold* manifold_remove_overlaps(const ManifoldManifold* m);
 
@@ -254,7 +261,7 @@ const char* manifold_error_string(ManifoldError error);
 // Only manifold_status, manifold_with_precision, manifold_get_precision and
 // the eager ops (the manifold_refine* family, manifold_hull,
 // manifold_convex_decomposition, manifold_minkowski_sum,
-// manifold_minkowski_difference, manifold_sweep and
+// manifold_minkowski_difference, manifold_sweep* and
 // manifold_remove_overlaps) observe it,
 // reporting progress and cancellation through it. Other queries that force
 // evaluation, such as manifold_volume or manifold_get_meshgl, do not. Every

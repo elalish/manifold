@@ -306,6 +306,17 @@ ManifoldManifold* manifold_sweep_polygons(const ManifoldPolygons* cs,
       new Manifold(Manifold::Sweep(*from_c(cs), ToPoses(path, n_poses))));
 }
 
+ManifoldManifold* manifold_sweep_warp(const ManifoldManifold* m, int num_steps,
+                                      ManifoldVec3 (*fun)(double x, double y,
+                                                          double z, double time,
+                                                          void* ctx),
+                                      void* ctx) {
+  const auto warp = [fun, ctx](vec3& v, double time) {
+    v = from_c(fun(v.x, v.y, v.z, time, ctx));
+  };
+  return to_c(new Manifold(from_c(m)->Sweep(num_steps, warp)));
+}
+
 ManifoldManifold* manifold_remove_overlaps(const ManifoldManifold* m) {
   return to_c(new Manifold(from_c(m)->RemoveOverlaps()));
 }

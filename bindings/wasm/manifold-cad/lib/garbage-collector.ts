@@ -45,6 +45,7 @@ const manifoldMemberFunctions = [
   'minkowskiSum',
   'minkowskiDifference',
   'sweep',
+  'sweepBatch',
   'removeOverlaps',
   'withContext',
   'transform',

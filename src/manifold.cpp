@@ -1239,6 +1239,57 @@ Manifold Manifold::Sweep(const std::vector<mat3x4>& path) const {
 }
 
 /**
+ * The space that this manifold passes through while it changes its shape.
+ *
+ * The function gives each vert its own way, so that a solid can bend, twist or
+ * turn into another one while it moves. It is called for each vert at the times
+ * 0, 1 / numSteps, ..., 1. In between each vert moves in a straight line, so
+ * use enough steps, and split large faces with RefineToLength() first.
+ *
+ * Each point of the result has the properties of the point that came there,
+ * without normals.
+ *
+ * The result never overlaps itself, even if the function makes the solid do so
+ * for a while. Where that turns parts of it inside out, they also count as
+ * space that it passes through. Only if they are already inside out at time 0,
+ * some of the space there can be missing.
+ *
+ * @param numSteps The number of steps, at least one.
+ * @param warpFunc A function that modifies a given vertex position. It also
+ * gets the time from 0 to 1. A solid that is inside out as a whole at one of
+ * the times gives an empty Manifold with InvalidConstruction status.
+ */
+Manifold Manifold::Sweep(int numSteps,
+                         std::function<void(vec3&, double)> warpFunc) const {
+  return SweepBatch(numSteps, [&warpFunc](VecView<vec3> verts, double time) {
+    for (vec3& v : verts) warpFunc(v, time);
+  });
+}
+
+/**
+ * Same as Sweep() with a function, but calls it only once for each time, with a
+ * VecView of all verts to be modified in-place.
+ *
+ * @param numSteps The number of steps, at least one.
+ * @param warpFunc A function that modifies multiple vertex positions. It also
+ * gets the time from 0 to 1.
+ */
+Manifold Manifold::SweepBatch(
+    int numSteps, std::function<void(VecView<vec3>, double)> warpFunc) const {
+  auto ctx = AtomicLoadShared(&ctx_);
+  auto impl = GetCsgLeafNode(ctx.get()).GetImpl();
+  if (impl->status_ != Error::NoError) return PropagateStatus(impl->status_);
+  if (numSteps < 1) return Invalid();
+  auto result = std::make_shared<Impl>();
+  result->relPrecision_ = impl->relPrecision_;
+  if (!impl->IsEmpty()) {
+    *result = impl->Sweep(numSteps, warpFunc, ctx.get());
+    if (IsCancelled(ctx.get())) return PropagateStatus(Error::Cancelled);
+  }
+  return Manifold(result);
+}
+
+/**
  * The space that a cross-section passes through while it moves along a path.
  *
  * Between two poses each vert moves in a straight line, so use enough of them
