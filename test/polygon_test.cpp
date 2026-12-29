@@ -690,42 +690,19 @@ TEST(Triangulation, NoCrossingEdgesWithHoles) {
 }
 
 // Any input gives a closed result, also if contours cross each other, share
-// their vertices, fold back or have no area.
+// their vertices, fold back or have no area, or use an index in two places.
 TEST(Triangulation, AnyInputIsClosed) {
+  ManifoldParamGuard guard;
+  const bool hasChecks = ManifoldParams().intermediateChecks;
   PolygonTriangulator triangulator;
   const double bad[] = {std::numeric_limits<double>::quiet_NaN(),
                         std::numeric_limits<double>::infinity(),
                         std::numeric_limits<double>::max(),
                         std::numeric_limits<double>::denorm_min()};
-  std::mt19937_64 rng(1);
-  auto random = [&rng](int end) {
-    return static_cast<int>((rng() >> 32) % end);
-  };
-  for (int i = 0; i < 20000; ++i) {
-    SCOPED_TRACE(i);
-    const int size = 2 + random(5);
-    const bool isBad = random(4) == 0;
-    const bool isShared = random(2) == 0;
-    PolygonsIdx polys(1 + random(5));
-    int numVert = 0;
-    for (SimplePolygonIdx& poly : polys) {
-      const int length = random(12);
-      while (static_cast<int>(poly.size()) < length) {
-        const ivec2 v(random(size), random(size));
-        // An edge from a vertex to itself has no pair.
-        const int idx = isShared ? v.y * size + v.x : numVert++;
-        if (!poly.empty() && (poly.back().idx == idx || poly[0].idx == idx))
-          continue;
-        poly.push_back({vec2(v), idx});
-        // The last one counts as zero, where the index can have another vertex.
-        if (isBad && random(20) == 0)
-          poly.back().pos.x = bad[random(isShared ? 3 : 4)];
-      }
-    }
-    const double eps = std::array<double, 4>{-1, 0, 1e-3, 1}[random(4)];
-    const bool allowConvex = random(2) == 0;
+  const auto expectClosed = [&](const PolygonsIdx& polys, double epsilon,
+                                bool allowConvex) {
     const std::vector<Halfedge> halfedges =
-        TriangulateIdxHalfedges(polys, eps, allowConvex, triangulator,
+        TriangulateIdxHalfedges(polys, epsilon, allowConvex, triangulator,
                                 /*checkCCW=*/false)
             .halfedges;
     for (int edge = 0; edge < static_cast<int>(halfedges.size()); ++edge) {
@@ -737,6 +714,54 @@ TEST(Triangulation, AnyInputIsClosed) {
       EXPECT_EQ(pair.startVert, halfedge.endVert);
       EXPECT_EQ(pair.endVert, halfedge.startVert);
     }
+  };
+
+  // A triangle can have an index twice if that has several positions, which
+  // the checks don't allow.
+  ManifoldParams().intermediateChecks = false;
+  expectClosed({{{{2, 0}, 0},
+                 {{2, 1}, 2},
+                 {{1, 3}, 3},
+                 {{1, 1}, 7},
+                 {{0, 2}, 8},
+                 {{3, 1}, 9},
+                 {{3, 0}, 1},
+                 {{0, 0}, 17},
+                 {{1, 1}, 32},
+                 {{2, 1}, 32}}},
+               1e-9, true);
+
+  std::mt19937_64 rng(1);
+  auto random = [&rng](int end) {
+    return static_cast<int>((rng() >> 32) % end);
+  };
+  for (int i = 0; i < 20000; ++i) {
+    SCOPED_TRACE(i);
+    const int size = 2 + random(5);
+    const bool isBad = random(4) == 0;
+    const bool isShared = random(2) == 0;
+    const bool isReused = random(4) == 0;
+    ManifoldParams().intermediateChecks = hasChecks && !isReused;
+    PolygonsIdx polys(1 + random(5));
+    int numVert = 0;
+    for (SimplePolygonIdx& poly : polys) {
+      const int length = random(12);
+      while (static_cast<int>(poly.size()) < length) {
+        const ivec2 v(random(size), random(size));
+        // An edge from a vertex to itself has no pair.
+        const int idx = isReused && random(4) == 0 ? random(size * size)
+                        : isShared                 ? v.y * size + v.x
+                                                   : numVert++;
+        if (!poly.empty() && (poly.back().idx == idx || poly[0].idx == idx))
+          continue;
+        poly.push_back({vec2(v), idx});
+        // The last one counts as zero, where the index can have another vertex.
+        if (isBad && random(20) == 0)
+          poly.back().pos.x = bad[random(isShared && !isReused ? 3 : 4)];
+      }
+    }
+    const double eps = std::array<double, 4>{-1, 0, 1e-3, 1}[random(4)];
+    expectClosed(polys, eps, random(2) == 0);
   }
 }
 

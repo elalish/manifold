@@ -1129,15 +1129,20 @@ class Triangulator {
     const auto end = [&](int h) { return h < 0 ? ~h : out_.End(h); };
     keys_.clear();
     for (const int h : zeroEdges_)
-      keys_.push_back({static_cast<double>(idx_[start(h)]), 0, h});
+      keys_.push_back({static_cast<double>(idx_[start(h)]),
+                       static_cast<double>(vert_[start(h)]), h});
     std::sort(keys_.begin(), keys_.end());
     for (size_t i = 0; i < keys_.size(); ++i) zeroEdges_[i] = keys_[i].i;
     isDone_.assign(zeroEdges_.size(), false);
-    // Takes a halfedge from an index that isn't used yet.
-    const auto take = [&](int idx) {
-      size_t i = std::lower_bound(
-                     zeroEdges_.begin(), zeroEdges_.end(), idx,
-                     [&](int h, int idx) { return idx_[start(h)] < idx; }) -
+    // Takes a halfedge that isn't used yet from a corner, or from another one
+    // with the same index. That can also have others at different positions.
+    const auto take = [&](int corner) {
+      const auto isBefore = [&](int h, int c) {
+        const int s = start(h);
+        return idx_[s] != idx_[c] ? idx_[s] < idx_[c] : vert_[s] < vert_[c];
+      };
+      size_t i = std::lower_bound(zeroEdges_.begin(), zeroEdges_.end(), corner,
+                                  isBefore) -
                  zeroEdges_.begin();
       while (isDone_[i]) ++i;
       isDone_[i] = true;
@@ -1150,7 +1155,7 @@ class Triangulator {
       const int first = start(last);
       int at = end(last);
       while (true) {
-        const int h = take(idx_[at]);
+        const int h = take(at);
         const int to = end(h);
         if (idx_[to] == idx_[first]) {
           PairOut(last, h);
