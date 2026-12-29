@@ -826,6 +826,42 @@ TEST(Triangulation, HoleNearOuterCorner) {
   ExpectValidTriangulation(polys, Triangulate(polys, eps), eps);
 }
 
+// The case of #2461, by zmerlynn. With one hole less, the old triangulator did
+// not use its tree of edges, and got it right.
+TEST(Triangulation, SixteenHoles) {
+  Polygons polys = {{{-9, 3}, {-132, -326}, {796, 609}},
+                    {{-45, -110}, {-2, -1}, {0, -0.1}},
+                    {{-2, 3}, {-1.1, 2}, {-1.4, 1}},
+                    {{-2, -0.3}, {-2, 0.2}, {-1, 0}},
+                    {{-1, 1}, {-1, 2}, {-0.8, 1}},
+                    {{-1, 4.2}, {-1, 5}, {0, 4.3}},
+                    {{-1, 4}, {-1, 4.16}, {0, 4.2}},
+                    {{-0.4, 3}, {-1, 3.7}, {-0.1, 4}},
+                    {{0, 4}, {0.01, 2}, {0, 2}},
+                    {{1, 5}, {0, 4.33}, {4, 12}},
+                    {{1, 3.8}, {0, 4.21}, {1, 4}},
+                    {{0, 0.1}, {0, 0.2}, {0.1, 0.1}},
+                    {{0, 1}, {1, 2}, {1, 1}},
+                    {{1, 3}, {3, 1}, {2, 1}},
+                    {{1, 0}, {2, 0.2}, {2, -0.3}},
+                    {{2, 4}, {7, 3}, {4, 2}},
+                    {{2, 0.5}, {4, 1}, {10, -4}}};
+  ExpectValidTriangulation(polys, Triangulate(polys));
+  polys = Turn180(polys);
+  ExpectValidTriangulation(polys, Triangulate(polys));
+}
+
+// The case of #2467, by zmerlynn. A vertex of the hole is level with one of the
+// small triangle, which is not a part of the outline around the hole.
+TEST(Triangulation, HoleLevelWithOtherPart) {
+  Polygons polys = {{{0, 0}, {600, -200}, {-1000, 1020}},
+                    {{0, 0}, {0, 100}, {1, -9.99e-07}},
+                    {{-0.01, -9.976e-07}, {0, -0.002}, {0, -9.98e-07}}};
+  ExpectValidTriangulation(polys, Triangulate(polys));
+  polys = Turn180(polys);
+  ExpectValidTriangulation(polys, Triangulate(polys));
+}
+
 // A vertex that touches an ear blocks it only if its contour goes inside. The
 // last vertex is moved away a bit from the one in the same place.
 TEST(Triangulation, EarTouchedByVertex) {
