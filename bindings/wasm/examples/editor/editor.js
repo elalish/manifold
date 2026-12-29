@@ -352,6 +352,7 @@ function attachSplitterDrag(splitterElement, handleDragMove) {
     if (isMobileLayout || pointerDownEvent.button !== 0) return;
 
     pointerDownEvent.preventDefault();
+    splitterElement.focus({preventScroll: true});
     splitterElement.setPointerCapture(pointerDownEvent.pointerId);
 
     const dragAbortController = new AbortController();
@@ -744,7 +745,6 @@ function switchTo(scriptName) {
     }
     editor.setScrollTop(0);
     runButton.disabled = false;
-    updatePreviewStatus();
   }
 }
 
@@ -1367,15 +1367,11 @@ async function createEditor() {
 
     // And if we're here, the user made an edit.
     unsavedEdits = true;
-    runButton.disabled = false;
-    updatePreviewStatus();
+    updateRunButton();
   });
 
   // On a first visit the viewer already has this script's model.
-  if (mv.src) {
-    output.name = openName;
-    previewCode = exampleFunctions.get(openName) ?? null;
-  }
+  if (mv.src) output.name = openName;
   switchTo(openName);
   // Once it shows, the first run keeps the view.
   resetCamera = !mv.loaded;
@@ -1486,11 +1482,7 @@ mv.addEventListener('before-render', async () => {
   mv.jumpCameraToGoal();
 });
 
-mv.addEventListener('load', event => {
-  if (event.detail.url === output.glbURL) {
-    previewCode = output.code;
-    updatePreviewStatus();
-  }
+mv.addEventListener('load', () => {
   const hasAnimation = mv.availableAnimations.length > 0;
   animationContainer.style.display = hasAnimation ? 'flex' : 'none';
   if (hasAnimation) {
@@ -1880,7 +1872,8 @@ function enableCancel() {
 function disableCancel() {
   runButton.firstChild.style.visibility = 'visible';
   runButton.classList.remove('red', 'cancel');
-  updatePreviewStatus();
+  runButton.removeAttribute('aria-label');
+  runButton.removeAttribute('title');
 }
 
 function finishRun() {
@@ -1914,29 +1907,17 @@ let runCode = null;
 // Whether the latest run is still loading what it needs, such as esbuild.wasm.
 let runLoading = false;
 
-// The displayed model can outlive its worker or lag behind a new run.
-// Saving the script does not update the geometry. Undoing an edit can match it.
-let previewCode = null;
-function updatePreviewStatus() {
+// Undo can return to the code that produced the current model.
+function updateRunButton() {
   if (runButton.classList.contains('cancel')) return;
-  const stale = previewCode !== null &&
-      (editor.getModel().getValueLength() !== previewCode.length ||
-       editor.getValue() !== previewCode);
-  runButton.classList.toggle('stale', stale);
-  if (stale) {
-    runButton.title = 'Run to update preview';
-    runButton.setAttribute('aria-label', runButton.title);
-  } else {
-    runButton.removeAttribute('title');
-    runButton.removeAttribute('aria-label');
-  }
+  runButton.disabled = output.code !== null &&
+      editor.getModel().getValueLength() === output.code.length &&
+      editor.getValue() === output.code;
 }
 
-function clearOutput({keepPreview = false} = {}) {
+function clearOutput() {
   if (output.glbURL) URL.revokeObjectURL(output.glbURL);
   if (output.threeMFURL) URL.revokeObjectURL(output.threeMFURL);
-  if (!keepPreview) previewCode = null;
-  updatePreviewStatus();
   output.name = null;
   output.code = null;
   output.worker = null;
@@ -1989,6 +1970,7 @@ function restartWorker() {
   manifoldWorker.then(worker => worker.terminate(), () => {});
   // The old worker's files and model go with it, and it answers nothing more.
   threeMFRequest = null;
+  clearOutput();
   manifoldWorker = startWorker(runtimes.get(runtimeVersion));
   manifoldWorker.catch(error => {
     console.log(`The ${versionLabel(runtimeVersion)} runtime did not restart: ${
@@ -2039,7 +2021,7 @@ function onWorkerMessage(e) {
     poster.textContent = 'Error';
     animationContainer.style.display = 'none';
 
-    clearOutput();
+    runButton.disabled = false;
 
     // Start all over again.  Stop the old worker first, or it stays alive
     // with its wasm memory after every error.
@@ -2062,7 +2044,8 @@ function onWorkerMessage(e) {
     glbButton.disabled = true;
     updateThreeMFButton();
     // The script may have changed while the worker was evaluating it.
-    runButton.disabled = editor.getValue() === runCode;
+    output.code = runCode;
+    updateRunButton();
 
   } else if (message?.type === 'blob' && message.extension === '3mf') {
     // Keep a 3MF only if it was asked for, of this worker, for this model.
@@ -2094,7 +2077,6 @@ function onWorkerMessage(e) {
       output.worker = e.target;
       ++outputGeneration;
       output.glbURL = message.blobURL;
-      output.code = runCode;
       glbButton.disabled = false;
       updateThreeMFButton();
       // Record view to maintain on reload
@@ -2145,8 +2127,6 @@ async function run() {
 }
 
 function cancel() {
-  // Cancel discards the worker's exports but leaves the last model visible.
-  clearOutput({keepPreview: true});
   restartWorker();
   finishRun();
   poster.textContent = 'Run canceled';

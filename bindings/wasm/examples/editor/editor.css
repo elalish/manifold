@@ -394,19 +394,6 @@ model-viewer {
   position: relative;
 }
 
-/* Keep the Run label and neighbouring controls still as the preview changes. */
-#compile.stale:not(.cancel)::after {
-  content: "";
-  position: absolute;
-  right: 0;
-  top: 0;
-  width: 8px;
-  height: 8px;
-  border: 2px solid #603900;
-  border-radius: 50%;
-  background: #ffbc42;
-}
-
 .cancel {
   background-image: url(/icons/close.png);
   background-size: 14px;
