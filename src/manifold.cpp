@@ -1251,7 +1251,8 @@ Manifold Manifold::Sweep(const std::vector<mat3x4>& path) const {
  *
  * The result never overlaps itself, even if the function makes the solid do so
  * for a while. Where that turns parts of it inside out, they also count as
- * space that it passes through.
+ * space that it passes through. Only if they are already inside out at time 0,
+ * some of the space there can be missing.
  *
  * @param numSteps The number of steps, at least one.
  * @param warpFunc A function that modifies a given vertex position. It also

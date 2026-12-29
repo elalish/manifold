@@ -968,9 +968,10 @@ impl Manifold {
     ///
     /// The result never overlaps itself, even if the function makes the solid do
     /// so for a while. Where that turns parts of it inside out, they also
-    /// count as space that it passes through. A solid that is inside out as a whole at
-    /// one of the times gives an invalid manifold, and so does a `num_steps`
-    /// below one.
+    /// count as space that it passes through. Only if they are already inside
+    /// out at time 0, some of the space there can be missing. A solid that is
+    /// inside out as a whole at one of the times gives an invalid manifold, and
+    /// so does a `num_steps` below one.
     #[must_use]
     pub fn sweep_warp<F>(&self, num_steps: i32, f: F) -> Self
     where

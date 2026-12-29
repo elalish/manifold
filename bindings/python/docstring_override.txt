@@ -35,7 +35,8 @@ manifold__sweep__num_steps__warp_func:
   without normals.
   The result never overlaps itself, even if the function makes the solid do so
   for a while. Where that turns parts of it inside out, they also count as
-  space that it passes through.
+  space that it passes through. Only if they are already inside out at time 0,
+  some of the space there can be missing.
   :param num_steps: The number of steps, at least one.
   :param warp_func: A function that takes the original vertex position and the
   time from 0 to 1, and returns the new position. A solid that is inside out as
