@@ -1150,12 +1150,12 @@ export default node;`);
 
   // A script is shared with the scripts and examples it reaches, by the names
   // they have here.
-  const save = saved => page.evaluate(saved => {
+  const save = (saved, version = 'alpha') => page.evaluate((saved, version) => {
     for (const [name, code] of Object.entries(saved)) {
       localStorage.setItem('ManifoldCAD' + name, code);
-      localStorage.setItem('manifoldcad-runtime:' + name, 'alpha');
+      localStorage.setItem('manifoldcad-runtime:' + name, version);
     }
-  }, saved);
+  }, saved, version);
   const parts = {
     shaft: `import {Manifold} from 'manifold-3d/manifoldCAD';
 import {size} from './lib/part';
@@ -1254,12 +1254,70 @@ export const size = spurGear ? length : 7;
   check(
       await settle(page, '') === 'done' && await current(page) === 'shaft',
       `a cut workspace link opened ${await current(page)}`);
-  await page.evaluate(names => {
-    for (const name of names) {
-      localStorage.removeItem('ManifoldCAD' + name);
-      localStorage.removeItem('manifoldcad-runtime:' + name);
-    }
-  }, [...Object.keys(parts), 'unused', 'lib/size', 'involute-gear-library']);
+
+  // Share follows a require() too. It can't follow a path that is put together,
+  // so it shares no script for one. The link still doesn't use the scripts of
+  // whoever opens it.
+  const sizedBy = path => `import {Manifold} from 'manifold-cad/manifoldCAD';
+const {size} = ${path};
+console.log(\`size \${size}\`);
+export default Manifold.cube(size);
+`;
+  const requiring = {
+    whole: sizedBy(`require('./gear')`),
+    joined:
+        sizedBy(`require('./gear' + '-v2')`) + `import('./gear' + '-v2');\n`,
+    gear: 'export const size = 12;\n',
+    'gear-v2': 'export const size = 15;\n',
+  };
+  const links = {};
+  for (const [name, files, size] of [
+           ['whole', ['gear', 'whole'], 12], ['joined', ['joined'], 15]]) {
+    await save(requiring, '4');
+    await open(page, site + '#v=4&' + name);
+    await waitForEditor(page);
+    check(
+        await settle(page, '') === 'done' &&
+            (await consoleText(page)).includes(`size ${size}`),
+        `${name} said ${await consoleText(page)}`);
+    await page.click('#share');
+    await page.waitForFunction(() => window.copied.length > 0);
+    links[name] = await page.evaluate(() => window.copied[0]);
+    const text = decodeURIComponent(links[name].split('&')[1]);
+    check(
+        text.startsWith('<workspace>') &&
+            JSON.stringify(
+                Object.keys(JSON.parse(text.slice(11)).files).sort()) ===
+                JSON.stringify(files),
+        `${name} was shared as ${text}`);
+  }
+  await save(
+      {
+        gear: 'export const size = 36;\n',
+        'gear-v2': 'export const size = 37;\n'
+      },
+      '4');
+  for (const [name, result, said] of [
+           ['whole', 'done', 'size 12'], ['joined', 'error', null]]) {
+    await open(page, links[name]);
+    await waitForEditor(page);
+    const ended = await settle(page, '');
+    const size = (await consoleText(page)).match(/size \d+/)?.[0] ?? null;
+    check(
+        ended === result && size === said,
+        `the link of ${name} ended in ${ended} and ${size}`);
+  }
+  await page.evaluate(
+      names => {
+        for (const name of names) {
+          localStorage.removeItem('ManifoldCAD' + name);
+          localStorage.removeItem('manifoldcad-runtime:' + name);
+        }
+      },
+      [
+        ...Object.keys(parts), 'unused', 'lib/size', 'involute-gear-library',
+        ...Object.keys(requiring)
+      ]);
 
   // A link without a version runs on v3, and the console offers the versioned
   // link under the version, once, while the script is open on v3.

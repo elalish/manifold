@@ -23,7 +23,7 @@ import manifoldWasmUrl from 'manifold-3d/manifold.wasm?url';
 import manifoldWorkerUrl from 'manifold-cad/lib/worker.bundled.js?worker&url';
 import {Box3, BufferGeometry, CanvasTexture, Float32BufferAttribute, Group, LineBasicMaterial, LineSegments, Mesh, MeshBasicMaterial, PlaneGeometry, SkinnedMesh,} from 'three';
 
-import {collectFiles, decodeWorkspace, encodeWorkspace, localImports, WORKSPACE_START} from './workspace.js';
+import {collectFiles, decodeWorkspace, encodeWorkspace, localImports, standsAlone, WORKSPACE_START} from './workspace.js';
 
 const CODE_START = '<code>';
 // Starts a payload that is compressed: zlib, in base64url. No plain payload
@@ -462,15 +462,18 @@ async function compress(payload) {
       btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
 
-// What a link to the open script carries: the script, with those it imports.
+// What a link to the open script carries: the script, with those it imports. A
+// script that imports any is a workspace even if they are not found, or it
+// would use the scripts of whoever opens the link.
 function sharedText(name) {
   const entry = sharedFiles.get(name) ?? name;
   const source = editor.getValue();
+  const tokens = code => monaco.editor.tokenize(code, 'typescript');
+  if (standsAlone(source, tokens(source))) return entry + CODE_START + source;
   const files = collectFiles(
       entry, source, recordedRuntime(name), importableScripts(),
-      code => localImports(code, monaco.editor.tokenize(code, 'typescript')));
-  return Object.keys(files).length > 1 ? encodeWorkspace({entry, files}) :
-                                         entry + CODE_START + source;
+      code => localImports(code, tokens(code)));
+  return encodeWorkspace({entry, files});
 }
 
 let shareCount = 0;

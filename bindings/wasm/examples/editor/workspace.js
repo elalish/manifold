@@ -21,33 +21,67 @@ export function decodeWorkspace(text) {
   return {entry, files};
 }
 
-// Where a script imports others by a relative path: each path, and where it
-// starts and ends in the source. `lines` are the tokens of
-// monaco.editor.tokenize(), which tell an import from a comment or a string.
-export function localImports(source, lines) {
-  const imports = [];
-  // The last two tokens that are not comments.
-  let before = [];
+// Where a script imports others, and whether that is all of them: false if it
+// may import one in a way that can't be read here, such as './a' + '-b'.
+// `lines` are the tokens of monaco.editor.tokenize(), which tell an import from
+// a comment or a string.
+function findImports(source, lines) {
+  const tokens = [];
   let lineStart = 0;
   source.split(/\r\n|\r|\n/).forEach((line, i) => {
-    const tokens = lines[i] ?? [];
-    tokens.forEach(({offset, type}, j) => {
-      const text = line.slice(offset, tokens[j + 1]?.offset).trim();
+    const found = lines[i] ?? [];
+    found.forEach(({offset, type}, j) => {
+      const text = line.slice(offset, found[j + 1]?.offset).trim();
       if (!text || type.startsWith('comment')) return;
-      const [first, last] = before;
-      const imported = last === 'from' || last === 'import' ||
-          (first === 'import' && last === '(');
-      const path = /^(['"`])(\.\.?\/.*)\1$/.exec(text)?.[2];
-      if (imported && path && type.startsWith('string')) {
-        const start = lineStart + line.indexOf(text, offset) + 1;
-        imports.push({path, start, end: start + path.length});
-      }
-      before = [last, text];
+      tokens.push({text, start: lineStart + line.indexOf(text, offset)});
     });
     lineStart += line.length;
     lineStart += source.startsWith('\r\n', lineStart) ? 2 : 1;
   });
-  return imports;
+
+  const textAt = i => tokens[i]?.text ?? '';
+  // Whether token i is called, and is not a method as in `o.require()`.
+  // Brackets side by side are one token.
+  const isCalled = i =>
+      textAt(i + 1).startsWith('(') && !/(^|[^.])\.$/.test(textAt(i - 1));
+  // With a `require` of its own, a script doesn't import by it. Any other use
+  // of the name counts as one.
+  const ownRequire = tokens.some(
+      ({text}, i) =>
+          text === 'require' && (!isCalled(i) || textAt(i - 1) === 'function'));
+
+  const imports = [];
+  let complete = !ownRequire;
+  tokens.forEach(({text}, i) => {
+    const isCall =
+        (text === 'import' || text === 'require' && !ownRequire) && isCalled(i);
+    if (!isCall &&
+        !(/^(from|import)$/.test(text) && /^['"]/.test(textAt(i + 1)))) {
+      return;
+    }
+    const {text: quoted, start} = tokens[i + (isCall ? 2 : 1)] ?? {text: ''};
+    const path = /^(['"`])(.*)\1$/.exec(quoted)?.[2];
+    // The string has to be the whole argument.
+    if (path == null ||
+        isCall && !(textAt(i + 1) === '(' && /^[),]/.test(textAt(i + 3)))) {
+      complete = false;
+    } else if (/^\.\.?\//.test(path)) {
+      imports.push({path, start: start + 1, end: start + 1 + path.length});
+    }
+  });
+  return {imports, complete};
+}
+
+// Where a script imports others by a relative path: each path, and where it
+// starts and ends in the source.
+export function localImports(source, lines) {
+  return findImports(source, lines).imports;
+}
+
+// Whether a script imports no others, so it runs the same next to any scripts.
+export function standsAlone(source, lines) {
+  const {imports, complete} = findImports(source, lines);
+  return complete && !imports.length;
 }
 
 // The name of the script a relative path means, or null, as the bundler of
