@@ -279,8 +279,8 @@ class Arrangement {
       return numApart * facets_.size() > num * in_.NumTri();
     };
     if (canGiveUp) {
-      const vec2 near = CountNear();
-      if (near[0] > kMaxNear && isFaster(near[0], near[1])) return false;
+      const vec2 crowd = CountNear();
+      if (crowd[0] > kMaxNear && isFaster(crowd[0], crowd[1])) return false;
     }
     using A = Arrangement;
     for (const auto step : {&A::DropCovered, &A::CrossFacets, &A::CrossSegments,
