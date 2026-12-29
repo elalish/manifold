@@ -19,13 +19,17 @@ import subprocess
 TITLE = "Failures on master"
 MARKER = "<!-- master-failures: the workflow finds this issue by this line -->"
 INTRO = f"""{MARKER}
-These runs failed on master. Jobs that never got a runner are not listed.
+These runs failed on master. Jobs that never got a runner are not listed. Other setup failures in CI and macOS are listed only if reruns fail too.
 
 New failures are added to the table. A comment is posted only for a job that the table doesn't list yet. Write notes above or below the table, since old rows are removed when it gets long. Close this issue once the failures are dealt with. The next failure opens a new one."""
 HEADER = (
     "| Run | Started | Failed jobs | Commits since the last green run | Passed again |"
 )
 DIVIDER = "|---|---|---|---|---|"
+# rerun_infra_failures.yml reruns these workflows when every failed job stopped
+# during setup, until this attempt.
+RERUN_WORKFLOWS = {"CI", "macOS"}
+LAST_ATTEMPT = 3
 # In characters. An issue body holds 65536.
 MAX_TABLE = 20000
 
@@ -45,7 +49,14 @@ def code(text):
     return "`" + re.sub(r"[`|<>\s]+", " ", text) + "`"
 
 
-def find_failures(repo, run):
+def failed_in_setup(job):
+    """Whether the job stopped before its own steps."""
+    failed = [s["name"] for s in job["steps"] if s["conclusion"] == "failure"]
+    setup = ("Set up job", "Initialize containers")
+    return not job["steps"] or bool(failed and failed[0] in setup)
+
+
+def find_failures(repo, run, workflow):
     """The jobs that ran and failed, each with its text for the issue."""
     path = f"{repo}/actions/runs/{run['id']}/attempts/{run['run_attempt']}/jobs"
     jobs = api(f"{path}?per_page=100")["jobs"]
@@ -55,6 +66,9 @@ def find_failures(repo, run):
     # "CI passed" fails whenever another job does.
     if len(bad) > 1:
         bad = [j for j in bad if j["name"] != "CI passed"]
+    will_rerun = workflow in RERUN_WORKFLOWS and run["run_attempt"] < LAST_ATTEMPT
+    if will_rerun and all(map(failed_in_setup, bad)):
+        return {}
     failures = {}
     for job in bad:
         # A job that never got a runner has no steps. A rerun lists the jobs it
@@ -103,9 +117,9 @@ def main():
     run_link = f"[{workflow} #{run['run_number']}]({run_url})"
 
     green = run["conclusion"] == "success"
-    failures = {} if green else find_failures(repo, run)
+    failures = {} if green else find_failures(repo, run, workflow)
     if not green and not failures:
-        print("No job failed on its own.")
+        print("Nothing to report.")
         return
 
     issues = api(f"{repo}/issues?creator=github-actions[bot]&state=open&per_page=100")

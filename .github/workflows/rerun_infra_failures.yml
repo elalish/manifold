@@ -1,7 +1,8 @@
 # Reruns a failed CI or macOS run, up to twice, when no job got as far as its own
 # steps, e.g. when a hosted runner was never assigned or an action failed to
 # download. Any other failed job blocks the rerun, so real failures still need a
-# manual look.
+# manual look. scripts/report_master_failure.py waits for these reruns, so keep
+# its rules for setup failures and attempts the same.
 name: Rerun infrastructure failures
 
 on:
