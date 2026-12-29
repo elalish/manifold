@@ -1145,9 +1145,10 @@ struct CutProfile {
       if (targets.empty()) return false;
       if (targets.size() == 1) continue;
       // What is inside of this contour goes with it.
+      const Polygons outline = {whole[i]};
       size_t num = 0;
       for (size_t k = 0; k < polys.size(); ++k) {
-        if (polys[k] == whole[i] || PointWinding(polys[k][0], {whole[i]}) != 0)
+        if (polys[k] == whole[i] || IsInside(polys[k], outline, 1e-9 * size))
           continue;
         polys[num] = polys[k];
         from[num++] = from[k];
@@ -1166,6 +1167,17 @@ struct CutProfile {
   }
 
  private:
+  // Whether a contour is inside of an outline. They can touch, so only a point
+  // that isn't on the outline tells.
+  static bool IsInside(const SimplePolygon& c, const Polygons& outline,
+                       double tiny) {
+    for (size_t i = 0; i < c.size(); ++i)
+      for (const vec2& v : {c[i], (c[i] + c[(i + 1) % c.size()]) / 2.0})
+        if (Nearest(outline, v).distance > tiny)
+          return PointWinding(v, outline) != 0;
+    return true;
+  }
+
   // How far a point is to the right of a line: its normal, and where it is
   static double Side(const vec3& line, vec2 v) {
     return la::dot(line.xy(), v) - line.z;
@@ -1688,7 +1700,9 @@ class Solver {
 };
 // Swaps edges between verts in the same plane for edges from one plane to the
 // other, wherever that keeps the triangulation valid. The last bit of a vert is
-// its plane, and the others are its point.
+// its plane, and the others are its point. Two triangles that are the same from
+// both sides, as where outlines touch in a point, would be a wall without
+// volume, so they are removed: all of their verts become -1.
 void SwapFlatEdges(HalfedgeTriangulation& tri, const std::vector<vec2>& point) {
   auto& halfedges = tri.halfedges;
   const int first = tri.contourEnd;
@@ -1711,6 +1725,18 @@ void SwapFlatEdges(HalfedgeTriangulation& tri, const std::vector<vec2>& point) {
     const int b = halfedges[pair].startVert;
     const int c = halfedges[side[1]].startVert;
     const int d = halfedges[side[3]].startVert;
+    if (c == d && c >= 0) {
+      for (const int i : {0, 1}) {
+        const int e0 = halfedges[side[i]].pairedHalfedge;
+        const int e1 = halfedges[side[3 - i]].pairedHalfedge;
+        halfedges[e0].pairedHalfedge = e1;
+        halfedges[e1].pairedHalfedge = e0;
+        if (e0 >= first) queue.push_back(e0);
+      }
+      for (const int e : {edge, side[0], side[1], pair, side[2], side[3]})
+        halfedges[e] = {-1, -1, -1, -1};
+      continue;
+    }
     if ((a ^ b) & 1 || !((c ^ d) & 1) || !isCCW(d, c, a) || !isCCW(c, d, b))
       continue;
     const Halfedge turned[4] = {halfedges[side[1]], halfedges[side[2]],
@@ -2027,6 +2053,7 @@ class Overlay {
     for (int edge = contourEnd; edge < numHalfedge; edge += 3) {
       int v[3];
       for (const int i : {0, 1, 2}) v[i] = tri.halfedges[edge + i].startVert;
+      if (v[0] < 0) continue;
       if (hasFace)
         add(v[0] / 2 * 2 + plane, v[1] / 2 * 2 + plane, v[2] / 2 * 2 + plane,
             plane == 0);
@@ -2043,8 +2070,10 @@ class Overlay {
         center = there;
         ring.push_back(center);
       }
+      // The middle of an edge can be on the outline, so a flat triangle needs
+      // its own.
       const bool isFlat = !((v[0] ^ v[1]) & 1 || (v[0] ^ v[2]) & 1);
-      if (ring.size() == 6 || (ring.size() == 3 && isFlat))
+      if (isFlat)
         center = addMiddle(
             (point_[v[0] / 2] + point_[v[1] / 2] + point_[v[2] / 2]) / 3.0);
       for (size_t i = 0; i < ring.size(); ++i)

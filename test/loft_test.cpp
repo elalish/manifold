@@ -285,6 +285,28 @@ TEST(Loft, PartsThatTouch) {
     EXPECT_EQ(loft.Genus(), 0);
     EXPECT_EQ(loft.Decompose().size(), 1);
   }
+
+  // Where one part starts in the corner of another one that is divided, it's
+  // not inside of that, so it stays.
+  const auto check = [](const Polygons& a, const Polygons& b) {
+    CheckStep(a, b, Up(0), Up(3));
+    CheckStep(b, a, Up(0), Up(3));
+  };
+  check({{{0, 0}, {4, 0}, {2, 2}}, {{2, 3}, {2, 2}, {3, 2}}},
+        {{{0, 0.5}, {1, 0.5}, {1, 1.5}},
+         {{0, 2.5}, {1, 2.5}, {1, 3.5}},
+         {{2, 2.5}, {3, 2.5}, {3, 3.5}},
+         {{3, 0.5}, {4, 0.5}, {4, 2.5}}});
+  check(
+      {{{1.5, 3.5}, {2.5, 3.5}, {2.5, 4}}, {{1.5, 3.5}, {0.5, 4}, {1.5, 2.5}}},
+      {{{4, 3.5}, {3.5, 0}, {4, 3}},
+       {{3.5, 0}, {4, 4}, {3, 4}},
+       {{1.5, 3.5}, {1.5, 1}, {2, 2}}});
+
+  // The gap next to the shared corner stays open at the end, without a wall
+  // that has no volume.
+  check({{{1.5, 3.5}, {3, 2}, {2.5, 3}}, {{1.5, 3.5}, {2.5, 3.5}, {2.5, 4}}},
+        {{{3.5, 0}, {2.5, 4}, {1.5, 3.5}}, {{3.5, 0}, {3, 4}, {2.5, 4}}});
 }
 
 TEST(Loft, NarrowConnections) {
