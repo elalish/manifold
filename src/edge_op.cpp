@@ -211,6 +211,12 @@ bool Manifold::Impl::Colinear(int edge) const {
     const int ccw = CCW(projection * pNext, projection * pLast,
                         projection * pNew, epsilon_);
     if (ccw <= 0 || !alignedProps(current, pNext)) return false;
+    // A third set of properties belongs to a triangle without an area, between
+    // two seams along the edge. It has no value for the new place.
+    const int prop = halfedge_.Prop(current);
+    if (NumProp() > 0 && prop != halfedge_.Prop(tri0edge[0]) &&
+        prop != halfedge_.Prop(tri1edge[1]))
+      return false;
 
     pLast = pNext;
     current = halfedge_.Pair(current);
