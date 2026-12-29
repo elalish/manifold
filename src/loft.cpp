@@ -1236,6 +1236,16 @@ SimplePolygon Part(const SimplePolygon& c, vec2 from, vec2 to) {
   return out;
 }
 
+// Whether a contour is inside of an outline. They can touch, so only a point
+// that isn't on the outline tells.
+bool IsInside(const SimplePolygon& c, const Polygons& outline, double tiny) {
+  for (size_t i = 0; i < c.size(); ++i)
+    for (const vec2& v : {c[i], (c[i] + c[(i + 1) % c.size()]) / 2.0})
+      if (Nearest(outline, v).distance > tiny)
+        return PointWinding(v, outline) != 0;
+  return true;
+}
+
 // A profile with cuts. One through a part joins a hole with what it leads to,
 // or divides the part. One outside of them is a bridge between two parts.
 struct CutProfile {
@@ -1361,17 +1371,6 @@ struct CutProfile {
   }
 
  private:
-  // Whether a contour is inside of an outline. They can touch, so only a point
-  // that isn't on the outline tells.
-  static bool IsInside(const SimplePolygon& c, const Polygons& outline,
-                       double tiny) {
-    for (size_t i = 0; i < c.size(); ++i)
-      for (const vec2& v : {c[i], (c[i] + c[(i + 1) % c.size()]) / 2.0})
-        if (Nearest(outline, v).distance > tiny)
-          return PointWinding(v, outline) != 0;
-    return true;
-  }
-
   // How far a point is to the right of a line: its normal, and where it is
   static double Side(const vec3& line, vec2 v) {
     return la::dot(line.xy(), v) - line.z;
@@ -2735,6 +2734,7 @@ class Lofter {
       for (const SimplePolygon& c : polys)
         for (const vec2& v : c) box.Union(v);
     LevelSpace space(to, box.Center(), epsilon_);
+    const Scale scale(p);
     // The part around each hole. There can't be another part in a hole.
     std::vector<int> around[2];
     for (const int s : {0, 1}) {
@@ -2744,7 +2744,7 @@ class Lofter {
         around[s].push_back(-1);
         for (size_t j = 0; j < p[s].size(); ++j) {
           if (IsHole(c) == IsHole(p[s][j]) ||
-              PointWinding(c[0], {p[s][j]}) == 0)
+              !IsInside(c, {p[s][j]}, 1e-9 * scale.size))
             continue;
           if (!IsHole(c)) return nullptr;
           around[s].back() = j;
@@ -2757,7 +2757,6 @@ class Lofter {
     const auto parents = [&](const ivec2& x) {
       return ivec2(around[0][x[0]], around[1][x[1]]);
     };
-    const Scale scale(p);
     const std::vector<ivec2> parts =
         Partners(p, false, scale.offset, 0.01 * scale.size,
                  [](const ivec2&) { return true; });

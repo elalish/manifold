@@ -357,6 +357,10 @@ TEST(Loft, PartsThatTouch) {
   // that has no volume.
   check({{{1.5, 3.5}, {3, 2}, {2.5, 3}}, {{1.5, 3.5}, {2.5, 3.5}, {2.5, 4}}},
         {{{3.5, 0}, {2.5, 4}, {1.5, 3.5}}, {{3.5, 0}, {3, 4}, {2.5, 4}}});
+
+  // A hole that starts in the corner where it touches the outline stays open.
+  check({{{0, 0}, {4, 0}, {4, 4}, {0, 4}}, {{4, 4}, {3, 2}, {2, 3}}},
+        {{{0, 0}, {1, 0}, {1, 1}}, {{3, 3}, {4, 3}, {4, 4}}});
 }
 
 TEST(Loft, NarrowConnections) {
