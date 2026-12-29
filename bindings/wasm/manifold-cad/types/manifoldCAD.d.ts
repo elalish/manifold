@@ -68,6 +68,8 @@ export {BaseGLTFNode, getGLTFNodes, GLTFNode, resetGLTFNodes, VisualizationGLTFN
 export {importManifold, importModel} from '../lib/import-model';
 /** @group Material */
 export {setMaterial} from '../lib/material';
+/** @group Material */
+export type {VertexAttribute} from '../lib/material';
 /** @group Basics */
 export {CrossSection, Manifold, ManifoldError, MIN_RELATIVE_PRECISION, version} from 'manifold-3d';
 /** @group Polygons */

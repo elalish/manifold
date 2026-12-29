@@ -20,6 +20,11 @@
 #include <random>
 #include <thread>
 
+#if MANIFOLD_PAR == 1
+#include <tbb/global_control.h>
+#include <tbb/task_arena.h>
+#endif
+
 #include "../src/shared.h"
 #include "../src/utils.h"
 #include "gtest/gtest.h"
@@ -1806,6 +1811,486 @@ TEST(Boolean, MinkowskiDifferenceEmptyBase) {
   }
 }
 
+namespace {
+mat3x4 Pose(double angle, double scale, vec3 position) {
+  const double c = scale * std::cos(angle), s = scale * std::sin(angle);
+  return {{c, s, 0}, {-s, c, 0}, {0, 0, scale}, position};
+}
+}  // namespace
+
+TEST(Boolean, SweepLine) {
+  // A U moves along its channel, and then across it.
+  const Manifold tool = Manifold::Cube({3, 1, 2}) -
+                        Manifold::Cube({1, 1, 1}).Translate({1, 0, 1});
+  EXPECT_NEAR(
+      tool.Sweep({Pose(0, 1, vec3(0.0)), Pose(0, 1, {0, 4, 0})}).Volume(),
+      5 * 5, 1e-9);
+  EXPECT_NEAR(
+      tool.Sweep({Pose(0, 1, vec3(0.0)), Pose(0, 1, {4, 0, 0})}).Volume(),
+      7 * 2, 1e-9);
+  EXPECT_NEAR(tool.Sweep({Pose(0, 1, vec3(0.0))}).Volume(), 5, 1e-9);
+  EXPECT_TRUE(tool.Sweep({}).IsEmpty());
+}
+
+TEST(Boolean, SweepTurn) {
+  // A bar that turns around its center makes a disk, but less than a full turn
+  // leaves two notches. All poses cross each other in one spot.
+  const int n = 180;
+  const Manifold bar = Manifold::Cube({2, 0.1, 0.5}, true);
+  std::vector<mat3x4> path;
+  for (int i = 0; i <= n; ++i) path.push_back(Pose(kPi * i / n, 1, vec3(0.0)));
+  const Manifold disk = bar.Sweep(path);
+  EXPECT_EQ(disk.Genus(), 0);
+  EXPECT_NEAR(disk.Volume(), kPi * (1 + 0.05 * 0.05) * 0.5, 1e-3);
+  path.resize(n / 2);
+  EXPECT_LT(bar.Sweep(path).Volume(), 0.6 * disk.Volume());
+
+  // Away from its center it makes a ring.
+  path.clear();
+  for (int i = 0; i <= n; ++i)
+    path.push_back(Pose(
+        2 * kPi * i / n, 1,
+        {3 * std::cos(2 * kPi * i / n), 3 * std::sin(2 * kPi * i / n), 0}));
+  const Manifold ring = bar.Sweep(path);
+  EXPECT_EQ(ring.Genus(), 1);
+  EXPECT_NEAR(ring.Volume(), kPi * (4 * 4 - 2 * 2) * 0.5, 0.1);
+}
+
+// There and back right beside its own track leaves no gap in between, however
+// the coordinates are rounded.
+TEST(Boolean, SweepClosesGaps) {
+  for (int i = 0; i < 50; ++i) {
+    const double length = 3 + 0.1 * i, width = 1 + 0.03 * i;
+    const mat3 turn =
+        la::qmat(la::rotation_quat(la::normalize(vec3(1, 2, 3)), 0.1 * i));
+    const vec3 start = vec3(0.7, 0.3, 0.1) * static_cast<double>(i);
+    std::vector<mat3x4> path;
+    for (const vec3 to : {vec3(0.0), vec3(length, 0, 0), vec3(length, width, 0),
+                          vec3(0, width, 0)})
+      path.push_back(mat3x4(mat3(la::identity), start + turn * to));
+    const Manifold sweep = Manifold::Cube({1, width, 1})
+                               .Transform(mat3x4(turn, vec3(0.0)))
+                               .Sweep(path);
+    const double x = length + 1, y = 2 * width;
+    EXPECT_NEAR(sweep.Volume(), x * y, 1e-9);
+    EXPECT_NEAR(sweep.SurfaceArea(), 2 * (x * y + x + y), 1e-9);
+  }
+}
+
+// All kinds of loops close if they end with their first pose. A cross-section
+// has no thickness that could hide a gap from rounding.
+TEST(Boolean, SweepClosesLoops) {
+  const Polygons section = {
+      {{-0.4, -0.3}, {0.4, -0.3}, {0.4, 0.3}, {-0.4, 0.3}},
+      {{-0.2, -0.1}, {-0.2, 0.1}, {0.2, 0.1}, {0.2, -0.1}}};
+  const Manifold solid = Manifold::Extrude(section, 0.1);
+  for (int i = 0; i < 50; ++i) {
+    SCOPED_TRACE(i);
+    const mat3x4 turn(mat3(la::qmat(la::rotation_quat(
+                          la::normalize(vec3(1, 2, 3)), 0.1 * i))),
+                      vec3(0.7, 0.3, 0.1) * static_cast<double>(i));
+    const int n = 6 + i;
+    // The section also turns, half around if i is odd.
+    const double twist = i % 2 == 0 ? 0 : kPi;
+    std::vector<mat3x4> path;
+    for (int j = 0; j <= n; ++j) {
+      const double a = 2 * kPi * j / n, b = twist * j / n;
+      const vec3 out(std::cos(a), std::sin(a), 0), up(0, 0, 1);
+      const vec3 x = std::cos(b) * out + std::sin(b) * up;
+      const vec3 y = std::cos(b) * up - std::sin(b) * out;
+      path.push_back(turn * Mat4(mat3x4(x, y, la::cross(x, y), 2.0 * out)));
+    }
+    const Manifold ring = Manifold::Sweep(section, path);
+    // It's a tube, so its surface is two rings.
+    EXPECT_EQ(ring.Genus(), 1);
+    EXPECT_EQ(solid.Sweep(path).Genus(), 1);
+    if (twist == 0) {
+      EXPECT_NEAR(ring.Volume(), n * std::sin(2 * kPi / n) * 2 * 0.4, 1e-9);
+      EXPECT_EQ(ring.NumTri(), 16 * n);
+    }
+  }
+}
+
+// A circle that goes around in a circle
+TEST(Boolean, SweepMatchesRevolve) {
+  const int numSide = 32;
+  const int numStep = 48;
+  const double radius = 2;
+  SimplePolygon circle, moved;
+  for (int i = 0; i < numSide; ++i) {
+    const double a = 360.0 * i / numSide;
+    circle.push_back(0.7 * vec2(cosd(a), sind(a)));
+    moved.push_back(circle.back() + vec2(radius, 0));
+  }
+  std::vector<mat3x4> path;
+  for (int i = 0; i <= numStep; ++i) {
+    const double a = 360.0 * i / numStep;
+    const vec3 out(cosd(a), sind(a), 0), up(0, 0, 1);
+    path.push_back({out, up, la::cross(out, up), radius * out});
+  }
+  const Manifold sweep = Manifold::Sweep({circle}, path);
+  const Manifold torus = Manifold::Revolve({moved}, {numStep});
+  EXPECT_EQ(sweep.Genus(), 1);
+  EXPECT_EQ(sweep.NumTri(), torus.NumTri());
+  EXPECT_NEAR(sweep.Volume(), torus.Volume(), 1e-12);
+  EXPECT_NEAR(sweep.SurfaceArea(), torus.SurfaceArea(), 1e-12);
+  const MeshGL64 a = sweep.GetMeshGL64();
+  const MeshGL64 b = torus.GetMeshGL64();
+  ASSERT_EQ(a.NumVert(), b.NumVert());
+  for (size_t i = 0; i < a.NumVert(); ++i) {
+    double least = std::numeric_limits<double>::infinity();
+    for (size_t j = 0; j < b.NumVert(); ++j)
+      least = std::min(least, la::length(a.GetVertPos(i) - b.GetVertPos(j)));
+    EXPECT_LT(least, 1e-12);
+  }
+}
+
+TEST(Boolean, SweepCrossSection) {
+  const Polygons square = {{{0, 0}, {1, 0}, {1, 1}, {0, 1}}};
+  const auto sweep = [&](const std::vector<vec3>& path) {
+    std::vector<mat3x4> poses;
+    for (const vec3& p : path) poses.push_back(mat3x4(mat3(la::identity), p));
+    return Manifold::Sweep(square, poses);
+  };
+  const vec3 low(0.0), high(0, 0, 2);
+  EXPECT_NEAR(sweep({low, high}).Volume(), 2, 1e-12);
+  EXPECT_NEAR(sweep({high, low}).Volume(), 2, 1e-12);
+  // Where it stays in its plane, there's nothing.
+  EXPECT_TRUE(sweep({}).IsEmpty());
+  EXPECT_TRUE(sweep({low}).IsEmpty());
+  EXPECT_TRUE(sweep({low, {3, 1, 0}}).IsEmpty());
+  const Manifold two = sweep({low, high, {3, 0, 2}, {3, 0, 0}});
+  EXPECT_EQ(two.Decompose().size(), 2);
+  EXPECT_NEAR(two.SurfaceArea(), 20, 1e-12);
+
+  mat3x4 invalid(mat3(la::identity), low);
+  invalid[1].x = std::numeric_limits<double>::quiet_NaN();
+  EXPECT_EQ(Manifold::Sweep(square, {invalid}).Status(),
+            Manifold::Error::InvalidConstruction);
+}
+
+// A disc that turns in place makes two quarters of a ball. No pose may stay
+// inside of them as a cut.
+TEST(Boolean, SweepCrossSectionInPlace) {
+  SimplePolygon disc;
+  for (int i = 0; i < 32; ++i)
+    disc.push_back({cosd(360.0 * i / 32), sind(360.0 * i / 32)});
+  std::vector<mat3x4> path;
+  for (int i = 0; i <= 200; ++i) {
+    const double a = 90.0 * i / 200;
+    path.push_back({{cosd(a), 0, -sind(a)}, {0, 1, 0}, vec3(0.0), vec3(0.0)});
+  }
+  const Manifold ball = Manifold::Sweep({disc}, path);
+  EXPECT_NEAR(ball.Volume(), 2 * kPi / 3, 0.02);
+  // Smooth, it would be 4 pi.
+  EXPECT_LT(ball.SurfaceArea(), 4 * kPi);
+  EXPECT_GT(ball.SurfaceArea(), 4 * kPi - 0.1);
+}
+
+// The bend is tighter than the cross-section, so many poses cross each other on
+// its inside.
+TEST(Boolean, SweepTightBend) {
+  const auto box = [](vec2 low, vec2 high) {
+    return SimplePolygon{low, {high.x, low.y}, high, {low.x, high.y}};
+  };
+  const SimplePolygon lShape = {{-1.5, -1.5}, {1.5, -1.5}, {1.5, -0.5},
+                                {-0.5, -0.5}, {-0.5, 1.5}, {-1.5, 1.5}};
+  std::vector<mat3x4> path;
+  const auto add = [&](double degrees, vec3 at) {
+    const double c = cosd(degrees), s = sind(degrees);
+    path.push_back({{0, 1, 0}, {-s, 0, c}, {c, 0, s}, at});
+  };
+  add(0, {-8, 0, 0});
+  for (int i = 0; i <= 32; ++i) {
+    const double a = 90.0 * i / 32;
+    add(a, {sind(a), 0, 1 - cosd(a)});
+  }
+  add(90, {1, 0, 9});
+  const Manifold sweep = Manifold::Sweep({lShape}, path);
+  const Manifold parts =
+      Manifold::Sweep({box({-1.5, -1.5}, {1.5, -0.5})}, path) +
+      Manifold::Sweep({box({-1.5, -1.5}, {-0.5, 1.5})}, path);
+  EXPECT_NEAR(sweep.Volume(), parts.Volume(), 1e-9);
+  EXPECT_NEAR(sweep.SurfaceArea(), parts.SurfaceArea(), 1e-4);
+}
+
+// Like MinkowskiSumTurned, for sweeps.
+TEST(Boolean, SweepTurned) {
+  const struct {
+    double degrees;
+    vec3 size;
+    std::vector<vec3> path;
+  } cases[] = {
+      {110, {1, 2, 1}, {{0, 0, 0}, {2, 3, 1}, {2, 3, 0}}},
+      {150, {1, 2, 3}, {{0, 0, 0}, {0, 2, 0}, {1, 1, 2}}},
+      {180, {3, 2, 2}, {{0, 0, 0}, {2, 2, 3}, {2, 2, 0}}},
+      {310, {1, 1, 3}, {{0, 0, 0}, {3, 0, 3}, {2, 0, 0}}},
+  };
+  for (const auto& c : cases) {
+    SCOPED_TRACE(c.degrees);
+    const mat3 turn = la::qmat(
+        la::rotation_quat(la::normalize(vec3(1, 2, 3)), radians(c.degrees)));
+    const Manifold box = Manifold::Cube(c.size);
+    std::vector<mat3x4> path;
+    std::vector<Manifold> steps;
+    for (size_t i = 0; i < c.path.size(); ++i) {
+      path.push_back(mat3x4(mat3(la::identity), turn * c.path[i]));
+      if (i > 0)
+        steps.push_back(Manifold::Hull(
+            {box.Translate(c.path[i - 1]), box.Translate(c.path[i])}));
+    }
+    const Manifold sweep = box.Transform(mat3x4(turn, vec3(0.0))).Sweep(path);
+    EXPECT_NEAR(sweep.Volume(),
+                Manifold::BatchBoolean(steps, OpType::Add).Volume(), 1e-9);
+    EXPECT_TRUE(sweep.MatchesTriNormals());
+  }
+}
+
+TEST(Boolean, SweepScale) {
+  const Manifold cube = Manifold::Cube(vec3(1.0), true);
+  // Down to a point: a pyramid on top of half of the cube.
+  const Manifold spike =
+      cube.Sweep({Pose(0, 1, vec3(0.0)), Pose(0, 0, {0, 0, 3.5})});
+  EXPECT_NEAR(spike.Volume(), 1 + 3.0 / 3, 1e-9);
+  // A mirrored pose has no way to it.
+  EXPECT_EQ(
+      cube.Sweep({Pose(0, 1, vec3(0.0)), Pose(0, -1, vec3(0.0))}).Status(),
+      Manifold::Error::InvalidConstruction);
+}
+
+// In a flat pose the bottom and top are in one place. They cancel each other,
+// but not what else is there.
+TEST(Boolean, SweepFlat) {
+  const auto pose = [](double height, double z) {
+    return mat3x4({1, 0, 0}, {0, 1, 0}, {0, 0, height}, {0, 0, z});
+  };
+  const Manifold cube = Manifold::Cube();
+  for (const int n : {1, 2, 3}) {
+    std::vector<mat3x4> path(n, pose(0, 0));
+    EXPECT_NEAR(cube.Sweep(path).Volume(), 0, 1e-9);
+    path.push_back(pose(1, 1));
+    EXPECT_NEAR(cube.Sweep(path).Volume(), 2, 1e-9);
+    path.push_back(pose(0, 3));
+    EXPECT_NEAR(cube.Sweep(path).Volume(), 3, 1e-9);
+  }
+  // Steps of different heights
+  const Manifold stairs = cube + Manifold::Cube({1, 1, 2}).Translate({1, 0, 0});
+  EXPECT_NEAR(stairs.Sweep({pose(0, 0), pose(0, 0), pose(1, 0)}).Volume(), 3,
+              1e-9);
+}
+
+// Rounding can turn a flat pose inside out.
+TEST(Boolean, SweepFlatTilted) {
+  const Manifold cube = Manifold::Cube(vec3(1.0), true);
+  for (int i = 0; i < 100; ++i) {
+    // The axis goes from any direction to almost straight up.
+    const vec3 axis = la::normalize(vec3(std::cos(i), std::sin(i), 1) *
+                                    vec3(vec2(std::pow(0.8, i)), 1));
+    const mat3 flat = mat3(la::identity) - la::outerprod(axis, axis);
+    const mat3 turn = la::qmat(la::rotation_quat(vec3(0, 0, 1), axis));
+    const Manifold tool = cube.Transform(mat3x4(turn, vec3(0.0)));
+    const Manifold sweep =
+        tool.Sweep({mat3x4(flat, vec3(0.0)), mat3x4(flat, 2.0 * axis)});
+    EXPECT_EQ(sweep.Status(), Manifold::Error::NoError);
+    EXPECT_NEAR(sweep.Volume(), 2, 1e-9);
+  }
+}
+
+// Each point of the result was on the solid in some pose. It has the properties
+// that the solid has there.
+TEST(Boolean, SweepKeepsProperties) {
+  const Manifold bar =
+      Manifold::Cube({2, 0.1, 0.5}, true)
+          .SetProperties(4, [](double* prop, vec3 pos, const double*) {
+            for (int i : {0, 1, 2}) prop[i] = pos[i];
+            prop[3] = 0.3;
+          });
+  std::vector<mat3x4> line, turn;
+  for (int i = 0; i <= 5; ++i) line.push_back(Pose(0, 1, {0, 0.1 * i * i, 0}));
+  for (int i = 0; i < 120; ++i)
+    turn.push_back(Pose(kPi * i / 180, 1, vec3(0.0)));
+  for (const bool isTurn : {false, true}) {
+    const Manifold sweep = bar.Sweep(isTurn ? turn : line);
+    // A cut must not mix up what is next to it.
+    for (const Manifold& result :
+         {sweep, sweep.TrimByPlane({0.1, 0.2, 1}, 0.03)}) {
+      const MeshGL64 mesh = result.GetMeshGL64();
+      ASSERT_EQ(mesh.numProp, 7u);
+      for (size_t i = 0; i < mesh.vertProperties.size(); i += 7) {
+        const double* v = &mesh.vertProperties[i];
+        const vec3 pos(v[0], v[1], v[2]), prop(v[3], v[4], v[5]);
+        if (v[6] == 0) continue;  // on the cut
+        EXPECT_NEAR(v[6], 0.3, 1e-9);
+        EXPECT_NEAR(la::maxelem(la::abs(prop) - vec3(1, 0.05, 0.25)), 0, 1e-6);
+        EXPECT_NEAR(pos.z, prop.z, 1e-6);
+        if (!isTurn) continue;
+        // Between two poses, points move in a straight line.
+        EXPECT_NEAR(la::length(vec2(pos)), la::length(vec2(prop)), 0.02);
+      }
+    }
+  }
+}
+
+// Solids can overlap themselves a bit, and have tiny pieces inside out. They
+// must not take the whole surface with them.
+TEST(Boolean, SweepInsideOut) {
+  const MeshGL64 mesh = Manifold::Cube(vec3(1.0)).GetMeshGL64();
+  MeshGL64 in;
+  in.numProp = 3;
+  in.vertProperties = mesh.vertProperties;
+  in.triVerts = mesh.triVerts;
+  for (int i = 0; i < 8; ++i) {
+    const MeshGL64 piece = Manifold::Tetrahedron()
+                               .Rotate(20 * i, 50 * i)
+                               .Scale(vec3(1e-5))
+                               .Translate({1, 0.1 * i + 0.1, 0.4})
+                               .GetMeshGL64();
+    const size_t first = in.NumVert();
+    for (const double x : piece.vertProperties) in.vertProperties.push_back(x);
+    for (size_t tri = 0; tri < piece.NumTri(); ++tri)
+      for (int j : {0, 2, 1})
+        in.triVerts.push_back(first + piece.triVerts[3 * tri + j]);
+  }
+  const Manifold cube(in);
+  ASSERT_EQ(cube.Status(), Manifold::Error::NoError);
+  EXPECT_NEAR(cube.Sweep({Pose(0, 1, vec3(0.0))}).Volume(), 1, 1e-6);
+  EXPECT_NEAR(
+      cube.Sweep({Pose(0, 1, vec3(0.0)), Pose(0, 1, {0, 0, 2})}).Volume(), 3,
+      1e-6);
+}
+
+// Each vert goes its own way.
+TEST(Boolean, SweepWarp) {
+  const Manifold cube = Manifold::Cube().SetProperties(
+      3, [](double* prop, vec3 pos, const double*) {
+        for (int i : {0, 1, 2}) prop[i] = pos[i];
+      });
+  // The top moves, but the bottom stays.
+  const Manifold lean =
+      cube.Sweep(2, [](vec3& v, double time) { v.x += 2 * v.z * time; });
+  EXPECT_NEAR(lean.Volume(), 2, 1e-9);
+  const MeshGL64 mesh = lean.GetMeshGL64();
+  ASSERT_EQ(mesh.numProp, 6u);
+  for (size_t i = 0; i < mesh.vertProperties.size(); i += 6)
+    for (int j : {1, 2})
+      EXPECT_NEAR(mesh.vertProperties[i + j], mesh.vertProperties[i + j + 3],
+                  1e-9);
+
+  // A ball grows into a cube, which moves on and becomes flat.
+  const Manifold ball = Manifold::Sphere(1, CircularQuality{32});
+  const auto grow = [](vec3& v, double time) {
+    v *= la::lerp(1.0, 1 / la::maxelem(la::abs(v)), time);
+  };
+  const auto move = [&](vec3& v, double time) {
+    grow(v, std::min(2 * time, 1.0));
+    if (time <= 0.5) return;
+    v.z = v.z * (2 - 2 * time) + 6 * time - 3;
+  };
+  const double volume = ball.Warp([&](vec3& v) { grow(v, 1); }).Volume();
+  EXPECT_GT(volume, 7.5);
+  EXPECT_NEAR(ball.Sweep(5, grow).Volume(), volume, 1e-9);
+  const Manifold moved = ball.Sweep(20, move);
+  EXPECT_NEAR(moved.BoundingBox().max.z, 3, 1e-9);
+  EXPECT_NEAR(moved.Volume(), 4 * 4, 0.1);
+}
+
+// It makes no difference who moves the verts.
+TEST(Boolean, SweepWarpPoses) {
+  const Manifold tool = Manifold::Cube({3, 1, 2}) -
+                        Manifold::Cube({1, 1, 1}).Translate({1, 0, 1});
+  const auto pose = [](double time) {
+    return Pose(time, 1 + time, {4 * time, time * time, 0});
+  };
+  std::vector<mat3x4> path;
+  for (int i = 0; i <= 10; ++i) path.push_back(pose(i / 10.0));
+  const Manifold sweep = tool.Sweep(path);
+  const Manifold same = tool.Sweep(
+      10, [&](vec3& v, double time) { v = pose(time) * vec4(v, 1); });
+  EXPECT_NEAR(sweep.Volume(), same.Volume(), 1e-9);
+  EXPECT_NEAR(sweep.SurfaceArea(), same.SurfaceArea(), 1e-9);
+  int numCall = 0;
+  const Manifold batch =
+      tool.SweepBatch(10, [&](VecView<vec3> verts, double time) {
+        ++numCall;
+        for (vec3& v : verts) v = pose(time) * vec4(v, 1);
+      });
+  EXPECT_EQ(numCall, 11);
+  EXPECT_EQ(batch.Volume(), same.Volume());
+}
+
+// Like SweepCrossSectionInPlace.
+TEST(Boolean, SweepWarpFlatInPlace) {
+  const Manifold ball =
+      Manifold::Cylinder(1, 1, 1, {32}).Sweep(200, [](vec3& v, double time) {
+        v = {cosd(90 * time) * v.x, v.y, -sind(90 * time) * v.x};
+      });
+  EXPECT_NEAR(ball.Volume(), 2 * kPi / 3, 0.02);
+  EXPECT_LT(ball.SurfaceArea(), 4 * kPi);
+  EXPECT_GT(ball.SurfaceArea(), 4 * kPi - 0.1);
+}
+
+// A plate bends until its inner side folds over itself. On the way back it
+// passes the same space.
+TEST(Boolean, SweepWarpFolds) {
+  // The parts of a long sweep can touch along whole faces here.
+  ManifoldParamGuard guard;
+  ManifoldParams().processOverlaps = true;
+  const Manifold plate =
+      Manifold::Cube({0.7, 1, 0.5}, true).RefineToLength(0.15);
+  const auto bend = [](vec3& v, double time) {
+    if (time == 0) return;
+    const double radius = 0.25 / time;
+    const double angle = v.x / radius, r = radius - v.y;
+    v.x = r * std::sin(angle);
+    v.y = radius - r * std::cos(angle);
+  };
+  const Manifold there = plate.Sweep(20, bend);
+  const Manifold back =
+      plate.Sweep(20, [&](vec3& v, double time) { bend(v, 1 - time); });
+  EXPECT_NEAR(there.Volume(), 0.5536, 1e-4);
+  EXPECT_NEAR(back.Volume(), there.Volume(), 1e-6);
+  EXPECT_NEAR(back.SurfaceArea(), there.SurfaceArea(), 1e-6);
+  EXPECT_EQ(there.Genus(), 0);
+
+  // Many parts of this ball are inside out for a while. They leave no cavities.
+  const Manifold waves =
+      Manifold::Sphere(1, CircularQuality{32})
+          .Sweep(12, [](vec3& v, double time) {
+            const vec3 phase = 5.0 * v + 3 * time;
+            v += 0.4 * time *
+                 vec3(std::sin(phase.y), std::sin(phase.z), std::sin(phase.x));
+          });
+  EXPECT_EQ(waves.Genus(), 0);
+  EXPECT_NEAR(waves.Volume(), 6.2164, 1e-3);
+}
+
+TEST(Boolean, SweepWarpErrors) {
+  const Manifold cube = Manifold::Cube();
+  const auto stay = [](vec3&, double) {};
+  EXPECT_EQ(cube.Sweep(0, stay).Status(), Manifold::Error::InvalidConstruction);
+  EXPECT_NEAR(cube.Sweep(1, stay).Volume(), 1, 1e-9);
+  EXPECT_TRUE(Manifold().Sweep(1, stay).IsEmpty());
+  const auto mirror = [](vec3& v, double time) { v.x *= 1 - 2 * time; };
+  EXPECT_EQ(cube.Sweep(1, mirror).Status(),
+            Manifold::Error::InvalidConstruction);
+  const auto divide = [](vec3& v, double time) { v.x /= 1 - time; };
+  EXPECT_EQ(cube.Sweep(1, divide).Status(), Manifold::Error::NonFiniteVertex);
+}
+
+TEST(Boolean, SweepCancelled) {
+  ExecutionContext ctx;
+  ctx.Cancel();
+  const Manifold cube = Manifold::Cube();
+  for (const int n : {1, 100}) {
+    std::vector<mat3x4> path;
+    for (int i = 0; i < n; ++i) path.push_back(Pose(0.02 * i, 1, vec3(0.0)));
+    EXPECT_EQ(cube.WithContext(ctx).Sweep(path).Status(),
+              Manifold::Error::Cancelled);
+    EXPECT_EQ(cube.WithContext(ctx).Sweep(n, [](vec3&, double) {}).Status(),
+              Manifold::Error::Cancelled);
+  }
+}
+
 TEST(Boolean, MinkowskiEmptyOperandControls) {
   const Manifold empty;
   const Manifold cube = Manifold::Cube();
@@ -2772,3 +3257,21 @@ TEST(Boolean, BatchBooleanWithTransformedEmpty) {
     EXPECT_NEAR(u.Volume(), 0.125, 1e-6);
   }
 }
+
+#if MANIFOLD_PAR == 1
+// A thread that waits in an isolated region only runs tasks of that region.
+// This never finishes if the triangulation waits for tasks of another one and
+// there are no other threads to run them.
+TEST(Boolean, IsolatedSingleThread) {
+  tbb::global_control limit(tbb::global_control::max_allowed_parallelism, 1);
+  // Large enough for the triangulation to go parallel (1e5 faces).
+  const Manifold sphere = Manifold::Sphere(1, {512});
+  Manifold result;
+  tbb::this_task_arena::isolate([&] {
+    result = sphere - sphere.Translate({0.3, 0.2, 0.1});
+    EXPECT_EQ(result.Status(), Manifold::Error::NoError);
+  });
+  EXPECT_GT(result.NumTri(), 100000);
+  EXPECT_EQ(result.Genus(), 0);
+}
+#endif  // MANIFOLD_PAR == 1

@@ -324,26 +324,42 @@ void Manifold::Impl::Face2Tri(const Vec<int>& faceEdge,
   tbb::concurrent_unordered_map<int, HalfedgeTriangulation> results;
   // precompute number of triangles per face, and launch async tasks to
   // triangulate complex faces
-  for_each(autoPolicy(faceEdge.size(), 1e5), countAt(0_uz),
-           countAt(faceEdge.size() - 1), ctx, [&](size_t face) {
-             const int numEdge = faceEdge[face + 1] - faceEdge[face];
-             if (numEdge == 0) {
-               triOffset[face] = 0;
-               return;
-             }
-             DEBUG_ASSERT(numEdge >= 3, topologyErr,
-                          "face has less than three edges.");
-             triOffset[face] = numEdge - 2;
-             if (numEdge > 4)
-               group.run([&, face] {
-                 if (IsCancelled(ctx)) return;
-                 HalfedgeTriangulation triangulation =
-                     generalTriangulation(face);
-                 triOffset[face] = triangulation.NumTri();
-                 results[face] = std::move(triangulation);
-               });
-           });
-  group.wait();
+  const auto countFace = [&](size_t face) {
+    const int numEdge = faceEdge[face + 1] - faceEdge[face];
+    if (numEdge == 0) {
+      triOffset[face] = 0;
+      return;
+    }
+    DEBUG_ASSERT(numEdge >= 3, topologyErr, "face has less than three edges.");
+    triOffset[face] = numEdge - 2;
+    if (numEdge > 4)
+      group.run([&, face] {
+        if (IsCancelled(ctx)) return;
+        HalfedgeTriangulation triangulation = generalTriangulation(face);
+        triOffset[face] = triangulation.NumTri();
+        results[face] = std::move(triangulation);
+      });
+  };
+  const size_t numFace = faceEdge.size() - 1;
+  // A thread that waits in an isolated region only runs tasks of that region.
+  // So the tasks have to be spawned in the region where they are waited for, or
+  // they can be left with no thread to run them. A parallel for_each would
+  // spawn them in a region of its own.
+  tbb::this_task_arena::isolate([&] {
+    if (autoPolicy(faceEdge.size(), 1e5) == ExecutionPolicy::Par) {
+      tbb::parallel_for(tbb::blocked_range<size_t>(0_uz, numFace),
+                        [&](const tbb::blocked_range<size_t>& range) {
+                          if (IsCancelled(ctx)) return;
+                          for (size_t face = range.begin(); face != range.end();
+                               ++face)
+                            countFace(face);
+                        });
+    } else {
+      for_each(ExecutionPolicy::Seq, countAt(0_uz), countAt(numFace), ctx,
+               countFace);
+    }
+    group.wait();
+  });
   if (IsCancelled(ctx)) return;
 #else
   std::vector<HalfedgeTriangulation> results;

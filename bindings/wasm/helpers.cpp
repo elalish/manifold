@@ -274,6 +274,37 @@ Manifold Transform(Manifold& manifold, const val& mat) {
   return manifold.Transform(matrix);
 }
 
+std::vector<mat3x4> ToPoses(const val& path) {
+  std::vector<double> array = convertJSArrayToNumberVector<double>(path);
+  std::vector<mat3x4> poses(array.size() / 16);
+  for (size_t i = 0; i < poses.size(); ++i)
+    for (const int col : {0, 1, 2, 3})
+      for (const int row : {0, 1, 2})
+        poses[i][col][row] = array[i * 16 + col * 4 + row];
+  return poses;
+}
+
+Manifold Sweep(Manifold& manifold, const val& path) {
+  return manifold.Sweep(ToPoses(path));
+}
+
+Manifold SweepPolygons(const Polygons& crossSection, const val& path) {
+  return Manifold::Sweep(crossSection, ToPoses(path));
+}
+
+Manifold SweepWarp(Manifold& manifold, int numSteps, uintptr_t funcPtr) {
+  void (*f)(vec3&, double) = reinterpret_cast<void (*)(vec3&, double)>(funcPtr);
+  return manifold.Sweep(numSteps, f);
+}
+
+Manifold SweepBatch(Manifold& manifold, int numSteps, uintptr_t funcPtr) {
+  void (*f)(vec3*, size_t, double) =
+      reinterpret_cast<void (*)(vec3*, size_t, double)>(funcPtr);
+  return manifold.SweepBatch(numSteps, [f](VecView<vec3> verts, double time) {
+    f(verts.data(), verts.size(), time);
+  });
+}
+
 Manifold Warp(Manifold& manifold, uintptr_t funcPtr) {
   void (*f)(vec3&) = reinterpret_cast<void (*)(vec3&)>(funcPtr);
   return manifold.Warp(f);
