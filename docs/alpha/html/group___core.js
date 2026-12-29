@@ -66,6 +66,8 @@ var group___core =
       [ "MinkowskiSum", "classmanifold_1_1_manifold.html#ae174a8240802779eca5a0416af7ea78b", null ],
       [ "MinkowskiDifference", "classmanifold_1_1_manifold.html#a47715067c292eeaafdc48aab3a604829", null ],
       [ "Sweep", "classmanifold_1_1_manifold.html#a8769643ff42a0d7a123f4bcd55afaa57", null ],
+      [ "Sweep", "classmanifold_1_1_manifold.html#a7bef4ae6d7b27416dee13d6c34ab849a", null ],
+      [ "SweepBatch", "classmanifold_1_1_manifold.html#a338cd76a2457936017520bf843026479", null ],
       [ "SetProperties", "classmanifold_1_1_manifold.html#ab2942ad196fd238a45667fda1f33ec0e", null ],
       [ "CalculateCurvature", "classmanifold_1_1_manifold.html#a19abb297f7b7b43f5c84562bcc7df705", null ],
       [ "CalculateNormals", "classmanifold_1_1_manifold.html#a7f6e8c31bd3602fcbfa93bfb349c1457", null ],

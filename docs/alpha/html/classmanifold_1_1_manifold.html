@@ -233,6 +233,8 @@ Boolean</h2></td></tr>
 <tr class="memitem:ae174a8240802779eca5a0416af7ea78b" id="r_ae174a8240802779eca5a0416af7ea78b"><td class="memItemLeft"><a class="el" href="#ad5f60691d05e3402630122740cdf3a0b">Manifold</a>&#160;</td><td class="memItemRight"><a class="el" href="#ae174a8240802779eca5a0416af7ea78b">MinkowskiSum</a> (const <a class="el" href="#ad5f60691d05e3402630122740cdf3a0b">Manifold</a> &amp;) const</td></tr>
 <tr class="memitem:a47715067c292eeaafdc48aab3a604829" id="r_a47715067c292eeaafdc48aab3a604829"><td class="memItemLeft"><a class="el" href="#ad5f60691d05e3402630122740cdf3a0b">Manifold</a>&#160;</td><td class="memItemRight"><a class="el" href="#a47715067c292eeaafdc48aab3a604829">MinkowskiDifference</a> (const <a class="el" href="#ad5f60691d05e3402630122740cdf3a0b">Manifold</a> &amp;) const</td></tr>
 <tr class="memitem:a8769643ff42a0d7a123f4bcd55afaa57" id="r_a8769643ff42a0d7a123f4bcd55afaa57"><td class="memItemLeft"><a class="el" href="#ad5f60691d05e3402630122740cdf3a0b">Manifold</a>&#160;</td><td class="memItemRight"><a class="el" href="#a8769643ff42a0d7a123f4bcd55afaa57">Sweep</a> (const std::vector&lt; mat3x4 &gt; &amp;path) const</td></tr>
+<tr class="memitem:a7bef4ae6d7b27416dee13d6c34ab849a" id="r_a7bef4ae6d7b27416dee13d6c34ab849a"><td class="memItemLeft"><a class="el" href="#ad5f60691d05e3402630122740cdf3a0b">Manifold</a>&#160;</td><td class="memItemRight"><a class="el" href="#a7bef4ae6d7b27416dee13d6c34ab849a">Sweep</a> (int numSteps, std::function&lt; void(vec3 &amp;, double)&gt; warpFunc) const</td></tr>
+<tr class="memitem:a338cd76a2457936017520bf843026479" id="r_a338cd76a2457936017520bf843026479"><td class="memItemLeft"><a class="el" href="#ad5f60691d05e3402630122740cdf3a0b">Manifold</a>&#160;</td><td class="memItemRight"><a class="el" href="#a338cd76a2457936017520bf843026479">SweepBatch</a> (int numSteps, std::function&lt; void(<a class="el" href="classmanifold_1_1_vec_view.html">VecView</a>&lt; vec3 &gt;, double)&gt; warpFunc) const</td></tr>
 <tr class="memitem:a1b30c42e224bda7e71a3ed3cf02319c1" id="r_a1b30c42e224bda7e71a3ed3cf02319c1"><td class="memItemLeft">static <a class="el" href="#ad5f60691d05e3402630122740cdf3a0b">Manifold</a>&#160;</td><td class="memItemRight"><a class="el" href="#a1b30c42e224bda7e71a3ed3cf02319c1">BatchBoolean</a> (const std::vector&lt; <a class="el" href="#ad5f60691d05e3402630122740cdf3a0b">Manifold</a> &gt; &amp;manifolds, <a class="el" href="group___structs.html#ga0ed30505d756fcdf62b6492ae1c57ed6">OpType</a> op)</td></tr>
 </table><table class="memberdecls">
 <tr class="heading"><td colspan="2"><h2 id="header-member-group" class="groupheader"><a id="member-group" name="member-group"></a>
@@ -854,7 +856,7 @@ Testing Hooks</h2></td></tr>
 </div>
 </div>
 <a id="a606a7f6acda73f8946e968b894824d0f" name="a606a7f6acda73f8946e968b894824d0f"></a>
-<h2 class="memtitle"><span class="permalink"><a href="#a606a7f6acda73f8946e968b894824d0f">&#9670;&#160;</a></span>Sweep() <span class="overload">[1/2]</span></h2>
+<h2 class="memtitle"><span class="permalink"><a href="#a606a7f6acda73f8946e968b894824d0f">&#9670;&#160;</a></span>Sweep() <span class="overload">[1/3]</span></h2>
 
 <div class="memitem">
 <div class="memproto">
@@ -1872,7 +1874,7 @@ Testing Hooks</h2></td></tr>
 </div>
 </div>
 <a id="a8769643ff42a0d7a123f4bcd55afaa57" name="a8769643ff42a0d7a123f4bcd55afaa57"></a>
-<h2 class="memtitle"><span class="permalink"><a href="#a8769643ff42a0d7a123f4bcd55afaa57">&#9670;&#160;</a></span>Sweep() <span class="overload">[2/2]</span></h2>
+<h2 class="memtitle"><span class="permalink"><a href="#a8769643ff42a0d7a123f4bcd55afaa57">&#9670;&#160;</a></span>Sweep() <span class="overload">[2/3]</span></h2>
 
 <div class="memitem">
 <div class="memproto">
@@ -1892,6 +1894,67 @@ Testing Hooks</h2></td></tr>
 <dl class="params"><dt>Parameters</dt><dd>
   <table class="params">
     <tr><td class="paramname">path</td><td>The poses in order. Each can move, turn, scale and shear. A scale of zero is fine, but a pose that mirrors gives an empty <a class="el" href="classmanifold_1_1_manifold.html" title="This library&#39;s internal representation of an oriented, 2-manifold, triangle mesh - a simple boundary-...">Manifold</a> with InvalidConstruction status. For a closed loop, repeat the first pose at the end. </td></tr>
+  </table>
+  </dd>
+</dl>
+
+</div>
+</div>
+<a id="a7bef4ae6d7b27416dee13d6c34ab849a" name="a7bef4ae6d7b27416dee13d6c34ab849a"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a7bef4ae6d7b27416dee13d6c34ab849a">&#9670;&#160;</a></span>Sweep() <span class="overload">[3/3]</span></h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname"><a class="el" href="#ad5f60691d05e3402630122740cdf3a0b">Manifold</a> Sweep </td>
+          <td>(</td>
+          <td class="paramtype">int</td>          <td class="paramname"><span class="paramname"><em>numSteps</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">std::function&lt; void(vec3 &amp;, double)&gt;</td>          <td class="paramname"><span class="paramname"><em>warpFunc</em></span>&#160;) const</td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+<p>The space that this manifold passes through while it changes its shape.</p>
+<p>The function gives each vert its own way, so that a solid can bend, twist or turn into another one while it moves. It is called for each vert at the times 0, 1 / numSteps, ..., 1. In between each vert moves in a straight line, so use enough steps, and split large faces with <a class="el" href="#a1381728e52975862d954032f717106d5">RefineToLength()</a> first.</p>
+<p>Each point of the result has the properties of the point that came there, without normals.</p>
+<p>The result never overlaps itself, even if the function makes the solid do so for a while. Where that turns parts of it inside out, they also count as space that it passes through. Only if they are already inside out at time 0, some of the space there can be missing.</p>
+<dl class="params"><dt>Parameters</dt><dd>
+  <table class="params">
+    <tr><td class="paramname">numSteps</td><td>The number of steps, at least one. </td></tr>
+    <tr><td class="paramname">warpFunc</td><td>A function that modifies a given vertex position. It also gets the time from 0 to 1. A solid that is inside out as a whole at one of the times gives an empty <a class="el" href="classmanifold_1_1_manifold.html" title="This library&#39;s internal representation of an oriented, 2-manifold, triangle mesh - a simple boundary-...">Manifold</a> with InvalidConstruction status. </td></tr>
+  </table>
+  </dd>
+</dl>
+
+</div>
+</div>
+<a id="a338cd76a2457936017520bf843026479" name="a338cd76a2457936017520bf843026479"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a338cd76a2457936017520bf843026479">&#9670;&#160;</a></span>SweepBatch()</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname"><a class="el" href="#ad5f60691d05e3402630122740cdf3a0b">Manifold</a> SweepBatch </td>
+          <td>(</td>
+          <td class="paramtype">int</td>          <td class="paramname"><span class="paramname"><em>numSteps</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">std::function&lt; void(<a class="el" href="classmanifold_1_1_vec_view.html">VecView</a>&lt; vec3 &gt;, double)&gt;</td>          <td class="paramname"><span class="paramname"><em>warpFunc</em></span>&#160;) const</td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+<p>Same as <a class="el" href="#a606a7f6acda73f8946e968b894824d0f">Sweep()</a> with a function, but calls it only once for each time, with a <a class="el" href="classmanifold_1_1_vec_view.html">VecView</a> of all verts to be modified in-place.</p>
+<dl class="params"><dt>Parameters</dt><dd>
+  <table class="params">
+    <tr><td class="paramname">numSteps</td><td>The number of steps, at least one. </td></tr>
+    <tr><td class="paramname">warpFunc</td><td>A function that modifies multiple vertex positions. It also gets the time from 0 to 1. </td></tr>
   </table>
   </dd>
 </dl>

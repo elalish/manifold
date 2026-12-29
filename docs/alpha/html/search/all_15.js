@@ -56,7 +56,8 @@ var searchData=
   ['subvec_53',['subvec',['../group__swizzles.html#ga9ff40da52b91b7834c5d4b89eb61e9ff',1,'linalg']]],
   ['suppresserrors_54',['suppressErrors',['../group___debug.html#a48b673772893c29c426e98f8c84f0206',1,'manifold::ExecutionParams']]],
   ['surfacearea_55',['SurfaceArea',['../classmanifold_1_1_manifold.html#ac8905035a4bfcfea103fb596bed032f3',1,'manifold::Manifold']]],
-  ['sweep_56',['Sweep',['../classmanifold_1_1_manifold.html#a606a7f6acda73f8946e968b894824d0f',1,'manifold::Manifold::Sweep(const Polygons &amp;crossSection, const std::vector&lt; mat3x4 &gt; &amp;path)'],['../classmanifold_1_1_manifold.html#a8769643ff42a0d7a123f4bcd55afaa57',1,'manifold::Manifold::Sweep(const std::vector&lt; mat3x4 &gt; &amp;path) const']]],
-  ['swizzle_57',['swizzle',['../group__swizzles.html#ga1b237d44c544fd5ed7a7c7cd5d496494',1,'linalg']]],
-  ['swizzles_58',['Swizzles',['../group__swizzles.html',1,'']]]
+  ['sweep_56',['Sweep',['../classmanifold_1_1_manifold.html#a606a7f6acda73f8946e968b894824d0f',1,'manifold::Manifold::Sweep(const Polygons &amp;crossSection, const std::vector&lt; mat3x4 &gt; &amp;path)'],['../classmanifold_1_1_manifold.html#a8769643ff42a0d7a123f4bcd55afaa57',1,'manifold::Manifold::Sweep(const std::vector&lt; mat3x4 &gt; &amp;path) const'],['../classmanifold_1_1_manifold.html#a7bef4ae6d7b27416dee13d6c34ab849a',1,'manifold::Manifold::Sweep(int numSteps, std::function&lt; void(vec3 &amp;, double)&gt; warpFunc) const']]],
+  ['sweepbatch_57',['SweepBatch',['../classmanifold_1_1_manifold.html#a338cd76a2457936017520bf843026479',1,'manifold::Manifold']]],
+  ['swizzle_58',['swizzle',['../group__swizzles.html#ga1b237d44c544fd5ed7a7c7cd5d496494',1,'linalg']]],
+  ['swizzles_59',['Swizzles',['../group__swizzles.html',1,'']]]
 ];
