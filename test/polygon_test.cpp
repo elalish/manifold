@@ -66,15 +66,46 @@ Polygons Duplicate(Polygons polys) {
   return polys;
 }
 
-Polygons StarPolygon(int numVert) {
+Polygons StarPolygon(int numVert, double outerRadius = 2.0) {
   Polygons polys(1);
   polys[0].reserve(numVert);
   for (int i = 0; i < numVert; ++i) {
     const double angle = kTwoPi * i / numVert;
-    const double radius = i % 2 == 0 ? 2.0 : 1.0;
+    const double radius = i % 2 == 0 ? outerRadius : 1.0;
     polys[0].push_back({radius * std::cos(angle), radius * std::sin(angle)});
   }
   return polys;
+}
+
+// A comb with rectangular teeth along its top edge.
+Polygons CombPolygon(int teeth) {
+  Polygons polys{{{0, 0},
+                  {static_cast<double>(teeth), 0},
+                  {static_cast<double>(teeth), 3}}};
+  polys[0].reserve(3 + 5 * teeth);
+  for (int i = teeth - 1; i >= 0; --i) {
+    for (const vec2 p : {vec2(i + 0.75, 3), vec2(i + 0.75, 1),
+                         vec2(i + 0.25, 1), vec2(i + 0.25, 3), vec2(i, 3)}) {
+      polys[0].push_back(p);
+    }
+  }
+  return polys;
+}
+
+// A horizontal strip with wavy long edges, about 1 high and aspect long.
+Polygons HighAspectStrip(int numVert, double aspect) {
+  const int half = numVert / 2;
+  SimplePolygon poly;
+  poly.reserve(2 * half);
+  for (int i = 0; i < half; ++i) {
+    const double x = aspect * i / half;
+    poly.push_back({x, 0.2 * std::sin(i * 0.37)});
+  }
+  for (int i = half - 1; i >= 0; --i) {
+    const double x = aspect * i / half;
+    poly.push_back({x, 1.0 + 0.2 * std::cos(i * 0.41)});
+  }
+  return {std::move(poly)};
 }
 
 PolygonsIdx IndexPolygons(const Polygons& polys) {
@@ -277,6 +308,29 @@ Polygons IslandsWithHoles(int n) {
   return polys;
 }
 
+// A rectangle with rounded corners and two staggered rows of round holes.
+Polygons PlateWithHoles(int numHoles, int holeVerts, int cornerSegments) {
+  const vec2 size(numHoles + 1, 4);
+  const double cornerRadius = 0.5;
+  Polygons polys(1);
+  for (const int corner : {0, 1, 2, 3}) {
+    const vec2 center(
+        corner == 0 || corner == 3 ? size.x - cornerRadius : cornerRadius,
+        corner < 2 ? size.y - cornerRadius : cornerRadius);
+    for (int i = 0; i <= cornerSegments; ++i) {
+      const double angle =
+          kHalfPi * (corner + static_cast<double>(i) / cornerSegments);
+      polys[0].push_back(center +
+                         cornerRadius * vec2(std::cos(angle), std::sin(angle)));
+    }
+  }
+  for (int i = 0; i < numHoles; ++i) {
+    polys.push_back(RegularPolygon({i + 1.0, i % 2 == 0 ? 1.0 : 3.0}, 0.4,
+                                   holeVerts, 0, true));
+  }
+  return polys;
+}
+
 #ifndef MANIFOLD_NO_IOSTREAM
 void RegisterPolygonTestsFile(const std::string& filename) {
   const std::vector<PolygonCorpusEntry> corpus = ReadPolygonCorpus(filename);
@@ -326,13 +380,7 @@ TEST(TriangulatorReuse, RepeatedCoordinatesWithHole) {
   // duplicated bridge vertices. Enough ears are clipped to rebuild the
   // vertex collider several times before finishing the triangulation.
   constexpr int teeth = 512;
-  Polygons polys{{{0, 0}, {teeth, 0}, {teeth, 3}}};
-  for (int i = teeth - 1; i >= 0; --i) {
-    for (const vec2 p : {vec2(i + 0.75, 3), vec2(i + 0.75, 1),
-                         vec2(i + 0.25, 1), vec2(i + 0.25, 3), vec2(i, 3)}) {
-      polys[0].push_back(p);
-    }
-  }
+  Polygons polys = CombPolygon(teeth);
   polys.push_back({{8, 0.25}, {8, 0.75}, {56, 0.75}, {56, 0.25}});
 
   const int expectedTriangles = polys[0].size() + polys[1].size();
@@ -377,6 +425,32 @@ TEST(TriangulatorReuse, SmallFacesAfterLargeFace) {
                   .Triangles()
                   .size(),
               8);
+  }
+}
+
+// Benchmark: 30 different faces with 44 to 148 vertices. With only a few faces,
+// the CPU would predict their branches better than it does for varied input.
+TEST(TriangulatorReuse, PlatesWithHoles) {
+  std::vector<std::pair<PolygonsIdx, size_t>> faces;
+  for (int numHoles = 3; numHoles <= 8; ++numHoles) {
+    for (int holeVerts = 8; holeVerts <= 16; holeVerts += 2) {
+      const Polygons plate = PlateWithHoles(numHoles, holeVerts, 4);
+      const std::vector<ivec3> triangles = Triangulate(plate);
+      ExpectValidTriangulation(plate, triangles);
+      ExpectNoCrossings(plate, triangles);
+      faces.push_back({IndexPolygons(plate), triangles.size()});
+    }
+  }
+  PolygonTriangulatorStore triangulators;
+  PolygonTriangulator& triangulator = triangulators.local();
+
+  for (int rep = 0; rep < 60; ++rep) {
+    for (const auto& [indexed, expectedNumTri] : faces) {
+      ASSERT_EQ(TriangulateIdxHalfedges(indexed, -1, false, triangulator)
+                    .Triangles()
+                    .size(),
+                expectedNumTri);
+    }
   }
 }
 
@@ -478,6 +552,41 @@ TEST(Triangulation, IslandsWithHoles) {
   std::vector<ivec3> triangles;
   EXPECT_NO_THROW(triangles = Triangulate(polys));
   ExpectValidTriangulation(polys, triangles);
+}
+
+// Benchmark: a contour about 1000 times as long as it is high.
+TEST(Triangulation, HighAspectStrip) {
+  const Polygons polys = HighAspectStrip(20000, 1000.0);
+  std::vector<ivec3> triangles;
+  EXPECT_NO_THROW(triangles = Triangulate(polys));
+  ExpectValidTriangulation(polys, triangles);
+}
+
+TEST(Triangulation, SmallAndSkewedContours) {
+  // The triangulator uses a Collider for more than 16 vertices.
+  for (int numVert = 6; numVert <= 34; numVert += 2) {
+    SCOPED_TRACE(numVert);
+    const Polygons star = StarPolygon(numVert, 4.0);
+    const std::vector<ivec3> triangles = Triangulate(star);
+    ExpectValidTriangulation(star, triangles);
+    ExpectNoCrossings(star, triangles);
+  }
+  for (const auto& [name, polys] :
+       {std::make_pair("high-aspect", HighAspectStrip(64, 1000.0)),
+        std::make_pair("deep-starburst", StarPolygon(64, 100.0))}) {
+    SCOPED_TRACE(name);
+    const std::vector<ivec3> triangles = Triangulate(polys);
+    ExpectValidTriangulation(polys, triangles);
+    ExpectNoCrossings(polys, triangles);
+  }
+  for (const int teeth : {2, 4, 16, 64}) {
+    SCOPED_TRACE(teeth);
+    Polygons polys = CombPolygon(teeth);
+    polys.push_back(Rectangle({0.25, 0.25}, {teeth - 0.25, 0.75}, true));
+    const std::vector<ivec3> triangles = Triangulate(polys);
+    ExpectValidTriangulation(polys, triangles);
+    ExpectNoCrossings(polys, triangles);
+  }
 }
 
 // The search must keep the edge on the right when InterpY2X returns the

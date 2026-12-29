@@ -26,6 +26,7 @@ DEFAULT_GTEST_FILTER = ":".join(
         "Boolean.OverlappingZExtrusions",
         "Boolean.IntersectingVGrooves",
         "Boolean.GyroidDifference",
+        "Boolean.TrimByPlaneWithHoles",
         "CrossSection.BatchBoolean",
         "CrossSectionComplex.MergeVertsSharedColumns",
         "CrossSectionComplex.MergeVertsGrid",
@@ -61,7 +62,9 @@ DEFAULT_GTEST_FILTER = ":".join(
         "Triangulation.ScatteredRoundHoles",
         "Triangulation.ConcentricRings",
         "Triangulation.IslandsWithHoles",
+        "Triangulation.HighAspectStrip",
         "TriangulatorReuse.SmallFacesAfterLargeFace",
+        "TriangulatorReuse.PlatesWithHoles",
         "ExecutionContextFromMeshGL.CancelConcurrent",
     ]
 )

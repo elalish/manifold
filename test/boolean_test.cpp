@@ -840,6 +840,35 @@ TEST(Boolean, GyroidDifference) {
   EXPECT_LT(result.Volume(), a.Volume());
 }
 
+// Benchmark: the plane cuts through 576 round holes, so one face of the result
+// has 9,220 vertices.
+TEST(Boolean, TrimByPlaneWithHoles) {
+  const int grid = 24;
+  const int holeSides = 16;
+  const double radius = 0.25;
+  Polygons plate = {{{0, 0}, {grid, 0}, {grid, grid}, {0, grid}}};
+  plate.reserve(1 + grid * grid);
+  for (int i = 0; i < grid; ++i) {
+    for (int j = 0; j < grid; ++j) {
+      SimplePolygon hole;
+      hole.reserve(holeSides);
+      const vec2 center(i + 0.5, j + 0.5);
+      for (int k = holeSides - 1; k >= 0; --k) {
+        const double angle = kTwoPi * k / holeSides;
+        hole.push_back(center +
+                       radius * vec2(std::cos(angle), std::sin(angle)));
+      }
+      plate.push_back(std::move(hole));
+    }
+  }
+  const Manifold slab = Manifold::Extrude(plate, 2.0);
+  const Manifold trimmed = slab.TrimByPlane({0.0, 0.0, 1.0}, 1.0);
+
+  EXPECT_EQ(trimmed.Status(), Manifold::Error::NoError);
+  EXPECT_EQ(trimmed.Genus(), grid * grid);
+  EXPECT_NEAR(trimmed.Volume(), 0.5 * slab.Volume(), 1e-6 * slab.Volume());
+}
+
 TEST(Boolean, Coplanar) {
   Manifold cylinder =
       WithPositionColors(Manifold::Cylinder(1.0, 1.0).AsOriginal());
