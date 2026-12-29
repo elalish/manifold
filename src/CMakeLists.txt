@@ -40,7 +40,6 @@ set(
   sort.cpp
   subdivision.cpp
   sweep.cpp
-  tree2d.cpp
 )
 
 set(
@@ -62,7 +61,6 @@ set(
   polygon_internal.h
   shared.h
   svd.h
-  tree2d.h
   tri_dist.h
   utils.h
   vec.h

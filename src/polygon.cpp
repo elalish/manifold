@@ -42,7 +42,6 @@
 #include "manifold/optional_assert.h"
 #include "parallel.h"
 #include "polygon_internal.h"
-#include "tree2d.h"
 #include "utils.h"
 
 #ifdef MANIFOLD_DEBUG
@@ -325,49 +324,113 @@ class EarClip {
   using EarQueue = std::multiset<VertItr, MinCost, NodeListAllocator>;
   using qItr = typename EarQueue::iterator;
 
+  // Finds a polygon's verts inside a box. Each leaf of collider_ bounds a
+  // bucket of up to kBucketSize nearby points. Small polygons have no
+  // collider_, and Query checks all of their points.
   class IdxCollider {
    public:
     void Clear() {
       points_.clear(false);
-      itr_.clear();
+      collider_.reset();
       clipsUntilRebuild_ = 0;
     }
 
-    bool Empty() const { return itr_.empty(); }
+    bool Empty() const { return points_.empty(); }
 
     template <typename ForEach>
     void Build(ForEach forEachVert) {
       ZoneScoped;
       points_.clear(false);
-      itr_.clear();
-      forEachVert([this](VertItr v) {
-        points_.push_back({v->pos, static_cast<int>(itr_.size())});
-        itr_.push_back(v);
-      });
+      collider_.reset();
+      forEachVert([this](VertItr v) { points_.push_back({v->pos, v}); });
 
-      BuildTwoDTree(points_);
-      // Rebuilding small trees costs more than retaining their disabled points.
-      clipsUntilRebuild_ = points_.size() > 1024 ? (points_.size() + 1) / 2 : 0;
-      for (size_t i = 0; i < points_.size(); ++i) {
-        itr_[points_[i].idx]->collider_idx = static_cast<int>(i);
+      const size_t n = points_.size();
+      clipsUntilRebuild_ = n > kRebuildMinVerts ? (n + 1) / 2 : 0;
+      if (n > kLinearScanThreshold) BuildCollider();
+      for (size_t i = 0; i < n; ++i) {
+        points_[i].vert->collider_idx = static_cast<int>(i);
       }
     }
 
     // Excludes a point from later queries. Returns true when the caller should
     // rebuild.
     bool Disable(int idx) {
-      points_[idx].idx = -1;
+      points_[idx].pos = vec2(NAN);  // Rect::Contains(NAN) is false.
       return clipsUntilRebuild_ > 0 && --clipsUntilRebuild_ == 0;
     }
 
     template <typename F>
-    void Query(Rect box, F f) {
-      QueryTwoDTree(points_, box, [&](PolyVert point) { f(itr_[point.idx]); });
+    void Query(Rect box, F f) const {
+      if (!collider_) {
+        for (const Point& p : points_) {
+          if (box.Contains(p.pos)) f(p.vert);
+        }
+        return;
+      }
+      const Box query(vec3(box.min, 0), vec3(box.max, 0));
+      auto visit = [&](int, int bucket) {
+        const size_t begin = static_cast<size_t>(bucket) * kBucketSize;
+        const size_t end = std::min(begin + kBucketSize, points_.size());
+        for (size_t i = begin; i < end; ++i) {
+          const Point& p = points_[i];
+          if (box.Contains(p.pos)) f(p.vert);
+        }
+      };
+      auto recorder = MakeSimpleRecorder(visit);
+      collider_->Collisions(
+          recorder, [&query](int) -> const Box& { return query; }, 1, false);
     }
 
    private:
-    Vec<PolyVert> points_;
-    std::vector<VertItr> itr_;
+    struct Point {
+      vec2 pos;
+      VertItr vert;
+    };
+
+    static constexpr size_t kBucketSize = 8;
+    static constexpr size_t kLinearScanThreshold = 2 * kBucketSize;
+    // For smaller polygons, rebuilding takes longer than checking the disabled
+    // points.
+    static constexpr size_t kRebuildMinVerts = 1024;
+
+    // Sorts points so that each run of kBucketSize points is close together. A
+    // Collider with sequential leaf codes splits its leaves at the largest
+    // power of two. Splitting the points at the same place keeps the points
+    // under each Collider node close together too.
+    static void SortIntoBuckets(VecView<Point> points) {
+      if (points.size() <= kBucketSize) return;
+      Rect bounds;
+      for (const Point& p : points) bounds.Union(p.pos);
+      const vec2 size = bounds.Size();
+      const int axis = size.x > size.y ? 0 : 1;
+      size_t half = kBucketSize;
+      while (2 * half < points.size()) half *= 2;
+      std::nth_element(points.begin(), points.begin() + half, points.end(),
+                       [axis](const Point& a, const Point& b) {
+                         return a.pos[axis] < b.pos[axis];
+                       });
+      SortIntoBuckets(points.view(0, half));
+      SortIntoBuckets(points.view(half));
+    }
+
+    void BuildCollider() {
+      SortIntoBuckets(points_);
+      const size_t numBuckets =
+          (points_.size() + kBucketSize - 1) / kBucketSize;
+      bucketBoxes_.clear(false);
+      bucketBoxes_.resize(numBuckets);
+      for (size_t i = 0; i < points_.size(); ++i) {
+        bucketBoxes_[i / kBucketSize].Union(vec3(points_[i].pos, 0));
+      }
+      bucketOrder_.resize_nofill(numBuckets);
+      sequence(bucketOrder_.begin(), bucketOrder_.end());
+      collider_.emplace(bucketBoxes_, bucketOrder_);
+    }
+
+    Vec<Point> points_;
+    Vec<Box> bucketBoxes_;
+    Vec<uint32_t> bucketOrder_;
+    std::optional<Collider> collider_;
     size_t clipsUntilRebuild_ = 0;
   };
 
@@ -405,7 +468,7 @@ class EarClip {
   // two points and terminates.
   struct Vert {
     int mesh_idx;
-    // Assigned after key-holing; degenerate clipping happens before the tree.
+    // Index of this vert in collider_, or -1 before BuildVertCollider runs.
     int collider_idx;
     double cost;
     qItr ear;
@@ -571,7 +634,8 @@ class EarClip {
     // box spans the open side, and keeps triangle bounding boxes small for
     // later booleans. Sharpness doesn't serve as the ranking: on a smooth
     // contour the sharpest ears are also the longest.
-    double EarCost(double epsilon, double scale, IdxCollider& collider) const {
+    double EarCost(double epsilon, double scale,
+                   const IdxCollider& collider) const {
       vec2 openSide = left->pos - right->pos;
       const vec2 center = 0.5 * (left->pos + right->pos);
       const double openLength = la::length(openSide);
@@ -969,7 +1033,7 @@ class EarClip {
 
   // Recalculate the cost of the Vert v ear, updating it in the queue by
   // removing and reinserting it.
-  void ProcessEar(VertItr v, IdxCollider& collider) {
+  void ProcessEar(VertItr v, const IdxCollider& collider) {
     if (v->ear != earsQueue_.end()) {
       earsQueue_.erase(v->ear);
       v->ear = earsQueue_.end();
