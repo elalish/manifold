@@ -195,6 +195,36 @@ test.each(levelSets)(
       expect(reused.volume()).toBeGreaterThan(0);
     });
 
+test.each(['range', 'sdf'])(
+    'levelSet releases both callback slots after %s throws', failing => {
+      const ctx = keep(new module.ExecutionContext());
+      const results = observeNativeResults(ctx, '_LevelSet');
+      const failure = new Error(failing);
+      const run = () => {
+        let queries = 0, samples = 0;
+        const sdf = () => {
+          ++samples;
+          throw failure;
+        };
+        const range = () => {
+          ++queries;
+          if (failing === 'range') throw failure;
+          return true;
+        };
+        expectThrownValue(
+            () => ctx.levelSet(sdf, bounds, 0.125, 0, -1, range), failure);
+        expect(queries).toBe(1);
+        expect(samples).toBe(failing === 'range' ? 0 : 1);
+      };
+      run();
+      const grow = vi.spyOn(WebAssembly.Table.prototype, 'grow');
+      run();
+      expect(grow).not.toHaveBeenCalled();
+      expect(results).toHaveLength(2);
+      for (const {handle} of results) expect(handle.isDeleted()).toBe(true);
+      expect(keep(ctx.levelSet(ball, bounds, 0.5)).volume()).toBeGreaterThan(0);
+    });
+
 test('Manifold.levelSetBatch releases native results after a throw', () => {
   const results = observeNativeResults(module as any, '_LevelSetBatch');
   const failure = new Error('sdf failed');
