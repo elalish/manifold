@@ -260,6 +260,20 @@ TEST(Loft, DividesEvenly) {
   }
 }
 
+TEST(Loft, PartsThatTouch) {
+  // Two parts share the corner at (1, 2), and one has an edge from there. A
+  // connection between them can't go along that edge.
+  const Polygons touching = {
+      {{0, 2}, {1, 2}, {1, 3}, {0, 3}},
+      {{1, 1}, {2, 1}, {2, 0}, {3, 0}, {3, 3}, {2, 3}, {2, 2}, {1, 2}}};
+  const Polygons triangle = {{{0, 0}, {1, 0}, {2, 3}}};
+  for (const Manifold& loft : {CheckStep(touching, triangle, Up(0), Up(3)),
+                               CheckStep(triangle, touching, Up(0), Up(3))}) {
+    EXPECT_EQ(loft.Genus(), 0);
+    EXPECT_EQ(loft.Decompose().size(), 1);
+  }
+}
+
 TEST(Loft, NarrowConnections) {
   // The profiles overlap in several small places, with gaps between them that
   // must not become tunnels.

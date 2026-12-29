@@ -1048,8 +1048,8 @@ struct CutProfile {
   // It's its own inverse.
   static int For(int contour) { return -3 - contour; }
 
-  // Cuts from v to w. Returns false if that meets an outline. whole: the
-  // profile without cuts.
+  // Cuts from v to w. Returns false if that meets an outline or lies on one.
+  // whole: the profile without cuts.
   bool Add(const Polygons& whole, vec2 v, vec2 w, double size) {
     const double least = 0.02 * size;
     if (la::length(v - w) < least) return false;
@@ -1060,12 +1060,14 @@ struct CutProfile {
           return false;
     const vec2 v1 = la::lerp(v, w, 1e-6);
     const vec2 w1 = la::lerp(w, v, 1e-6);
-    const bool isBridge = PointWinding((v + w) / 2.0, whole) <= 0;
+    const vec2 middle = (v + w) / 2.0;
+    const bool isBridge = PointWinding(middle, whole) <= 0;
     for (const SimplePolygon& c : polys) {
       for (size_t i = 0; i < c.size(); ++i) {
         const vec2 a = c[i];
         const vec2 b = c[(i + 1) % c.size()];
         if (Distance(a, v1, w1) < 1e-9 * size ||
+            Distance(middle, a, b) < 1e-9 * size ||
             (CCW(v1, w1, a, 0) * CCW(v1, w1, b, 0) < 0 &&
              CCW(a, b, v1, 0) * CCW(a, b, w1, 0) < 0))
           return false;
