@@ -14,7 +14,7 @@
 
 import {expect, suite, test, vi} from 'vitest';
 
-import {bundleCode} from './bundler.ts';
+import {bundleCode, transpileCode} from './bundler.ts';
 import * as worker from './worker.ts';
 
 suite('Bundler', () => {
@@ -103,5 +103,83 @@ suite('Bundler', () => {
     } finally {
       fetch.mockRestore();
     }
+  });
+
+  test(
+      'Runs a model that needs nothing but manifoldCAD without esbuild',
+      async () => {
+        const script = `import {
+        CrossSection as CS,
+        type Vec2,
+        Manifold
+      } from 'manifold-cad/manifoldCAD';
+      import {GLTFNode, getGLTFNodes} from "manifold-3d/manifoldCAD";
+      enum Side {Short = 2, Long}
+      // A name that the worker uses too.
+      const module: number = await Promise.resolve(1);
+      function getSize(): Vec2 {
+        return [Side.Short, Side.Long];
+      }
+      const node = new GLTFNode();
+      node.manifold = Manifold.extrude(CS.square(getSize()), module);
+      export default getGLTFNodes();`.replace(/^ {6}/gm, '');
+        expect(transpileCode(script)).toBeTypeOf('string');
+        const doc = await worker.evaluate(script);
+        const [min, max] = ['getMin', 'getMax'].map(
+            method => doc.getRoot().listAccessors().find(
+                accessor => accessor.getType() === 'VEC3')![method]([]));
+        expect(max.map((value: number, i: number) => value - min[i])).toEqual([
+          2, 3, 1
+        ]);
+      });
+
+  test.each([
+    [
+      'another import', `import {x} from './x';
+      x();`
+    ],
+    ['a dynamic import', `const x = await import /* later */ ('./x');`],
+    ['its own URL', `const url = import.meta.url;`],
+    ['a named export', `export const x = 1;`],
+    ['a namespace', `namespace $n /* note */ { export const x = 1; }`],
+    [
+      'a missing export', `import {Missing} from 'manifold-cad/manifoldCAD';
+      Missing();`
+    ],
+    ['a syntax error', `const x = ;`],
+    ['a name declared twice', `const x = 1; const x = 2;`],
+    [
+      'a return outside of a function', `if (Manifold) {
+        return Manifold.cube(2);
+      }`
+    ],
+  ])('Leaves a model with %s to esbuild', (_, line) => {
+    expect(transpileCode(`import {Manifold} from 'manifold-cad/manifoldCAD';
+${line.replace(/^ {6}/gm, '')}
+export default Manifold.cube(1);`))
+        .toBeNull();
+  });
+
+  test(
+      'Leaves a default export with a name of its own to esbuild', async () => {
+        const script = `import {Manifold} from 'manifold-cad/manifoldCAD';
+make();
+export default function make() { return Manifold.cube(1); }`;
+        expect(transpileCode(script)).toBeNull();
+        await expect(worker.evaluate(script)).resolves.not.toBeNull();
+      });
+
+  test('Finds the place of an error without esbuild', async () => {
+    const script = `import {
+  Manifold
+} from 'manifold-cad/manifoldCAD';
+const half = (size: number): number => size.width.x;
+export default Manifold.cube(half(2));`;
+    expect(transpileCode(script)).toBeTypeOf('string');
+    const error =
+        await worker.evaluate(script, {filename: 'My part'}).catch(e => e);
+    expect(error.manifoldStack.split('\n').slice(1)).toEqual([
+      '    at half (My part:4:51)', '    at My part:5:30'
+    ]);
   });
 });
