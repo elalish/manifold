@@ -611,7 +611,8 @@ void CreateProperties(Manifold::Impl& outR, const Manifold::Impl& inP,
           key[2] = std::min(p0, p1);
           key[3] = std::max(p0, p1);
         } else if (edge == -2) {
-          // Where a solid crosses itself, a vert can be inside of several faces
+          // A vert can be inside of several faces: near an edge due to
+          // rounding, or where a solid crosses itself.
           key[1] = vert;
           key[3] = ref.faceID;
         }

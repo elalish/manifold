@@ -209,7 +209,8 @@ export interface ExecutionContext {
    */
   levelSet(
       sdf: (point: Vec3) => number, bounds: Box, edgeLength: number,
-      level?: number, tolerance?: number): Manifold;
+      level?: number, tolerance?: number,
+      range?: (box: Box) => boolean): Manifold;
   /**
    * Like {@link Manifold.levelSetBatch}, observed/cancellable via this
    * context. Throws a ManifoldError with code 'Cancelled' on cancel.
