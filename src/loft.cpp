@@ -19,6 +19,7 @@
 #include <set>
 
 #include "boolean2.h"
+#include "boolean3.h"
 #include "impl.h"
 #include "manifold/math.h"
 #include "parallel.h"
@@ -182,13 +183,6 @@ using Places = std::map<std::array<double, 3>, int>;
 // By how much an outline turns from a to b to c, in radians
 double Turn(vec2 a, vec2 b, vec2 c) {
   return std::abs(math::atan2(la::cross(b - a, c - b), la::dot(b - a, c - b)));
-}
-
-// The angle between two planes through the same line
-double Turn(vec3 u, vec3 v, vec3 line) {
-  const vec3 m = la::cross(u, line);
-  const vec3 n = la::cross(v, line);
-  return math::atan2(la::length(la::cross(m, n)), la::dot(m, n));
 }
 
 // Points of an outline at about the same distances, and sharp corners between
@@ -402,8 +396,8 @@ constexpr int kNumRow = 64;
 struct Pair {
   vec2 p[2];
   bool isCorner[2] = {false, false};  // whether it's a point of the profile
-  // how far from the profile the cut opens that it's on, or 0
-  double hold[2] = {0, 0};
+  bool onCut[2] = {false, false};
+  bool onAxis = false;  // whether it's on a mirror line of both profiles
   // whether the outline goes along a cut from here to the next pair
   bool isCut[2] = {false, false};
   // where the side from here to the next pair is divided: a bit for each of
@@ -419,6 +413,16 @@ struct Band {
   double from = 0;
   double to = 1;
 };
+
+// The same sides, the other way around
+Band Reversed(Band band) {
+  std::vector<Pair>& pairs = band.pairs;
+  std::reverse(pairs.begin(), pairs.end());
+  for (size_t i = 0; i + 1 < pairs.size(); ++i)
+    for (const int s : {0, 1})
+      std::swap(pairs[i].isCut[s], pairs[i + 1].isCut[s]);
+  return band;
+}
 
 // Pairs two outlines like rubber: a step along both costs what they differ in
 // direction and length, how far they are apart, and the area of the side.
@@ -640,7 +644,7 @@ class Matcher {
 // more than the tolerance.
 void Tidy(std::vector<Pair>& pairs, double close, double tolerance) {
   const auto isCorner = [](const Pair& x) {
-    return x.isCorner[0] || x.isCorner[1];
+    return x.isCorner[0] || x.isCorner[1] || x.onAxis;
   };
   const auto half = [](const Pair& x) { return (x.p[0] + x.p[1]) / 2.0; };
   std::vector<Pair> p;
@@ -669,19 +673,217 @@ void Tidy(std::vector<Pair>& pairs, double close, double tolerance) {
   }
 }
 
-// A line through a profile that has no width there. The outline goes along it
-// there and back. It starts to open only this part of the way behind the
-// profile. So the face there stays whole, and the two sides of the cut share
-// their edges instead of touching each other.
-struct Cut {
-  std::array<vec2, 2> p;
-  double hold = 0.1;
+// Makes sides flat: triangles from an edge of one outline to a point of the
+// other one, which bend as little as possible from one to the next. So a circle
+// that becomes a square gets a flat triangle on each edge, and a part of a cone
+// around each corner. Pairs with a sharp corner or on a mirror line stay.
+class Flattener {
+ public:
+  // up: from one plane to the other. twisted: places in both outlines where the
+  // sides stay as they are
+  Flattener(vec3 up, double tiny, const std::vector<vec4>& twisted)
+      : up_(up), tiny_(tiny), twisted_(twisted) {}
+
+  std::vector<Pair> operator()(std::vector<Pair> p) {
+    const int n = p.size();
+    if (n == 0) return p;
+    const auto at = [&](int i) -> Pair& { return p[(i % n + n) % n]; };
+    const auto isSame = [&](int i, int j, int s) {
+      return la::length(at(i).p[s] - at(j).p[s]) < tiny_;
+    };
+    // A corner can have several partners, next to each other.
+    int num[2] = {0, 0};
+    for (const int s : {0, 1}) {
+      for (const int step : {1, -1})
+        for (int i = 0; std::abs(i) < 2 * n; i += step)
+          at(i + step).isCorner[s] |=
+              at(i).isCorner[s] && isSame(i, i + step, s);
+      for (int i = 0; i < n; ++i)
+        num[s] += at(i).isCorner[s] && !isSame(i, i - 1, s);
+    }
+    std::vector<bool> isFixed(n, false);
+    for (const int s : {0, 1}) {
+      for (int i = 0; i < n; ++i) {
+        if (at(i).onAxis) isFixed[i] = true;
+        if (!at(i).isCorner[s]) continue;
+        // up to the next corners on both sides
+        int end[2] = {i, i};
+        bool isPaired = false;
+        for (const int k : {0, 1}) {
+          do {
+            isPaired |= at(end[k]).isCorner[1 - s] && isSame(i, end[k], s);
+            end[k] += 2 * k - 1;
+          } while (std::abs(end[k] - i) < n &&
+                   (!at(end[k]).isCorner[s] || isSame(i, end[k], s)));
+        }
+        // Those that are paired with another corner need no other partners. The
+        // ends of a ridge can get any.
+        if (Turn(at(end[0]).p[s], at(i).p[s], at(end[1]).p[s]) > radians(25) &&
+            (at(i).isCorner[1 - s] || (!isPaired && num[1 - s] > 2)))
+          isFixed[i] = true;
+      }
+    }
+    if (std::find(isFixed.begin(), isFixed.end(), true) == isFixed.end()) {
+      int i = 0;
+      while (i < n - 1 && !(p[i].isCorner[0] && p[i].isCorner[1])) ++i;
+      isFixed[i] = true;
+    }
+    const int first =
+        std::find(isFixed.begin(), isFixed.end(), true) - isFixed.begin();
+    std::rotate(p.begin(), p.begin() + first, p.end());
+    std::rotate(isFixed.begin(), isFixed.begin() + first, isFixed.end());
+    p.push_back(p[0]);
+    std::vector<Pair> out;
+    for (int start = 0, stop; start < n; start = stop) {
+      stop = start + 1;
+      while (stop < n && !isFixed[stop]) ++stop;
+      if (!Flatten(p, start, stop, out))
+        out.insert(out.end(), p.begin() + start, p.begin() + stop);
+    }
+    return out;
+  }
+
+ private:
+  static constexpr int kMore = 8;
+  vec3 up_;
+  double tiny_;
+  const std::vector<vec4>& twisted_;
+  SimplePolygon side_[2];  // the points between two pairs
+
+  bool IsOn(int s, vec2 v) const {
+    for (size_t i = 0; i < side_[s].size(); ++i)
+      if (Distance(v, side_[s][i], side_[s][i > 0 ? i - 1 : 0]) < tiny_)
+        return true;
+    return false;
+  }
+
+  vec3 Line(int i, int j) const {
+    return vec3(side_[1][j] - side_[0][i], 0) + up_;
+  }
+
+  // The normal of the triangle that ends at this line after a step along s
+  vec3 Normal(int i, int j, int s) const {
+    const int k = s == 0 ? i : j;
+    return la::cross(vec3(side_[s][k] - side_[s][k - 1], 0), Line(i, j));
+  }
+
+  // Appends the flat pairs between two others, without the last one. Returns
+  // false if they have to stay as they are.
+  bool Flatten(const std::vector<Pair>& p, int start, int stop,
+               std::vector<Pair>& out) {
+    // For each point of the first outline, the partners that it can get, from
+    // low to high, and where they are in the arrays: its own ones, those of the
+    // points next to it, and some more
+    std::vector<int> low, high;
+    std::vector<int64_t> from;
+    for (SimplePolygon& c : side_) c.clear();
+    for (int i = start; i <= stop; ++i) {
+      for (const int s : {0, 1}) {
+        const vec2 v = p[i].p[s];
+        if ((i > start && i < stop && !p[i].isCorner[s]) ||
+            (!side_[s].empty() && la::length(side_[s].back() - v) < tiny_))
+          continue;
+        side_[s].push_back(v);
+        if (s == 0) low.push_back(side_[1].size());
+      }
+      high.resize(low.size(), 0);
+      high.back() = side_[1].size() - 1;
+    }
+    if (std::any_of(twisted_.begin(), twisted_.end(), [this](const vec4& v) {
+          return IsOn(0, v.xy()) && IsOn(1, {v.z, v.w});
+        }))
+      return false;
+    const int n = side_[0].size();
+    const int m = side_[1].size();
+    for (int i = n - 1; i >= 0; --i)
+      low[i] = std::max(low[std::max(i - 1, 0)] - kMore, 0);
+    int64_t size = 0;
+    for (int i = 0; i < n; ++i) {
+      high[i] = std::min(high[std::min(i + 1, n - 1)] + kMore, m - 1);
+      from.push_back(size - low[i]);
+      size += high[i] - low[i] + 1;
+    }
+    // The least cost of getting to each line, by the step before it
+    const auto id = [&](int i, int j, int s) { return 2 * (from[i] + j) + s; };
+    std::vector<double> least(2 * size, kInf);
+    std::vector<int8_t> last(least.size());
+    least[id(0, 0, 0)] = 0;
+    for (int i = 0; i < n; ++i) {
+      for (int j = low[i]; j <= high[i]; ++j) {
+        const vec3 line = Line(i, j);
+        const double length = la::length(line);
+        for (const int s : {0, 1}) {
+          if (least[id(i, j, s)] == kInf) continue;
+          for (const int next : {0, 1}) {
+            const int i1 = i + 1 - next;
+            const int j1 = j + next;
+            if (i1 == n || j1 < low[i1] || j1 > high[i1]) continue;
+            // If two ways bend the same, the shorter one, or else the one that
+            // is convex, so mirrored sides stay mirrored
+            double cost = least[id(i, j, s)] + 1e-6 * length;
+            if (i + j > 0) {
+              const vec3 a = Normal(i, j, s);
+              const vec3 b = Normal(i1, j1, next);
+              const vec3 c = la::cross(a, b);
+              const double angle = math::atan2(la::length(c), la::dot(a, b));
+              cost +=
+                  angle * angle * length * (la::dot(c, line) > 0 ? 1 : 1.01);
+            }
+            if (cost >= least[id(i1, j1, next)]) continue;
+            least[id(i1, j1, next)] = cost;
+            last[id(i1, j1, next)] = s;
+          }
+        }
+      }
+    }
+    int i = n - 1;
+    int j = m - 1;
+    int s = least[id(i, j, 1)] < least[id(i, j, 0)];
+    if (least[id(i, j, s)] == kInf) return false;
+    const size_t num = out.size();
+    while (i + j > 0) {
+      const int before = last[id(i, j, s)];
+      --(s == 0 ? i : j);
+      s = before;
+      Pair x;
+      x.p[0] = side_[0][i];
+      x.p[1] = side_[1][j];
+      out.push_back(x);
+    }
+    std::reverse(out.begin() + num, out.end());
+    return true;
+  }
 };
+
+// Cuts start to open only this part of the way behind their profile. So its
+// face stays whole, and the two sides of a cut share their edges there instead
+// of touching each other.
+constexpr double kHold = 0.1;
 
 // From where to where the line from a pair's first point to its second one goes
 vec2 Range(const Band& band, const Pair& x) {
-  return {x.hold[0] > 0 ? x.hold[0] : band.from,
-          x.hold[1] > 0 ? 1 - x.hold[1] : band.to};
+  return {x.onCut[0] ? kHold : band.from, x.onCut[1] ? 1 - kHold : band.to};
+}
+
+// A line through a profile that has no width there. The outline goes along it
+// there and back.
+using Cut = std::array<vec2, 2>;
+
+// Marks what is on the cuts of profile s.
+void MarkCuts(Band& band, int s, const std::vector<Cut>& cuts, double tiny) {
+  if (s == 0 ? band.from > 0 : band.to < 1) return;
+  for (size_t i = 0; i < band.pairs.size(); ++i) {
+    Pair& x = band.pairs[i];
+    const vec2 next = band.pairs[(i + 1) % band.pairs.size()].p[s];
+    for (const Cut& cut : cuts) {
+      const auto isOn = [&](vec2 v) {
+        return Distance(v, cut[0], cut[1]) < tiny;
+      };
+      if (!isOn(x.p[s])) continue;
+      x.onCut[s] = true;
+      x.isCut[s] |= isOn(next) && la::length(x.p[s] - next) > tiny;
+    }
+  }
 }
 
 // Finds where the sides cross, as places in both outlines, while all cuts are
@@ -708,8 +910,8 @@ bool FindCrossings(const std::vector<Band>& sides, int64_t& work,
       const vec2 move = (x.p[1] - x.p[0]) / (range[1] - range[0]);
       e.push_back({x.p[0] - range[0] * move, move, band.from, band.to,
                    e.size() + 1, &x, Rect()});
-      start = std::max(start, x.hold[0]);
-      stop = std::min(stop, 1 - x.hold[1]);
+      if (x.onCut[0]) start = kHold;
+      if (x.onCut[1]) stop = 1 - kHold;
     }
     if (e.size() > first) e.back().next = first;
   }
@@ -780,7 +982,7 @@ class Mesher {
     for (Band& band : sides) Divide(band, tolerance);
     MergeOnCuts(sides);
     for (const Band& band : sides) AddBand(band);
-    for (const auto& level : cuts_) CloseCuts(level.first, level.second);
+    for (const int s : {0, 1}) CloseCuts(s);
     flat_.resize(pos.size());
     for (const auto& level : outlines_) {
       PolygonsIdx face;
@@ -802,10 +1004,10 @@ class Mesher {
   mat3x4 to_[2];
   std::vector<vec2> flat_;
   Places vert_;
-  // By their height: the faces at both ends, and where the sides of the cuts
-  // start
-  using Levels = std::vector<std::pair<double, std::vector<OutEdge>>>;
-  Levels outlines_, cuts_;
+  // The faces at both ends by their height
+  std::vector<std::pair<double, std::vector<OutEdge>>> outlines_;
+  // Where the sides of the cuts start
+  std::vector<OutEdge> cuts_[2];
   double tiny_ = 0;
 
   void Add(int v0, int v1, int v2) {
@@ -825,17 +1027,8 @@ class Mesher {
     return it.first->second;
   }
 
-  // The line from a pair's first point to its second one at this height
-  vec3 Line(const Band& band, const Pair& x, double at) const {
-    const vec2 range = Range(band, x);
-    if (at <= range[0]) return Place(x.p[0], at);
-    if (at >= range[1]) return Place(x.p[1], at);
-    return la::lerp(Place(x.p[0], range[0]), Place(x.p[1], range[1]),
-                    (at - range[0]) / (range[1] - range[0]));
-  }
-
   // Divides twisted sides along the outlines and in height, so that the
-  // triangles are closer to them than the tolerance, and turn by less than 15
+  // triangles are closer to them than the tolerance, and turn by less than 20
   // degrees from one to the next. Flat sides stay whole.
   void Divide(Band& band, double tolerance) const {
     std::vector<Pair> out;
@@ -844,33 +1037,31 @@ class Mesher {
       const Pair& y = band.pairs[(i + 1) % band.pairs.size()];
       const vec3 a = Place(y.p[0], 0) - Place(x.p[0], 0);
       const vec3 b = Place(y.p[1], 1) - Place(x.p[1], 1);
-      const vec3 left = Place(x.p[1], 1) - Place(x.p[0], 0);
-      const vec3 right = Place(y.p[1], 1) - Place(y.p[0], 0);
-      const vec3 up = (left + right) / 2.0;
+      const vec3 up = (Place(x.p[1], 1) - Place(x.p[0], 0) + Place(y.p[1], 1) -
+                       Place(y.p[0], 0)) /
+                      2.0;
       const auto at = [&](double t) { return la::lerp(a, b, t); };
       // between both diagonals of the part between these heights
       const auto gap = [&](double from, double to) {
         const vec3 normal = la::cross(at(from) + at(to), up);
         return std::abs(la::dot(at(to) - at(from), SafeNormalize(normal))) / 4;
       };
-      // Whether the turn from one edge to another one matters
+      const int num = std::max(
+          1.0, std::ceil(std::sqrt(gap(0, 1) / tolerance * la::length(at(0.5)) /
+                                   la::length(up)) -
+                         1e-9));
       const bool isWide =
           std::min(la::length(a), la::length(b)) > tolerance / 10;
-      const double off = gap(0, 1);
-      double parts =
-          std::sqrt(off / tolerance * la::length(at(0.5)) / la::length(up));
-      if (isWide && off > tolerance / 1000)
-        parts = std::max(
-            parts, std::min(Turn(left, right, at(0.5)) / radians(15), 16.0));
-      const int num = std::max(1.0, std::ceil(parts - 1e-9));
       // always in halves, so the rows next to each other fit
       const std::function<void(int, int)> split = [&](int first, int last) {
         const double from = static_cast<double>(first) / kNumRow;
         const double to = static_cast<double>(last) / kNumRow;
-        const double part = gap(from, to);
-        const bool isTurned = isWide && part > tolerance / 1000 &&
-                              Turn(at(from), at(to), up) > radians(15);
-        if ((part <= tolerance * num && !isTurned) || last - first == 1) return;
+        const double off = gap(from, to);
+        const double cosine =
+            la::dot(SafeNormalize(at(from)), SafeNormalize(at(to)));
+        const bool isTurned =
+            isWide && off > 1e-3 * tolerance && cosine < cosd(20);
+        if ((off <= tolerance * num && !isTurned) || last - first == 1) return;
         const int middle = (first + last) / 2;
         x.rows |= uint64_t(1) << middle;
         split(first, middle);
@@ -881,7 +1072,7 @@ class Mesher {
       for (int k = 0; k < num; ++k) {
         for (const int s : {0, 1}) {
           x.p[s] = la::lerp(first.p[s], y.p[s], static_cast<double>(k) / num);
-          if (k > 0 && !x.isCut[s]) x.hold[s] = 0;
+          if (k > 0) x.onCut[s] = x.isCut[s];
         }
         out.push_back(x);
       }
@@ -897,7 +1088,7 @@ class Mesher {
       for (Pair& x : band.pairs) {
         for (const int s : {0, 1}) {
           box.Union(x.p[s]);
-          if (x.hold[s] > 0) on[s].push_back(&x.p[s]);
+          if (x.onCut[s]) on[s].push_back(&x.p[s]);
         }
       }
     }
@@ -921,14 +1112,14 @@ class Mesher {
 
   // Both sides of a cut can have different points on the same line. This adds
   // the triangles without area that connect them.
-  void CloseCuts(double height, const std::vector<OutEdge>& cuts) {
+  void CloseCuts(int s) {
     std::vector<int> verts;
-    for (const OutEdge& e : cuts)
+    for (const OutEdge& e : cuts_[s])
       for (const int v : {e.v0, e.v1}) verts.push_back(v);
     const std::vector<int> order = Order(verts.size(), [&](int i, int j) {
       return flat_[verts[i]].x < flat_[verts[j]].x;
     });
-    for (const OutEdge& e : cuts) {
+    for (const OutEdge& e : cuts_[s]) {
       const vec2 start = flat_[e.v0];
       const vec2 along = flat_[e.v1] - start;
       const double least = start.x + std::min(0.0, along.x) - 2 * tiny_;
@@ -952,8 +1143,8 @@ class Mesher {
       }
       chain.push_back(e.v1);
       for (size_t k = 1; k < chain.size(); ++k)
-        height < 0.5 ? Add(e.v0, chain[k - 1], chain[k])
-                     : Add(e.v0, chain[k], chain[k - 1]);
+        s == 0 ? Add(e.v0, chain[k - 1], chain[k])
+               : Add(e.v0, chain[k], chain[k - 1]);
     }
   }
 
@@ -964,66 +1155,48 @@ class Mesher {
     for (int i = 0; i < n; ++i) {
       const Pair& x = band.pairs[i];
       const vec2 range = Range(band, x);
+      const vec3 start = Place(x.p[0], range[0]);
+      const vec3 stop = Place(x.p[1], range[1]);
       const uint64_t rows = band.pairs[(i + n - 1) % n].rows | x.rows;
-      const auto add = [&](double at) {
-        lines[i].push_back({at, Vert(Line(band, x, at))});
-      };
-      if (x.hold[0] > 0) add(band.from);
-      add(range[0]);
+      if (x.onCut[0]) lines[i] = {{band.from, Vert(Place(x.p[0], band.from))}};
+      lines[i].push_back({range[0], Vert(start)});
       for (int row = 1; row < kNumRow; ++row) {
         if (!(rows >> row & 1)) continue;
         const double at =
             la::lerp(band.from, band.to, static_cast<double>(row) / kNumRow);
         const double part = (at - range[0]) / (range[1] - range[0]);
-        if (part > 1e-3 && part < 1 - 1e-3) add(at);
+        if (part > 1e-3 && part < 1 - 1e-3)
+          lines[i].push_back({at, Vert(la::lerp(start, stop, part))});
       }
-      add(range[1]);
-      if (x.hold[1] > 0) add(band.to);
+      lines[i].push_back({range[1], Vert(stop)});
+      if (x.onCut[1])
+        lines[i].push_back({band.to, Vert(Place(x.p[1], band.to))});
     }
     for (int i = 0; i < n; ++i) {
       const Pair& x = band.pairs[i];
       const Pair& y = band.pairs[(i + 1) % n];
       auto l = lines[i].begin();
       auto r = lines[(i + 1) % n].begin();
-      const double from = x.isCut[0] ? x.hold[0] : band.from;
-      const double to = x.isCut[1] ? 1 - x.hold[1] : band.to;
+      const double from = x.isCut[0] ? kHold : band.from;
+      const double to = x.isCut[1] ? 1 - kHold : band.to;
       while (l->at < from) ++l;
       while (r->at < from) ++r;
-      while (l->at < to) {
-        // up to the next height where both lines have a point
-        auto l1 = l + 1;
-        auto r1 = r + 1;
-        while (l1->at != r1->at) ++(l1->at < r1->at ? l1 : r1);
-        const vec3 across = pos[r1->vert] - pos[l->vert];
-        // If this part is twisted, both of its halves would lean another way,
-        // so four sides meet in the middle instead.
-        if (l->vert != r->vert && l1->vert != r1->vert &&
-            Turn(pos[r->vert] - pos[l->vert], pos[l->vert] - pos[l1->vert],
-                 across) > radians(2)) {
-          const double at = (l->at + l1->at) / 2;
-          const int v = Vert((Line(band, x, at) + Line(band, y, at)) / 2.0);
-          Add(l->vert, r->vert, v);
-          for (; r != r1; ++r) Add(r->vert, (r + 1)->vert, v);
-          Add(r1->vert, l1->vert, v);
-          for (; l != l1; ++l) Add((l + 1)->vert, l->vert, v);
-        }
-        while (l != l1 || r != r1) {
-          const int v0 = l->vert;
-          const int v1 = r->vert;
-          const double left = l != l1 ? (l + 1)->at : kInf;
-          const double right = r != r1 ? (r + 1)->at : kInf;
-          if (left <= right) ++l;
-          if (right <= left) ++r;
-          const int v2 = r->vert;
-          const int v3 = l->vert;
-          if (la::length2(pos[v0] - pos[v2]) <
-              la::length2(pos[v1] - pos[v3]) * (1 - 1e-9)) {
-            Add(v0, v1, v2);
-            Add(v0, v2, v3);
-          } else {
-            Add(v0, v1, v3);
-            Add(v1, v2, v3);
-          }
+      while (l->at < to || r->at < to) {
+        const int v0 = l->vert;
+        const int v1 = r->vert;
+        const double left = l->at < to ? (l + 1)->at : kInf;
+        const double right = r->at < to ? (r + 1)->at : kInf;
+        if (left <= right) ++l;
+        if (right <= left) ++r;
+        const int v2 = r->vert;
+        const int v3 = l->vert;
+        if (la::length2(pos[v0] - pos[v2]) <
+            la::length2(pos[v1] - pos[v3]) * (1 - 1e-9)) {
+          Add(v0, v1, v2);
+          Add(v0, v2, v3);
+        } else {
+          Add(v0, v1, v3);
+          Add(v1, v2, v3);
         }
       }
       for (const int s : {0, 1}) {
@@ -1035,11 +1208,15 @@ class Mesher {
         const int w = Vert(Place(y.p[s], at));
         flat_.resize(pos.size());
         flat_[w] = y.p[s];
-        Levels& levels = x.isCut[s] ? cuts_ : outlines_;
+        const OutEdge edge = {v, w};
+        if (x.isCut[s]) {
+          cuts_[s].push_back(edge);
+          continue;
+        }
         size_t k = 0;
-        while (k < levels.size() && levels[k].first != at) ++k;
-        if (k == levels.size()) levels.push_back({at, {}});
-        levels[k].second.push_back({v, w});
+        while (k < outlines_.size() && outlines_[k].first != at) ++k;
+        if (k == outlines_.size()) outlines_.push_back({at, {}});
+        outlines_[k].second.push_back(edge);
       }
     }
   }
@@ -1077,8 +1254,8 @@ struct CutProfile {
     const double least = 0.02 * size;
     if (la::length(v - w) < least) return false;
     // Two cuts that end at the same point would share their edges.
-    for (const Cut& cut : cuts)
-      for (const vec2& p : cut.p)
+    for (const auto& cut : cuts)
+      for (const vec2& p : cut)
         if (std::min(la::length(p - v), la::length(p - w)) < least / 2)
           return false;
     const vec2 v1 = la::lerp(v, w, 1e-6);
@@ -1116,7 +1293,7 @@ struct CutProfile {
       polys.erase(polys.begin() + j);
       from.erase(from.begin() + j);
     }
-    cuts.push_back({{v, w}});
+    cuts.push_back({v, w});
     return true;
   }
 
@@ -1153,15 +1330,11 @@ struct CutProfile {
     for (int i = 0; i < static_cast<int>(whole.size()); ++i) {
       if (IsHole(whole[i]) != isHole) continue;
       Polygons targets;
-      std::vector<int> index, numHole;
+      std::vector<int> index;
       for (size_t t = 0; t < other.size(); ++t) {
         if (owner[t] != i) continue;
         targets.push_back(moved(t));
         index.push_back(t);
-        numHole.push_back(std::count_if(
-            other.begin(), other.end(), [&](const SimplePolygon& c) {
-              return IsHole(c) && IsInside(c, {other[t]}, 1e-9 * size);
-            }));
       }
       if (targets.empty()) return false;
       if (targets.size() == 1) continue;
@@ -1176,15 +1349,13 @@ struct CutProfile {
       }
       polys.resize(num);
       from.resize(num);
-      if (Divide(isHole, whole, whole[i], targets, index, numHole, size))
-        continue;
+      if (Divide(isHole, whole, whole[i], targets, index, size)) continue;
       // Some are too far away, so move all of them there.
       const Measure to({whole[i]}), group(targets);
       for (SimplePolygon& c : targets)
         for (vec2& v : c)
           v = to.center + (v - group.center) * to.radius / group.radius;
-      if (!Divide(isHole, whole, whole[i], targets, index, numHole, size))
-        return false;
+      if (!Divide(isHole, whole, whole[i], targets, index, size)) return false;
     }
     return true;
   }
@@ -1209,59 +1380,36 @@ struct CutProfile {
   // Adds the parts of one contour of the profile, one for each target.
   bool Divide(bool isHole, const Polygons& whole, SimplePolygon contour,
               const Polygons& target, const std::vector<int>& index,
-              const std::vector<int>& numHole, double size) {
+              double size) {
     if (isHole) std::reverse(contour.begin(), contour.end());
-    const Polygons outline = {contour};
     const Polygons inside = Boolean2D(
-        outline, whole, isHole ? OpType::Subtract : OpType::Intersect);
+        {contour}, whole, isHole ? OpType::Subtract : OpType::Intersect);
     Rect box;
     for (const vec2& v : contour) box.Union(v);
     const int n = target.size();
     const std::vector<vec3> lines = Between(target, size);
     const double tiny = 1e-9 * size;
-    std::vector<Polygons> cells(n);
+    SimplePolygon ends;
+    CutProfile added;
     for (int t = 0; t < n; ++t) {
+      const vec3* first = &lines[t * n];
       SimplePolygon cell = {box.min - size,
                             {box.max.x + size, box.min.y - size},
                             box.max + size,
                             {box.min.x - size, box.max.y + size}};
       for (int j = 0; j < n; ++j) {
         if (j == t) continue;
-        const vec3 line = lines[t * n + j];
         SimplePolygon part;
         for (size_t i = 0; i < cell.size(); ++i) {
           const vec2 a = cell[i], b = cell[(i + 1) % cell.size()];
-          const double u = Side(line, a), v = Side(line, b);
+          const double u = Side(first[j], a), v = Side(first[j], b);
           if (u <= 0) part.push_back(a);
           if (u * v < 0) part.push_back(la::lerp(a, b, u / (u - v)));
         }
         cell = part;
       }
-      cells[t] = {cell};
-    }
-    // Lines through a hole would open it to the side. If each target needs a
-    // part of it, the hole is divided on its own, and before what is around it.
-    // So a pipe becomes several ones.
-    const Polygons holes =
-        isHole ? Polygons() : Boolean2D(outline, inside, OpType::Subtract);
-    size_t num = 0;
-    bool isHollow = true;
-    for (int t = 0; t < n; ++t) {
-      const Polygons piece = Boolean2D(holes, cells[t], OpType::Intersect);
-      num += piece.size();
-      isHollow &= static_cast<int>(piece.size()) == numHole[t];
-    }
-    isHollow &= num > holes.size();
-    SimplePolygon ends;
-    CutProfile added;
-    for (int k = 0; k < (isHollow ? 2 * n : n); ++k) {
-      const int t = k % n;
-      const bool isInner = k >= n;
-      const vec3* first = &lines[t * n];
-      const Polygons& all = isInner ? holes : isHollow ? outline : inside;
-      const Polygons piece = Boolean2D(all, cells[t], OpType::Intersect);
-      if (!isInner &&
-          (Count(piece)[0] != 1 || TotalSignedArea(piece) < 1e-3 * size * size))
+      const Polygons piece = Boolean2D(inside, {cell}, OpType::Intersect);
+      if (Count(piece)[0] != 1 || TotalSignedArea(piece) < 1e-3 * size * size)
         return false;
       // The line that both points are on, or -1
       const auto on = [&](vec2 a, vec2 b) {
@@ -1271,10 +1419,10 @@ struct CutProfile {
             return j;
         return -1;
       };
-      for (const SimplePolygon& part : piece) {
+      for (const SimplePolygon& outline : piece) {
         // The same ends of the lines for all parts
         SimplePolygon c;
-        for (vec2 v : part) {
+        for (vec2 v : outline) {
           if (on(v, v) >= 0) {
             size_t k = 0;
             while (k < ends.size() && la::length(ends[k] - v) > tiny) ++k;
@@ -1288,12 +1436,12 @@ struct CutProfile {
           const vec2 a = c[i], b = c[(i + 1) % c.size()];
           const int j = on(a, b);
           if (j >= 0 &&
-              PointWinding((a + b) / 2.0 + 1e-6 * size * first[j].xy(), all) >
-                  0)
-            added.cuts.push_back({{a, b}, isHollow && !isInner ? 0.3 : 0.1});
+              PointWinding((a + b) / 2.0 + 1e-6 * size * first[j].xy(),
+                           inside) > 0)
+            added.cuts.push_back({a, b});
         }
-        added.from.push_back(isInner || IsHole(c) ? -1 : For(index[t]));
-        if (isInner || isHole) std::reverse(c.begin(), c.end());
+        added.from.push_back(IsHole(c) ? -1 : For(index[t]));
+        if (isHole) std::reverse(c.begin(), c.end());
         added.polys.push_back(c);
       }
     }
@@ -1355,27 +1503,6 @@ struct CutProfile {
     return lines;
   }
 };
-
-// Marks what is on the cuts of profile s. The cut through a hole can be a part
-// of the one through the outline around it, which opens later.
-void MarkCuts(Band& band, int s, const CutProfile& profile, int contour,
-              double tiny) {
-  if (contour < 0) return;
-  const bool isHole = IsHole(profile.polys[contour]);
-  for (size_t i = 0; i < band.pairs.size(); ++i) {
-    Pair& x = band.pairs[i];
-    const vec2 next = band.pairs[(i + 1) % band.pairs.size()].p[s];
-    for (const Cut& cut : profile.cuts) {
-      const auto isOn = [&](vec2 v) {
-        return Distance(v, cut.p[0], cut.p[1]) < tiny;
-      };
-      if (!isOn(x.p[s])) continue;
-      if (x.hold[s] == 0 || (cut.hold < x.hold[s]) == isHole)
-        x.hold[s] = cut.hold;
-      x.isCut[s] |= isOn(next) && la::length(x.p[s] - next) > tiny;
-    }
-  }
-}
 
 // Finds sides between two profiles that don't cross. Contours that are too many
 // get connected with the others by cuts: a hole with the outline around it or
@@ -1562,12 +1689,11 @@ class Solver {
   // Also makes the images of a cut, so the profile stays symmetric.
   bool AddImages(CutProfile& cut, int s, vec2 v, vec2 w) const {
     const double same = 0.02 * scale_.size;
-    std::vector<std::array<vec2, 2>> lines = {{v, w}};
+    std::vector<Cut> lines = {{v, w}};
     for (size_t k = 0; k < lines.size() && cut.cuts.size() < 8; ++k) {
       const vec2 p = lines[k][0], q = lines[k][1];
       const auto isSame = [&](const Cut& x) {
-        return Distance(p, x.p[0], x.p[1]) < same &&
-               Distance(q, x.p[0], x.p[1]) < same;
+        return Distance(p, x[0], x[1]) < same && Distance(q, x[0], x[1]) < same;
       };
       if (std::any_of(cut.cuts.begin(), cut.cuts.end(), isSame)) continue;
       if (!cut.Add(in_[s], p, q, scale_.size)) return false;
@@ -1711,6 +1837,12 @@ class Solver {
       band.cost = matcher.Cost();
       if (isRough || band.cost == kInf) return band;
       band.pairs = matcher.Pairs();
+      for (const auto& x : symmetries_)
+        for (Pair& y : band.pairs)
+          y.onAxis |=
+              i >= 0 && j >= 0 && !x[0].IsTurn() &&
+              std::max(la::length(x[0](y.p[0]) - y.p[0]),
+                       la::length(x[1](y.p[1]) - y.p[1])) < 1e-6 * scale_.size;
       if (!isFree) break;
       const Pair& x = band.pairs[band.pairs.size() / 2];
       for (const int s : {0, 1}) {
@@ -1733,20 +1865,28 @@ class Solver {
         all.push_back(Match(state, x[0], x[1], avoid, false));
         if (all.back().cost == kInf) return false;
       }
-      std::vector<vec4> crossings;
-      for (const double part : {1.0, 0.5, 0.25, 0.125}) {
+      std::vector<vec4> crossings, twisted;
+      // First with flat sides, and with twisted ones only where those cross.
+      // Then with all of them twisted, and closer and closer to the pairs.
+      for (int attempt = 0; attempt < 7; ++attempt) {
+        const bool isFlat = attempt < 3;
+        const double part = isFlat ? 1 : 8.0 / (1 << attempt);
         const double tolerance = 0.01 * part * scale_.size;
         std::vector<Band> sides = all;
-        for (size_t i = 0; i < sides.size(); ++i) {
-          Band& band = sides[i];
+        for (Band& band : sides) {
           Tidy(band.pairs, 6 * tolerance, tolerance);
+          if (isFlat)
+            band.pairs = Flattener(vec3(scale_.offset, scale_.size),
+                                   1e-9 * scale_.size, twisted)(band.pairs);
           for (const int s : {0, 1})
-            MarkCuts(band, s, state.cut[s], state.partners[i][s],
-                     1e-9 * scale_.size);
+            MarkCuts(band, s, state.cut[s].cuts, 1e-9 * scale_.size);
         }
         crossings.clear();
         if (!FindCrossings(sides, work_, crossings)) return false;
-        if (!crossings.empty()) continue;
+        if (!crossings.empty()) {
+          twisted.insert(twisted.end(), crossings.begin(), crossings.end());
+          continue;
+        }
         int64_t num = 0;
         for (const Band& band : sides) num += band.pairs.size();
         if ((work_ -= 100 * num) < 0) return false;
@@ -1768,6 +1908,44 @@ class Solver {
     return false;
   }
 };
+// Which parts or holes of two profiles become each other, if one of them has
+// more: each one goes with the closest one of the other profile, or with
+// several at the same distance. offset: from the first profile to the second
+// one
+std::vector<ivec2> Partners(const Polygons (&p)[2], bool isHole, vec2 offset,
+                            double tolerance,
+                            const std::function<bool(const ivec2&)>& canPair) {
+  std::vector<ivec2> pairs;
+  const int more = Count(p[1])[isHole] > Count(p[0])[isHole];
+  for (const int s : {more, 1 - more}) {
+    const std::vector<ivec2> known = pairs;
+    for (int i = 0; i < static_cast<int>(p[s].size()); ++i) {
+      if (IsHole(p[s][i]) != isHole ||
+          std::any_of(known.begin(), known.end(),
+                      [&](const ivec2& x) { return x[s] == i; }))
+        continue;
+      // How far its points are from the area of each other one
+      std::vector<std::pair<double, ivec2>> off;
+      double least = kInf;
+      for (int j = 0; j < static_cast<int>(p[1 - s].size()); ++j) {
+        const Polygons other = {p[1 - s][j]};
+        const ivec2 pair = s == 0 ? ivec2(i, j) : ivec2(j, i);
+        if (IsHole(other[0]) != isHole || !canPair(pair)) continue;
+        double sum = 0;
+        for (vec2 v : p[s][i]) {
+          v += s == 0 ? offset : -offset;
+          if (PointWinding(v, other) == 0) sum += Nearest(other, v).distance;
+        }
+        off.push_back({sum / p[s][i].size(), pair});
+        least = std::min(least, off.back().first);
+      }
+      for (const auto& x : off)
+        if (x.first <= least + tolerance) pairs.push_back(x.second);
+    }
+  }
+  return pairs;
+}
+
 // Swaps edges between verts in the same plane for edges from one plane to the
 // other, wherever that keeps the triangulation valid. The last bit of a vert is
 // its plane, and the others are its point. Two triangles that are the same from
@@ -1862,6 +2040,12 @@ class View {
     return la::dot(plane_[1] - plane_[0], vec3(p, 1.0));
   }
 
+  // How far it is from the first plane to the second
+  double Part(const vec3& v) const {
+    const vec3 p(Flatten(v), 1.0);
+    return (v[z_] - la::dot(plane_[0], p)) / la::dot(plane_[1] - plane_[0], p);
+  }
+
   // The point that is this part of the way from the first plane to the second
   vec3 Lift(const vec2& p, double part) const {
     vec3 v = la::lerp(la::dot(plane_[0], vec3(p, 1.0)),
@@ -1876,6 +2060,63 @@ class View {
   vec3 dir_;  // moves by one along axis z_
   int z_;
   vec3 plane_[2];  // the height of each along axis z_
+};
+
+// The space between two poses, distorted so that both planes are level, and
+// straight lines stay straight. So faces of different solids at the ends really
+// are in the same plane, and Booleans don't leave anything between them.
+class LevelSpace {
+ public:
+  LevelSpace(const mat3x4 (&to)[2], vec2 middle, double epsilon)
+      : view_(to[0], to[1], middle, epsilon),
+        center_(view_.Flatten(to[0] * vec4(middle, 0.0, 1.0))),
+        height_(view_.Height(center_)),
+        slope_(view_.Height(center_ + vec2(1, 0)) / height_ - 1,
+               view_.Height(center_ + vec2(0, 1)) / height_ - 1),
+        size_(height_, std::abs(height_)),
+        epsilon_(epsilon) {}
+
+  // Whether the planes don't meet before this point
+  bool IsBetween(const vec3& v) const {
+    return view_.Height(view_.Flatten(v)) / height_ > kMinRelativePrecision;
+  }
+
+  void Enter(Impl& solid) {
+    solid.Warp([this](vec3& v) {
+      const vec2 p = view_.Flatten(v);
+      const vec3 level((p - center_) * size_ / view_.Height(p),
+                       Snap(view_.Part(v) * size_.y));
+      known_[{level.x, level.y, level.z}] = v;
+      v = level;
+    });
+  }
+
+  // What is still there gets back exactly to its place.
+  void Leave(Impl& solid) const {
+    solid.Warp([this](vec3& v) {
+      v.z = Snap(v.z);
+      const auto it = known_.find({v.x, v.y, v.z});
+      const vec2 p = v.xy() / size_ * height_;
+      v = it != known_.end()
+              ? it->second
+              : view_.Lift(center_ + p / (1 - la::dot(slope_, p)),
+                           v.z / size_.y);
+    });
+  }
+
+ private:
+  View view_;
+  vec2 center_;
+  double height_;  // from plane to plane at the center
+  vec2 slope_;     // by what part of that it grows
+  vec2 size_;
+  double epsilon_;
+  std::map<std::array<double, 3>, vec3> known_;
+
+  double Snap(double z) const {
+    if (std::abs(z) < epsilon_) return 0;
+    return std::abs(z - size_.y) < epsilon_ ? size_.y : z;
+  }
 };
 
 // The step between two profiles that are laid over each other in a view
@@ -2433,17 +2674,145 @@ class Lofter {
         std::reverse(c.begin(), c.end());
       }
     }
+    std::shared_ptr<Impl> solid;
+    if (Count(p[0])[0] != Count(p[1])[0]) solid = Branch(p, to);
+    return solid ? solid : Sides(p, to);
+  }
+
+  // What is taken away from a solid
+  struct Holes {
+    std::shared_ptr<Impl> solid;
+    ivec2 num = {0, 0};  // of each profile, without those that open to the side
+  };
+
+  // The solid between two profiles that see each other from the front. With
+  // holes, they go there, and the solid is without them.
+  static std::shared_ptr<Impl> Sides(const Polygons (&p)[2],
+                                     const mat3x4 (&to)[2],
+                                     Holes* holes = nullptr) {
     const double scale = std::max(la::length(to[0][0]), la::length(to[1][0]));
     std::shared_ptr<Impl> solid;
     const auto isGood = [&](const std::vector<Band>& sides, double tolerance) {
-      Mesher mesher(sides, to, scale * tolerance);
-      solid = Finish(mesher.pos, mesher.tris);
-      // This also makes the points on both sides of a cut the same.
-      solid->RemoveDegenerates();
-      solid->SortGeometry();
-      return IsGood(*solid) && IsUnfolded(*solid);
+      const auto mesh = [&](const std::vector<Band>& some) {
+        Mesher mesher(some, to, scale * tolerance);
+        auto out = Finish(mesher.pos, mesher.tris);
+        // This also makes the points on both sides of a cut the same.
+        out->RemoveDegenerates();
+        out->SortGeometry();
+        return out;
+      };
+      solid = mesh(sides);
+      if (!IsGood(*solid) || !IsUnfolded(*solid)) return false;
+      if (!holes) return true;
+      *holes = Holes();
+      std::vector<Band> own[2];
+      for (const Band& band : sides) {
+        vec2 area(0.0);
+        for (const int s : {0, 1}) {
+          SimplePolygon c;
+          for (const Pair& x : band.pairs) c.push_back(x.p[s]);
+          area[s] = SignedArea(c);
+          holes->num[s] += area[s] < 0;
+        }
+        const bool isHole = area[0] + area[1] < 0;
+        own[isHole].push_back(isHole ? Reversed(band) : band);
+      }
+      solid = mesh(own[0]);
+      if (!own[1].empty()) holes->solid = mesh(own[1]);
+      return true;
     };
     return Solver(p, isGood).Solve() ? solid : nullptr;
+  }
+
+  // Connects whole parts with each of those that they become. The solid is the
+  // union of all that, without the same for their holes. So where a pipe
+  // becomes several ones, its wall stays closed. Returns null if there is no
+  // such solid.
+  std::shared_ptr<Impl> Branch(const Polygons (&p)[2],
+                               const mat3x4 (&to)[2]) const {
+    Rect box;
+    for (const Polygons& polys : p)
+      for (const SimplePolygon& c : polys)
+        for (const vec2& v : c) box.Union(v);
+    LevelSpace space(to, box.Center(), epsilon_);
+    // The part around each hole. There can't be another part in a hole.
+    std::vector<int> around[2];
+    for (const int s : {0, 1}) {
+      for (const SimplePolygon& c : p[s]) {
+        for (const vec2& v : c)
+          if (!space.IsBetween(to[s] * vec4(v, 0.0, 1.0))) return nullptr;
+        around[s].push_back(-1);
+        for (size_t j = 0; j < p[s].size(); ++j) {
+          if (IsHole(c) == IsHole(p[s][j]) ||
+              PointWinding(c[0], {p[s][j]}) == 0)
+            continue;
+          if (!IsHole(c)) return nullptr;
+          around[s].back() = j;
+        }
+      }
+    }
+    const auto isIn = [](const std::vector<ivec2>& pairs, const ivec2& x) {
+      return std::find(pairs.begin(), pairs.end(), x) != pairs.end();
+    };
+    const auto parents = [&](const ivec2& x) {
+      return ivec2(around[0][x[0]], around[1][x[1]]);
+    };
+    const Scale scale(p);
+    const std::vector<ivec2> parts =
+        Partners(p, false, scale.offset, 0.01 * scale.size,
+                 [](const ivec2&) { return true; });
+    if (parts.empty()) return nullptr;
+    const std::vector<ivec2> holes =
+        Partners(p, true, scale.offset, 0.01 * scale.size,
+                 [&](const ivec2& x) { return isIn(parts, parents(x)); });
+
+    std::vector<std::shared_ptr<Impl>> solids[2];
+    for (const ivec2& part : parts) {
+      Polygons own[2];
+      bool isFilled[2] = {false, false};
+      for (const int s : {0, 1}) {
+        own[s] = {p[s][part[s]]};
+        for (int i = 0; i < static_cast<int>(p[s].size()); ++i) {
+          if (around[s][i] != part[s]) continue;
+          // Not those that only have partners in other parts
+          bool isAny = false;
+          bool isHere = false;
+          for (const ivec2& x : holes) {
+            isAny |= x[s] == i;
+            isHere |= x[s] == i && parents(x) == part;
+          }
+          if (isHere || !isAny) own[s].push_back(p[s][i]);
+          isFilled[s] |= isHere;
+        }
+      }
+      Holes hole;
+      solids[0].push_back(Sides(own, to, &hole));
+      if (!solids[0].back()) return nullptr;
+      // Another part would fill a hole that opens to the side.
+      for (const int s : {0, 1})
+        if (isFilled[s] && hole.num[s] < Count(own[s])[1]) return nullptr;
+      if (hole.solid) solids[1].push_back(hole.solid);
+    }
+    for (auto& all : solids) {
+      for (const auto& solid : all) space.Enter(*solid);
+      // the union, always of two of them
+      for (; all.size() > 1; all.resize((all.size() + 1) / 2))
+        for (size_t i = 0; i < all.size(); i += 2)
+          all[i / 2] = i + 1 < all.size()
+                           ? Combine(*all[i], *all[i + 1], OpType::Add)
+                           : all[i];
+    }
+    std::shared_ptr<Impl> solid = solids[0][0];
+    if (!solids[1].empty())
+      solid = Combine(*solid, *solids[1][0], OpType::Subtract);
+    space.Leave(*solid);
+    solid->InitializeOriginal();
+    return solid;
+  }
+
+  static std::shared_ptr<Impl> Combine(const Impl& a, const Impl& b,
+                                       OpType op) {
+    return std::make_shared<Impl>(Boolean3(a, b, op).Result(op));
   }
 
   // A step between any two profiles, seen along the direction from one to the
@@ -2527,19 +2896,21 @@ namespace manifold {
  * The profiles can be of any shape. If two of them hardly differ in more than
  * size and place, the same points are pairs. If not, the outlines are paired by
  * the place, the direction and the length of their parts, keep mirror lines and
- * half turns that both have, and twisted sides are divided, to be smooth and
- * closer than 1% of the size of the profiles. This only looks at the 2D
- * coordinates, so to twist the solid, turn the poses, and by less than 90
- * degrees for each step. Of two profiles that face opposite ways, one is seen
- * from the back.
+ * half turns that both have, and are connected by flat triangles that bend as
+ * little as possible. Only where those would cross, the sides are twisted, and
+ * divided to be closer than 1% of the size of the profiles. This only looks at
+ * the 2D coordinates, so to twist the solid, turn the poses, and by less than
+ * 90 degrees for each step. Of two profiles that face opposite ways, one is
+ * seen from the back.
  *
- * If one profile has more holes or parts than the other one, a hole opens to
- * the side or ends at a point on the way, and a part divides in the middle
- * between those that it becomes. So does the hole of a pipe that becomes
- * several ones. If the sides would cross in any case, the step connects the
- * profiles where they overlap, seen along its direction. This is not possible
- * if the plane of one profile cuts through the other, which gives an empty
- * Manifold with InvalidConstruction status.
+ * If one profile has more parts than the other one, each whole part goes to all
+ * of those that it becomes, and so do its holes. So where a pipe becomes
+ * several ones, its wall has no gap. If a part has more holes on one end, a
+ * hole opens to the side, ends at a point on the way, or divides in the middle.
+ * If the sides would cross in any case, the step connects the profiles where
+ * they overlap, seen along its direction. This is not possible if the plane of
+ * one profile cuts through the other, which gives an empty Manifold with
+ * InvalidConstruction status.
  *
  * A contour of one or two points makes a tip or a ridge, and so does a pose
  * with a scale of zero. A step within a plane adds nothing, so it can be used

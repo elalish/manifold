@@ -183,8 +183,11 @@ TEST(Loft, Tips) {
   EXPECT_NEAR(volume(square, point, Up(3)), 4, 1e-9);
   EXPECT_NEAR(volume(point, square, Up(3)), 4, 1e-9);
   EXPECT_NEAR(volume(square, square, Up(3, 0)), 4, 1e-9);
-  // The corners go to places near the ends of the ridge.
-  EXPECT_NEAR(volume(square, line, Up(3)), 5.8, 0.2);
+  // A wedge with two triangles
+  EXPECT_NEAR(volume(square, line, Up(3)), 6, 1e-9);
+  // Two flat triangles between two halves of cones, which is convex
+  const Manifold chisel = CheckStep({Circle(300, 1)}, line, Up(0), Up(3));
+  EXPECT_NEAR(chisel.Volume(), chisel.Hull().Volume(), 1e-9);
   // One tip for all contours
   const Polygons ring = {kSquare, Reversed(Scaled(kSquare, 0.5))};
   EXPECT_NEAR(volume(ring, point, Up(3)), 3, 1e-9);
@@ -194,13 +197,29 @@ TEST(Loft, Tips) {
 TEST(Loft, OtherNumberOfVerts) {
   const Polygons circle = {Circle(32, 1)};
   const Manifold loft = CheckStep(circle, {kSquare}, Up(0), Up(1));
-  // Each point has a partner on the other outline.
-  EXPECT_LT(loft.NumTri(), 12 * (32 + 4));
-  // Simpson's rule is exact for straight lines from one outline to the other,
-  // and the triangles are close to them.
+  // A triangle on each edge of both outlines, and the faces at the ends
+  EXPECT_EQ(loft.NumTri(), 32 + 4 + 30 + 2);
+  // Simpson's rule is exact for these.
   EXPECT_NEAR(loft.Volume(),
               (Area(circle) + 4 * Area(loft.Slice(0.5)) + Area({kSquare})) / 6,
-              0.02);
+              1e-9);
+  // Only the corners of the square have an edge at the sides that isn't smooth.
+  const MeshGL64 mesh = loft.GetMeshGL64();
+  std::map<std::pair<int, int>, vec3> normals;
+  for (size_t tri = 0; tri < mesh.NumTri(); ++tri) {
+    const ivec3 v(mesh.GetTriVerts(tri));
+    const vec3 p = mesh.GetVertPos(v[0]);
+    const vec3 normal = la::normalize(
+        la::cross(mesh.GetVertPos(v[1]) - p, mesh.GetVertPos(v[2]) - p));
+    for (const int i : {0, 1, 2}) normals[{v[i], v[(i + 1) % 3]}] = normal;
+  }
+  for (const auto& edge : normals) {
+    const auto pair = normals.find({edge.first.second, edge.first.first});
+    ASSERT_NE(pair, normals.end());
+    if (std::abs(edge.second.z) > 0.99 || std::abs(pair->second.z) > 0.99)
+      continue;
+    EXPECT_GT(la::dot(edge.second, pair->second), cosd(15));
+  }
   EXPECT_EQ(loft.Slice(0.5).size(), 1);
   EXPECT_NEAR(loft.BoundingBox().Size().x, 2, 1e-9);
 }
@@ -236,7 +255,7 @@ TEST(Loft, OtherNumberOfContours) {
   EXPECT_EQ(CheckStep({Circle(40, 1)}, legs, Up(0), tilted).Genus(), 0);
 }
 
-TEST(Loft, DividesEvenly) {
+TEST(Loft, BranchesEvenly) {
   // A disc becomes four legs that are alike, also for each angle in between.
   const auto legs = [](double degrees) {
     Polygons out;
@@ -250,7 +269,8 @@ TEST(Loft, DividesEvenly) {
   for (const double degrees : {0.0, 7.0, 22.5, 45.0, 61.0}) {
     const Manifold loft = CheckStep(disc, legs(degrees), Up(0), Up(2));
     EXPECT_EQ(loft.Genus(), 0);
-    const Polygons slice = loft.Slice(1);
+    EXPECT_EQ(loft.Slice(1).size(), 1);
+    const Polygons slice = loft.Slice(1.8);
     EXPECT_EQ(slice.size(), 4);
     for (const SimplePolygon& leg : slice)
       EXPECT_NEAR(RawSignedArea(leg), Area(slice) / 4, 0.01 * Area(slice));
@@ -269,59 +289,38 @@ TEST(Loft, DividesEvenly) {
   for (const Manifold& loft : {CheckStep(disc, discs, Up(0), Up(2)),
                                CheckStep(discs, disc, Up(2), Up(0))}) {
     EXPECT_EQ(loft.Genus(), 0);
-    EXPECT_EQ(loft.Slice(1).size(), discs.size());
+    EXPECT_EQ(loft.Slice(1.99).size(), discs.size());
   }
 }
 
 TEST(Loft, PipesBranch) {
-  const auto pipe = [](int n, double radius, vec2 center) {
-    return Polygons{Circle(n, radius, center),
-                    Reversed(Circle(n, 0.85 * radius, center))};
+  const auto pipes = [](int num, double radius, bool isRow) {
+    Polygons out;
+    for (int i = 0; i < num; ++i) {
+      const double degrees = 10 + 360.0 * i / num;
+      const vec2 center = isRow ? vec2(1.6 * (i - (num - 1) / 2.0), 0)
+                                : 1.2 * vec2(cosd(degrees), sind(degrees));
+      out.push_back(Circle(32, radius, center));
+      out.push_back(Reversed(Circle(32, 0.85 * radius, center)));
+    }
+    return out;
   };
-  const Polygons one = pipe(48, 1, {0.1, 0});
-  for (const int n : {2, 3, 5}) {
-    Polygons several;
-    for (int i = 0; i < n; ++i) {
-      const double degrees = 10 + 360.0 * i / n;
-      for (const SimplePolygon& c :
-           pipe(24, 0.5, 1.2 * vec2(cosd(degrees), sind(degrees))))
-        several.push_back(c);
+  mat3x4 tilted = Up(2);
+  tilted[0].z = 0.3;
+  const auto check = [&](const Polygons& few, const Polygons& many) {
+    for (const mat3x4& pose : {Up(2), tilted}) {
+      for (const Manifold& loft : {CheckStep(few, many, Up(0), pose),
+                                   CheckStep(many, few, pose, Up(0))}) {
+        EXPECT_EQ(loft.Decompose().size(), 1);
+        // No side has a gap: there are only the ways from pipe to pipe.
+        EXPECT_EQ(loft.Genus(), (few.size() + many.size()) / 2 - 1);
+      }
     }
-    for (const Manifold& loft : {CheckStep(one, several, Up(0), Up(2)),
-                                 CheckStep(several, one, Up(2), Up(0))}) {
-      // No side has a gap: there are only the ways from pipe to pipe.
-      EXPECT_EQ(loft.Genus(), n);
-      EXPECT_EQ(loft.Decompose().size(), 1);
-      // The hole divides first, and then what is around it.
-      EXPECT_EQ(loft.Slice(0.1).size(), 2);
-      EXPECT_EQ(loft.Slice(0.4).size(), 1 + n);
-      EXPECT_EQ(loft.Slice(1).size(), 2 * n);
-    }
-  }
-}
-
-TEST(Loft, SmoothSides) {
-  // The upper side turns by 33 degrees on its way, between sharp corners.
-  const Manifold loft =
-      CheckStep({{{-1, -1}, {1, -1}, {1, 1.3}, {-1, 0.7}}},
-                {{{-1, -1}, {1, -1}, {1, 0.7}, {-1, 1.3}}}, Up(0), Up(1));
-  EXPECT_LT(loft.NumTri(), 200);
-  const MeshGL64 mesh = loft.GetMeshGL64();
-  std::map<std::pair<int, int>, vec3> normals;
-  for (size_t tri = 0; tri < mesh.NumTri(); ++tri) {
-    const ivec3 v(mesh.GetTriVerts(tri));
-    const vec3 p = mesh.GetVertPos(v[0]);
-    const vec3 normal = la::normalize(
-        la::cross(mesh.GetVertPos(v[1]) - p, mesh.GetVertPos(v[2]) - p));
-    for (const int i : {0, 1, 2}) normals[{v[i], v[(i + 1) % 3]}] = normal;
-  }
-  for (const auto& edge : normals) {
-    const auto pair = normals.find({edge.first.second, edge.first.first});
-    ASSERT_NE(pair, normals.end());
-    const double angle =
-        degrees(std::acos(std::min(1.0, la::dot(edge.second, pair->second))));
-    EXPECT_TRUE(angle < 10 || angle > 60) << angle;
-  }
+  };
+  for (const int num : {2, 3, 5})
+    check(pipes(1, 1, true), pipes(num, 0.5, false));
+  // The one in the middle connects both.
+  check(pipes(2, 0.6, true), pipes(3, 0.6, true));
 }
 
 TEST(Loft, PartsThatTouch) {
@@ -467,15 +466,16 @@ TEST(Loft, ManyHoles) {
 }
 
 TEST(Loft, LastResort) {
-  // All ways to pair up a ring with 25 squares cross themselves. The overlay
-  // that's left goes straight up where both profiles are.
+  // All ways to pair up a square in a ring with 25 squares cross themselves.
+  // The overlay that's left goes straight up where both profiles are.
   const int n = 5;
   Polygons squares;
   for (int i = 0; i < n * n; ++i)
     squares.push_back(
         Scaled(kSquare, 0.7 / n,
                vec2(2 * (i % n) + 1 - n, 2 * (i / n) + 1 - n) / double(n)));
-  const Polygons ring = {kSquare, Reversed(Scaled(kSquare, 0.6))};
+  const Polygons ring = {kSquare, Reversed(Scaled(kSquare, 0.6)),
+                         Scaled(kSquare, 0.3)};
   const Manifold both =
       Manifold::Extrude(ring, 1) ^ Manifold::Extrude(squares, 1);
   for (const Manifold& loft : {CheckStep(ring, squares, Up(0), Up(1)),
@@ -682,6 +682,11 @@ TEST(Loft, Degenerate) {
       Manifold::Loft({{kSquare, {{5, 5}}}, {kSquare, {{6, 5}}}}, {Up(0), Up(3)})
           .Volume(),
       12, 1e-9);
+  // A part that has only points to go to
+  const Polygons points = {{{-0.5, 0}}, {{0.5, 0}}};
+  for (const Manifold& tips : {CheckStep(square, points, Up(0), Up(3)),
+                               CheckStep(points, square, Up(0), Up(3))})
+    EXPECT_GT(tips.Volume(), 0);
   // Two squares that overlap are taken as their union.
   const Polygons overlap = {kSquare, Scaled(kSquare, 1, {1, 1})};
   EXPECT_NEAR(Manifold::Loft({overlap, overlap}, {Up(0), Up(1)}).Volume(), 7,

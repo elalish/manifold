@@ -645,16 +645,18 @@ export class Manifold {
    * The profiles can be of any shape. If two of them hardly differ in more than
    * size and place, the same points are pairs. If not, the outlines are paired
    * by the place, the direction and the length of their parts, keep mirror
-   * lines and half turns that both have, and twisted sides are divided, to be
-   * smooth and closer than 1% of the size of the profiles. This only looks at
-   * the 2D coordinates, so to twist the solid, turn the poses, and by less than
-   * 90 degrees for each step. Of two profiles that face opposite ways, one is
-   * seen from the back.
+   * lines and half turns that both have, and are connected by flat triangles
+   * that bend as little as possible. Only where those would cross, the sides
+   * are twisted, and divided to be closer than 1% of the size of the profiles.
+   * This only looks at the 2D coordinates, so to twist the solid, turn the
+   * poses, and by less than 90 degrees for each step. Of two profiles that face
+   * opposite ways, one is seen from the back.
    *
-   * If one profile has more holes or parts than the other one, a hole opens to
-   * the side or ends at a point on the way, and a part divides in the middle
-   * between those that it becomes. So does the hole of a pipe that becomes
-   * several ones. If the sides would cross in any case, the step connects the
+   * If one profile has more parts than the other one, each whole part goes to
+   * all of those that it becomes, and so do its holes. So where a pipe becomes
+   * several ones, its wall has no gap. If a part has more holes on one end, a
+   * hole opens to the side, ends at a point on the way, or divides in the
+   * middle. If the sides would cross in any case, the step connects the
    * profiles where they overlap, seen along its direction. This is not possible
    * if the plane of one profile cuts through the other, which throws an error
    * with the code InvalidConstruction.
