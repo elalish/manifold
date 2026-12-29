@@ -264,8 +264,8 @@ class Arrangement {
   virtual ~Arrangement() = default;
 
   // Leaves the result unfinished if cancelled. Where many facets cross each
-  // other, the time goes with the square of their number. If this can give up
-  // then, it returns false and does nothing.
+  // other, the time goes with the square of their number. If this can give up,
+  // it returns false and does nothing where two halves would be faster.
   bool Run(Impl& out, bool canGiveUp = false) {
     // The mean number of others near a facet, and that of its cuts by them.
     // Most sweeps have about 40 and 2.
@@ -273,7 +273,15 @@ class Arrangement {
     MakeFacets();
     if (IsCancelled(ctx_)) return true;
     SortFacets();
-    if (canGiveUp && CountNear() > kMaxNear) return false;
+    // That keeps the two halves of the facets apart, but adds about one facet
+    // for each triangle of the solid.
+    const auto isFaster = [&](double num, double numApart) {
+      return numApart * facets_.size() > num * in_.NumTri();
+    };
+    if (canGiveUp) {
+      const vec2 near = CountNear();
+      if (near[0] > kMaxNear && isFaster(near[0], near[1])) return false;
+    }
     using A = Arrangement;
     for (const auto step : {&A::DropCovered, &A::CrossFacets, &A::CrossSegments,
                             &A::SplitSegments, &A::TraceLoops, &A::GroupHalves,
@@ -281,7 +289,8 @@ class Arrangement {
       if (IsCancelled(ctx_)) return true;
       (this->*step)();
       if (canGiveUp && step == &A::CrossFacets &&
-          refs_.size() > kMaxCuts * facets_.size())
+          refs_.size() > kMaxCuts * facets_.size() &&
+          isFaster(refs_.size(), CountApart()))
         return false;
     }
     if (!IsCancelled(ctx_)) Output(out);
@@ -697,9 +706,11 @@ class Arrangement {
   int Compare(const Point& P, const Point& Q, int axis) const {
     const int sign = Sign(P.pos[axis] - Q.pos[axis]);
     if (sign != 0 || SameRecipe(P, Q)) return sign;
-    const Homogeneous h = Exact(P);
-    const Homogeneous k = Exact(Q);
-    return Sign(h.x[axis] * k.w - k.x[axis] * h.w);
+    return Compare(Exact(P), Exact(Q), axis);
+  }
+
+  static int Compare(const Homogeneous& p, const Homogeneous& q, int axis) {
+    return Sign(p.x[axis] * q.w - q.x[axis] * p.w);
   }
 
   // The direction of a segment from its first point to the last.
@@ -1027,14 +1038,34 @@ class Arrangement {
     ForNear(collider_, FacetBox(facet), f);
   }
 
-  // The mean number of facets near a facet, from a sample of them.
-  double CountNear() const {
+  // Whether one facet is in the first half of them and the other one isn't.
+  bool AreApart(size_t f, size_t g) const {
+    return (f < facets_.size() / 2) != (g < facets_.size() / 2);
+  }
+
+  // The mean number of facets near a facet, from a sample of them, and of those
+  // in the other half.
+  vec2 CountNear() const {
     const size_t n = order_.size(), step = 1 + n / 1024;
-    Vec<size_t> num((n + step - 1) / step, 0);
-    for_each_n(
-        autoPolicy(num.size(), 64), countAt(0_uz), num.size(),
-        [&](size_t i) { ForNearFacet(i * step, [&](int) { ++num[i]; }); });
-    return std::accumulate(num.begin(), num.end(), 0.0) / num.size();
+    Vec<vec2> num((n + step - 1) / step, vec2(0.0));
+    for_each_n(autoPolicy(num.size(), 64), countAt(0_uz), num.size(),
+               [&](size_t i) {
+                 ForNearFacet(i * step, [&](int j) {
+                   num[i] += vec2(1, AreApart(i * step, order_[j]));
+                 });
+               });
+    return std::accumulate(num.begin(), num.end(), vec2(0.0)) /
+           static_cast<double>(num.size());
+  }
+
+  // The number of cuts by facets in the other half.
+  size_t CountApart() const {
+    const int n = facets_.size();
+    return std::count_if(refs_.begin(), refs_.end(), [&](const Ref& r) {
+      // The plane is that of a facet or of one of its borders.
+      return r.cut >= 0 &&
+             AreApart(r.facet, r.cut < n ? r.cut : (r.cut - n) / 4);
+    });
   }
 
   void CrossFacets() {
@@ -1158,10 +1189,25 @@ class Arrangement {
       if (end - begin == 2) return;
       int flip;
       const int axis = MainAxis(s, flip);
+      // Points that are almost the same are compared often, and it takes longer
+      // to find an exact point than to compare it.
+      std::map<int, Homogeneous> exact;
+      const auto exactly = [&](int p) -> const Homogeneous& {
+        const auto it = exact.find(p);
+        return it != exact.end()
+                   ? it->second
+                   : exact.emplace(p, Exact(points_[p])).first->second;
+      };
+      const auto compare = [&](int p, int q) {
+        const Point &P = points_[p], &Q = points_[q];
+        const int sign = p == q ? 0 : Sign(P.pos[axis] - Q.pos[axis]);
+        if (sign != 0 || p == q || SameRecipe(P, Q)) return sign;
+        return Compare(exactly(p), exactly(q), axis);
+      };
       SortBy(begin, end,
-             [&](int p, int q) { return flip * Compare(p, q, axis) < 0; });
+             [&](int p, int q) { return flip * compare(p, q) < 0; });
       for (int* p = begin + 1; p < end; ++p)
-        if (Compare(p[-1], p[0], axis) == 0) sets.unite(p[-1], p[0]);
+        if (compare(p[-1], p[0]) == 0) sets.unite(p[-1], p[0]);
     });
     // Keep the lowest, since sums are exact and come first.
     same_.resize_nofill(points_.size());
