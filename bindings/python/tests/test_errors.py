@@ -237,6 +237,7 @@ CATEGORIES = {
             (NFV, lambda: CUBE.sweep_batch(1, lambda v, t: v * np.nan)),
         ],
     ),
+    "Manifold.remove_overlaps": (D, [(NFV, lambda: bad().remove_overlaps())]),
     "Manifold.with_precision": (D, [(NFV, lambda: bad().with_precision(1e-3))]),
     "Manifold.get_precision": (D, [(NFV, lambda: bad().get_precision())]),
     "Manifold.to_mesh": (B, [(NFV, lambda: bad().to_mesh())]),
@@ -370,6 +371,7 @@ CANCEL = {
     "Manifold.sweep_batch": [
         lambda ctx: cancelled_tree(ctx).sweep_batch(1, lambda v, t: v)
     ],
+    "Manifold.remove_overlaps": [lambda ctx: cancelled_tree(ctx).remove_overlaps()],
     "Manifold.with_precision": [lambda ctx: cancelled_tree(ctx).with_precision(1e-3)],
     "Manifold.get_precision": [lambda ctx: cancelled_tree(ctx).get_precision()],
     "ExecutionContext.from_mesh": [

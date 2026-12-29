@@ -2062,6 +2062,28 @@ TEST(Boolean, SweepTightBend) {
   EXPECT_NEAR(sweep.SurfaceArea(), parts.SurfaceArea(), 1e-4);
 }
 
+// From zmerlynn: a side of the L moves in its own plane and passes over itself.
+// If the path is turned, rounding left a fold there, without a volume.
+TEST(Boolean, SweepFold) {
+  const Polygons lShape = {
+      {{-1, -1}, {1, -1}, {1, 0}, {0, 0}, {0, 1}, {-1, 1}}};
+  const auto sweep = [&](double degrees) {
+    const double c = cosd(degrees), s = sind(degrees);
+    const mat3 turn = mat3({c, s, 0}, {-s, c, 0}, {0, 0, 1}) *
+                      mat3({1, 0, 0}, {0, c, s}, {0, -s, c});
+    return Manifold::Sweep(
+        lShape,
+        {turn * mat3x4({0, 1, 0}, {0, 0, 1}, vec3(0.0), vec3(0.0)),
+         turn * mat3x4({0, 1, 0}, {-1, 0, 0}, vec3(0.0), {0.25, 0, 0.25})});
+  };
+  const Manifold straight = sweep(0);
+  for (const double degrees : {25, 40, 65}) {
+    const Manifold turned = sweep(degrees);
+    EXPECT_NEAR(turned.Volume(), straight.Volume(), 1e-9);
+    EXPECT_NEAR(turned.SurfaceArea(), straight.SurfaceArea(), 1e-9);
+  }
+}
+
 // Like MinkowskiSumTurned, for sweeps.
 TEST(Boolean, SweepTurned) {
   const struct {

@@ -46,7 +46,7 @@ jobs:
       CL: -MP
     steps:
     - uses: actions/checkout@v7
-    - uses: lukka/get-cmake@v4.5.1
+    - uses: lukka/get-cmake@v4.5.2
       with:
         cmakeVersion: 4.3.3
     - &clone-tbb

@@ -918,6 +918,24 @@ TEST(CBIND, sweep) {
   manifold_delete_manifold(cube);
 }
 
+TEST(CBIND, remove_overlaps) {
+  ManifoldManifold* cube = manifold_cube(1, 1, 1, 1);
+  // Drags one corner through the opposite one.
+  ManifoldManifold* poked = manifold_warp(
+      cube,
+      [](double x, double y, double z, void*) {
+        const bool isCorner = x > 0 && y > 0 && z > 0;
+        return isCorner ? ManifoldVec3{-1, -1, -1} : ManifoldVec3{x, y, z};
+      },
+      nullptr);
+  ManifoldManifold* clean = manifold_remove_overlaps(poked);
+  EXPECT_EQ(manifold_status(clean), MANIFOLD_NO_ERROR);
+  EXPECT_NEAR(manifold_volume(clean), 0.25, 1e-12);
+  manifold_delete_manifold(clean);
+  manifold_delete_manifold(poked);
+  manifold_delete_manifold(cube);
+}
+
 TEST(CBIND, centroid) {
   ManifoldManifold* cube = manifold_cube(1, 2, 3, 0);
   const ManifoldVec3 center = manifold_centroid(cube);

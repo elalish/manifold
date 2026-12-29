@@ -424,8 +424,8 @@ Module.setup = function() {
   // of the input.
   for (const name
            of ['hull', 'refine', 'refineToLength', 'refineToTolerance',
-               'minkowskiSum', 'minkowskiDifference', 'withPrecision',
-               'calculateCurvature', 'removeDegenerates']) {
+               'minkowskiSum', 'minkowskiDifference', 'removeOverlaps',
+               'withPrecision', 'calculateCurvature', 'removeDegenerates']) {
     const op =
         Module.Manifold.prototype['_' + name[0].toUpperCase() + name.slice(1)];
     Module.Manifold.prototype[name] = function(...args) {

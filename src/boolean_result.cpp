@@ -502,7 +502,7 @@ void UpdateReference(Manifold::Impl& outR, const Manifold::Impl& inP,
   }
 }
 
-struct Barycentric {
+struct ToBarycentric {
   VecView<vec3> uvw;
   VecView<const TriRef> ref;
   VecView<const vec3> vertPosP;
@@ -533,6 +533,10 @@ struct Barycentric {
   }
 };
 
+}  // namespace
+
+namespace manifold {
+
 void CreateProperties(Manifold::Impl& outR, const Manifold::Impl& inP,
                       const Manifold::Impl& inQ, bool invertQ,
                       ExecutionContext::Impl* ctx) {
@@ -548,9 +552,9 @@ void CreateProperties(Manifold::Impl& outR, const Manifold::Impl& inP,
   const int numTri = outR.NumTri();
   Vec<vec3> bary(outR.halfedge_.size());
   for_each_n(autoPolicy(numTri, 1e4), countAt(0), numTri, ctx,
-             Barycentric{bary, outR.meshRelation_.triRef, inP.vertPos_,
-                         inQ.vertPos_, outR.vertPos_, inP.halfedge_,
-                         inQ.halfedge_, outR.halfedge_, outR.epsilon_});
+             ToBarycentric{bary, outR.meshRelation_.triRef, inP.vertPos_,
+                           inQ.vertPos_, outR.vertPos_, inP.halfedge_,
+                           inQ.halfedge_, outR.halfedge_, outR.epsilon_});
   if (IsCancelled(ctx)) return;
 
   using Entry = std::pair<ivec3, int>;
@@ -653,10 +657,6 @@ void CreateProperties(Manifold::Impl& outR, const Manifold::Impl& inP,
     }
   }
 }
-
-}  // namespace
-
-namespace manifold {
 
 Manifold::Impl Boolean3::Result(OpType op) const {
   ZoneScoped;
