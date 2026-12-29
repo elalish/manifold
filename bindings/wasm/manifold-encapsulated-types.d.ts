@@ -661,11 +661,16 @@ export class Manifold {
    * surface. Defaults to -1, which will return the interpolated
    * crossing-point based on the two nearest grid points. Small positive values
    * will require more sdf evaluations per output vertex.
+   * @param range Return true to skip a box only if the SDF is strictly above
+   * or strictly below the level throughout the box. Return false if unsure.
+   * Skipping a crossing can omit geometry or cause an InvalidConstruction
+   * error.
    * @group Constructors
    */
   static levelSet(
       sdf: (point: Vec3) => number, bounds: Box, edgeLength: number,
-      level?: number, tolerance?: number): Manifold;
+      level?: number, tolerance?: number,
+      range?: (box: Box) => boolean): Manifold;
 
   /**
    * The same as levelSet(), but the sdf is evaluated on many points per call,

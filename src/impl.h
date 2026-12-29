@@ -90,7 +90,8 @@ struct Manifold::Impl {
                       double edgeLength, double level, double tolerance,
                       bool canParallel, ExecutionContext::Impl* ctx = nullptr,
                       std::function<void(VecView<const vec3>, VecView<double>)>
-                          batchSdf = nullptr);
+                          batchSdf = nullptr,
+                      const LevelSetRangeQuery& range = {});
 
   template <typename F>
   inline void ForVert(int halfedge, F func) const;

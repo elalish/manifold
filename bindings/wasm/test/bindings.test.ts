@@ -1,6 +1,6 @@
 import {beforeAll, expect, suite, test} from 'vitest';
 
-import Module, {type ManifoldToplevel, type Mat4, type Polygons} from '../manifold'
+import Module, {type Box, type ManifoldToplevel, type Mat4, type Polygons} from '../manifold'
 
 let manifoldModule: ManifoldToplevel;
 
@@ -422,6 +422,33 @@ suite('Manifold Bindings', () => {
     sdfCtx.delete();
     ingestCtx.delete();
     cancelCtx.delete();
+  });
+
+  test('levelSet skips boxes without changing the mesh', () => {
+    const {Manifold, ExecutionContext} = manifoldModule;
+    const ctx = new ExecutionContext();
+    const bounds: Box = {min: [-2, -2, -2], max: [2, 2, 2]};
+    let calls = 0;
+    const sdf = (p: number[]) => {
+      ++calls;
+      return 1 - Math.hypot(...p);
+    };
+    const dense = Manifold.levelSet(sdf, bounds, 0.125);
+    const count = calls;
+    const mesh = dense.getMesh64();
+    for (const factory of [Manifold, ctx]) {
+      calls = 0;
+      const sparse = factory.levelSet(
+          sdf, bounds, 0.125, 0, -1, box => box.min[0] > 1 || box.max[0] < -1);
+      expect(calls).toBeLessThan(count);
+      const result = sparse.getMesh64();
+      expect(result.vertProperties).toEqual(mesh.vertProperties);
+      expect(result.triVerts).toEqual(mesh.triVerts);
+      sparse.delete();
+    }
+    expect(ctx.progress()).toBe(1);
+    dense.delete();
+    ctx.delete();
   });
 
   test('ExecutionContext.levelSetBatch refines in batches', () => {

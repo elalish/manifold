@@ -345,10 +345,17 @@ Manifold SetProperties(Manifold& manifold, int numProp, uintptr_t funcPtr) {
   return manifold.SetProperties(numProp, f);
 }
 
+LevelSetRangeQuery RangeQuery(uintptr_t rangePtr) {
+  if (!rangePtr) return {};
+  auto f = reinterpret_cast<int (*)(const vec3&, const vec3&)>(rangePtr);
+  return [f](const Box& box) { return f(box.min, box.max) != 0; };
+}
+
 Manifold LevelSet(uintptr_t funcPtr, Box bounds, double edgeLength,
-                  double level, double tolerance) {
+                  double level, double tolerance, uintptr_t rangePtr) {
   double (*f)(const vec3&) = reinterpret_cast<double (*)(const vec3&)>(funcPtr);
-  return Manifold::LevelSet(f, bounds, edgeLength, level, tolerance, false);
+  return Manifold::LevelSet(f, RangeQuery(rangePtr), bounds, edgeLength, level,
+                            tolerance, false);
 }
 
 std::function<void(manifold::VecView<const vec3>, manifold::VecView<double>)>
@@ -381,9 +388,10 @@ Manifold ExecutionContextFromMesh(ExecutionContext& ctx, const val& mesh) {
 
 Manifold ExecutionContextLevelSet(ExecutionContext& ctx, uintptr_t funcPtr,
                                   Box bounds, double edgeLength, double level,
-                                  double tolerance) {
+                                  double tolerance, uintptr_t rangePtr) {
   double (*f)(const vec3&) = reinterpret_cast<double (*)(const vec3&)>(funcPtr);
-  return ctx.LevelSet(f, bounds, edgeLength, level, tolerance, false);
+  return ctx.LevelSet(f, RangeQuery(rangePtr), bounds, edgeLength, level,
+                      tolerance, false);
 }
 
 Manifold ExecutionContextLevelSetBatch(ExecutionContext& ctx, uintptr_t funcPtr,
