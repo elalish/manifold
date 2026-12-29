@@ -2249,7 +2249,8 @@ class Lofter {
   }
 
   // Connects the same points of two profiles, if they hardly differ in more
-  // than size and place. A single point is the tip of all contours.
+  // than size and place. If they differ in nothing else, the outlines can start
+  // at other points. A single point is the tip of all contours.
   bool Join(size_t k, bool canMatch) {
     Profile a = profiles_[k];
     Profile b = profiles_[k + 1];
@@ -2273,17 +2274,25 @@ class Lofter {
       const bool isTip = std::min(u.size(), v.size()) == 1;
       if (!isTip && u.size() != v.size()) return false;
       const int n = std::max(u.size(), v.size());
+      // Whether the points are this close if the second outline starts here
+      const auto isWithin = [&](double most, int start) {
+        for (int i = 0; i < n; ++i)
+          if (la::length((u[i] - p.center) / p.radius -
+                         (v[(i + start) % n] - q.center) / q.radius) > most)
+            return false;
+        return true;
+      };
+      int start = 0;
+      while (!isTip && start < n && !isWithin(1e-9, start)) ++start;
+      if (start == n) {
+        if (!canMatch || !isWithin(kClose, 0)) return false;
+        steps_[k].isClose = true;
+      }
       for (int i = 0; i < n; ++i) {
-        if (!isTip) {
-          const double off = la::length((u[i] - p.center) / p.radius -
-                                        (v[i] - q.center) / q.radius);
-          if (off > (canMatch ? kClose : 1e-9)) return false;
-          steps_[k].isClose |= off > 1e-9;
-        }
         const int a0 = a.first[c] + i % u.size();
         const int a1 = a.first[c] + (i + 1) % u.size();
-        const int b0 = b.first[c] + i % v.size();
-        const int b1 = b.first[c] + (i + 1) % v.size();
+        const int b0 = b.first[c] + (i + start) % v.size();
+        const int b1 = b.first[c] + (i + start + 1) % v.size();
         // the shorter diagonal, or else the one of Extrude
         if (lengthSq(a0, b1) < lengthSq(a1, b0) * (1 - kMinRelativePrecision)) {
           add(a0, b1, b0);

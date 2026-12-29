@@ -156,6 +156,19 @@ TEST(Loft, Twist) {
   EXPECT_NEAR(left.Volume(), twist(-180).Volume(), 1e-9);
 }
 
+TEST(Loft, OtherStart) {
+  // It doesn't matter with which point an outline starts.
+  const double scale = 0.5;
+  for (const SimplePolygon& a : {kF, kS, Circle(100, 3)}) {
+    SimplePolygon b = Scaled(a, scale, {3, 1});
+    std::rotate(b.begin(), b.begin() + 7, b.end());
+    const Manifold loft = CheckStep({a}, {b}, Up(0), Up(2));
+    EXPECT_EQ(loft.NumVert(), 2 * a.size());
+    EXPECT_NEAR(loft.Volume(), 2 * Area({a}) * (1 + scale + scale * scale) / 3,
+                1e-9);
+  }
+}
+
 TEST(Loft, Tips) {
   const Polygons square = {kSquare};
   const Polygons point = {{{0, 0}}};
