@@ -336,8 +336,8 @@ Manifold::Manifold(const MeshGL64& meshGL64)
  * metadata and must not be applied again to the normal channels.
  *
  * Unflagged values in those channels are ordinary properties. To have normals
- * follow transforms, calculate them on every operand or import a MeshGL with
- * runFlags bit 1 set.
+ * follow transforms, use `CalculateNormals()` or `SetNormals()` on every
+ * operand, or import a MeshGL with runFlags bit 1 set.
  */
 MeshGL Manifold::GetMeshGL() const {
   const Impl& impl = *GetCsgLeafNode().GetImpl();
@@ -356,8 +356,8 @@ MeshGL Manifold::GetMeshGL() const {
  * metadata and must not be applied again to the normal channels.
  *
  * Unflagged values in those channels are ordinary properties. To have normals
- * follow transforms, calculate them on every operand or import a MeshGL with
- * runFlags bit 1 set.
+ * follow transforms, use `CalculateNormals()` or `SetNormals()` on every
+ * operand, or import a MeshGL with runFlags bit 1 set.
  */
 MeshGL64 Manifold::GetMeshGL64() const {
   const Impl& impl = *GetCsgLeafNode().GetImpl();
@@ -886,10 +886,11 @@ Manifold Manifold::CalculateNormals(double minSharpAngle) const {
  *
  * @param normalFunc A function that returns the outward normal, given the
  * position and the existing properties of a vertex. Both the position and the
- * normal are in the current frame of this Manifold. Return a zero vector for a
- * missing normal. If this is a nullptr, all normals are missing. Note:
- * undefined behavior will result if you read past the number of existing
- * properties.
+ * normal are in the current frame of this Manifold. The normal is normalized,
+ * and a zero or non-finite one counts as missing. If this is a nullptr, all
+ * normals are missing. It can be called several times for the same vertex, so
+ * it should always return the same normal. Note: undefined behavior will result
+ * if you read past the number of existing properties.
  */
 Manifold Manifold::SetNormals(
     std::function<vec3(vec3 position, const double* oldProp)> normalFunc)
@@ -899,12 +900,16 @@ Manifold Manifold::SetNormals(
     return PropagateStatus(leafImpl->status_);
   const int oldNumProp = NumProp();
   const int numProp = std::max(oldNumProp, 3);
-  Manifold result = SetProperties(numProp, [&](double* newProp, vec3 position,
-                                               const double* oldProp) {
-    const vec3 normal = normalFunc ? normalFunc(position, oldProp) : vec3(0.0);
-    std::copy(oldProp, oldProp + oldNumProp, newProp);
-    for (const int i : {0, 1, 2}) newProp[i] = normal[i];
-  });
+  Manifold result = SetProperties(
+      numProp, [&](double* newProp, vec3 position, const double* oldProp) {
+        vec3 normal(0.0);
+        if (normalFunc) {
+          normal = la::normalize(normalFunc(position, oldProp));
+          if (!la::all(la::isfinite(normal))) normal = vec3(0.0);
+        }
+        std::copy(oldProp, oldProp + oldNumProp, newProp);
+        for (const int i : {0, 1, 2}) newProp[i] = normal[i];
+      });
   leafImpl = result.GetCsgLeafNode().GetImpl();
   if (leafImpl->status_ != Error::NoError) return result;
   auto pImpl = std::make_shared<Impl>(*leafImpl);

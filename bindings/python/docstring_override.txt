@@ -87,8 +87,9 @@ manifold__set_normals__normal_func:
   the old properties.
   :param normal_func: A function that takes the vertex position and an ndarray
   of its old properties, and returns the outward normal. Both the position and
-  the normal are in the current frame of this Manifold. Return (0, 0, 0) for a
-  missing normal.
+  the normal are in the current frame of this Manifold. The normal is
+  normalized, and a zero or non-finite one counts as missing. It can be called
+  several times for the same vertex, so it should always return the same normal.
 manifold__level_set__sdf__bounds__edge_length__level__tolerance__can_parallel:
   Constructs a level-set manifold from the input Signed-Distance Function
   (SDF). This uses a form of Marching Tetrahedra (akin to Marching

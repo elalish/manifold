@@ -881,6 +881,8 @@ TEST(Context, ManifoldContextEveryOpDropsAttachment) {
        [](const Manifold& m) {
          return std::vector{m.WarpBatch([](VecView<vec3>) {})};
        }},
+      {"SetNormals",
+       [](const Manifold& m) { return std::vector{m.SetNormals(nullptr)}; }},
       {"Simplify", [](const Manifold& m) { return std::vector{m.Simplify()}; }},
       {"RemoveDegenerates",
        [](const Manifold& m) { return std::vector{m.RemoveDegenerates()}; }},

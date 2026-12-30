@@ -90,7 +90,10 @@ const mutations: MutationCase[] = [
     name: 'Manifold.setNormals',
     nativeMethod: '_SetNormals',
     create: () => module.Manifold.cube(),
-    call: (input, callback) => input.setNormals(callback)
+    call: (input, callback) => input.setNormals((position: number[]) => {
+      callback(position);
+      return position;
+    })
   }
 ];
 

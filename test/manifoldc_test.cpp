@@ -852,17 +852,19 @@ TEST(CBIND, properties) {
 }
 
 TEST(CBIND, set_normals) {
-  // Offsets each normal by the context, to check that it arrives.
-  ManifoldVec3 (*radial)(ManifoldVec3, const double*,
-                         void*) = [](ManifoldVec3 position,
-                                     const double* old_prop, void* ctx) {
-    const double z = *static_cast<double*>(ctx);
-    return ManifoldVec3{position.x, position.y, position.z + old_prop[0] + z};
-  };
+  // Moves the center by the context and the old property, to check both.
+  ManifoldVec3 (*radial)(ManifoldVec3, const double*, void*) =
+      [](ManifoldVec3 position, const double* old_prop, void* ctx) {
+        return ManifoldVec3{position.x, position.y + old_prop[0],
+                            position.z + *static_cast<double*>(ctx)};
+      };
+  void (*two)(double*, ManifoldVec3, const double*,
+              void*) = [](double* new_prop, ManifoldVec3, const double*,
+                          void*) { new_prop[0] = 2; };
   double offset = 3;
   ManifoldManifold* cube = manifold_cube(2.0, 2.0, 2.0, 1);
-  ManifoldManifold* zeroed = manifold_set_properties(cube, 1, NULL, NULL);
-  ManifoldManifold* normals = manifold_set_normals(zeroed, radial, &offset);
+  ManifoldManifold* with_prop = manifold_set_properties(cube, 1, two, NULL);
+  ManifoldManifold* normals = manifold_set_normals(with_prop, radial, &offset);
   EXPECT_EQ(manifold_status(normals), MANIFOLD_NO_ERROR);
   EXPECT_EQ(manifold_num_prop(normals), 3);
 
@@ -877,19 +879,17 @@ TEST(CBIND, set_normals) {
   const size_t len = manifold_meshgl_vert_properties_length(mesh);
   ASSERT_GT(len, 0);
   for (size_t i = 0; i < len; i += num_prop) {
-    const float x = props[i], y = props[i + 1], z = props[i + 2] + 3;
+    const float x = props[i], y = props[i + 1] + 2, z = props[i + 2] + 3;
     const float length = std::sqrt(x * x + y * y + z * z);
-    const float scale =
-        std::sqrt(props[i + 3] * props[i + 3] + props[i + 4] * props[i + 4] +
-                  props[i + 5] * props[i + 5]);
-    EXPECT_NEAR(props[i + 3] / scale, x / length, 1e-5);
-    EXPECT_NEAR(props[i + 5] / scale, z / length, 1e-5);
+    EXPECT_NEAR(props[i + 3], x / length, 1e-5);
+    EXPECT_NEAR(props[i + 4], y / length, 1e-5);
+    EXPECT_NEAR(props[i + 5], z / length, 1e-5);
   }
 
   manifold_delete_meshgl(mesh);
   manifold_delete_manifold(missing);
   manifold_delete_manifold(normals);
-  manifold_delete_manifold(zeroed);
+  manifold_delete_manifold(with_prop);
   manifold_delete_manifold(cube);
 }
 

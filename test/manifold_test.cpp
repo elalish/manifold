@@ -907,10 +907,30 @@ TEST(Manifold, SetNormalsAddsChannels) {
   const MeshGL mesh = cube.Rotate(90, 0, 0).GetMeshGL();
   ASSERT_TRUE(mesh.HasNormals(0));
   EXPECT_NEAR(mesh.vertProperties[4], -1, 1e-6);
+}
 
-  const Manifold missing = Manifold::Cube().SetNormals(nullptr);
-  EXPECT_EQ(missing.NumProp(), 3);
-  EXPECT_EQ(missing.Status(), Manifold::Error::NoError);
+TEST(Manifold, SetNormalsNormalizes) {
+  const auto normalOf = [](const Manifold& m) {
+    const MeshGL64 mesh = m.GetMeshGL64();
+    EXPECT_TRUE(mesh.HasNormals(0));
+    return vec3(mesh.vertProperties[3], mesh.vertProperties[4],
+                mesh.vertProperties[5]);
+  };
+  const Manifold cube = Manifold::Cube();
+  const double nan = std::numeric_limits<double>::quiet_NaN();
+  const double inf = std::numeric_limits<double>::infinity();
+  const std::vector<std::pair<vec3, vec3>> cases = {{{0, 0, 5}, {0, 0, 1}},
+                                                    {{0, 0, 0}, {0, 0, 0}},
+                                                    {{0, 0, nan}, {0, 0, 0}},
+                                                    {{0, inf, 0}, {0, 0, 0}}};
+  for (const auto& [input, expected] : cases) {
+    const vec3 value = input;
+    const Manifold set =
+        cube.SetNormals([value](vec3, const double*) { return value; });
+    EXPECT_EQ(normalOf(set), expected);
+    EXPECT_EQ(normalOf(set.Translate({1, 2, 3})), expected);
+  }
+  EXPECT_EQ(normalOf(cube.SetNormals(nullptr)), vec3(0.0));
 }
 
 TEST(Manifold, MixedNormalsDefaultIDRoundTrip) {

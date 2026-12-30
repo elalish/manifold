@@ -790,6 +790,10 @@ export class Manifold {
    * uses standard vertex normal properties to define the tangent vectors. Fewer
    * than three properties count as missing normals. Any vertex where multiple
    * normals exist and don't agree will result in a sharp edge.
+   *
+   * The normals are read in the current frame of this Manifold. Those from
+   * calculateNormals() or setNormals() follow transforms, but those written
+   * with setProperties() do not.
    * @group Smoothing
    */
   smoothByNormals(): Manifold;
@@ -906,8 +910,10 @@ export class Manifold {
    *
    * @param normalFunc A function that returns the outward normal, given the
    * position and the existing properties of a vertex. Both the position and
-   * the normal are in the current frame of this Manifold. Return [0, 0, 0] for
-   * a missing normal.
+   * the normal are in the current frame of this Manifold. The normal is
+   * normalized, and a zero or non-finite one counts as missing. It can be
+   * called several times for the same vertex, so it should always return the
+   * same normal.
    * @group Properties
    */
   setNormals(normalFunc: (position: Vec3, oldProp: number[]) => Vec3): Manifold;

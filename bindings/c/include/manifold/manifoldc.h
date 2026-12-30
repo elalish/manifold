@@ -319,7 +319,8 @@ double manifold_min_gap(const ManifoldManifold* m,
 ManifoldManifold* manifold_calculate_normals(const ManifoldManifold* m,
                                              double min_sharp_angle);
 // Sets property channels 0 to 2 to the normals that fun returns, and records
-// them as normals. A NULL fun sets them to zero, which means missing.
+// them as normals. They are normalized, and zero or non-finite ones count as
+// missing. With a NULL fun, all are missing.
 ManifoldManifold* manifold_set_normals(
     const ManifoldManifold* m,
     ManifoldVec3 (*fun)(ManifoldVec3 position, const double* old_prop,

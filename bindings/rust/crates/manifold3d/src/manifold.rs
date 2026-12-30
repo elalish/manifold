@@ -840,6 +840,11 @@ impl Manifold {
     /// Zero-length normals count as missing and defer to their neighbors, and
     /// fewer than three properties count as missing normals. Where normals
     /// disagree at a vertex, the edge stays sharp.
+    ///
+    /// The normals are read in the current frame of this manifold. Those from
+    /// `calculate_normals` or [`set_normals`](Self::set_normals) follow
+    /// transforms, but those from [`set_properties`](Self::set_properties) do
+    /// not.
     #[must_use]
     pub fn smooth_by_normals(&self) -> Self {
         // SAFETY: self.ptr is valid (invariant), and the call returns a new handle.
@@ -1465,7 +1470,9 @@ impl Manifold {
     ///
     /// The closure receives `(position, old_props)` and returns the outward
     /// normal. Both the position and the normal are in the current frame of
-    /// this manifold. Return `[0.0; 3]` for a missing normal.
+    /// this manifold. The normal is normalized, and a zero or non-finite one
+    /// counts as missing. The closure can be called several times for the same
+    /// vertex, so it should always return the same normal.
     ///
     /// Like [`calculate_normals`](Self::calculate_normals), this writes the
     /// first three properties, adds them if there are fewer, keeps the
