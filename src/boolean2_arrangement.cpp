@@ -166,8 +166,12 @@ class Arrangement2D {
     // other. Then no two of them round to one position, if the length is more
     // grid steps than the rounding moves them, and a grid step is no less
     // than the least double.
-    if (isNear_ || near_ < 2 * kNearMargin || shift_ > 1074)
+    if (isNear_ || near_ < 2 * kNearMargin || shift_ > 1074) {
       UniteEqualPositions(out.verts, id);
+    } else {
+      DEBUG_ASSERT(PositionsDiffer(out.verts), logicErr,
+                   "two points share a position");
+    }
     out.edges.reserve(pieces_.size());
     for (size_t i = 0; i < pieces_.size(); ++i) {
       const Piece& p = pieces_[i];
@@ -1112,6 +1116,17 @@ class Arrangement2D {
       for (; i < order.size() && verts[order[i]] == at; ++i)
         id[order[i]] = lowest;
     }
+  }
+
+  // Whether no two points that pieces end at share a position.
+  bool PositionsDiffer(const std::vector<vec2>& verts) const {
+    std::vector<int> id(NumPoints());
+    std::iota(id.begin(), id.end(), 0);
+    UniteEqualPositions(verts, id);
+    for (int p = numGrid_; p < NumPoints(); ++p)
+      if (id[p] != p && aroundStart_[id[p]] != aroundStart_[id[p] + 1])
+        return false;
+    return true;
   }
 
   void SetPositions() {
