@@ -3372,6 +3372,28 @@ TEST(Boolean, BatchBooleanWithTransformedEmpty) {
   }
 }
 
+// Operands that overlap must still be united, not just composed, when a
+// transformed empty one is among them.
+TEST(Boolean, UnionOverlappingWithTransformedEmpty) {
+  const Manifold a = Manifold::Cube(vec3(2));
+  const Manifold b = a.Translate({1, 0, 0});
+  const Manifold noOverlap = a ^ a.Translate({5, 0, 0});
+  ASSERT_TRUE(noOverlap.IsEmpty());
+
+  for (const Manifold& empty :
+       {Manifold().Translate({1, 0, 0}), noOverlap.Translate({1, 0, 0}),
+        noOverlap.Rotate(10, 20, 30)}) {
+    for (const Manifold& u :
+         {Manifold::BatchBoolean({empty, a, b}, OpType::Add),
+          Manifold::BatchBoolean({a, empty, b}, OpType::Add),
+          Manifold::BatchBoolean({a, b, empty}, OpType::Add), a + empty + b}) {
+      EXPECT_EQ(u.Status(), Manifold::Error::NoError);
+      EXPECT_NEAR(u.Volume(), 12, 1e-12);
+      EXPECT_NEAR(u.SurfaceArea(), 32, 1e-12);
+    }
+  }
+}
+
 #if MANIFOLD_PAR == 1
 // A thread that waits in an isolated region only runs tasks of that region.
 // This never finishes if the triangulation waits for tasks of another one and
