@@ -665,7 +665,7 @@ export class Manifold {
    * or strictly below the level throughout the box. Return false if unsure.
    * Skipping a crossing can omit geometry or cause an InvalidConstruction
    * error.
-   * @group Constructors
+   * @group Functions
    */
   static levelSet(
       sdf: (point: Vec3) => number, bounds: Box, edgeLength: number,
@@ -685,7 +685,7 @@ export class Manifold {
    * @param edgeLength See levelSet().
    * @param level See levelSet().
    * @param tolerance See levelSet().
-   * @group Constructors
+   * @group Functions
    */
   static levelSetBatch(
       sdf: (points: Float64Array, values: Float64Array, count: number) => void,
@@ -771,7 +771,7 @@ export class Manifold {
    * transform() to preserve smoothing under an affine change.
    *
    * @param warpFunc A function that modifies a given vertex position.
-   * @group Transformations
+   * @group Functions
    */
   warp(warpFunc: (vert: Vec3) => void): Manifold;
 
@@ -780,6 +780,7 @@ export class Manifold {
    * (length = count * 3) and may modify it in-place. Clears smoothing tangents
    * and recorded-normal flags while preserving property values, and throws
    * like warp().
+   * @group Functions
    */
   warpBatch(warpFunc: (verts: Float64Array, count: number) => void): Manifold;
 
@@ -1000,7 +1001,7 @@ export class Manifold {
    * This corresponds to the morphological dilation of the manifold.
    *
    * @param other The other manifold to minkowski sum to this one.
-   * @group Boolean
+   * @group Minkowski Sums
    */
   minkowskiSum(other: Manifold): Manifold;
 
@@ -1009,7 +1010,7 @@ export class Manifold {
    * This corresponds to the morphological erosion of the manifold.
    *
    * @param other The other manifold to minkowski subtract from this one.
-   * @group Boolean
+   * @group Minkowski Sums
    */
   minkowskiDifference(other: Manifold): Manifold;
 
@@ -1028,7 +1029,7 @@ export class Manifold {
    *     scale of zero is fine, but a pose that mirrors throws an error with the
    *     code InvalidConstruction. For a closed loop, repeat the first pose at
    *     the end.
-   * @group Boolean
+   * @group Functions
    */
   sweep(path: readonly Readonly<Mat4>[]): Manifold;
 
@@ -1053,7 +1054,7 @@ export class Manifold {
    * @param warpFunc A function that modifies a given vertex position. It also
    *     gets the time from 0 to 1. A solid that is inside out as a whole at one
    *     of the times throws an error with the code InvalidConstruction.
-   * @group Boolean
+   * @group Functions
    */
   sweep(numSteps: number, warpFunc: (vert: Vec3, time: number) => void):
       Manifold;
@@ -1062,7 +1063,7 @@ export class Manifold {
    * Batch version of sweep() with a function. The callback is called once for
    * each time. It receives a flat array of xyzxyz... (length = count * 3) and
    * may modify it in-place.
-   * @group Boolean
+   * @group Functions
    */
   sweepBatch(
       numSteps: number,
@@ -1404,6 +1405,7 @@ export class Manifold {
    *     manifolds. Ensure separate IDs are used for mesh inputs containing
    *     properties, generally by calling this function without arguments just
    *     after construction.
+   * @group Properties
    */
   asOriginal(id?: number): Manifold;
 
@@ -1412,7 +1414,7 @@ export class Manifold {
    * by product manifolds. If this manifold is a product, this
    * returns -1.
    *
-   * @group Mesh ID
+   * @group Properties
    */
   originalID(): number;
 
@@ -1421,7 +1423,7 @@ export class Manifold {
    * triangles that can be looked up after further operations. Assign to
    * Mesh.runOriginalID vector.
    *
-   * @group Mesh ID
+   * @group Properties
    */
   static reserveIDs(count: number): number;
 
