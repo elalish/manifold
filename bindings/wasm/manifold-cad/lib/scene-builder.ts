@@ -31,7 +31,7 @@ import {addAnimationToDoc, addComposedMotion, addMotion, cleanup as cleanupAnima
 import {cleanup as cleanupDebug, getDebugGLTFMesh, getMaterialByID, highlightNode, isHighlighting, realMaterials, recordRealMaterials} from './debug.ts'
 import {cleanup as cleanupExport, getPropertyResolver} from './export-model.ts';
 import type {Properties} from './gltf-io.ts';
-import {exportTransformNodes, writeMesh} from './gltf-io.ts';
+import {exportTransformNodes, fillZeroNormals, writeMesh} from './gltf-io.ts';
 import type {GLTFMaterial} from './gltf-node.ts';
 import {BaseGLTFNode, CrossSectionGLTFNode, GLTFNode, VisualizationGLTFNode} from './gltf-node.ts';
 import {cleanup as cleanupImport} from './import-model.ts';
@@ -198,20 +198,25 @@ function writeManifold(
     });
   }
 
+  // Fill in missing normals before the morph saves the positions, so that
+  // the vertices this adds get morph targets too.
+  const filledMesh = fillZeroNormals(manifoldMesh, id2properties);
+
   // Animation Morph
   const morph = getMorph(manifold);
-  const inputPositions = morphStart(manifoldMesh, morph);
+  const inputPositions = morphStart(filledMesh, morph);
 
   // Core
-  const mesh = writeMesh(doc, manifoldMesh, id2properties);
+  const mesh = writeMesh(doc, filledMesh, id2properties);
   node.setMesh(mesh);
-  recordRealMaterials(mesh, manifoldMesh, backupMaterial);
+  recordRealMaterials(mesh, filledMesh, backupMaterial);
 
   // Animation Morph
-  morphEnd(doc, manifoldMesh, mesh, inputPositions, morph);
+  morphEnd(doc, filledMesh, mesh, inputPositions, morph);
 
   // If we're using a debug mode (`show` or `only`), check
-  // to see if this mesh requires special handling.
+  // to see if this mesh requires special handling.  This takes manifoldMesh,
+  // as it needs Mesh.transform() and only reads the runs.
   const debugNodes =
       getDebugGLTFMesh(doc, manifoldMesh, id2properties, backupMaterial)
   for (const debugNode of debugNodes) {

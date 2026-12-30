@@ -88,6 +88,26 @@ test('the mesh stays manifold after its corners are split', async () => {
   expect(manifold.numVert()).toBe(expected.numVert());
 });
 
+test.each(['setMorphStart', 'setMorphEnd'])(
+    'the copied corners get morph targets with %s', async (setMorph) => {
+      const doc = await exportGLB(
+          smoothThenCut
+              .replace(
+                  '{GLTFNode, Manifold}', `{GLTFNode, Manifold, ${setMorph}}`)
+              .replace(
+                  'export default node;',
+                  `${setMorph}(node.manifold, (v) => { v[2] *= 2; });
+                   export default node;`));
+      const [sphere, cut] = doc.getRoot().listMeshes()[0].listPrimitives();
+      for (const primitive of [sphere, cut]) {
+        const position = primitive.getAttribute('POSITION')!;
+        const [target] = primitive.listTargets();
+        const morph = target.getAttribute('POSITION')!;
+        expect(morph.getCount()).toBe(position.getCount());
+        expect(Array.from(morph.getArray()!).every(Number.isFinite)).toBe(true);
+      }
+    });
+
 suite('fillZeroNormals', () => {
   const doc = new Document();
   const material = doc.createMaterial();
