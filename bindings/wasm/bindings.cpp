@@ -173,6 +173,7 @@ EMSCRIPTEN_BINDINGS(whatever) {
       .function("_Warp", &man_js::Warp)
       .function("_WarpBatch", &man_js::WarpBatch)
       .function("_SetProperties", &man_js::SetProperties)
+      .function("_SetNormals", &man_js::SetNormals)
       .function("_Transform", &man_js::Transform)
       .function("_Translate", &Manifold::Translate)
       .function("_Rotate", &Manifold::Rotate)

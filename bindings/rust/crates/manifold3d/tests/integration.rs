@@ -2138,6 +2138,19 @@ fn set_properties_callback_panic_resumes_after_ffi() {
     panic = "abort",
     ignore = "needs unwinding: with panic=abort a panic ends the process"
 )]
+fn set_normals_callback_panic_resumes_after_ffi() {
+    let cube = Manifold::cube(5.0, 5.0, 5.0, true);
+    let result = std::panic::catch_unwind(|| {
+        let _ = cube.set_normals(|_, _| panic!("normals panic"));
+    });
+    assert_panic_message(result, "normals panic");
+}
+
+#[test]
+#[cfg_attr(
+    panic = "abort",
+    ignore = "needs unwinding: with panic=abort a panic ends the process"
+)]
 fn from_sdf_callback_panic_resumes_after_ffi() {
     let result = std::panic::catch_unwind(|| {
         let _ = Manifold::from_sdf(
@@ -3309,6 +3322,26 @@ fn calculate_normals_sets_the_has_normals_flag() {
         .to_meshgl64();
     assert!(m.has_normals(0));
     assert_eq!(m.run_flags(), vec![2], "bit 1, and not the backside bit");
+}
+
+#[test]
+fn set_normals_records_normals_that_follow_transforms() {
+    let mesh = Manifold::sphere(1.0, 16)
+        .set_properties(4, |new, _, _| new.fill(5.0))
+        .set_normals(|pos, old| {
+            assert_eq!(old, [5.0; 4]);
+            pos
+        })
+        .rotate(20.0, 40.0, 60.0)
+        .to_meshgl64();
+    assert!(mesh.has_normals(0));
+    assert_eq!(mesh.num_prop(), 7);
+    for v in mesh.vert_properties().chunks(7) {
+        for i in 0..3 {
+            assert_relative_eq!(v[3 + i], v[i], epsilon = 1e-9);
+        }
+        assert_eq!(v[6], 5.0);
+    }
 }
 
 #[test]

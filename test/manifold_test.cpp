@@ -913,51 +913,6 @@ TEST(Manifold, SetNormalsAddsChannels) {
   EXPECT_EQ(missing.Status(), Manifold::Error::NoError);
 }
 
-TEST(Manifold, GetNormalUnflaggedMeshFrame) {
-  // A hand-built MeshGL without hasNormals stores slot 0..2 in the mesh frame.
-  // Recompose those values with the run transform before smoothing.
-  const Manifold rotated =
-      Manifold::Cube({1, 1, 1}, true).Rotate(30, 45, 0).CalculateNormals();
-  MeshGL gl_modern = rotated.GetMeshGL();
-  ASSERT_GT(gl_modern.NumRun(), 0u);
-  ASSERT_TRUE(gl_modern.HasNormals(0));
-
-  MeshGL gl_mesh_frame = gl_modern;
-  std::vector<bool> visited(gl_mesh_frame.NumVert(), false);
-  for (size_t run = 0; run < gl_mesh_frame.NumRun(); ++run) {
-    // Convert world-frame values to the input mesh frame for this run.
-    const mat3 fwd =
-        la::inverse(la::transpose(mat3(gl_mesh_frame.GetRunTransform(run)))) *
-        (gl_mesh_frame.Backside(run) ? -1.0 : 1.0);
-    const mat3 inv = la::inverse(fwd);
-    for (uint32_t* itr =
-             gl_mesh_frame.triVerts.data() + gl_mesh_frame.runIndex[run];
-         itr < gl_mesh_frame.triVerts.data() + gl_mesh_frame.runIndex[run + 1];
-         ++itr) {
-      const uint32_t v = *itr;
-      if (visited[v]) continue;
-      visited[v] = true;
-      vec3 n(gl_mesh_frame.vertProperties[v * gl_mesh_frame.numProp + 3],
-             gl_mesh_frame.vertProperties[v * gl_mesh_frame.numProp + 4],
-             gl_mesh_frame.vertProperties[v * gl_mesh_frame.numProp + 5]);
-      n = inv * n;
-      gl_mesh_frame.vertProperties[v * gl_mesh_frame.numProp + 3] = n.x;
-      gl_mesh_frame.vertProperties[v * gl_mesh_frame.numProp + 4] = n.y;
-      gl_mesh_frame.vertProperties[v * gl_mesh_frame.numProp + 5] = n.z;
-    }
-    gl_mesh_frame.runFlags[run] &= ~uint8_t(2);
-  }
-  ASSERT_FALSE(gl_mesh_frame.HasNormals(0));
-
-  Manifold m_modern(gl_modern);
-  Manifold m_mesh_frame(gl_mesh_frame);
-
-  Manifold sm_modern = m_modern.SmoothByNormals().Refine(4);
-  Manifold sm_mesh_frame = m_mesh_frame.SmoothByNormals().Refine(4);
-  EXPECT_NEAR(sm_modern.Volume(), sm_mesh_frame.Volume(), 1e-4);
-  EXPECT_NEAR(sm_modern.SurfaceArea(), sm_mesh_frame.SurfaceArea(), 1e-4);
-}
-
 TEST(Manifold, MixedNormalsDefaultIDRoundTrip) {
   // Both operands use the default originalID 0, but only the sphere records
   // normals. A MeshGL round trip must keep that per run, in either operand

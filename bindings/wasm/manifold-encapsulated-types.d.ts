@@ -880,9 +880,8 @@ export class Manifold {
    *
    * Normals are stored in the first three extra property channels. The
    * Manifold records them so a subsequent getMesh() returns world-frame
-   * normals. Normals supplied by setProperties() are not recorded; use this
-   * instead of setProperties() on every operand when normals must follow
-   * transforms.
+   * normals. Normals supplied by setProperties() are not recorded. To record
+   * your own, use setNormals().
    *
    * @param minSharpAngle Any edges with angles greater than this value will
    * remain sharp, getting different normal vector properties on each side of
@@ -892,6 +891,26 @@ export class Manifold {
    * @group Properties
    */
   calculateNormals(minSharpAngle?: number): Manifold;
+
+  /**
+   * Fills in vertex properties for normal vectors that you supply, for example
+   * from the gradient of a level set.
+   *
+   * Like calculateNormals(), this writes the first three extra property
+   * channels, adds them if there are fewer, keeps the others, and records them
+   * as normals, so that they follow transforms and Booleans.
+   *
+   * Each property vertex gets one normal, so this doesn't add sharp edges. To
+   * keep existing ones, call calculateNormals() first and use its normals from
+   * oldProp.
+   *
+   * @param normalFunc A function that returns the outward normal, given the
+   * position and the existing properties of a vertex. Both the position and
+   * the normal are in the current frame of this Manifold. Return [0, 0, 0] for
+   * a missing normal.
+   * @group Properties
+   */
+  setNormals(normalFunc: (position: Vec3, oldProp: number[]) => Vec3): Manifold;
 
   // Boolean Operations
 
@@ -1372,8 +1391,8 @@ export class Manifold {
    * property channels contain world-frame normals. Non-original results
    * normalize them for graphics output. Unflagged values in those channels are
    * ordinary properties. To have normals follow transforms, call
-   * calculateNormals() on every operand or import a Mesh with runFlags bit 1
-   * set.
+   * calculateNormals() or setNormals() on every operand, or import a Mesh with
+   * runFlags bit 1 set.
    * @group Input & Output
    */
   getMesh(): Mesh;
@@ -1635,9 +1654,9 @@ export class Mesh {
 
   /**
    * Returns true if the first three extra-property channels of this run
-   * carry world-frame vertex normals (set by `calculateNormals()` and
-   * round-tripped via `runFlags` bit 1). Consumers should treat the slot
-   * as normals and skip re-applying `runTransform` to it.
+   * carry world-frame vertex normals (set by `calculateNormals()` or
+   * `setNormals()` and round-tripped via `runFlags` bit 1). Consumers should
+   * treat the slot as normals and skip re-applying `runTransform` to it.
    *
    * hasNormals is per-run, so different runs may set it differently.
    * Behavior is undefined when a single propVert is shared by triangles

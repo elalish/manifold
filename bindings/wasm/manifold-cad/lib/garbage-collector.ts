@@ -60,6 +60,7 @@ const manifoldMemberFunctions = [
   'refineToLength',
   'refineToTolerance',
   'setProperties',
+  'setNormals',
   'simplify',
   'removeDegenerates',
   'asOriginal',

@@ -851,6 +851,48 @@ TEST(CBIND, properties) {
   free(context);
 }
 
+TEST(CBIND, set_normals) {
+  // Offsets each normal by the context, to check that it arrives.
+  ManifoldVec3 (*radial)(ManifoldVec3, const double*,
+                         void*) = [](ManifoldVec3 position,
+                                     const double* old_prop, void* ctx) {
+    const double z = *static_cast<double*>(ctx);
+    return ManifoldVec3{position.x, position.y, position.z + old_prop[0] + z};
+  };
+  double offset = 3;
+  ManifoldManifold* cube = manifold_cube(2.0, 2.0, 2.0, 1);
+  ManifoldManifold* zeroed = manifold_set_properties(cube, 1, NULL, NULL);
+  ManifoldManifold* normals = manifold_set_normals(zeroed, radial, &offset);
+  EXPECT_EQ(manifold_status(normals), MANIFOLD_NO_ERROR);
+  EXPECT_EQ(manifold_num_prop(normals), 3);
+
+  ManifoldManifold* missing = manifold_set_normals(cube, NULL, NULL);
+  EXPECT_EQ(manifold_status(missing), MANIFOLD_NO_ERROR);
+  EXPECT_EQ(manifold_num_prop(missing), 3);
+
+  ManifoldMeshGL* mesh = manifold_get_meshgl(normals);
+  EXPECT_TRUE(manifold_meshgl_has_normals(mesh, 0));
+  const size_t num_prop = manifold_meshgl_num_prop(mesh);
+  const float* props = manifold_meshgl_vert_properties(mesh);
+  const size_t len = manifold_meshgl_vert_properties_length(mesh);
+  ASSERT_GT(len, 0);
+  for (size_t i = 0; i < len; i += num_prop) {
+    const float x = props[i], y = props[i + 1], z = props[i + 2] + 3;
+    const float length = std::sqrt(x * x + y * y + z * z);
+    const float scale =
+        std::sqrt(props[i + 3] * props[i + 3] + props[i + 4] * props[i + 4] +
+                  props[i + 5] * props[i + 5]);
+    EXPECT_NEAR(props[i + 3] / scale, x / length, 1e-5);
+    EXPECT_NEAR(props[i + 5] / scale, z / length, 1e-5);
+  }
+
+  manifold_delete_meshgl(mesh);
+  manifold_delete_manifold(missing);
+  manifold_delete_manifold(normals);
+  manifold_delete_manifold(zeroed);
+  manifold_delete_manifold(cube);
+}
+
 TEST(CBIND, set_properties_null_zero_fills) {
   ManifoldManifold* cube = manifold_cube(1.0, 1.0, 1.0, 1);
   ManifoldManifold* zeroed = manifold_set_properties(cube, 2, NULL, NULL);

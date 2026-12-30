@@ -345,6 +345,16 @@ Manifold SetProperties(Manifold& manifold, int numProp, uintptr_t funcPtr) {
   return manifold.SetProperties(numProp, f);
 }
 
+Manifold SetNormals(Manifold& manifold, uintptr_t funcPtr) {
+  void (*f)(vec3*, const vec3*, const double*) =
+      reinterpret_cast<void (*)(vec3*, const vec3*, const double*)>(funcPtr);
+  return manifold.SetNormals([f](vec3 position, const double* oldProp) {
+    vec3 normal(0.0);
+    f(&normal, &position, oldProp);
+    return normal;
+  });
+}
+
 LevelSetRangeQuery RangeQuery(uintptr_t rangePtr) {
   if (!rangePtr) return {};
   auto f = reinterpret_cast<int (*)(const vec3&, const vec3&)>(rangePtr);

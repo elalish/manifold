@@ -1095,6 +1095,19 @@ unsafe extern "C" {
         min_sharp_angle: f64,
     ) -> *mut ManifoldManifold;
 
+    /// Set property channels 0 to 2 to the normals that `fun` returns, and
+    /// record them as normals. A NULL `fun` sets them to zero, which means
+    /// missing.
+    ///
+    /// The callback receives: `(position, old_prop, ctx)`.
+    pub fn manifold_set_normals(
+        m: *const ManifoldManifold,
+        fun: Option<
+            unsafe extern "C" fn(ManifoldVec3, *const f64, *mut std::ffi::c_void) -> ManifoldVec3,
+        >,
+        ctx: *mut std::ffi::c_void,
+    ) -> *mut ManifoldManifold;
+
     // ── Spatial queries ──────────────────────────────────────────────────
 
     /// Cast a ray from `origin` to `end` against a manifold, returning all hits.

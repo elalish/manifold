@@ -924,6 +924,10 @@ Manifold Manifold::SetNormals(
  *
  * Fewer than three properties count as missing normals. Any vertex where
  * multiple normals exist and don't agree will result in a sharp edge.
+ *
+ * The normals are read in the current frame of this Manifold. Those from
+ * `CalculateNormals()` or `SetNormals()` follow transforms, but those written
+ * with `SetProperties()` do not.
  */
 Manifold Manifold::SmoothByNormals() const {
   auto leafImpl = GetCsgLeafNode().GetImpl();

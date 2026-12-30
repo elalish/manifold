@@ -497,7 +497,8 @@ impl MeshGL {
     /// Whether property slots 3, 4, 5 of triangle run `run` carry world-frame
     /// vertex normals.
     ///
-    /// Set by [`Manifold::calculate_normals`](crate::Manifold::calculate_normals),
+    /// Set by [`Manifold::calculate_normals`](crate::Manifold::calculate_normals)
+    /// and [`Manifold::set_normals`](crate::Manifold::set_normals),
     /// or by bit 1 of the `run_flags` option on input, and round-tripped
     /// through the run flags. Consumers
     /// should read that slot as normals and not re-apply the run transform to
@@ -825,7 +826,8 @@ impl MeshGL64 {
     /// Whether property slots 3, 4, 5 of triangle run `run` carry world-frame
     /// vertex normals.
     ///
-    /// Set by [`Manifold::calculate_normals`](crate::Manifold::calculate_normals),
+    /// Set by [`Manifold::calculate_normals`](crate::Manifold::calculate_normals)
+    /// and [`Manifold::set_normals`](crate::Manifold::set_normals),
     /// or by bit 1 of the `run_flags` option on input, and round-tripped
     /// through the run flags. Consumers
     /// should read that slot as normals and not re-apply the run transform to

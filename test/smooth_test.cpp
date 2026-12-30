@@ -766,6 +766,29 @@ TEST(Smooth, SDF) {
   if (options.exportModels) WriteTestOBJ("smoothGyroid.obj", smoothed);
 }
 
+// Normals are read in the current frame, however they were written.
+TEST(Smooth, NormalsAfterRotation) {
+  const Manifold ball = Manifold::Sphere(1, {12}).Rotate(30, 50, 0);
+  const auto radius = [](const Manifold& smooth) {
+    const MeshGL64 mesh = smooth.Refine(6).GetMeshGL64();
+    vec2 range(std::numeric_limits<double>::infinity(), 0);
+    for (size_t v = 0; v < mesh.NumVert(); ++v) {
+      const double r = la::length(mesh.GetVertPos(v));
+      range = {std::min(range.x, r), std::max(range.y, r)};
+    }
+    return range;
+  };
+  const auto check = [&](const Manifold& withNormals) {
+    const vec2 range = radius(withNormals.SmoothByNormals());
+    EXPECT_NEAR(range.x, 1, 0.01);
+    EXPECT_NEAR(range.y, 1, 0.01);
+  };
+  check(ball.SetNormals([](vec3 pos, const double*) { return pos; }));
+  check(ball.SetProperties(3, [](double* newProp, vec3 pos, const double*) {
+    for (const int i : {0, 1, 2}) newProp[i] = pos[i];
+  }));
+}
+
 TEST(Smooth, RefineInvalid) {
   const Manifold cube = Manifold::Cube();
   for (const double length : {0.0, -0.0, std::nan("")}) {

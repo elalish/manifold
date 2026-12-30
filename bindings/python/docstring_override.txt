@@ -68,7 +68,7 @@ manifold__set_properties__num_prop__prop_func:
   supplying a function that takes the existing position and properties as
   input. You may specify any number of output properties, allowing creation and
   removal of channels.
-  Any normals recording set by calculate_normals() is preserved if
+  Any normals recording set by calculate_normals() or set_normals() is preserved if
   num_prop is at least 3, and dropped otherwise. If the new properties
   overwrite slot 0..2 with non-normal data, the recording becomes stale. Call
   calculate_normals() again to reset.
@@ -76,6 +76,19 @@ manifold__set_properties__num_prop__prop_func:
   :param prop_func: A function that takes the vertex position and an ndarray
   of its old properties, and returns its new properties as an array or list of
   length num_prop. Any other length raises an error.
+manifold__set_normals__normal_func:
+  Fills in vertex properties for normal vectors that you supply, for example
+  from the gradient of a level set.
+  Like calculate_normals(), this writes the first three extra property
+  channels, adds them if there are fewer, keeps the others, and records them as
+  normals, so that they follow transforms and Booleans.
+  Each property vertex gets one normal, so this doesn't add sharp edges. To
+  keep existing ones, call calculate_normals() first and use its normals from
+  the old properties.
+  :param normal_func: A function that takes the vertex position and an ndarray
+  of its old properties, and returns the outward normal. Both the position and
+  the normal are in the current frame of this Manifold. Return (0, 0, 0) for a
+  missing normal.
 manifold__level_set__sdf__bounds__edge_length__level__tolerance__can_parallel:
   Constructs a level-set manifold from the input Signed-Distance Function
   (SDF). This uses a form of Marching Tetrahedra (akin to Marching

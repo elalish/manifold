@@ -141,6 +141,8 @@ const CATEGORIES: Record<string, Entry> = {
   'Manifold.calculateCurvature':
       {cat: 'A', call: () => bad().calculateCurvature(3, 4)},
   'Manifold.calculateNormals': {cat: 'A', call: () => bad().calculateNormals()},
+  'Manifold.setNormals':
+      {cat: 'A', call: () => bad().setNormals(() => [0, 0, 1])},
   'Manifold.smoothByNormals': {cat: 'A', call: () => bad().smoothByNormals()},
   'Manifold.simplify': {cat: 'A', call: () => bad().simplify()},
   'Manifold.removeDegenerates':

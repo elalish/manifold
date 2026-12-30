@@ -35,13 +35,9 @@ struct Manifold::Impl {
     mat3x4 transform = la::identity;
     bool backSide = false;
     // True when this meshID's contribution to properties_ slots 0..2 holds
-    // world-frame vertex normals (set by CalculateNormals at slot 0). Carries
-    // through Transforms and Booleans. Exported as runFlags bit 1.
+    // world-frame vertex normals (set by CalculateNormals or SetNormals).
+    // Carries through Transforms and Booleans. Exported as runFlags bit 1.
     bool hasNormals = false;
-
-    mat3 GetNormalTransform() const {
-      return NormalTransform(transform) * (backSide ? -1.0 : 1.0);
-    }
   };
   struct MeshRelationD {
     /// The originalID of this Manifold if it is an original; -1 otherwise.
