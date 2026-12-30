@@ -55,8 +55,8 @@ struct OverlapResult {
   // arrangement: the pairs of edges that its search looked at, the spans that
   // the walks of the winding looked at, the ones of them that took an exact
   // product, and how many times it cut its strips. From the cleanup: the
-  // pairs of edges that its two searches looked at, and the pairs that it
-  // kept in its list.
+  // pairs of edges that its search looked at, and the pairs that it kept in
+  // its list.
   struct Cost {
     size_t pairsSeen = 0, walkSeen = 0, walkTested = 0, stripsCut = 0;
     size_t snapSeen = 0, snapKept = 0;
@@ -72,6 +72,7 @@ struct OverlapResult {
 // its arrangement must have fewer than 2^31 of each, and its edges fewer than
 // 2^31 parts in the strips of the search (about 2^28 slanted edges). Nothing
 // checks this.
+// The vertices must be finite. Nothing here checks this: a caller must.
 OverlapResult Arrange2D(const std::vector<vec2>& verts,
                         const std::vector<EdgeM>& edges, WindRule rule);
 // The length of the cleanup, for the largest coordinate of an operation's
@@ -97,7 +98,9 @@ inline double CleanedLength(double scale) {
 // that of the last arrangement, so after a join it is not for the input.
 // `*joined`, if given, is whether the cleanup joined anything. The length can
 // be any finite number, however much larger than the input. One that is not
-// finite gives an empty result.
+// finite gives an empty result. The vertices must be finite, as for
+// Arrange2D. The fill rule in boolean2.cpp, which calls this, checks that
+// first and gives an empty result for others.
 //
 // The guarantee: a point further than two lengths from the boundary of the
 // exact result is inside this result if and only if it is inside the exact
