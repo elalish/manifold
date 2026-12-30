@@ -262,7 +262,8 @@ class Arrangement2D {
     // A point stays where it is unless a point with a lower id that stays is
     // within near_ of it: it becomes the lowest such point. So the points
     // that stay are further than near_ from each other, and no point moves
-    // further than near_.
+    // further than near_. A row of points that are each within near_ of the
+    // next does not become one point: about every second one stays.
     std::vector<int> to(numGrid_);
     std::iota(to.begin(), to.end(), 0);
     // The points so far that stay and have a point near them, by height. Few

@@ -31,6 +31,11 @@ struct EdgeM {
 
 double SignedArea(const SimplePolygon& loop);
 double TotalSignedArea(const Polygons& polys);
+// About 1e4 ulps of L, between 1.4 and 2.7 times CleanupLength(L). The
+// Boolean and the fill rule do not use it. Simplify uses it as the lower limit
+// of its tolerance. Offset uses it for edges too short to have a direction,
+// for straight corners and as a margin near a collapse. DecomposeByContainment
+// uses it to decide whether a hole that touches an outline is inside it.
 double EpsilonFromScale(double L, int k_budget = 1000);
 
 enum class WindRule {
@@ -91,6 +96,22 @@ inline double CleanedLength(double scale) {
 // join it is not for the input. `*joined`, if given, is whether the cleanup
 // joined anything. The length can be any finite number, however
 // much larger than the input. One that is not finite gives an empty result.
+//
+// The guarantee: a point further than two lengths from the boundary of the
+// exact result is inside this result if and only if it is inside the exact
+// one. An end of an edge moves by one length at most, and a vertex put into
+// an edge moves the edge by one more.
+//
+// The cleanup runs once, and the second arrangement is not checked again. So
+// the result can still hold a vertex within `length` of an edge or of another
+// vertex, in two ways. A join moves edges by up to `length`, which can put
+// one next to a vertex that was further away before. And two vertices closer
+// than `length` can become two different vertices, up to two lengths apart,
+// when an earlier vertex that stays is within `length` of only one of them.
+// Both are valid results, and the next operation may join them. The result
+// can also hold a vertex on a straight edge, where another edge touched or
+// crossed it, and in rare cases features about a grid step in size, from the
+// second arrangement's own rounded crossings.
 OverlapResult ArrangeAndClean2D(const std::vector<vec2>& verts,
                                 const std::vector<EdgeM>& edges, WindRule rule,
                                 double length = -1, bool* joined = nullptr);

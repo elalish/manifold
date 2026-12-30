@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="620" viewBox="0 0 1200 620" font-family="DejaVu Sans, Liberation Sans, Arial, sans-serif">
+<defs>
+<marker id="arr-ink" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#1f2328"/></marker>
+<marker id="arr-grey" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#57606a"/></marker>
+<marker id="arr-res" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#1a7f37"/></marker>
+<marker id="arr-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#1f6feb"/></marker>
+<marker id="arr-b" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#d4670b"/></marker>
+</defs>
+<rect width="1200" height="620" fill="#f6f5f1"/>
+<text x="40.0" y="54.0" font-size="32" fill="#1f2328" text-anchor="start" font-weight="bold" stroke="#f6f5f1" stroke-width="6" stroke-linejoin="round" paint-order="stroke">3. Decide each pair of edges exactly</text>
+<path d="M104.0,526.0 L548.0,526.0 L548.0,156.0 L104.0,156.0 Z" stroke="#1f6feb" stroke-width="4" fill="#1f6feb" fill-opacity="0.1" stroke-linejoin="round" stroke-linecap="round" opacity="1"/>
+<path d="M178.0,304.0 L178.0,230.0 L252.0,230.0 L252.0,304.0 Z" stroke="#1f6feb" stroke-width="4" fill="#f6f5f1" fill-opacity="1" stroke-linejoin="round" stroke-linecap="round" opacity="1"/>
+<path d="M326.0,378.0 L770.0,452.0 L844.0,161.9 L400.0,161.9 Z" stroke="#d4670b" stroke-width="4" fill="#d4670b" fill-opacity="0.1" stroke-linejoin="round" stroke-linecap="round" opacity="1"/>
+<text x="122.5" y="503.8" font-size="30" fill="#1f6feb" text-anchor="start" font-weight="bold" stroke="#f6f5f1" stroke-width="6" stroke-linejoin="round" paint-order="stroke">A</text>
+<text x="736.7" y="370.6" font-size="30" fill="#d4670b" text-anchor="start" font-weight="bold" stroke="#f6f5f1" stroke-width="6" stroke-linejoin="round" paint-order="stroke">B</text>
+<circle cx="548.0" cy="415.0" r="15.0" fill="#ffffff" fill-opacity="1" stroke="#1f2328" stroke-width="3"/>
+<circle cx="548.0" cy="415.0" r="5" fill="#1f2328" stroke="#1f2328" stroke-width="2.5"/>
+<circle cx="548.0" cy="161.9" r="15.0" fill="#ffffff" fill-opacity="1" stroke="#1f2328" stroke-width="3"/>
+<circle cx="548.0" cy="161.9" r="5" fill="#1f2328" stroke="#1f2328" stroke-width="2.5"/>
+<text x="573.9" y="494.9" font-size="21" fill="#1f2328" text-anchor="start" font-weight="normal" stroke="#f6f5f1" stroke-width="6" stroke-linejoin="round" paint-order="stroke">A crossing is kept as</text>
+<text x="573.9" y="521.9" font-size="21" fill="#1f2328" text-anchor="start" font-weight="normal" stroke="#f6f5f1" stroke-width="6" stroke-linejoin="round" paint-order="stroke">its two edges, not as</text>
+<text x="573.9" y="548.9" font-size="21" fill="#1f2328" text-anchor="start" font-weight="normal" stroke="#f6f5f1" stroke-width="6" stroke-linejoin="round" paint-order="stroke">a rounded position.</text>
+<line x1="614.6" y1="470.5" x2="564.3" y2="425.4" stroke="#1f2328" stroke-width="2.5" stroke-linecap="round" opacity="1" marker-end="url(#arr-ink)"/>
+<text x="104.0" y="588.0" font-size="24" fill="#1f2328" text-anchor="start" font-weight="normal" stroke="#f6f5f1" stroke-width="6" stroke-linejoin="round" paint-order="stroke">Any pair, in any order, on any thread: the answers agree.</text>
+<rect x="875.0" y="90.0" width="300.0" height="290.0" rx="8" stroke="#57606a" stroke-width="2" fill="#ffffff" opacity="1"/>
+<line x1="920.0" y1="240.0" x2="1130.0" y2="150.0" stroke="#1f6feb" stroke-width="4" stroke-linecap="round" opacity="1"/>
+<line x1="975.0" y1="125.0" x2="1080.0" y2="265.0" stroke="#d4670b" stroke-width="4" stroke-linecap="round" opacity="1"/>
+<circle cx="920.0" cy="240.0" r="6" fill="#1f6feb" stroke="#1f6feb" stroke-width="2.5"/>
+<text x="914.0" y="270.0" font-size="22" fill="#1f6feb" text-anchor="middle" font-weight="bold">a</text>
+<circle cx="1130.0" cy="150.0" r="6" fill="#1f6feb" stroke="#1f6feb" stroke-width="2.5"/>
+<text x="1134.0" y="136.0" font-size="22" fill="#1f6feb" text-anchor="middle" font-weight="bold">b</text>
+<circle cx="975.0" cy="125.0" r="6" fill="#d4670b" stroke="#d4670b" stroke-width="2.5"/>
+<text x="953.0" y="131.0" font-size="22" fill="#d4670b" text-anchor="middle" font-weight="bold">c</text>
+<circle cx="1080.0" cy="265.0" r="6" fill="#d4670b" stroke="#d4670b" stroke-width="2.5"/>
+<text x="1100.0" y="279.0" font-size="22" fill="#d4670b" text-anchor="middle" font-weight="bold">d</text>
+<text x="1025.0" y="306.0" font-size="20" fill="#1f2328" text-anchor="middle" font-weight="normal">c, d on two sides of ab</text>
+<text x="1025.0" y="332.0" font-size="20" fill="#1f2328" text-anchor="middle" font-weight="normal">a, b on two sides of cd</text>
+<text x="1025.0" y="364.0" font-size="21" fill="#1f2328" text-anchor="middle" font-weight="bold">-&gt; they cross</text>
+<rect x="875.0" y="395.0" width="300.0" height="205.0" rx="8" stroke="#57606a" stroke-width="2" fill="#ffffff" opacity="1"/>
+<line x1="920.0" y1="500.0" x2="1130.0" y2="450.0" stroke="#1f6feb" stroke-width="4" stroke-linecap="round" opacity="1"/>
+<line x1="1025.0" y1="475.0" x2="1087.0" y2="411.0" stroke="#d4670b" stroke-width="4" stroke-linecap="round" opacity="1"/>
+<circle cx="920.0" cy="500.0" r="6" fill="#1f6feb" stroke="#1f6feb" stroke-width="2.5"/>
+<circle cx="1130.0" cy="450.0" r="6" fill="#1f6feb" stroke="#1f6feb" stroke-width="2.5"/>
+<circle cx="1025.0" cy="475.0" r="7" fill="#d4670b" stroke="#d4670b" stroke-width="2.5"/>
+<text x="916.0" y="528.0" font-size="22" fill="#1f6feb" text-anchor="middle" font-weight="bold">a</text>
+<text x="1136.0" y="478.0" font-size="22" fill="#1f6feb" text-anchor="middle" font-weight="bold">b</text>
+<text x="1021.0" y="505.0" font-size="22" fill="#d4670b" text-anchor="middle" font-weight="bold">c</text>
+<text x="1025.0" y="555.0" font-size="20" fill="#1f2328" text-anchor="middle" font-weight="normal">sign is 0: c is on ab</text>
+<text x="1025.0" y="585.0" font-size="21" fill="#1f2328" text-anchor="middle" font-weight="bold">-&gt; ab is cut at c</text>
+</svg>
