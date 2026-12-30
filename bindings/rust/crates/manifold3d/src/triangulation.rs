@@ -5,8 +5,8 @@ use manifold3d_sys::*;
 
 use crate::cross_section::PolygonsFfi;
 
-/// Triangulate a set of 2D polygon rings with manifold's ear-clipping
-/// triangulator (or a fast path for convex input).
+/// Triangulate a set of 2D polygon rings with manifold's triangulator (or a
+/// fast path for convex input).
 ///
 /// Each ring in `polygons` is a list of `[x, y]` points forming a closed
 /// loop. Outer boundaries wind counterclockwise and holes clockwise, and
