@@ -2333,7 +2333,7 @@ export declare type SimplePolygon = Vec2[];
  * polygons and/or holes.
  * @param epsilon The value of epsilon, bounding the uncertainty of the input.
  * @param allowConvex If true (default), the triangulator will use a fast
- * triangulation if the input is convex, falling back to ear-clipping if not.
+ * triangulation if the input is convex, falling back to a slower one if not.
  * The triangle quality may be lower, so set to false to disable this
  * optimization.
  * @return The triangles, referencing the original polygon points in order.
