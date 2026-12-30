@@ -219,73 +219,51 @@ class Arrangement2D {
     SetEdges(edges, id);
     // Equal and opposite edges were summed.
     changed |= edges_.size() != edges.size();
-    // An edge moves by near_ at most, so a point within near_ of where it
-    // goes is within twice near_ of where it is.
-    SetStrips(2 * near_);
     const double near2 = near_ * near_;
-    const auto distance2 = [&](int p, int q) {
-      const vec2 d = ToDouble(grid_[p] - grid_[q]);
-      return la::dot(d, d);
-    };
-    // Every two edges that share no end and are within twice near_ of each
-    // other. As in CrossEdges, the search steps over edges that share an end,
-    // so many edges at one point cost a step each.
-    SetRunsOfEnds();
-    const auto forPairs = [&](size_t strip, auto f) {
-      strips_.ForPairs(strip, f, [&](int i, int j) {
-        ++cost_.snapSeen;
-        return SharedEnd(i, j);
-      });
-    };
-    // Whether each point may be within near_ of another point. The edges
-    // close, so each of the two points has two edges or more, to different
-    // points. If no edge joins the two, then an edge at one and an edge at the
-    // other share no end, and are a pair. A deep strip has many pairs, so all
-    // the ends of its edges count without a look at them. A point that counts
-    // and has no point near it only takes a place among the points that stay.
-    std::vector<char> hasNear(numGrid_, 0);
-    for (const Edge& e : edges_)
-      if (distance2(e.a, e.b) <= near2) hasNear[e.a] = hasNear[e.b] = 1;
-    for (size_t strip = 0; strip < strips_.NumStrip(); ++strip) {
-      if (strips_.isDeep[strip]) {
-        for (size_t k = strips_.start[strip]; k < strips_.start[strip + 1]; ++k)
-          hasNear[edges_[strips_.spans[k].id].a] =
-              hasNear[edges_[strips_.spans[k].id].b] = 1;
-        continue;
-      }
-      forPairs(strip, [&](int i, int j) {
-        for (const int p : {edges_[i].a, edges_[i].b})
-          for (const int q : {edges_[j].a, edges_[j].b})
-            if (p != q && distance2(p, q) <= near2) hasNear[p] = hasNear[q] = 1;
-      });
-    }
-    // A point stays where it is unless a point with a lower id that stays is
-    // within near_ of it: it becomes the lowest such point. So the points
-    // that stay are further than near_ from each other, and no point moves
-    // further than near_. A row of points that are each within near_ of the
-    // next does not become one point: about every second one stays.
+    // The first three edges at each point. A point of no edge has none.
+    std::vector<std::array<int, 3>> owner(numGrid_, {-1, -1, -1});
+    for (size_t i = 0; i < edges_.size(); ++i)
+      for (const int p : {edges_[i].a, edges_[i].b})
+        for (int& o : owner[p]) {
+          if (o >= 0) continue;
+          o = i;
+          break;
+        }
+    // A point of an edge stays where it is unless such a point with a lower
+    // id that stays is within near_ of it: it becomes the lowest such point.
+    // So the points that stay are further than near_ from each other, and no
+    // point moves further than near_. A row of points that are each within
+    // near_ of the next does not become one point: about every second one
+    // stays.
     std::vector<int> to(numGrid_);
     std::iota(to.begin(), to.end(), 0);
-    // The points so far that stay and have a point near them, by height. Few
-    // of them are within `reach` of a point in x and in y. One that the
-    // points have left behind in x goes when a later point meets it.
+    // The points that stay and are no more than `reach` behind in x, by
+    // height. Few of them are within `reach` of a point in y too. They come
+    // in the order of x, and leave in it. A point with no later point within
+    // `reach` of it in x is not among them: nothing can become it.
     std::multimap<int64_t, int> staying;
+    std::vector<std::multimap<int64_t, int>::iterator> stayed;
+    size_t numLeft = 0;
     const int64_t reach = static_cast<int64_t>(std::ceil(near_));
-    for (int p = 0; p < numGrid_; ++p) {
-      if (!hasNear[p]) continue;
+    for (int p = 0, next = 0; p < numGrid_; ++p) {
+      if (owner[p][0] < 0) continue;
       const IVec at = grid_[p];
-      auto q = staying.lower_bound(at.y - reach);
-      while (q != staying.end() && q->first <= at.y + reach) {
-        if (grid_[q->second].x < at.x - reach) {
-          q = staying.erase(q);
-          continue;
-        }
-        if (distance2(p, q->second) <= near2)
-          to[p] = std::min(to[p], q->second);
-        ++q;
+      for (; numLeft < stayed.size() &&
+             grid_[stayed[numLeft]->second].x < at.x - reach;
+           ++numLeft)
+        staying.erase(stayed[numLeft]);
+      for (auto q = staying.lower_bound(at.y - reach);
+           q != staying.end() && q->first <= at.y + reach; ++q) {
+        const vec2 d = ToDouble(at - grid_[q->second]);
+        if (la::dot(d, d) <= near2) to[p] = std::min(to[p], q->second);
       }
-      if (to[p] == p) staying.insert({at.y, p});
       changed |= to[p] != p;
+      // The next point of an edge.
+      for (next = std::max(next, p + 1); next < numGrid_ && owner[next][0] < 0;
+           ++next) {
+      }
+      if (to[p] == p && next < numGrid_ && grid_[next].x <= at.x + reach)
+        stayed.push_back(staying.insert({at.y, p}));
     }
     // Each edge with the points that stay within twice near_ of it. A point
     // comes up with every edge that ends at it and shares no end with the
@@ -295,14 +273,6 @@ class Arrangement2D {
     // can be most pairs. At most two edges at a point share an end with an
     // edge that does not end there, so the first three edges at each point
     // are enough.
-    std::vector<std::array<int, 3>> owner(numGrid_, {-1, -1, -1});
-    for (size_t i = 0; i < edges_.size(); ++i)
-      for (const int p : {edges_[i].a, edges_[i].b})
-        for (int& o : owner[p]) {
-          if (o >= 0) continue;
-          o = i;
-          break;
-        }
     std::vector<std::pair<int, int>> beside;
     const auto addBeside = [&](int i, int p) {
       const Edge& e = edges_[i];
@@ -329,15 +299,24 @@ class Arrangement2D {
       if (to[e.a] != to[e.b] || to[e.a] == e.a || to[e.b] == e.b)
         kept.push_back(i);
     }
-    if (kept.size() < edges_.size()) {
-      SetStrips(2 * near_, &kept);
-      SetRunsOfEnds();
-    }
+    // An edge moves by near_ at most, so a point within near_ of where it
+    // goes is within twice near_ of where it is. The pairs are every two edges
+    // that share no end and are within twice near_ of each other. As in
+    // CrossEdges, the search steps over edges that share an end, so many edges
+    // at one point cost a step each.
+    SetStrips(2 * near_, &kept);
+    SetRunsOfEnds();
     for (size_t strip = 0; strip < strips_.NumStrip(); ++strip)
-      forPairs(strip, [&](int i, int j) {
-        addEnds(i, j);
-        addEnds(j, i);
-      });
+      strips_.ForPairs(
+          strip,
+          [&](int i, int j) {
+            addEnds(i, j);
+            addEnds(j, i);
+          },
+          [&](int i, int j) {
+            ++cost_.snapSeen;
+            return SharedEnd(i, j);
+          });
     // A point whose only edges go to the two ends of an edge is in no pair
     // with it: the corner of a triangle, which may be near the side across.
     // The edges are in the order of their ends.
