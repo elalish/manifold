@@ -529,6 +529,109 @@ export const debugMeshes = new WeakSet<GLTFTransform.Mesh>();
 export const exportTransformNodes = new WeakSet<GLTFTransform.Node>();
 
 /**
+ * Give vertices without normals the normal of their face.
+ *
+ * A Boolean between a Manifold with normals and one without, such as a cube
+ * cut out of a sphere after calculateNormals(), fills the cube's normals with
+ * zeros. glTF doesn't allow zero normals, and they render unlit, so where a
+ * primitive outputs NORMAL, each zero normal is replaced by the normal of its
+ * triangle, and these faces look flat. A vertex used by faces that point
+ * different ways, like the corner of a cube, gets a copy for each of them,
+ * and each copy is merged back to that vertex so the mesh stays manifold.
+ *
+ * Normals are the three properties after the position, as with
+ * calculateNormals(). Returns manifoldMesh itself when nothing needs filling,
+ * and otherwise a copy with only the fields writeMesh uses.
+ *
+ * @internal
+ */
+export function fillZeroNormals(
+    manifoldMesh: ManifoldMesh,
+    id2properties: Map<number, Properties>): ManifoldMesh {
+  const {numProp, vertProperties, triVerts, runIndex, runOriginalID} =
+      manifoldMesh;
+  if (numProp < 6) return manifoldMesh;
+
+  const isZero = (vert: number) => vertProperties[numProp * vert + 3] === 0 &&
+      vertProperties[numProp * vert + 4] === 0 &&
+      vertProperties[numProp * vert + 5] === 0;
+  const runs = [...Array(runIndex.length - 1).keys()].filter(
+      (run) =>
+          id2properties.get(runOriginalID[run])?.attributes.includes('NORMAL'));
+  const needed = runs.some((run) => {
+    for (let i = runIndex[run]; i < runIndex[run + 1]; ++i) {
+      if (isZero(triVerts[i])) return true;
+    }
+    return false;
+  });
+  if (!needed) return manifoldMesh;
+
+  const properties = Array.from(vertProperties);
+  const tris = Uint32Array.from(triVerts);
+  const mergeFrom = Array.from(manifoldMesh.mergeFromVert ?? []);
+  const mergeTo = Array.from(manifoldMesh.mergeToVert ?? []);
+  const mergedTo = new Map(mergeFrom.map((from, i) => [from, mergeTo[i]]));
+  // The face normal each vertex got first, and the copies made for others.
+  const given = new Map<number, string>();
+  const copies = new Map<string, number>();
+
+  // Positions don't change, and each triangle is read before its vertices are
+  // replaced by copies, so read them from the input.
+  const position = (vert: number) =>
+      Array.from(vertProperties.subarray(numProp * vert, numProp * vert + 3));
+  for (const run of runs) {
+    for (let tri = runIndex[run] / 3; tri < runIndex[run + 1] / 3; ++tri) {
+      const [p0, p1, p2] = [0, 1, 2].map((i) => position(tris[3 * tri + i]));
+      const e1 = p1.map((x, i) => x - p0[i]);
+      const e2 = p2.map((x, i) => x - p0[i]);
+      const cross = [
+        e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2],
+        e1[0] * e2[1] - e1[1] * e2[0]
+      ];
+      const length = Math.hypot(...cross);
+      if (length === 0) continue;
+      const normal = cross.map((x) => x / length);
+      const key = normal.map((x) => Math.round(x * 1e5)).join();
+
+      for (let i = 0; i < 3; ++i) {
+        const vert = tris[3 * tri + i];
+        if (!isZero(vert)) continue;
+        if (!given.has(vert)) {
+          given.set(vert, key);
+          properties.splice(numProp * vert + 3, 3, ...normal);
+          continue;
+        }
+        if (given.get(vert) === key) continue;
+
+        let copy = copies.get(vert + '/' + key);
+        if (copy === undefined) {
+          copy = properties.length / numProp;
+          properties.push(
+              ...properties.slice(numProp * vert, numProp * (vert + 1)));
+          properties.splice(numProp * copy + 3, 3, ...normal);
+          mergeFrom.push(copy);
+          mergeTo.push(mergedTo.get(vert) ?? vert);
+          copies.set(vert + '/' + key, copy);
+        }
+        tris[3 * tri + i] = copy;
+      }
+    }
+  }
+
+  // Only the fields writeMesh reads; the triangles and runs are unchanged.
+  return {
+    numProp,
+    numVert: properties.length / numProp,
+    vertProperties: new Float32Array(properties),
+    triVerts: tris,
+    mergeFromVert: new Uint32Array(mergeFrom),
+    mergeToVert: new Uint32Array(mergeTo),
+    runIndex,
+    runOriginalID,
+  } as unknown as ManifoldMesh;
+}
+
+/**
  * Write a Manifold Mesh into a glTF Mesh object, using the EXT_mesh_manifold
  * extension to allow for lossless roundtrip of the manifold mesh through the
  * glTF file.
@@ -574,6 +677,7 @@ export function writeMesh(
     doc.createBuffer();
   }
 
+  manifoldMesh = fillZeroNormals(manifoldMesh, id2properties);
   const mesh = doc.createMesh();
   writePrimitiveAttributes(
       doc, mesh, manifoldMesh, id2properties, EXT_mesh_manifold);
