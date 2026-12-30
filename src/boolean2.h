@@ -92,10 +92,11 @@ inline double CleanedLength(double scale) {
 // Arrange2D, then the cleanup: where the result has a vertex within `length`
 // of another vertex, or of an edge that it is not an end of, joins them and
 // arranges once more. A `length` below zero is CleanupLength of the largest
-// coordinate. `inputVert2Grid` is that of the last arrangement, so after a
-// join it is not for the input. `*joined`, if given, is whether the cleanup
-// joined anything. The length can be any finite number, however
-// much larger than the input. One that is not finite gives an empty result.
+// coordinate, and one of zero gives what Arrange2D gives. `inputVert2Grid` is
+// that of the last arrangement, so after a join it is not for the input.
+// `*joined`, if given, is whether the cleanup joined anything. The length can
+// be any finite number, however much larger than the input. One that is not
+// finite gives an empty result.
 //
 // The guarantee: a point further than two lengths from the boundary of the
 // exact result is inside this result if and only if it is inside the exact

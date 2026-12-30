@@ -603,6 +603,9 @@ class Arrangement2D {
     };
     double crossA = 0, crossB = 0, crossC = 0, crossD = 0;
     const auto findNear = [&]() {
+      // With no length nothing is near. The distance of a point that is not
+      // on an edge can round to zero.
+      if (near_ == 0) return;
       found.isNear = found.isNear ||
                      (isNearLine(crossC, b - a) && IsNearEdge(e, f.a)) ||
                      (isNearLine(crossD, b - a) && IsNearEdge(e, f.b)) ||

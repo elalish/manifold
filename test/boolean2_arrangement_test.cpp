@@ -2863,6 +2863,29 @@ TEST(Boolean2Arrangement, ReusedBuffers) {
   }
 }
 
+// A length of zero is no cleanup: it gives what Arrange2D gives. Here a
+// vertex of the triangle is a third of a grid step from the long edge of the
+// other loop, and not on it. Their rounded distance is zero.
+TEST(Boolean2Arrangement, CleanupLengthZero) {
+  const double k = 0x1p49, low = -0x1p44;
+  const Polygons polys = {{{-4 * k - 26, k + 31 + low},
+                           {-k - 26, 31 + low},
+                           {k - 26, -4 * k + 31 + low}},
+                          {{4 * k - 1, k + low},
+                           {k - 1, -4 * k + low},
+                           {-3 * k - 1, k + low},
+                           {-1, low}}};
+  const auto in = PolygonsToInput(polys);
+  const OverlapResult exact = Arrange2D(in.first, in.second, WindRule::EvenOdd);
+  EXPECT_EQ(exact.edges.size(), 11u);
+  bool joined = true;
+  const OverlapResult cleaned =
+      ArrangeAndClean2D(in.first, in.second, WindRule::EvenOdd, 0.0, &joined);
+  EXPECT_FALSE(joined);
+  EXPECT_EQ(cleaned.edges.size(), 11u);
+  EXPECT_TRUE(SameResult(exact, cleaned));
+}
+
 // Two threads call at the same time. Each call has its own arrangement, so
 // each gives what it gives alone. Not where a thread can't start, or where
 // the locks do nothing.
