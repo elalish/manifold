@@ -2698,7 +2698,7 @@ TEST(Boolean2Arrangement, CleanupFanPairs) {
 // not beside a square that stays, and not under an edge of a large triangle,
 // which then goes through that point. This counts the pairs, not the time.
 TEST(Boolean2Arrangement, CleanupClusterPairs) {
-  const double x0 = 0x1p51, far = 0x1p30;
+  const double x0 = 0x1p51, wide = 0x1p30;
   struct Case {
     std::string name;
     Polygons more;
@@ -2708,11 +2708,11 @@ TEST(Boolean2Arrangement, CleanupClusterPairs) {
   const std::vector<Case> cases = {
       {"alone", {}, 0, false},
       {"beside a square",
-       {Square(x0 - far, -far, x0 - far / 2, far)},
+       {Square(x0 - wide, -wide, x0 - wide / 2, wide)},
        4,
        false},
       {"under an edge",
-       {{{x0 - far, 300}, {x0 + far, 300}, {x0, far}}},
+       {{{x0 - wide, 300}, {x0 + wide, 300}, {x0, wide}}},
        4,
        true},
   };
