@@ -7,7 +7,7 @@
   <link rel="stylesheet" href="dashboard.css">
 </head>
 <body class="container">
-  <div class="top-nav">&gt; <a href="#graphs" data-tab="graphs">graphs</a>, <a href="#latest" data-tab="latest">latest</a>, <a href="#runs" data-tab="runs">runs</a>, <a href="#help" data-tab="help">help</a>.</div>
+  <div class="top-nav">&gt; <a href="#graphs" data-tab="graphs">graphs</a>, <a href="#load" data-tab="load">load</a>, <a href="#latest" data-tab="latest">latest</a>, <a href="#runs" data-tab="runs">runs</a>, <a href="#help" data-tab="help">help</a>.</div>
 
   <div class="controls">
     <label for="run-count">Runs</label>
@@ -70,6 +70,43 @@
     </div>
   </section>
 
+  <section id="page-load" hidden>
+    <h1>Editor load benchmark</h1>
+    <p id="editor-load-status" role="status"></p>
+    <div id="editor-load-results" hidden>
+      <div class="controls">
+        <label for="load-visit">Visit</label>
+        <select id="load-visit">
+          <option value="plain">First visit</option>
+          <option value="shared-simple">Shared link</option>
+          <option value="shared-esbuild">Shared link with esbuild</option>
+          <option value="repeat">Repeat visit</option>
+        </select>
+        <label for="load-runtime">Runtime</label>
+        <select id="load-runtime">
+          <option value="release">Newest release</option>
+          <option value="alpha">Alpha</option>
+        </select>
+        <label for="load-network">Network</label>
+        <select id="load-network">
+          <option value="Fast 4G">Fast 4G</option>
+          <option value="Broadband">Broadband</option>
+        </select>
+      </div>
+      <div class="graphs">
+        <div id="load-milestones-chart" class="chart-box"></div>
+        <div id="load-bytes-chart" class="chart-box"></div>
+      </div>
+      <h2>Median run downloads</h2>
+      <div class="controls">
+        <label for="load-week">Run date</label>
+        <select id="load-week"></select>
+      </div>
+      <p id="load-run-details"></p>
+      <div id="load-waterfall"></div>
+    </div>
+  </section>
+
   <section id="page-latest" hidden>
     <h1>Latest weekly benchmark run</h1>
     <p>Run: <span id="latest-run">-</span></p>
@@ -103,8 +140,47 @@
 
     <h2>Tabs</h2>
     <p><a href="#graphs">graphs</a> shows Highcharts line charts for weekly benchmark trends.</p>
+    <p><a href="#load">load</a> shows editor startup trends and the median run's downloads.</p>
     <p><a href="#latest">latest</a> shows metadata for the latest loaded run.</p>
     <p><a href="#runs">runs</a> lists loaded historical runs and links to raw JSON.</p>
+
+    <h2>Editor load</h2>
+    <p>
+      Each cell runs nine samples with a fresh Chrome profile and the service
+      worker enabled. Repeat visits reload after the first visit finishes and
+      its service worker takes control. The reload is within the 10-minute
+      HTTP cache lifetime, so the network-first worker can use the fresh cache.
+      Headless runs disable WebGL to avoid measuring software rendering.
+      The local HTTPS server shares the downlink across streams on each HTTP/2
+      connection, ignores stream priorities, and delays each response without
+      modeling connection setup. Fast 4G uses the
+      <a href="https://chromium.googlesource.com/devtools/devtools-frontend/+/b2cbf557e71b23f634a169ca7bc782efeb29b6a5/front_end/core/sdk/NetworkManager.ts#536">Chrome DevTools preset</a>
+      downlink (1,012,500 bytes/s) and request latency (165 ms, or 60 ms times
+      2.75). Broadband uses 6.25 MB/s and 20 ms.
+    </p>
+    <p>
+      The prebuilt GLB loads on plain first visits. Editor usable is when Monaco
+      displays script text. Run ready is when the runtime worker has answered
+      and the Run button is enabled. First run model is when the generated
+      Blob URL is assigned to the viewer. The byte chart counts response body
+      chunks successfully written by Run ready, gzipped for compressible assets,
+      in 1,024-byte KB. Cache hits and incomplete chunks contribute zero bytes.
+    </p>
+    <p>
+      Page includes the app shell and prebuilt GLB. Monaco includes editor
+      scripts, styles, workers and the codicon font. Worker means the runtime
+      JavaScript bundle. WASM includes the geometry kernel and esbuild.wasm.
+      Data includes type declarations and example menus. Other covers remaining
+      assets such as icons.
+    </p>
+    <p>
+      Each trend line shows its own medians. The download chart shows all
+      server requests for the run at the median first-run model time. Capture
+      ends after the service worker takes control and server traffic is idle
+      for 500 ms. The bars show request wait and download time. A dashed
+      outline marks a canceled request. A request served entirely by the
+      browser cache has no server bar.
+    </p>
 
     <h2>Measured suites</h2>
     <ul>
@@ -117,6 +193,8 @@
   </section>
 
   <script src="https://cdn.jsdelivr.net/npm/highcharts@12.4.0/highcharts.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/highcharts@12.4.0/modules/xrange.js"></script>
   <script src="dashboard.js"></script>
+  <script src="editor-load.js"></script>
 </body>
 </html>
