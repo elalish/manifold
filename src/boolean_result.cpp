@@ -494,11 +494,11 @@ void UpdateReference(Manifold::Impl& outR, const Manifold::Impl& inP,
     outR.meshRelation_.meshIDtransform[pair.first] = pair.second;
   }
   for (const auto& pair : inQ.meshRelation_.meshIDtransform) {
-    if (pair.first != 0 || splitQ0) {
-      outR.meshRelation_.meshIDtransform[pair.first + offsetQ] = pair.second;
-      outR.meshRelation_.meshIDtransform[pair.first + offsetQ].backSide ^=
-          invertQ;
-    }
+    Manifold::Impl::Relation rel = pair.second;
+    rel.backSide ^= invertQ;
+    const int offset = pair.first != 0 || splitQ0 ? offsetQ : 0;
+    // If both inputs use meshID 0 without a split, this keeps P's relation.
+    outR.meshRelation_.meshIDtransform.emplace(pair.first + offset, rel);
   }
 }
 
