@@ -459,29 +459,22 @@ export async function toArrayBuffer(
     header: {...defaultHeader, ...(options?.header ?? {})}
   } as To3MF;
 
-  // GLTF references by array index.
-  // 3MF references by ID.
+  // Meshes and components share the same 3MF object ID space.
   let nextGlobalID = 1;
-  const object2globalID =
-      new Map<GLTFTransform.Node|GLTFTransform.Mesh, string>();
-  const getObjectID = (obj: GLTFTransform.Node|GLTFTransform.Mesh) =>
-      `${object2globalID.get(obj)}`;
+  const meshIDs = new Map<GLTFTransform.Mesh, string>();
   const getMeshID = (mesh: GLTFTransform.Mesh) => {
-    // If a mesh has been cloned with a different material, find
-    // the original mesh.  This isn't a general GLTF feature; this is set
-    // by the ManifoldCAD GLTF exporter.
+    // A clone with the same colors reuses the original mesh's object.
     const {clonedFrom} = mesh.getExtras();
-    if (clonedFrom && !object2globalID.has(mesh)) {
-      return object2globalID.get(clonedFrom as GLTFTransform.Mesh)
+    if (clonedFrom && !meshIDs.has(mesh)) {
+      return meshIDs.get(clonedFrom as GLTFTransform.Mesh);
     }
-    return object2globalID.get(mesh);
+    return meshIDs.get(mesh);
   };
-  const setObjectID =
-      (obj: GLTFTransform.Node|GLTFTransform.Mesh) => {
-        const objectID = `${nextGlobalID++}`;
-        object2globalID.set(obj, objectID);
-        return objectID
-      }
+  const setMeshID = (mesh: GLTFTransform.Mesh) => {
+    const id = String(nextGlobalID++);
+    meshIDs.set(mesh, id);
+    return id;
+  };
 
   // Get meshes in place first.
   for (const mesh of doc.getRoot().listMeshes()) {
@@ -495,7 +488,7 @@ export async function toArrayBuffer(
       const positionAccessor =
           mesh.listPrimitives()[0].getAttribute('POSITION')!;
 
-      const objectID = setObjectID(mesh)
+      const objectID = setMeshID(mesh);
       const triVerts = indices.getArray()! as Uint32Array;
       const welded = weldManifoldMesh(
           positionAccessor.getArray()!, triVerts,
@@ -520,7 +513,7 @@ export async function toArrayBuffer(
       // GLTF Mesh without a manifold primitive, such as an imported model.
       const triangles = plainMeshTriangles(mesh);
       if (triangles) {
-        to3mf.meshes.push({...triangles, id: setObjectID(mesh)});
+        to3mf.meshes.push({...triangles, id: setMeshID(mesh)});
       }
     }
   }
@@ -531,68 +524,53 @@ export async function toArrayBuffer(
   for (const mesh of doc.getRoot().listMeshes()) {
     const {clonedFrom} = mesh.getExtras();
     if (!clonedFrom || mesh.getExtension('EXT_mesh_manifold')) continue;
-    const original = meshByID.get(
-        object2globalID.get(clonedFrom as GLTFTransform.Mesh) ?? '');
+    const original =
+        meshByID.get(meshIDs.get(clonedFrom as GLTFTransform.Mesh) ?? '');
     if (!original?.colors) continue;
     const colors = mesh.listPrimitives().map(primitiveColor);
     const sameColors = colors.length === original.colors.length &&
         colors.every((c, i) => c?.color === original.colors![i]?.color);
     if (!sameColors) {
-      to3mf.meshes.push({...original, id: setObjectID(mesh), colors});
+      to3mf.meshes.push({...original, id: setMeshID(mesh), colors});
     }
   }
 
-  // Create our components...
-  const components: Component3MF[] = [];
+  // A child may appear before its parent in the document. Index the
+  // components first so each child can find its parent without a scan.
+  const components = new Map<GLTFTransform.Node, Component3MF>();
   for (const node of doc.getRoot().listNodes()) {
     if (exportTransformNodes.has(node)) continue;
     const meshID = node.getMesh() && getMeshID(node.getMesh()!);
-    components.push({
-      id: setObjectID(node),
+    components.set(node, {
+      id: String(nextGlobalID++),
       name: node.getName(),
-      children: meshID ? [{objectID: meshID}] : [],
-      transform: node.getMatrix().map(n => n.toFixed(to3mf.precision))
+      children: meshID ? [{objectID: meshID}] : []
     });
   }
 
-  // ...work out our component hierarchy...
-  for (const node of doc.getRoot().listNodes()) {
-    if (exportTransformNodes.has(node)) continue;
-    const objectID = getObjectID(node)
-    if (!objectID) {
-      console.log(`Could not find object ID for ${node.getName()}`)
+  for (const [node, {id: objectID}] of components) {
+    const parent = node.getParentNode();
+    if (!parent) {
+      to3mf.items.push({objectID});
       continue;
     }
+    // Format the transform once, on the reference that carries it. Some
+    // 3MF readers do not accept scientific notation.
     const child = {
       objectID,
-      // Most 3MF parsers will not accept a number in scientific notation.
-      // Transforms are serialized to a string, containing 12 numbers
-      // separated by spaces.  If we force a number to a string here,
-      // 3mf-export passes it through.
-      transform: node.getMatrix().map(n => n.toFixed(to3mf?.precision ?? 7))
+      transform: node.getMatrix().map(n => n.toFixed(to3mf.precision))
     };
-    const parent = node.getParentNode();
-
-    if (parent && exportTransformNodes.has(parent)) {
+    if (exportTransformNodes.has(parent)) {
       // The synthetic root only converts units and axes for glTF. Keep
       // each original top-level object's local transform as its build item.
       to3mf.items.push(child);
-    } else if (parent) {
-      // This is a child node, add it to its parent.
-      const parentID = getObjectID(parent);
-      const parent3mf = components.find((comp) => comp.id == parentID)!;
-      parent3mf.children.push(child);
     } else {
-      // This is a root node.
-      // Add it to the build list.
-      to3mf.items.push({objectID})
+      components.get(parent)!.children.push(child);
     }
   }
 
-  // ...drop anything left empty...
-  const nonEmpty = removeEmptyComponents(to3mf, components);
-
-  // ...and sort it so that parents always follow children.
+  // Drop empty components and order children before their parents.
+  const nonEmpty = removeEmptyComponents(to3mf, [...components.values()]);
   to3mf.components = toposort(nonEmpty);
 
   const fileForRelThumbnail = new FileForRelThumbnail();
