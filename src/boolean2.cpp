@@ -117,10 +117,11 @@ void AppendInput(const Polygons& polys, int mult, std::vector<vec2>& verts,
     if (loop.size() < 3) continue;
     const int base = static_cast<int>(verts.size());
     const int n = static_cast<int>(loop.size());
-    for (const auto& v : loop) verts.push_back(v);
-    for (int i = 0; i < n; ++i) {
-      edges.push_back({base + i, base + ((i + 1) % n), mult});
-    }
+    verts.insert(verts.end(), loop.begin(), loop.end());
+    edges.resize(edges.size() + n);
+    EdgeM* to = edges.data() + edges.size() - n;
+    for (int i = 0; i < n; ++i) to[i] = {base + i, base + i + 1, mult};
+    to[n - 1].v1 = base;  // the last edge closes the contour
   }
 }
 
