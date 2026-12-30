@@ -2691,6 +2691,50 @@ TEST(Boolean2Arrangement, CleanupFanPairs) {
   }
 }
 
+// Small triangles that cross each other, so far from the origin that the
+// default length of the cleanup is larger than all of them together. The
+// cleanup joins them into their lowest point. Its searches do not look at
+// every two of their edges: not alone, not beside a square that stays, and
+// not under an edge of a large triangle, which then goes through that point.
+// This counts the pairs, not the time.
+TEST(Boolean2Arrangement, CleanupClusterPairs) {
+  const double x0 = 0x1p51, far = 0x1p30;
+  struct Case {
+    std::string name;
+    Polygons more;
+    size_t numEdge;  // of the result
+    bool isBeside;   // whether an edge that is left has a point beside it
+  };
+  const std::vector<Case> cases = {
+      {"alone", {}, 0, false},
+      {"beside a square",
+       {Square(x0 - far, -far, x0 - far / 2, far)},
+       4,
+       false},
+      {"under an edge",
+       {{{x0 - far, 300}, {x0 + far, 300}, {x0, far}}},
+       4,
+       true},
+  };
+  for (const Case& c : cases) {
+    for (const int n : {300, 1200}) {
+      Polygons in = c.more;
+      for (int i = 0; i < n; ++i) {
+        const double x = x0 + 16 * (i % 30), y = 16 * (i / 30);
+        in.push_back({{x, y}, {x + 24, y + 4}, {x + 8, y + 24}});
+      }
+      const auto input = PolygonsToInput(in);
+      bool joined = false;
+      const OverlapResult r = ArrangeAndClean2D(input.first, input.second,
+                                                WindRule::Add, -1, &joined);
+      EXPECT_TRUE(joined) << c.name << " " << n;
+      EXPECT_EQ(r.edges.size(), c.numEdge) << c.name << " " << n;
+      EXPECT_LE(r.cost.snapSeen, 2 * 64 * NumEdges(in)) << c.name << " " << n;
+      EXPECT_EQ(r.cost.snapKept > 0, c.isBeside) << c.name << " " << n;
+    }
+  }
+}
+
 // What the cleanup must still join at a corner of many edges, although its
 // searches see no two edges that share an end. Each case is the fan and one
 // or two triangles left of it that share its corner or pass it.
