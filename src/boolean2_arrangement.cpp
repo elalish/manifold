@@ -846,15 +846,10 @@ class Arrangement2D {
   bool IsBefore(int half0, int half1, std::atomic<bool>& same) const {
     // An edge goes from its lower end to its higher, in the order of x, then
     // y. So an even half points right or straight up, and an odd one left or
-    // straight down.
+    // straight down. Two halves of one kind are less than half a turn apart,
+    // so the sign of their cross product orders them.
     if ((half0 ^ half1) & 1) return half1 & 1;
-    const IVec d0 = Direction(half0), d1 = Direction(half1);
-    const auto quarter = [](IVec d) {
-      return d.x > 0 ? 0 : d.x < 0 ? 2 : d.y > 0 ? 1 : 3;
-    };
-    const int q0 = quarter(d0), q1 = quarter(d1);
-    if (q0 != q1) return q0 < q1;
-    const int turn = CrossSign(d0, d1);
+    const int turn = CrossSign(Direction(half0), Direction(half1));
     if (turn == 0) same.store(true, std::memory_order_relaxed);
     return turn != 0 ? turn > 0 : half0 < half1;
   }
