@@ -95,8 +95,9 @@ crossed it. `CrossSection::Simplify` removes those.
 ## Limits
 
 - **Many edges within the cleanup length of each other** are pairs, and the
-  searches can list every two of them. Two corners of 8000 thin triangles
-  each, half a cleanup length apart, take 4.6 s. One such corner takes 0.2 s.
+  searches can list every two of them. Two corners of 4000 thin triangles
+  each, half a cleanup length apart, take about 4 s. One corner of 8000
+  takes 0.2 s.
 - **A deep stack that is not cut.** A strip keeps its height where as many
   tall edges pass through a stack of long level edges as the stack has edges.
   The pair search then tries every two edges of the stack.
