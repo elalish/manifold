@@ -139,7 +139,7 @@ class Arrangement2D {
     // search needs no margin to learn that something is.
     isNear_ = near_ > 0 &&
               std::any_of(edges_.begin(), edges_.end(), [&](const Edge& e) {
-                const vec2 d = ToDouble(grid_[e.b] - grid_[e.a]);
+                const vec2 d = ToVec2(grid_[e.b] - grid_[e.a]);
                 return la::dot(d, d) <= near_ * near_;
               });
     SetStrips(isNear_ ? 0 : near_);
@@ -263,7 +263,7 @@ class Arrangement2D {
         staying.erase(stayed[numLeft]);
       for (auto q = staying.lower_bound(at.y - reach);
            q != staying.end() && q->first <= at.y + reach; ++q) {
-        const vec2 d = ToDouble(at - grid_[q->second]);
+        const vec2 d = ToVec2(at - grid_[q->second]);
         if (la::dot(d, d) <= near2) to[p] = std::min(to[p], q->second);
       }
       changed |= to[p] != p;
@@ -506,7 +506,7 @@ class Arrangement2D {
     return std::all_of(sum.begin(), sum.end(), [](int s) { return s == 0; });
   }
 
-  static vec2 ToDouble(IVec p) {
+  static vec2 ToVec2(IVec p) {
     return {static_cast<double>(p.x), static_cast<double>(p.y)};
   }
 
@@ -527,7 +527,7 @@ class Arrangement2D {
   // The square of the distance from c to the edge from a to b, and the place
   // along the edge of its nearest point. Both are rounded.
   static double Distance2(IVec a, IVec b, IVec c, double& place) {
-    const vec2 ab = ToDouble(b - a), ac = ToDouble(c - a);
+    const vec2 ab = ToVec2(b - a), ac = ToVec2(c - a);
     place = std::min(1.0, std::max(0.0, la::dot(ab, ac) / la::dot(ab, ab)));
     const vec2 off = ac - place * ab;
     return la::dot(off, off);
@@ -607,7 +607,7 @@ class Arrangement2D {
     // Whether a point is within near_ of an edge's line, from the cross
     // product, which is its distance from that line times the edge's length.
     const auto isNearLine = [&](double cross, IVec along) {
-      const vec2 v = ToDouble(along);
+      const vec2 v = ToVec2(along);
       return cross * cross <= near_ * near_ * la::dot(v, v);
     };
     double crossA = 0, crossB = 0, crossC = 0, crossD = 0;
@@ -642,11 +642,9 @@ class Arrangement2D {
       const int point = -1 - static_cast<int>(found.crossings.size());
       found.crossings.push_back({i, j});
       const IVec ab = b - a, cd = d - c;
-      const double den = manifold::ToDouble(Cross(ab, cd));
-      found.inserts.push_back(
-          {i, point, manifold::ToDouble(Cross(c - a, cd)) / den});
-      found.inserts.push_back(
-          {j, point, manifold::ToDouble(Cross(c - a, ab)) / den});
+      const double den = ToDouble(Cross(ab, cd));
+      found.inserts.push_back({i, point, ToDouble(Cross(c - a, cd)) / den});
+      found.inserts.push_back({j, point, ToDouble(Cross(c - a, ab)) / den});
       return;
     }
     // An end of one on the other. Ids follow the order along any line.
@@ -923,7 +921,7 @@ class Arrangement2D {
           // Two halves are next to each other both ways, which is one pair.
           for (int i = 0; i < (num == 2 ? 1 : num); ++i) {
             const int g = halves[i], h = halves[i + 1 < num ? i + 1 : 0];
-            const vec2 d0 = ToDouble(Direction(g)), d1 = ToDouble(Direction(h));
+            const vec2 d0 = ToVec2(Direction(g)), d1 = ToVec2(Direction(h));
             const double l0 = length2(g);
             bool found = l0 <= near_ * near_;
             if (!found && g != h && la::dot(d0, d1) > 0) {
@@ -1073,11 +1071,9 @@ class Arrangement2D {
       den = Int<2>(0) - den;
     }
     const Int<3> top = Int<1>(a) * den + Int<1>(ab) * num;
-    const double d = manifold::ToDouble(den);
-    const int64_t whole =
-        static_cast<int64_t>(std::rint(manifold::ToDouble(top) / d));
-    return static_cast<double>(whole) +
-           manifold::ToDouble(top - Int<1>(whole) * den) / d;
+    const double d = ToDouble(den);
+    const int64_t whole = static_cast<int64_t>(std::rint(ToDouble(top) / d));
+    return static_cast<double>(whole) + ToDouble(top - Int<1>(whole) * den) / d;
   }
 
   // A crossing can round to the double of another point. Gives each point
@@ -1129,7 +1125,7 @@ class Arrangement2D {
     for_each_n(
         autoPolicy(NumPoints(), 1024), countAt(0), NumPoints(), [&](int p) {
           if (p < numGrid_) {
-            at_[p] = ToDouble(grid_[p]);
+            at_[p] = ToVec2(grid_[p]);
             return;
           }
           const std::pair<int, int>& crossing = crossings_[p - numGrid_];

@@ -36,8 +36,8 @@ struct PathImpl {
       : paths_(std::move(paths)), cleaned_(cleaned) {}
   operator const Polygons&() const { return paths_; }
   const Polygons paths_;
-  // The CleanedLength of the operation that made paths_. Zero if they are not
-  // the output of the fill rule, as after a transform, which can round
+  // The CleanupLengthFloor of the operation that made paths_. Zero if they are
+  // not the output of the fill rule, as after a transform, which can round
   // contours into each other or flatten them.
   const double cleaned_;
 };
@@ -317,7 +317,7 @@ CrossSection::CrossSection(const SimplePolygon& contour)
  */
 CrossSection::CrossSection(const Polygons& contours) {
   paths_ = shared_paths(ApplyFillRule(contours, WindRule::Add),
-                        CleanedLength(contours, {}));
+                        CleanupLengthFloor(contours, {}));
 }
 
 /**
@@ -352,7 +352,7 @@ CrossSection CrossSection::EvenOdd(const SimplePolygon& contour) {
  */
 CrossSection CrossSection::EvenOdd(const Polygons& contours) {
   return CrossSection(shared_paths(ApplyFillRule(contours, WindRule::EvenOdd),
-                                   CleanedLength(contours, {})));
+                                   CleanupLengthFloor(contours, {})));
 }
 
 /**
@@ -383,7 +383,7 @@ CrossSection CrossSection::NonZero(const SimplePolygon& contour) {
  */
 CrossSection CrossSection::NonZero(const Polygons& contours) {
   return CrossSection(shared_paths(ApplyFillRule(contours, WindRule::NonZero),
-                                   CleanedLength(contours, {})));
+                                   CleanupLengthFloor(contours, {})));
 }
 
 /**
@@ -455,7 +455,7 @@ CrossSection CrossSection::Boolean(const CrossSection& second,
   return CrossSection(
       shared_paths(Boolean2D(pathsA->paths_, pathsB->paths_, op,
                              pathsA->cleaned_, pathsB->cleaned_),
-                   CleanedLength(pathsA->paths_, pathsB->paths_)));
+                   CleanupLengthFloor(pathsA->paths_, pathsB->paths_)));
 }
 
 /**
@@ -472,7 +472,7 @@ CrossSection CrossSection::BatchBoolean(
     double cleaned = crossSections[0].GetPaths()->cleaned_;
     for (size_t i = 1; i < crossSections.size() && !result.empty(); ++i) {
       const auto clipPaths = crossSections[i].GetPaths();
-      const double next = CleanedLength(result, clipPaths->paths_);
+      const double next = CleanupLengthFloor(result, clipPaths->paths_);
       result = Boolean2D(result, clipPaths->paths_, OpType::Intersect, cleaned,
                          clipPaths->cleaned_);
       cleaned = next;
@@ -493,7 +493,7 @@ CrossSection CrossSection::BatchBoolean(
       crossSections.size() == 2 ? crossSections[1].GetPaths()->cleaned_ : 0;
   return CrossSection(shared_paths(
       Boolean2D(subject, clips, op, subjectPaths->cleaned_, clipsCleaned),
-      CleanedLength(subject, clips)));
+      CleanupLengthFloor(subject, clips)));
 }
 
 /**
@@ -671,7 +671,7 @@ CrossSection CrossSection::WarpBatch(
   // regardless of how this section was originally read: a CrossSection carries
   // no fill rule, and its stored geometry is already regularized.
   return CrossSection(shared_paths(ApplyFillRule(paths, WindRule::Add),
-                                   CleanedLength(paths, {})));
+                                   CleanupLengthFloor(paths, {})));
 }
 
 /**
@@ -722,8 +722,8 @@ CrossSection CrossSection::Simplify(double tolerance) const {
   // and the booleans rely on. If nothing was removed, the stored paths
   // already hold it.
   if (!changed) return *this;
-  return CrossSection(
-      shared_paths(ApplyFillRule(out, WindRule::Add), CleanedLength(out, {})));
+  return CrossSection(shared_paths(ApplyFillRule(out, WindRule::Add),
+                                   CleanupLengthFloor(out, {})));
 }
 
 /**

@@ -85,7 +85,7 @@ inline double CleanupLength(double scale) {
 // `scale`. An operation records it for its result, so results of nearby scales
 // compare equal. Zero for a scale that is not finite, and for one below about
 // 2.7e-312, where the length is too small for a double.
-inline double CleanedLength(double scale) {
+inline double CleanupLengthFloor(double scale) {
   if (!std::isfinite(scale)) return 0;
   int exponent;
   std::frexp(scale, &exponent);
@@ -133,10 +133,10 @@ Polygons OutEdgesToPolygons(const std::vector<vec2>& verts,
 // construction has a reason to pick anything but Add. Fill-rule application,
 // not tolerance decimation.
 Polygons ApplyFillRule(const Polygons& polys, WindRule rule);
-// CleanedLength of the largest coordinate of both.
-double CleanedLength(const Polygons& a, const Polygons& b);
-// `aCleaned` and `bCleaned` are the CleanedLength of the operation that made
-// `a` and `b`, or zero if they are not the output of one. See Boolean2D in
+// CleanupLengthFloor of the largest coordinate of both.
+double CleanupLengthFloor(const Polygons& a, const Polygons& b);
+// `aCleaned` and `bCleaned` are the CleanupLengthFloor of the operation that
+// made `a` and `b`, or zero if they are not the output of one. See Boolean2D in
 // boolean2.cpp.
 Polygons Boolean2D(const Polygons& a, const Polygons& b, OpType op,
                    double aCleaned = 0, double bCleaned = 0);

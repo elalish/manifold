@@ -253,11 +253,11 @@ bool Apart(const Rect& a, const Rect& b, double gap) {
 }
 }  // namespace
 
-double CleanedLength(const Polygons& a, const Polygons& b) {
+double CleanupLengthFloor(const Polygons& a, const Polygons& b) {
   Rect box;
   AccumulateBounds(a, box);
   AccumulateBounds(b, box);
-  return CleanedLength(box.Scale());
+  return CleanupLengthFloor(box.Scale());
 }
 
 // Binary boolean over one combined edge set; Subtract flips B's multiplicity.
@@ -291,7 +291,7 @@ Polygons Boolean2D(const Polygons& a, const Polygons& b, OpType op,
   if (op == OpType::Intersect && Apart(boundsA, boundsB, gap)) return {};
   // A length of zero says nothing: it is also what an operand has that no
   // operation cleaned.
-  const double needed = CleanedLength(scale);
+  const double needed = CleanupLengthFloor(scale);
   const bool aIsClean = needed > 0 && aCleaned >= needed;
   const bool bIsClean = needed > 0 && bCleaned >= needed;
   if (!aIsClean && !bIsClean) return ApplyFillRule(a, b, bSign, rule);
