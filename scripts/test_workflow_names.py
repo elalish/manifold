@@ -5,6 +5,8 @@ from pathlib import Path
 
 import yaml
 
+from report_master_failure import RERUN_WORKFLOWS
+
 WORKFLOWS = Path(__file__).parent.parent / ".github" / "workflows"
 REPORTER = "Report master failures"
 # Workflows that run on their own but don't get their failures reported.
@@ -47,3 +49,8 @@ def test_master_failures_are_reported():
         "these run on their own, so add them to report_master_failures.yml "
         "or to NOT_REPORTED in this test"
     )
+
+
+def test_reporter_knows_which_workflows_are_rerun():
+    rerun = load_triggers()["Rerun infrastructure failures"]["workflow_run"]
+    assert set(rerun["workflows"]) == RERUN_WORKFLOWS
