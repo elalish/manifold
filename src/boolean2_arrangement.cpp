@@ -162,7 +162,12 @@ class Arrangement2D {
     std::vector<int>& id = id_;
     id.resize(NumPoints());
     std::iota(id.begin(), id.end(), 0);
-    UniteEqualPositions(out.verts, id);
+    // If nothing is near, the points are further than the length from each
+    // other. Then no two of them round to one position, if the length is more
+    // grid steps than the rounding moves them, and a grid step is no less
+    // than the least double.
+    if (isNear_ || near_ < 2 * kNearMargin || shift_ > 1074)
+      UniteEqualPositions(out.verts, id);
     out.edges.reserve(pieces_.size());
     for (size_t i = 0; i < pieces_.size(); ++i) {
       const Piece& p = pieces_[i];
@@ -835,6 +840,10 @@ class Arrangement2D {
   // Counter-clockwise, starting after straight down. Sets `same` if the two
   // have one direction.
   bool IsBefore(int half0, int half1, std::atomic<bool>& same) const {
+    // An edge goes from its lower end to its higher, in the order of x, then
+    // y. So an even half points right or straight up, and an odd one left or
+    // straight down.
+    if ((half0 ^ half1) & 1) return half1 & 1;
     const IVec d0 = Direction(half0), d1 = Direction(half1);
     const auto quarter = [](IVec d) {
       return d.x > 0 ? 0 : d.x < 0 ? 2 : d.y > 0 ? 1 : 3;
