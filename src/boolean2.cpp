@@ -341,7 +341,7 @@ Polygons Boolean2D(const Polygons& a, const Polygons& b, OpType op,
                            : !arrangedA.empty() &&
                                  (op == OpType::Subtract || !arrangedB.empty());
   if (arrange) {
-    bool joined;
+    bool joined = false;
     Polygons filled =
         ApplyFillRule(arrangedA, arrangedB, bSign, rule, gap, &joined);
     if (joined && (!out.empty() || !copiedB.empty()))
