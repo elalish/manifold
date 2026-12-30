@@ -732,7 +732,7 @@ CrossSection CrossSection::Simplify(double tolerance) const {
  *
  * @param delta How far to move the boundary. Positive values grow the
  * shape: outer contours move out and holes shrink. Negative values shrink it.
- * @param join_type How to close the gap at corners where the offset edges pull
+ * @param joinType How to close the gap at corners where the offset edges pull
  * apart. Defaults to Round.
  * @param miter_limit For Miter joins, how far a miter point may be from its
  * corner vertex, as a multiple of |delta|, before Square is used instead.

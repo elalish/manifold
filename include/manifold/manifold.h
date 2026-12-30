@@ -96,7 +96,7 @@ class Manifold {
   ///@}
 
   /** @name Constructors
-   *  Topological ops, primitives, and SDF
+   *  Topological ops and primitives
    */
   ///@{
   std::vector<Manifold> Decompose() const;
@@ -106,17 +106,6 @@ class Manifold {
                            double radiusHigh = -1.0,
                            CircularQuality quality = {}, bool center = false);
   static Manifold Sphere(double radius, CircularQuality quality = {});
-  static Manifold LevelSet(std::function<double(vec3)> sdf, Box bounds,
-                           double edgeLength, double level = 0,
-                           double tolerance = -1, bool canParallel = true);
-  static Manifold LevelSet(std::function<double(vec3)> sdf,
-                           LevelSetRangeQuery range, Box bounds,
-                           double edgeLength, double level = 0,
-                           double tolerance = -1, bool canParallel = true);
-  static Manifold LevelSetBatch(
-      std::function<void(VecView<const vec3>, VecView<double>)> sdf, Box bounds,
-      double edgeLength, double level = 0, double tolerance = -1,
-      bool canParallel = true);
   ///@}
 
   /** @name Polygons
@@ -212,14 +201,28 @@ class Manifold {
   std::vector<int> WindingNumber(const std::vector<vec3>& points) const;
   ///@}
 
-  /** @name Mesh ID
-   *  Details of the manifold's relation to its input meshes, for the purposes
-   * of reapplying mesh properties.
+  /** @name Functions
+   *  Shapes and motions that are given by a function, or by a path of poses
    */
   ///@{
-  int OriginalID() const;
-  Manifold AsOriginal(int id = -1) const;
-  static uint32_t ReserveIDs(uint32_t);
+  static Manifold LevelSet(std::function<double(vec3)> sdf, Box bounds,
+                           double edgeLength, double level = 0,
+                           double tolerance = -1, bool canParallel = true);
+  static Manifold LevelSet(std::function<double(vec3)> sdf,
+                           LevelSetRangeQuery range, Box bounds,
+                           double edgeLength, double level = 0,
+                           double tolerance = -1, bool canParallel = true);
+  static Manifold LevelSetBatch(
+      std::function<void(VecView<const vec3>, VecView<double>)> sdf, Box bounds,
+      double edgeLength, double level = 0, double tolerance = -1,
+      bool canParallel = true);
+  Manifold Warp(std::function<void(vec3&)>) const;
+  Manifold WarpBatch(std::function<void(VecView<vec3>)>) const;
+  Manifold Sweep(const std::vector<mat3x4>& path) const;
+  Manifold Sweep(int numSteps,
+                 std::function<void(vec3&, double)> warpFunc) const;
+  Manifold SweepBatch(
+      int numSteps, std::function<void(VecView<vec3>, double)> warpFunc) const;
   ///@}
 
   /** @name Transformations
@@ -231,8 +234,6 @@ class Manifold {
                   double zDegrees = 0.0) const;
   Manifold Mirror(vec3) const;
   Manifold Transform(const mat3x4&) const;
-  Manifold Warp(std::function<void(vec3&)>) const;
-  Manifold WarpBatch(std::function<void(VecView<vec3>)>) const;
   Manifold Simplify(double tolerance = 0) const;
   Manifold RemoveDegenerates() const;
   ///@}
@@ -255,18 +256,12 @@ class Manifold {
   std::pair<Manifold, Manifold> SplitByPlane(vec3 normal,
                                              double originOffset) const;
   Manifold TrimByPlane(vec3 normal, double originOffset) const;
-  Manifold MinkowskiSum(const Manifold&) const;
-  Manifold MinkowskiDifference(const Manifold&) const;
-  Manifold Sweep(const std::vector<mat3x4>& path) const;
-  Manifold Sweep(int numSteps,
-                 std::function<void(vec3&, double)> warpFunc) const;
-  Manifold SweepBatch(
-      int numSteps, std::function<void(VecView<vec3>, double)> warpFunc) const;
   Manifold RemoveOverlaps() const;
   ///@}
 
   /** @name Properties
-   * Create and modify vertex properties.
+   * Create and modify vertex properties, and relate a manifold to its input
+   * meshes, for the purposes of reapplying mesh properties.
    */
   ///@{
   Manifold SetProperties(
@@ -274,6 +269,9 @@ class Manifold {
       std::function<void(double*, vec3, const double*)> propFunc) const;
   Manifold CalculateCurvature(int gaussianIdx, int meanIdx) const;
   Manifold CalculateNormals(double minSharpAngle = 52.5) const;
+  int OriginalID() const;
+  Manifold AsOriginal(int id = -1) const;
+  static uint32_t ReserveIDs(uint32_t);
   ///@}
 
   /** @name Smoothing
@@ -285,6 +283,13 @@ class Manifold {
   Manifold RefineToLength(double) const;
   Manifold RefineToTolerance(double) const;
   Manifold SmoothByNormals() const;
+  ///@}
+
+  /** @name Minkowski Sums
+   */
+  ///@{
+  Manifold MinkowskiSum(const Manifold&) const;
+  Manifold MinkowskiDifference(const Manifold&) const;
   ///@}
 
   /** @name Convex Hull

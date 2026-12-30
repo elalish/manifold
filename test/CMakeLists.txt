@@ -36,6 +36,7 @@ set(
   hull_test.cpp
   convex_decomposition_test.cpp
   samples_test.cpp
+  docs_test.cpp
   boolean_complex_test.cpp
   cross_section_test.cpp
   cross_section_complex_test.cpp
