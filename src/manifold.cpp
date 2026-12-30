@@ -761,10 +761,10 @@ Manifold Manifold::WarpBatch(
  *
  * If propFunc is a nullptr, this function will just set the channel to zeroes.
  *
- * Any normals recording set by `CalculateNormals()` is preserved if numProp is
- * at least 3, and dropped otherwise. If the new properties overwrite slot 0..2
- * with non-normal data, the recording becomes stale; re-call
- * `CalculateNormals()` (or use a numProp < 3 call followed by
+ * Any normals recording set by `CalculateNormals()` or `SetNormals()` is
+ * preserved if numProp is at least 3, and dropped otherwise. If the new
+ * properties overwrite slot 0..2 with non-normal data, the recording becomes
+ * stale; re-call `CalculateNormals()` (or use a numProp < 3 call followed by
  * CalculateNormals) to reset.
  *
  * @param numProp The new number of properties per vertex.
@@ -849,8 +849,8 @@ Manifold Manifold::CalculateCurvature(int gaussianIdx, int meanIdx) const {
  * `GetMeshGL()` and `GetMeshGL64()` return world-frame normals and mark each
  * output run via runFlags bit 1.
  *
- * Normals written with `SetProperties()` are not recorded. Call this method on
- * every operand before a transform when those values must follow the geometry.
+ * Normals written with `SetProperties()` are not recorded. To record your own,
+ * use `SetNormals()`.
  *
  * @param minSharpAngle Any edges with angles greater than this value will
  * remain sharp, getting different normal vector properties on each side of the
@@ -866,6 +866,48 @@ Manifold Manifold::CalculateNormals(double minSharpAngle) const {
     return PropagateStatus(Error::ResultTooLarge);
   auto pImpl = std::make_shared<Impl>(*leafImpl);
   pImpl->SetNormals(minSharpAngle);
+  for (auto& m : pImpl->meshRelation_.meshIDtransform) {
+    m.second.hasNormals = true;
+  }
+  return Manifold(std::make_shared<CsgLeafNode>(pImpl));
+}
+
+/**
+ * Fills in vertex properties for normal vectors that you supply, for example
+ * from the gradient of a level set.
+ *
+ * Like `CalculateNormals()`, this writes the first three extra property
+ * channels, adds them if there are fewer, keeps the others, and records them as
+ * normals, so that they follow transforms and Booleans.
+ *
+ * Each property vertex gets one normal, so this doesn't add sharp edges. To
+ * keep existing ones, call `CalculateNormals()` first and use its normals from
+ * oldProp.
+ *
+ * @param normalFunc A function that returns the outward normal, given the
+ * position and the existing properties of a vertex. Both the position and the
+ * normal are in the current frame of this Manifold. Return a zero vector for a
+ * missing normal. If this is a nullptr, all normals are missing. Note:
+ * undefined behavior will result if you read past the number of existing
+ * properties.
+ */
+Manifold Manifold::SetNormals(
+    std::function<vec3(vec3 position, const double* oldProp)> normalFunc)
+    const {
+  auto leafImpl = GetCsgLeafNode().GetImpl();
+  if (leafImpl->status_ != Error::NoError)
+    return PropagateStatus(leafImpl->status_);
+  const int oldNumProp = NumProp();
+  const int numProp = std::max(oldNumProp, 3);
+  Manifold result = SetProperties(numProp, [&](double* newProp, vec3 position,
+                                               const double* oldProp) {
+    const vec3 normal = normalFunc ? normalFunc(position, oldProp) : vec3(0.0);
+    std::copy(oldProp, oldProp + oldNumProp, newProp);
+    for (const int i : {0, 1, 2}) newProp[i] = normal[i];
+  });
+  leafImpl = result.GetCsgLeafNode().GetImpl();
+  if (leafImpl->status_ != Error::NoError) return result;
+  auto pImpl = std::make_shared<Impl>(*leafImpl);
   for (auto& m : pImpl->meshRelation_.meshIDtransform) {
     m.second.hasNormals = true;
   }

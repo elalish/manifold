@@ -859,6 +859,60 @@ TEST(Manifold, NormalsSharedPropVertMixedFlagsUndefined) {
   EXPECT_GT(run1Bad, 0);
 }
 
+TEST(Manifold, SetNormals) {
+  // Radial normals should stay radial about the moved center, also on the
+  // inside of a cavity, and the other channels should not change.
+  const auto radial = [](vec3 pos, const double*) {
+    return la::normalize(pos);
+  };
+  const Manifold ball =
+      Manifold::Sphere(1)
+          .SetProperties(4,
+                         [](double* newProp, vec3, const double*) {
+                           for (const int i : {0, 1, 2, 3}) newProp[i] = 7 + i;
+                         })
+          .SetNormals(radial);
+  EXPECT_EQ(ball.NumProp(), 4);
+
+  const vec3 center(1, 2, 3);
+  const Manifold moved = ball.Rotate(20, 40, 60).Translate(center);
+  const Manifold hollow =
+      Manifold::Cube(vec3(4), true).Translate(center).CalculateNormals() -
+      moved;
+  for (const Manifold& m : {moved, hollow}) {
+    const bool inside = m.Genus() != 0;
+    const MeshGL64 mesh = m.GetMeshGL64();
+    int numBall = 0;
+    for (size_t run = 0; run < mesh.NumRun(); ++run) {
+      EXPECT_TRUE(mesh.HasNormals(run));
+      for (size_t i = mesh.runIndex[run]; i < mesh.runIndex[run + 1]; ++i) {
+        const double* v = &mesh.vertProperties[mesh.triVerts[i] * mesh.numProp];
+        const vec3 r = vec3(v[0], v[1], v[2]) - center;
+        if (la::length(r) > 1.5) continue;  // the cube
+        ++numBall;
+        const vec3 expected = la::normalize(r) * (inside ? -1.0 : 1.0);
+        EXPECT_NEAR(la::length(vec3(v[3], v[4], v[5]) - expected), 0, 1e-9);
+        EXPECT_EQ(v[6], 10);
+      }
+    }
+    EXPECT_EQ(numBall, 3 * ball.NumTri());
+  }
+}
+
+TEST(Manifold, SetNormalsAddsChannels) {
+  const Manifold cube = Manifold::Cube().SetNormals(
+      [](vec3, const double*) { return vec3(0, 0, 1); });
+  EXPECT_EQ(cube.NumProp(), 3);
+  // Recorded normals are in the current frame, so later moves turn them.
+  const MeshGL mesh = cube.Rotate(90, 0, 0).GetMeshGL();
+  ASSERT_TRUE(mesh.HasNormals(0));
+  EXPECT_NEAR(mesh.vertProperties[4], -1, 1e-6);
+
+  const Manifold missing = Manifold::Cube().SetNormals(nullptr);
+  EXPECT_EQ(missing.NumProp(), 3);
+  EXPECT_EQ(missing.Status(), Manifold::Error::NoError);
+}
+
 TEST(Manifold, GetNormalUnflaggedMeshFrame) {
   // A hand-built MeshGL without hasNormals stores slot 0..2 in the mesh frame.
   // Recompose those values with the run transform before smoothing.

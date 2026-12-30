@@ -751,17 +751,13 @@ TEST(Smooth, SDF) {
 
   Manifold interpolated = gyroid.Refine(3).SetProperties(1, error);
 
-  Manifold smoothed =
-      gyroid
-          .SetProperties(
-              3,
-              [gradient](double* newProp, vec3 pos, const double* oldProp) {
-                const vec3 normal = -la::normalize(gradient(pos));
-                for (const int i : {0, 1, 2}) newProp[i] = normal[i];
-              })
-          .SmoothByNormals()
-          .RefineToLength(0.1)
-          .SetProperties(1, error);
+  Manifold smoothed = gyroid
+                          .SetNormals([gradient](vec3 pos, const double*) {
+                            return -la::normalize(gradient(pos));
+                          })
+                          .SmoothByNormals()
+                          .RefineToLength(0.1)
+                          .SetProperties(1, error);
 
   MeshGL out = smoothed.GetMeshGL();
   EXPECT_NEAR(GetMaxProperty(out, 3), 0, 0.035);
