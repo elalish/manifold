@@ -43,12 +43,10 @@
   "groupOrder": [
     "Documents", 
     "Interfaces", "Classes",
-    "Basics",
-    "Constructors", "Properties", "Accessors",
-    "Input & Output", "Polygons", 
+    "Basics", "Input & Output", "Constructors", "Polygons",
     "Material", "Scene Graph", "Animation", "Level of Detail",
-    "Information", "Measurement", "Functions", "Transformations",
-    "Boolean", "Minkowski Sums", "Properties", "Smoothing", "Convex Hull",
+    "Information", "Transformations", "Boolean", "Cleanup", "Functions",
+    "Convex Hull", "Properties", "Accessors", "Smoothing", "Measurement",
     "Methods", "*"
   ],
   "kindSortOrder": [

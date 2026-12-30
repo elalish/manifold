@@ -1001,7 +1001,7 @@ export class Manifold {
    * This corresponds to the morphological dilation of the manifold.
    *
    * @param other The other manifold to minkowski sum to this one.
-   * @group Minkowski Sums
+   * @group Boolean
    */
   minkowskiSum(other: Manifold): Manifold;
 
@@ -1010,7 +1010,7 @@ export class Manifold {
    * This corresponds to the morphological erosion of the manifold.
    *
    * @param other The other manifold to minkowski subtract from this one.
-   * @group Minkowski Sums
+   * @group Boolean
    */
   minkowskiDifference(other: Manifold): Manifold;
 
@@ -1090,7 +1090,7 @@ export class Manifold {
    * volume, and calling this again can change the mesh there. Parts of less
    * than about 100 times the precision can get lost.
    *
-   * @group Boolean
+   * @group Cleanup
    */
   removeOverlaps(): Manifold;
 
@@ -1221,7 +1221,7 @@ export class Manifold {
    *
    * @param tolerance Simplification tolerance, lower-bounded by the manifold's
    *     epsilon.
-   * @group Transformations
+   * @group Cleanup
    */
   simplify(tolerance?: number): Manifold;
 
@@ -1229,7 +1229,7 @@ export class Manifold {
    * Returns a copy of the manifold with all degenerate triangles removed, as
    * well as collapsing coplanar edges that are not important boundaries.
    *
-   * @group Transformations
+   * @group Cleanup
    */
   removeDegenerates(): Manifold;
 
@@ -1280,7 +1280,7 @@ export class Manifold {
    * @param endpoint The end point of the ray segment.
    * @returns Array of RayHit sorted by distance, empty on miss.
    *
-   * @group Spatial Queries
+   * @group Measurement
    */
   rayCast(origin: Vec3, endpoint: Vec3): RayHit[];
 
@@ -1288,7 +1288,7 @@ export class Manifold {
    * Returns the closest surface point for each query point, in input order.
    * The distance is infinite for an empty manifold or a non-finite point.
    *
-   * @group Spatial Queries
+   * @group Measurement
    */
   nearestPoint(points: Vec3[]): RayHit[];
 
@@ -1300,7 +1300,7 @@ export class Manifold {
    *
    * @param points The 3D query points.
    *
-   * @group Spatial Queries
+   * @group Measurement
    */
   windingNumber(points: Vec3[]): number[];
 
