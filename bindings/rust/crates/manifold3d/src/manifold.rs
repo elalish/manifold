@@ -927,8 +927,14 @@ impl Manifold {
         }
         // SAFETY: both arrays are valid for the call, with one handle and 12
         // numbers for each profile, and the call returns a new handle.
-        let ptr =
-            owned(unsafe { manifold_loft(polygons.as_ptr(), poses.as_ptr(), polygons.len()) });
+        let ptr = owned(unsafe {
+            manifold_loft(
+                polygons.as_ptr(),
+                poses.as_ptr(),
+                polygons.len(),
+                std::ptr::null(),
+            )
+        });
         for poly_ptr in polygons {
             // SAFETY: poly_ptr is valid and no longer needed.
             unsafe { manifold_delete_polygons(poly_ptr.cast_mut()) };

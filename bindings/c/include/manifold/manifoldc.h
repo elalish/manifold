@@ -255,8 +255,10 @@ ManifoldManifold* manifold_revolve(const ManifoldPolygons* cs,
                                    const ManifoldCircularQuality* quality,
                                    double revolve_degrees);
 // Each profile has a pose of 12 numbers, in the order of manifold_transform.
+// options may be NULL for the defaults.
 ManifoldManifold* manifold_loft(const ManifoldPolygons* const* profiles,
-                                const double* poses, size_t n_profiles);
+                                const double* poses, size_t n_profiles,
+                                const ManifoldLoftOptions* options);
 ManifoldManifoldVec* manifold_decompose(const ManifoldManifold* m);
 
 // id: the original ID to assign; pass a negative value (e.g. -1) for a new one.

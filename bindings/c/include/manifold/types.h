@@ -114,6 +114,19 @@ static inline ManifoldMeshGL64Options manifold_meshgl64_options_init(void) {
   return options;
 }
 
+// There are no options for the loft yet, but there will be. Set struct_size to
+// sizeof(ManifoldLoftOptions), for example with the initializer. Fields added
+// later default to empty when struct_size does not cover them.
+typedef struct ManifoldLoftOptions {
+  size_t struct_size;
+} ManifoldLoftOptions;
+
+static inline ManifoldLoftOptions manifold_loft_options_init(void) {
+  ManifoldLoftOptions options;
+  options.struct_size = sizeof(options);
+  return options;
+}
+
 // Circular tessellation settings, see CircularQuality in common.h.
 typedef struct ManifoldCircularQuality {
   int segments;

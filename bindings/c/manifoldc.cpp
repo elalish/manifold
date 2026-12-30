@@ -76,20 +76,23 @@ ManifoldManifold* level_set_batch(ManifoldBatchSdf sdf,
   return to_c(new Manifold(result));
 }
 
-template <typename Mesh, typename Float, typename Index, typename Options>
-Mesh* meshgl_w_options(const Float* vert_props, size_t n_verts, size_t n_props,
-                       const Index* tri_verts, size_t n_tris,
-                       const Options* options) {
-  // The v4.0 struct ends at face_id. Read a field added after it only when
-  // struct_size covers it, otherwise treat it as empty.
-  constexpr size_t minSize =
-      offsetof(Options, face_id) + sizeof(Options::face_id);
+template <typename Options>
+void check_options(const Options* options, size_t minSize) {
   if (options != nullptr && options->struct_size < minSize) {
     std::fprintf(stderr,
                  "manifold: options struct_size %zu is smaller than %zu\n",
                  options->struct_size, minSize);
     std::abort();
   }
+}
+
+template <typename Mesh, typename Float, typename Index, typename Options>
+Mesh* meshgl_w_options(const Float* vert_props, size_t n_verts, size_t n_props,
+                       const Index* tri_verts, size_t n_tris,
+                       const Options* options) {
+  // The v4.0 struct ends at face_id. Read a field added after it only when
+  // struct_size covers it, otherwise treat it as empty.
+  check_options(options, offsetof(Options, face_id) + sizeof(Options::face_id));
 
   auto mesh = new Mesh();
   mesh->numProp = n_props;
@@ -600,7 +603,9 @@ ManifoldManifold* manifold_revolve(const ManifoldPolygons* cs,
 }
 
 ManifoldManifold* manifold_loft(const ManifoldPolygons* const* profiles,
-                                const double* poses, size_t n_profiles) {
+                                const double* poses, size_t n_profiles,
+                                const ManifoldLoftOptions* options) {
+  check_options(options, sizeof(size_t));
   std::vector<Polygons> polys;
   for (size_t i = 0; i < n_profiles; ++i) polys.push_back(*from_c(profiles[i]));
   return to_c(new Manifold(Manifold::Loft(polys, ToPoses(poses, n_profiles))));

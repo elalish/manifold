@@ -930,10 +930,14 @@ TEST(CBIND, loft) {
   const double poses[] = {0, 1, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0,  //
                           0, 1, 0, 0, 0, 1, 1, 0, 0, 3, 0, 0,  //
                           0, 1, 0, 0, 0, 1, 1, 0, 0, 6, 0, 0};
-  ManifoldManifold* loft = manifold_loft(profiles, poses, 3);
-  EXPECT_EQ(manifold_status(loft), MANIFOLD_NO_ERROR);
-  EXPECT_NEAR(manifold_volume(loft), 12 + 4, 1e-9);
-  manifold_delete_manifold(loft);
+  const ManifoldLoftOptions options = manifold_loft_options_init();
+  const ManifoldLoftOptions* const both[] = {nullptr, &options};
+  for (const ManifoldLoftOptions* o : both) {
+    ManifoldManifold* loft = manifold_loft(profiles, poses, 3, o);
+    EXPECT_EQ(manifold_status(loft), MANIFOLD_NO_ERROR);
+    EXPECT_NEAR(manifold_volume(loft), 12 + 4, 1e-9);
+    manifold_delete_manifold(loft);
+  }
   for (ManifoldPolygons* profile : profiles) manifold_delete_polygons(profile);
   for (ManifoldSimplePolygon* s : simple) manifold_delete_simple_polygon(s);
 }
