@@ -224,25 +224,34 @@ class Arrangement2D {
     // other. As in CrossEdges, the search steps over edges that share an end,
     // so many edges at one point cost a step each.
     SetRunsOfEnds();
-    const auto forPairs = [&](auto f) {
-      for (size_t strip = 0; strip < strips_.NumStrip(); ++strip)
-        strips_.ForPairs(strip, f, [&](int i, int j) {
-          ++cost_.snapSeen;
-          return SharedEnd(i, j);
-        });
+    const auto forPairs = [&](size_t strip, auto f) {
+      strips_.ForPairs(strip, f, [&](int i, int j) {
+        ++cost_.snapSeen;
+        return SharedEnd(i, j);
+      });
     };
-    // Whether each point is within near_ of another point. The edges close, so
-    // each of the two points has two edges or more, to different points. If no
-    // edge joins the two, then an edge at one and an edge at the other share
-    // no end, and are a pair.
+    // Whether each point may be within near_ of another point. The edges
+    // close, so each of the two points has two edges or more, to different
+    // points. If no edge joins the two, then an edge at one and an edge at the
+    // other share no end, and are a pair. A deep strip has many pairs, so all
+    // the ends of its edges count without a look at them. A point that counts
+    // and has no point near it only takes a place among the points that stay.
     std::vector<char> hasNear(numGrid_, 0);
     for (const Edge& e : edges_)
       if (distance2(e.a, e.b) <= near2) hasNear[e.a] = hasNear[e.b] = 1;
-    forPairs([&](int i, int j) {
-      for (const int p : {edges_[i].a, edges_[i].b})
-        for (const int q : {edges_[j].a, edges_[j].b})
-          if (p != q && distance2(p, q) <= near2) hasNear[p] = hasNear[q] = 1;
-    });
+    for (size_t strip = 0; strip < strips_.NumStrip(); ++strip) {
+      if (strips_.isDeep[strip]) {
+        for (size_t k = strips_.start[strip]; k < strips_.start[strip + 1]; ++k)
+          hasNear[edges_[strips_.spans[k].id].a] =
+              hasNear[edges_[strips_.spans[k].id].b] = 1;
+        continue;
+      }
+      forPairs(strip, [&](int i, int j) {
+        for (const int p : {edges_[i].a, edges_[i].b})
+          for (const int q : {edges_[j].a, edges_[j].b})
+            if (p != q && distance2(p, q) <= near2) hasNear[p] = hasNear[q] = 1;
+      });
+    }
     // A point stays where it is unless a point with a lower id that stays is
     // within near_ of it: it becomes the lowest such point. So the points
     // that stay are further than near_ from each other, and no point moves
@@ -303,10 +312,24 @@ class Arrangement2D {
         if (first == j) addBeside(i, p);
       }
     };
-    forPairs([&](int i, int j) {
-      addEnds(i, j);
-      addEnds(j, i);
-    });
+    // Only an edge whose ends became two points can go through a point, and
+    // only an edge at a point that stays brings that point up. Where many
+    // points became one, these are few, and the strips hold them alone.
+    std::vector<int> kept;
+    for (size_t i = 0; i < edges_.size(); ++i) {
+      const Edge& e = edges_[i];
+      if (to[e.a] != to[e.b] || to[e.a] == e.a || to[e.b] == e.b)
+        kept.push_back(i);
+    }
+    if (kept.size() < edges_.size()) {
+      SetStrips(2 * near_, &kept);
+      SetRunsOfEnds();
+    }
+    for (size_t strip = 0; strip < strips_.NumStrip(); ++strip)
+      forPairs(strip, [&](int i, int j) {
+        addEnds(i, j);
+        addEnds(j, i);
+      });
     // A point whose only edges go to the two ends of an edge is in no pair
     // with it: the corner of a triangle, which may be near the side across.
     // The edges are in the order of their ends.
@@ -492,13 +515,17 @@ class Arrangement2D {
   }
 
   // The strips of the edges, which are in the order of where they start. Their
-  // pairs hold every two edges that are within `within` of each other.
-  void SetStrips(double within) {
+  // pairs hold every two edges that are within `within` of each other. With
+  // `only`, the strips hold those edges alone, which are in order too.
+  void SetStrips(double within, const std::vector<int>* only = nullptr) {
     reach_ = static_cast<int64_t>(std::ceil(within / 2)) + 1;
-    strips_.Build(edges_.size(), [this](size_t edge, int64_t y0, int64_t y1) {
-      return SegmentSpan(grid_[edges_[edge].a], grid_[edges_[edge].b], edge,
-                         reach_, y0, y1);
-    });
+    strips_.Build(only ? only->size() : edges_.size(),
+                  [this, only](size_t item, int64_t y0, int64_t y1) {
+                    const int edge = only ? (*only)[item] : item;
+                    return SegmentSpan(grid_[edges_[edge].a],
+                                       grid_[edges_[edge].b], edge, reach_, y0,
+                                       y1);
+                  });
   }
 
   // The square of the distance from c to the edge from a to b, and the place

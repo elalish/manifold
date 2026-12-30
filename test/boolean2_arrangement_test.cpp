@@ -2178,8 +2178,8 @@ TEST(Boolean2Arrangement, WalkFewExactTests) {
 
 // Squares that are all within the cleanup's length of each other, beside a
 // far square that sets that length. The cleanup joins them all into their
-// lowest point. Its lists hold the edges near a point that stays, not every
-// two edges that are near each other.
+// lowest point. Its list of the points beside an edge holds nothing: none of
+// their edges is left, and the far square is near no point.
 TEST(Boolean2Arrangement, CleanupManyNearEdges) {
   const int n = 200;
   Polygons in = {Square(0x1p52, 0, 0x1p52 + 0x1p40, 0x1p40)};
@@ -2191,8 +2191,7 @@ TEST(Boolean2Arrangement, CleanupManyNearEdges) {
       ArrangeAndClean2D(input.first, input.second, WindRule::Add, -1, &joined);
   EXPECT_TRUE(joined);
   EXPECT_EQ(r.edges.size(), 4u);
-  EXPECT_GT(r.cost.snapKept, 0u);
-  EXPECT_LE(r.cost.snapKept, 8 * NumEdges(in));
+  EXPECT_EQ(r.cost.snapKept, 0u);
 }
 
 // Level bars in a low band beside a tall pole. The whole strips are as high
