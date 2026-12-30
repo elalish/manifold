@@ -888,9 +888,9 @@ Manifold Manifold::CalculateNormals(double minSharpAngle) const {
  * position and the existing properties of a vertex. Both the position and the
  * normal are in the current frame of this Manifold. The normal is normalized,
  * and a zero or non-finite one counts as missing. If this is a nullptr, all
- * normals are missing. It can be called several times for the same vertex, so
- * it should always return the same normal. Note: undefined behavior will result
- * if you read past the number of existing properties.
+ * normals are missing. The function can be called several times for the same
+ * vertex, so it should always return the same normal. Note: undefined behavior
+ * will result if you read past the number of existing properties.
  */
 Manifold Manifold::SetNormals(
     std::function<vec3(vec3 position, const double* oldProp)> normalFunc)

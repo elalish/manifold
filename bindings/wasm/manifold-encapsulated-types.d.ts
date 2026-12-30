@@ -911,9 +911,9 @@ export class Manifold {
    * @param normalFunc A function that returns the outward normal, given the
    * position and the existing properties of a vertex. Both the position and
    * the normal are in the current frame of this Manifold. The normal is
-   * normalized, and a zero or non-finite one counts as missing. It can be
-   * called several times for the same vertex, so it should always return the
-   * same normal.
+   * normalized, and a zero or non-finite one counts as missing. The function
+   * can be called several times for the same vertex, so it should always return
+   * the same normal.
    * @group Properties
    */
   setNormals(normalFunc: (position: Vec3, oldProp: number[]) => Vec3): Manifold;
