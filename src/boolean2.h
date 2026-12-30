@@ -82,7 +82,8 @@ inline double CleanupLength(double scale) {
 }
 // The least CleanupLength of the scales that share a power of two with
 // `scale`. An operation records it for its result, so results of nearby scales
-// compare equal. Zero for a scale that is not finite.
+// compare equal. Zero for a scale that is not finite, and for one below about
+// 2.7e-312, where the length is too small for a double.
 inline double CleanedLength(double scale) {
   if (!std::isfinite(scale)) return 0;
   int exponent;

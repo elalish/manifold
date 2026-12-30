@@ -289,8 +289,11 @@ Polygons Boolean2D(const Polygons& a, const Polygons& b, OpType op,
   const double scale = std::max(boundsA.Scale(), boundsB.Scale());
   const double gap = CleanupLength(scale);
   if (op == OpType::Intersect && Apart(boundsA, boundsB, gap)) return {};
-  const bool aIsClean = aCleaned >= CleanedLength(scale);
-  const bool bIsClean = bCleaned >= CleanedLength(scale);
+  // A length of zero says nothing: it is also what an operand has that no
+  // operation cleaned.
+  const double needed = CleanedLength(scale);
+  const bool aIsClean = needed > 0 && aCleaned >= needed;
+  const bool bIsClean = needed > 0 && bCleaned >= needed;
   if (!aIsClean && !bIsClean) return ApplyFillRule(a, b, bSign, rule);
 
   enum Route : uint8_t { kArrange, kDrop, kCopy };

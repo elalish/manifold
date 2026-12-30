@@ -4328,6 +4328,25 @@ TEST(CrossSection, BooleanOperandsOnEitherSideOfPowerOfTwo) {
   EXPECT_TRUE((grid ^ past16).IsEmpty());
 }
 
+// Three squares, of which the last two overlap and the first is apart from
+// both. At a size of 2^-1040 the cleanup length is too small for a double and
+// is zero. The sum must still unite the two clips, which no operation has
+// cleaned, as it does at a size of 1.
+TEST(CrossSection, BooleanUnitesClipsAtTinyScale) {
+  for (const double step : {1.0, 0x1p-1040}) {
+    const auto square = [step](double x, double y, double size) {
+      const vec2 o(x * step, y * step);
+      const double s = size * step;
+      return CrossSection(
+          SimplePolygon{o, o + vec2(s, 0), o + vec2(s, s), o + vec2(0, s)});
+    };
+    const CrossSection sum = CrossSection::BatchBoolean(
+        {square(0, 0, 1), square(4, 0, 2), square(5, 1, 2)}, OpType::Add);
+    EXPECT_EQ(sum.NumContour(), 2) << step;
+    EXPECT_EQ(sum.NumVert(), 12) << step;
+  }
+}
+
 TEST(CrossSection, BatchIntersectionNonemptyAndOtherOperations) {
   const std::vector<CrossSection> sections = {
       CrossSection::Square({10, 10}),
