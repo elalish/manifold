@@ -18,6 +18,7 @@ if (!output || args.length || !Number.isInteger(repeats) || repeats < 1 || repea
 const host = 'manifoldcad.test';
 const timeout = 60000;
 const chunkSize = 16 * 1024;
+const wasmPadBytes = 100 * 1024;
 const networks = {
   'Fast 4G': {bytes_per_second: 9e6 * 0.9 / 8, rtt_ms: 165},
   Broadband: {bytes_per_second: 6250000, rtt_ms: 20},
@@ -42,6 +43,42 @@ const contentTypes = {
 const compress = new Set(['.css', '.glb', '.html', '.js', '.json', '.ttf', '.wasm']);
 const now = () => performance.timeOrigin + performance.now();
 const round = value => Math.round(value * 10) / 10;
+
+function padWasm(raw) {
+  const padding = Buffer.alloc(wasmPadBytes);
+  let seed = 0x12345678;
+  for (let i = 0; i < padding.length; i++) {
+    seed ^= seed << 13;
+    seed ^= seed >>> 17;
+    seed ^= seed << 5;
+    padding[i] = seed & 255;
+  }
+  // Custom section ID, unsigned LEB128 length, and an empty section name.
+  const section = [0];
+  let length = padding.length + 1;
+  while (length >= 128) {
+    section.push((length & 127) | 128);
+    length >>>= 7;
+  }
+  section.push(length, 0);
+  return Buffer.concat([raw, Buffer.from(section), padding]);
+}
+
+function encodeFile(raw, extension, kind) {
+  // Pages serves tiny CSS and JS files without gzip.
+  const gzip = raw.length >= 256 && compress.has(extension);
+  const body = gzip ? gzipSync(raw, {level: 9}) : raw;
+  return {
+    kind,
+    body,
+    headers: {
+      'cache-control': 'max-age=600',
+      'content-type': contentTypes[extension] ?? 'application/octet-stream',
+      etag: '"' + createHash('sha256').update(body).digest('hex') + '"',
+      ...(gzip ? {'content-encoding': 'gzip'} : {}),
+    },
+  };
+}
 
 async function loadFiles(root) {
   const files = new Map();
@@ -73,19 +110,11 @@ async function loadFiles(root) {
       kind = 'page';
     }
     const raw = await readFile(file);
-    // Pages serves tiny CSS and JS files without gzip.
-    const gzip = raw.length >= 256 && compress.has(extension);
-    const body = gzip ? gzipSync(raw, {level: 9}) : raw;
-    files.set(path, {
-      kind,
-      body,
-      headers: {
-        'cache-control': 'max-age=600',
-        'content-type': contentTypes[extension] ?? 'application/octet-stream',
-        etag: '"' + createHash('sha256').update(body).digest('hex') + '"',
-        ...(gzip ? {'content-encoding': 'gzip'} : {}),
-      },
-    });
+    const asset = encodeFile(raw, extension, kind);
+    if (path === '/assets/manifold.wasm' && wasmPadBytes) {
+      asset.padded = encodeFile(padWasm(raw), extension, kind);
+    }
+    files.set(path, asset);
   }
   return files;
 }
@@ -104,10 +133,12 @@ async function serve(files, network, scratch) {
                    .digest('base64');
   const server = createSecureServer({cert, key: await readFile(keyPath)});
   let requests = [];
+  let padded = false;
   server.on('stream', async (stream, headers) => {
     let {pathname: path} = new URL(headers[':path'], `https://${host}`);
     if (path.endsWith('/')) path += 'index.html';
-    const file = files.get(path);
+    const asset = files.get(path);
+    const file = (padded ? asset?.padded : undefined) ?? asset;
     const status = !file ? 404 :
         headers['if-none-match'] === file.headers.etag ? 304 : 200;
     const request = {
@@ -162,7 +193,10 @@ async function serve(files, network, scratch) {
   return {
     origin: `https://${host}:${server.address().port}`,
     spki,
-    begin: () => { requests = []; },
+    begin: pad => {
+      requests = [];
+      padded = pad;
+    },
     requests: () => requests,
     close: () => new Promise(accept => server.close(accept)),
   };
@@ -221,8 +255,8 @@ function observeLoad(preferredRuntime) {
   });
 }
 
-async function measure(page, server, navigate, runtime, visit) {
-  server.begin();
+async function measure(page, server, navigate, runtime, visit, padded = false) {
+  server.begin(padded);
   const prebuilt = visit === 'plain';
   try {
     await navigate();
@@ -297,6 +331,8 @@ async function measure(page, server, navigate, runtime, visit) {
 }
 
 async function run(server, visit, runtime) {
+  const padded = visit === 'plain-padded';
+  if (padded) visit = 'plain';
   // Puppeteer gives each launch a fresh temporary profile and removes it on close.
   const browser = await puppeteer.launch({
     executablePath: process.env.CHROME_BIN ?? '/usr/bin/google-chrome',
@@ -317,7 +353,7 @@ async function run(server, visit, runtime) {
     const options = {waitUntil: 'domcontentloaded', timeout};
     let sample = await measure(
         page, server, () => page.goto(server.origin + '/' + link, options),
-        runtime, visit === 'repeat' ? 'plain' : visit);
+        runtime, visit === 'repeat' ? 'plain' : visit, padded);
     if (visit === 'repeat') {
       sample = await measure(page, server, () => page.reload(options), runtime, visit);
     }
@@ -360,7 +396,7 @@ const release = releases.at(-1);
 if (!release) throw new Error('No release runtime in ' + built);
 const files = await loadFiles(built);
 const metadata = {};
-const results = {metadata, repeats, cells: []};
+const results = {metadata, repeats, wasm_pad_bytes: wasmPadBytes, cells: []};
 const markdown = [
   '### Editor load benchmark', '',
   '| Network | Runtime | Visit | Prebuilt (ms) | Editor usable (ms) | Run ready (ms) | First model (ms) | Before Run ready (KB) |',
@@ -373,31 +409,38 @@ try {
     try {
       for (const [runtime, version] of [['release', release], ['alpha', 'alpha']]) {
         for (const visit of visits) {
-          const runs = [];
-          for (let i = 0; i < repeats; i++) {
-            try {
-              const sample = await run(server, visit, version);
-              if (runtime === 'alpha') {
-                metadata.commit_sha = sample.commit;
-              }
-              runs.push(sample);
-            } catch (error) {
-              throw new Error(`${network} / ${runtime} / ${visit} / run ${i + 1}`, {cause: error});
-            }
-            console.log(`${network} / ${runtime} / ${visit} / ${i + 1} of ${repeats}: ` +
-                        `${runs.at(-1).milestones.first_model.ms} ms to first model`);
+          const group = [{visit, runs: []}];
+          if (network === 'Fast 4G' && runtime === 'alpha' && visit === 'plain') {
+            group.push({visit: 'plain-padded', runs: []});
           }
-          const cell = {
-            network, runtime, runtime_version: runs[0].version, visit,
-            ...summarizeCell(runs),
-          };
-          results.cells.push(cell);
-          const {milestones} = cell;
-          const total = summarize(runs.map(({milestones}) =>
-            Object.values(milestones.run_ready.bytes).reduce((sum, bytes) => sum + bytes, 0)));
-          markdown.push(`| ${network} | ${runtime} (${cell.runtime_version}) | ${visit} | ` +
-                        `${milestones.prebuilt?.ms.median ?? '-'} | ${milestones.editor_usable.ms.median} | ` +
-                        `${milestones.run_ready.ms.median} | ${milestones.first_model.ms.median} | ${(total.median / 1024).toFixed(1)} |`);
+          for (let i = 0; i < repeats; i++) {
+            for (const {visit, runs} of group) {
+              try {
+                const sample = await run(server, visit, version);
+                if (runtime === 'alpha') {
+                  metadata.commit_sha = sample.commit;
+                }
+                runs.push(sample);
+              } catch (error) {
+                throw new Error(`${network} / ${runtime} / ${visit} / run ${i + 1}`, {cause: error});
+              }
+              console.log(`${network} / ${runtime} / ${visit} / ${i + 1} of ${repeats}: ` +
+                          `${runs.at(-1).milestones.first_model.ms} ms to first model`);
+            }
+          }
+          for (const {visit, runs} of group) {
+            const cell = {
+              network, runtime, runtime_version: runs[0].version, visit,
+              ...summarizeCell(runs),
+            };
+            results.cells.push(cell);
+            const {milestones} = cell;
+            const total = summarize(runs.map(({milestones}) =>
+              Object.values(milestones.run_ready.bytes).reduce((sum, bytes) => sum + bytes, 0)));
+            markdown.push(`| ${network} | ${runtime} (${cell.runtime_version}) | ${visit} | ` +
+                          `${milestones.prebuilt?.ms.median ?? '-'} | ${milestones.editor_usable.ms.median} | ` +
+                          `${milestones.run_ready.ms.median} | ${milestones.first_model.ms.median} | ${(total.median / 1024).toFixed(1)} |`);
+          }
         }
       }
     } finally {

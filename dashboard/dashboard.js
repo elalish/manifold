@@ -283,7 +283,7 @@ function renderHighchartsChart(config, data) {
     },
     yAxis: {
       title: {text: config.unit},
-      min: scale === 'linear' ? 0 : undefined,
+      min: scale === 'linear' && config.zeroBaseline !== false ? 0 : undefined,
       softMax: config.softMax,
       type: scale === 'log' ? 'logarithmic' : undefined,
     },

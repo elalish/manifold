@@ -97,6 +97,7 @@
         <div id="load-milestones-chart" class="chart-box"></div>
         <div id="load-bytes-chart" class="chart-box"></div>
       </div>
+      <div id="load-wasm-cost-chart" class="chart-box" hidden></div>
       <h2>Median run downloads</h2>
       <div class="controls">
         <label for="load-week">Run date</label>
@@ -165,6 +166,13 @@
       Blob URL is assigned to the viewer. The byte chart counts response body
       chunks successfully written by Run ready, gzipped for compressible assets,
       in 1,024-byte KB. Cache hits and incomplete chunks contribute zero bytes.
+    </p>
+    <p>
+      The WASM cost chart shows the change in Run ready and First run model
+      times when a plain alpha visit on Fast 4G downloads a larger
+      manifold.wasm. Each point subtracts the unpadded median from the padded
+      median using interleaved runs. Broadband is left out because 100 KB is
+      within its run-to-run spread.
     </p>
     <p>
       Page includes the app shell and prebuilt GLB. Monaco includes editor

@@ -61,6 +61,7 @@ async function showEditorLoad() {
   }
   setText('editor-load-status', `${editorRecords.length} editor runs loaded.`);
   renderEditorTrends();
+  renderWasmCost();
   renderEditorWaterfall();
 }
 
@@ -123,6 +124,47 @@ function renderEditorTrends() {
               return median == null ? null : median / 1024;
             }),
       });
+}
+
+function renderWasmCost() {
+  const padBytes =
+      editorRecords.findLast(({result}) => result.wasm_pad_bytes > 0)
+          ?.result.wasm_pad_bytes;
+  qs('load-wasm-cost-chart').hidden = !padBytes;
+  if (!padBytes) return;
+
+  const pairs = editorRecords.map(({result}) => {
+    if (result.wasm_pad_bytes !== padBytes) return [];
+    return ['plain', 'plain-padded'].map(
+        visit => result.cells.find(
+            cell => cell.runtime === 'alpha' && cell.network === 'Fast 4G' &&
+                cell.visit === visit));
+  });
+  const series = ['run_ready', 'first_model'].map(key => {
+    const [name, color] = LOAD_MILESTONES[key];
+    return {
+      name,
+      color,
+      animation: false,
+      data: pairs.map(
+          ([plain, padded]) => plain && padded ?
+              padded.milestones[key].ms.median -
+                  plain.milestones[key].ms.median :
+              null),
+    };
+  });
+  renderHighchartsChart(
+      {
+        element: 'load-wasm-cost-chart',
+        title: `Cost of ${padBytes / 1024} KB of manifold.wasm`,
+        subtitle: 'Fast 4G, padded median minus unpadded median',
+        unit: 'Milliseconds',
+        scale: 'linear',
+        zeroBaseline: false,
+        valueDecimals: 1,
+        valueSuffix: ' ms',
+      },
+      {categories: editorRecords.map(({entry}) => runLabel(entry)), series});
 }
 
 function renderEditorWaterfall() {
