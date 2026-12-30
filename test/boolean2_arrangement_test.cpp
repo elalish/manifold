@@ -2693,10 +2693,10 @@ TEST(Boolean2Arrangement, CleanupFanPairs) {
 
 // Small triangles that cross each other, so far from the origin that the
 // default length of the cleanup is larger than all of them together. The
-// cleanup joins them into their lowest point. Its searches do not look at
-// every two of their edges: not alone, not beside a square that stays, and
-// not under an edge of a large triangle, which then goes through that point.
-// This counts the pairs, not the time.
+// cleanup joins them into their lowest point. Its searches, and that of the
+// arrangement before it, do not look at every two of their edges: not alone,
+// not beside a square that stays, and not under an edge of a large triangle,
+// which then goes through that point. This counts the pairs, not the time.
 TEST(Boolean2Arrangement, CleanupClusterPairs) {
   const double x0 = 0x1p51, far = 0x1p30;
   struct Case {
@@ -2730,6 +2730,7 @@ TEST(Boolean2Arrangement, CleanupClusterPairs) {
       EXPECT_TRUE(joined) << c.name << " " << n;
       EXPECT_EQ(r.edges.size(), c.numEdge) << c.name << " " << n;
       EXPECT_LE(r.cost.snapSeen, 2 * 64 * NumEdges(in)) << c.name << " " << n;
+      EXPECT_LE(r.cost.pairsSeen, 2 * 64 * NumEdges(in)) << c.name << " " << n;
       EXPECT_EQ(r.cost.snapKept > 0, c.isBeside) << c.name << " " << n;
     }
   }

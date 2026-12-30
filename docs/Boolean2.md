@@ -137,6 +137,8 @@ the 3D Boolean ends with `RemoveDegenerates`. `ArrangeAndClean2D` does it:
    within the length of another point, or of a piece that it is not an end of.
    It needs no pass of its own: `CrossPair` tests the ends of the pairs of
    edges it visits, and `FindNearAround` tests the pieces around each point.
+   An input edge no longer than the length settles it at once, and the
+   search then looks no further than for an arrangement without a cleanup.
    Clean input stops here.
 3. **Snap.** Otherwise `Snap` takes the output, and puts it on a grid and in
    strips as an arrangement does. Its searches look at the pairs of edges
@@ -217,10 +219,11 @@ These are slower than the pipeline before this one, or as slow:
   corner is near every edge of the other, and those are pairs. The first
   arrangement, the cleanup and the second arrangement each list them: 4.6 s,
   against 0.2 s before.
-- **Many edges within the cleanup's length of each other.** The strips of
-  the first arrangement give every two of them, as the search before this
-  one did: 1920 triangles that cross each other, all within the length, take
-  about 0.2 s. The snap does not list them: it takes every end in a deep
+- **Many long edges within the cleanup's length of each other.** The strips
+  of the first arrangement give every two of them, as the search before this
+  one did. If one input edge is no longer than the length, they do not: 1920
+  triangles that cross each other, all within the length, take about 16 ms.
+  The snap does not list them either way: it takes every end in a deep
   strip as near another, and after the vertices are joined it searches only
   the edges that are left or end at a vertex that stays.
 - **A deep stack that is not cut.** A strip keeps its height where as many

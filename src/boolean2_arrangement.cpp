@@ -135,7 +135,14 @@ class Arrangement2D {
     DEBUG_ASSERT(Closes(), logicErr, "the edges do not close");
     if (edges_.empty()) return out;
     if (length > 0) near_ = std::ldexp(length, shift_) + kNearMargin;
-    SetStrips(near_);
+    // The ends of an edge no longer than near_ are near each other. Then the
+    // search needs no margin to learn that something is.
+    isNear_ = near_ > 0 &&
+              std::any_of(edges_.begin(), edges_.end(), [&](const Edge& e) {
+                const vec2 d = ToDouble(grid_[e.b] - grid_[e.a]);
+                return la::dot(d, d) <= near_ * near_;
+              });
+    SetStrips(isNear_ ? 0 : near_);
     CrossEdges();
     SplitEdges();
     if (SortAround()) {
