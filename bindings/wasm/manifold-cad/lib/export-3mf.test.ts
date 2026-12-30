@@ -167,9 +167,9 @@ suite('toArrayBuffer with manifold models', () => {
         expect(model.genus()).toBe(1);
       });
 
-  test(
-      'shared-manifold instances round-trip with component transforms',
-      async () => {
+  test.each(['parent, child', 'child, parent'])(
+      'shared-manifold instances preserve transforms in export order [%s]',
+      async order => {
         const script =
             `import {Manifold, GLTFNode} from 'manifold-3d/manifoldCAD';\n` +
             `const shared = Manifold.cube([2,2,2]);\n` +
@@ -179,7 +179,7 @@ suite('toArrayBuffer with manifold models', () => {
             `const child = new GLTFNode(parent);\n` +
             `child.manifold = shared;\n` +
             `child.translation = [5,0,0];\n` +
-            `export default [parent, child];`;
+            `export default [${order}];`;
         const doc = await worker.evaluate(script);
         const result = await toArrayBuffer3MF(doc);
         const files = unzipSync(new Uint8Array(result));
@@ -190,6 +190,9 @@ suite('toArrayBuffer with manifold models', () => {
 
         const model = await importManifold3MF(result, {mimetype: 'model/3mf'});
         expect(model.volume()).toBeCloseTo(16, 1);
+        const {min, max} = model.boundingBox();
+        expect(min[0]).toBeCloseTo(7);
+        expect(max[0]).toBeCloseTo(14);
       });
 
   // glTF splits vertices where their properties differ, so these models have

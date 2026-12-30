@@ -370,7 +370,11 @@ export function transpileCode(
     new AsyncFunction(transpiled);
     // A function can return, but a model can't.  Neither can a static block, so
     // this throws then.  It can't await either, and `void` stands in for that.
-    new Function(`(class {static {${model.replace(/\bawait\b/g, 'void')}\n}})`);
+    // Only esbuild can `require()`.  `import.meta` stands in for it, as that
+    // throws too, but not in a comment or a string, or as `x.require`.
+    const check = model.replace(/\bawait\b/g, 'void')
+                      .replace(/\brequire\b/g, 'import.meta');
+    new Function(`(class {static {${check}\n}})`);
     return transpiled;
   } catch {
     return null;
