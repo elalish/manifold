@@ -872,7 +872,9 @@ MeshGL64 ReadOBJ(std::istream& stream) { return ReadOBJMesh(stream); }
 
 /**
  * Import a mesh from a Wavefront OBJ file.
- * Legacy Manifold tolerance and epsilon comments are ignored.
+ * Legacy Manifold tolerance and epsilon comments are ignored. The positions are
+ * read in double precision, so the result has kMinRelativePrecision, like
+ * Manifold(MeshGL64).
  */
 Manifold Manifold::ReadOBJ(std::istream& stream) {
   if (!stream.good()) return Invalid();
