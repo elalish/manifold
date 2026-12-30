@@ -189,16 +189,46 @@ class Manifold {
   int Genus() const;
   ///@}
 
-  /** @name Measurement
+  /** @name Transformations
    */
   ///@{
-  double SurfaceArea() const;
-  double Volume() const;
-  vec3 Centroid() const;
-  double MinGap(const Manifold& other, double searchLength) const;
-  std::vector<RayHit> RayCast(vec3 origin, vec3 endpoint) const;
-  std::vector<RayHit> NearestPoint(const std::vector<vec3>& points) const;
-  std::vector<int> WindingNumber(const std::vector<vec3>& points) const;
+  Manifold Translate(vec3) const;
+  Manifold Scale(vec3) const;
+  Manifold Rotate(double xDegrees, double yDegrees = 0.0,
+                  double zDegrees = 0.0) const;
+  Manifold Mirror(vec3) const;
+  Manifold Transform(const mat3x4&) const;
+  ///@}
+
+  /** @name Boolean
+   *  Combine two manifolds
+   */
+  ///@{
+  Manifold Boolean(const Manifold& second, OpType op) const;
+  static Manifold BatchBoolean(const std::vector<Manifold>& manifolds,
+                               OpType op);
+  // Boolean operation shorthand
+  Manifold operator+(const Manifold&) const;  // Add (Union)
+  Manifold& operator+=(const Manifold&);
+  Manifold operator-(const Manifold&) const;  // Subtract (Difference)
+  Manifold& operator-=(const Manifold&);
+  Manifold operator^(const Manifold&) const;  // Intersect
+  Manifold& operator^=(const Manifold&);
+  std::pair<Manifold, Manifold> Split(const Manifold&) const;
+  std::pair<Manifold, Manifold> SplitByPlane(vec3 normal,
+                                             double originOffset) const;
+  Manifold TrimByPlane(vec3 normal, double originOffset) const;
+  Manifold MinkowskiSum(const Manifold&) const;
+  Manifold MinkowskiDifference(const Manifold&) const;
+  ///@}
+
+  /** @name Cleanup
+   *  Simplify a mesh, or remove its degenerate triangles and overlaps
+   */
+  ///@{
+  Manifold Simplify(double tolerance = 0) const;
+  Manifold RemoveDegenerates() const;
+  Manifold RemoveOverlaps() const;
   ///@}
 
   /** @name Functions
@@ -225,38 +255,16 @@ class Manifold {
       int numSteps, std::function<void(VecView<vec3>, double)> warpFunc) const;
   ///@}
 
-  /** @name Transformations
+  /** @name Convex Hull
    */
   ///@{
-  Manifold Translate(vec3) const;
-  Manifold Scale(vec3) const;
-  Manifold Rotate(double xDegrees, double yDegrees = 0.0,
-                  double zDegrees = 0.0) const;
-  Manifold Mirror(vec3) const;
-  Manifold Transform(const mat3x4&) const;
-  Manifold Simplify(double tolerance = 0) const;
-  Manifold RemoveDegenerates() const;
+  Manifold Hull() const;
+  static Manifold Hull(const std::vector<Manifold>& manifolds);
+  static Manifold Hull(const std::vector<vec3>& points);
   ///@}
-
-  /** @name Boolean
-   *  Combine two manifolds
-   */
+  // An unnamed group, so that Doxygen lists it after the static functions.
   ///@{
-  Manifold Boolean(const Manifold& second, OpType op) const;
-  static Manifold BatchBoolean(const std::vector<Manifold>& manifolds,
-                               OpType op);
-  // Boolean operation shorthand
-  Manifold operator+(const Manifold&) const;  // Add (Union)
-  Manifold& operator+=(const Manifold&);
-  Manifold operator-(const Manifold&) const;  // Subtract (Difference)
-  Manifold& operator-=(const Manifold&);
-  Manifold operator^(const Manifold&) const;  // Intersect
-  Manifold& operator^=(const Manifold&);
-  std::pair<Manifold, Manifold> Split(const Manifold&) const;
-  std::pair<Manifold, Manifold> SplitByPlane(vec3 normal,
-                                             double originOffset) const;
-  Manifold TrimByPlane(vec3 normal, double originOffset) const;
-  Manifold RemoveOverlaps() const;
+  std::vector<Manifold> ConvexDecomposition(double tolerance = 0) const;
   ///@}
 
   /** @name Properties
@@ -285,63 +293,17 @@ class Manifold {
   Manifold SmoothByNormals() const;
   ///@}
 
-  /** @name Minkowski Sums
+  /** @name Measurement
    */
   ///@{
-  Manifold MinkowskiSum(const Manifold&) const;
-  Manifold MinkowskiDifference(const Manifold&) const;
+  double SurfaceArea() const;
+  double Volume() const;
+  vec3 Centroid() const;
+  double MinGap(const Manifold& other, double searchLength) const;
+  std::vector<RayHit> RayCast(vec3 origin, vec3 endpoint) const;
+  std::vector<RayHit> NearestPoint(const std::vector<vec3>& points) const;
+  std::vector<int> WindingNumber(const std::vector<vec3>& points) const;
   ///@}
-
-  /** @name Convex Hull
-   */
-  ///@{
-  Manifold Hull() const;
-  static Manifold Hull(const std::vector<Manifold>& manifolds);
-  static Manifold Hull(const std::vector<vec3>& points);
-  std::vector<Manifold> ConvexDecomposition(double tolerance = 0) const;
-  ///@}
-
-  /** @name I/O
-   * Self-contained mechanism for reading and writing high precision Manifold
-   * data.  Write function creates special-purpose OBJ files, and Read function
-   * reads them in.
-   *
-   * To work with a file, the caller should prepare the ifstream/ostream
-   * themselves, as follows:
-   *
-   * Reading:
-   * @code
-   * std::ifstream ifile;
-   * ifile.open(filename);
-   * if (ifile.is_open()) {
-   *   Manifold obj_m = Manifold::ReadOBJ(ifile);
-   *   ifile.close();
-   *   if (obj_m.Status() != Manifold::Error::NoError) {
-   *      std::cerr << "Failed reading " << filename << ": "
-   *                << ToString(obj_m.Status()) << "\n";
-   *   }
-   * }
-   * @endcode
-   *
-   * Writing:
-   * @code
-   * std::ofstream ofile;
-   * ofile.open(filename);
-   * if (ofile.is_open()) {
-   *    if (!m.WriteOBJ(ofile)) {
-   *       std::cerr << "Failed writing to " << filename << "\n";
-   *    }
-   * }
-   * ofile.close();
-   * @endcode
-   *
-   * ReadOBJ reads double-precision positions, so the result has
-   * kMinRelativePrecision, like Manifold(MeshGL64).
-   */
-#ifndef MANIFOLD_NO_IOSTREAM
-  static Manifold ReadOBJ(std::istream& stream);
-  bool WriteOBJ(std::ostream& stream) const;
-#endif
 
   /** @name Testing Hooks
    *  These are just for internal testing.
@@ -352,15 +314,21 @@ class Manifold {
   size_t NumDegenerateTris() const;
   double GetEpsilon() const;
   Manifold TriID2FaceID() const;
+#ifndef MANIFOLD_NO_IOSTREAM
+  static Manifold ReadOBJ(std::istream& stream);
+  bool WriteOBJ(std::ostream& stream) const;
+#endif
   ///@}
 
   struct Impl;
 
-  /// @internal Wrap a fully-built Impl into a leaf-node Manifold.
+  /// @cond
+  /// Wrap a fully-built Impl into a leaf-node Manifold.
   /// Caller is responsible for the invariants the public ctors enforce
   /// (in particular, calling `MakeEmpty(status)` on error). Used by
   /// ctx-aware static factories on `ExecutionContext`.
   static Manifold FromImpl(std::shared_ptr<Impl> pImpl);
+  /// @endcond
 
  private:
   Manifold(std::shared_ptr<CsgNode> pNode_);
