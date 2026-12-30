@@ -23,7 +23,7 @@ import manifoldWasmUrl from 'manifold-3d/manifold.wasm?url';
 import manifoldWorkerUrl from 'manifold-cad/lib/worker.bundled.js?worker&url';
 import {Box3, BufferGeometry, CanvasTexture, CustomBlending, Float32BufferAttribute, Group, LineBasicMaterial, LineSegments, Mesh, MeshBasicMaterial, OneFactor, OneMinusDstAlphaFactor, PlaneGeometry, SkinnedMesh} from 'three';
 
-import {collectFiles, decodeWorkspace, encodeWorkspace, localImports, standsAlone, WORKSPACE_START} from './workspace.js';
+import {collectFiles, decodeWorkspace, encodeWorkspace, freeSuffix, localImports, planImport, standsAlone, WORKSPACE_START} from './workspace.js';
 
 const CODE_START = '<code>';
 // Starts a payload that is compressed: zlib, in base64url. No plain payload
@@ -484,13 +484,14 @@ async function compress(payload) {
       btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
 
+const tokens = code => monaco.editor.tokenize(code, 'typescript');
+
 // What a link to the open script carries: the script, with those it imports. A
 // script that imports any is a workspace even if they are not found, or it
 // would use the scripts of whoever opens the link.
 function sharedText(name) {
   const entry = sharedFiles.get(name) ?? name;
   const source = editor.getValue();
-  const tokens = code => monaco.editor.tokenize(code, 'typescript');
   if (standsAlone(source, tokens(source))) return entry + CODE_START + source;
   const files = collectFiles(
       entry, source, recordedRuntime(name), importableScripts(),
@@ -587,6 +588,7 @@ function showConsoleNotes() {
 
 // File UI ------------------------------------------------------------
 const fileButton = document.querySelector('#file');
+const importButton = document.querySelector('#import');
 const currentFileElement = document.querySelector('#current');
 const currentEditElement = document.querySelector('#current-edit');
 const fileDropdown = document.querySelector('#fileDropdown');
@@ -695,7 +697,7 @@ function nthKey(n) {
 }
 
 function getAllScripts() {
-  const files = {};
+  const files = Object.create(null);
   for (const [name, contents] of exampleFunctions) {
     files[name] = contents;
   }
@@ -797,6 +799,7 @@ function switchTo(scriptName) {
     }
     const readOnly = readOnlySource(scriptName);
     isExample = readOnly != null;
+    importButton.classList.toggle('hide', !sharedFiles.has(scriptName));
     syncCurrentEditVisibility(scriptName);
     showConsoleNotes();
     const code = readOnly ?? getScript(scriptName) ?? '';
@@ -871,15 +874,18 @@ function addIcon(button) {
   return icon;
 }
 
-function uniqueName(name) {
-  let num = 1;
-  let newName = name;
+function nameTaken(name) {
   // 'safe' and 'currentName' share the script storage prefix.
-  while (getScript(newName) != null || readOnlySource(newName) != null ||
-         newName === 'safe' || newName === 'currentName') {
-    newName = name + ' ' + num++;
-  }
-  return newName;
+  if (name === 'safe' || name === 'currentName' || getScript(name) != null ||
+      readOnlySource(name) != null)
+    return true;
+  // The read-only entry's Monaco model also occupies <root>/<entry>.
+  const root = sharedFiles.keys().next().value;
+  return root != null && name === `${root}/${sharedWorkspace.entry}`;
+}
+
+function uniqueName(name) {
+  return name + freeSuffix(suffix => nameTaken(name + suffix));
 }
 
 function addEdit(button) {
@@ -991,14 +997,18 @@ if (currentEditElement) {
 }
 
 const newButton = document.querySelector('#new');
+function listScript(name) {
+  const button = createDropdownItem(name);
+  newButton.insertAdjacentElement('afterend', button.parentElement);
+  addEdit(button);
+  return button;
+}
+
 function newItem(code, scriptName = undefined) {
   const name = uniqueName(scriptName || 'New Script');
   setScript(name, code);
   setScriptRuntime(name, runtimeVersion);
-  const nextButton = createDropdownItem(name);
-  newButton.insertAdjacentElement('afterend', nextButton.parentElement);
-  addEdit(nextButton);
-  return {button: nextButton, name};
+  return {button: listScript(name), name};
 };
 
 // List the shared workspace's files, by names no script has: the entry's, and
@@ -1006,14 +1016,13 @@ function newItem(code, scriptName = undefined) {
 function listWorkspace() {
   const {entry, files} = sharedWorkspace;
   const others = Object.keys(files).filter(file => file !== entry);
-  const isFree = name => uniqueName(name) === name;
-  let num = 1;
-  let root = entry;
   // Not even the entry's `<entry>/<entry>` is taken, as its model has it.
-  while (!isFree(root) ||
-         !Object.keys(files).every(file => isFree(`${root}/${file}`))) {
-    root = `${entry} ${num++}`;
-  }
+  const root =
+      entry + freeSuffix(suffix => {
+        const name = entry + suffix;
+        return nameTaken(name) ||
+            Object.keys(files).some(file => nameTaken(`${name}/${file}`));
+      });
   sharedFiles.set(root, entry);
   for (const file of others) sharedFiles.set(`${root}/${file}`, file);
   for (const name of [...sharedFiles.keys()].reverse()) {
@@ -1024,6 +1033,38 @@ function listWorkspace() {
   }
   return root;
 }
+
+importButton.onclick = () => {
+  const workspace = getSharedWorkspace();
+  if (!workspace) return;
+
+  // Save the whole workspace before adding anything to the menu. If storage
+  // fills up, remove only the new files, leaving the shared link open.
+  let plan;
+  const saved = [];
+  try {
+    plan = planImport(workspace, getAllScripts(), tokens, nameTaken);
+    for (const [name, code] of plan.copies) {
+      setScript(name, code);
+      saved.push(name);
+      window.localStorage.setItem(runtimePrefix + name, workspace.version);
+    }
+  } catch (error) {
+    for (const name of saved) {
+      removeScript(name);
+      setScriptRuntime(name, null);
+    }
+    console.log(`Could not import workspace: ${error.message}`);
+    return;
+  }
+
+  for (const [name, code] of plan.copies) {
+    if (name === plan.entry) continue;
+    listScript(name);
+    getModelForScript(name).setValue(code);
+  }
+  listScript(plan.entry).click();
+};
 
 newButton.onclick = function() {
   if (!runtimeVersion) return;
@@ -1453,9 +1494,7 @@ async function createEditor() {
     } else if (key === 'safe') {
       autoExecute = getScript(key) !== 'false';
     } else {
-      const button = createDropdownItem(key);
-      newButton.insertAdjacentElement('afterend', button.parentElement);
-      addEdit(button);
+      listScript(key);
     }
   }
 

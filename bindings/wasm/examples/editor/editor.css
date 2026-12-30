@@ -112,7 +112,7 @@ button:disabled {
   outline-offset: -2px;
 }
 
-#theme svg {
+#theme svg, #import svg {
   display: block;
   margin: auto;
 }
@@ -346,7 +346,7 @@ model-viewer {
   display: block;
 }
 
-.hide {
+.hide, .icon.hide {
   display: none;
 }
 
@@ -539,7 +539,7 @@ model-viewer {
 }
 
 #file {
-  /* Keep the script name clear of the rename button. */
+  /* Keep the script name clear of the Rename or Import icon. */
   padding-right: 38px;
   display: flex;
   align-items: center;

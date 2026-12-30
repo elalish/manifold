@@ -1501,7 +1501,61 @@ export const size = spurGear ? length : 7;
           (await consoleText(page)).includes('size 7'),
       `the copy said ${await consoleText(page)}`);
 
-  // A saved script does not find the workspace's files, and still runs.
+  // Running out of storage partway through Import leaves no partial copies.
+  await choose(page, 'shaft 1/size');
+  const fileAction = () => page.$$eval(
+      '#file-margin > .icon', buttons =>
+          buttons.filter(b => b.offsetWidth).map(b => b.id).join(','));
+  check(
+      await fileAction() === 'import',
+      'Expected only Import on a shared helper');
+  const beforeImport = await savedScripts();
+  await page.evaluate(() => {
+    const set = Storage.prototype.setItem;
+    try {
+      Storage.prototype.setItem = function(key, value) {
+        if (key.startsWith('manifoldcad-runtime:')) {
+          throw new DOMException('Storage full', 'QuotaExceededError');
+        }
+        set.call(this, key, value);
+      };
+      document.querySelector('#import').click();
+    } finally {
+      Storage.prototype.setItem = set;
+    }
+  });
+  check(
+      await savedScripts() === beforeImport &&
+          await current(page) === 'shaft 1/size' &&
+          (await consoleText(page)).includes('Storage full'),
+      'a failed Import changed the saved scripts or closed the workspace');
+
+  // Import from a helper. The editable entry and its nested imports keep
+  // their own versions of size and the gear library, even after a reload.
+  await page.click('#import');
+  const imported = await current(page);
+  check(
+      imported === 'shaft 2' &&
+          (await storedRuntimes(page))[imported] === 'alpha' &&
+          await fileAction() === 'current-edit' &&
+          (await editorCode(page)).includes(`// import './unused';`),
+      `Import opened ${imported}`);
+  await page.reload({waitUntil: 'domcontentloaded'});
+  await waitForEditor(page);
+  check(
+      await settle(page, '') === 'done' && await current(page) === imported &&
+          (await consoleText(page)).includes('size 12'),
+      `after Import, ${imported} said ${await consoleText(page)}`);
+
+  await choose(page, 'size 1');
+  await edit('export const size = 15;\n');
+  await choose(page, imported);
+  check(
+      await run(page) === 'done' &&
+          (await consoleText(page)).includes('size 15'),
+      'the imported model did not pick up the edited helper');
+
+  // The original script still uses its own helpers.
   await choose(page, 'shaft');
   check(
       await run(page) === 'done' &&
@@ -1567,6 +1621,13 @@ export default Manifold.cube(size);
         ended === result && size === said,
         `the link of ${name} ended in ${ended} and ${size}`);
   }
+  // The last link has a computed path. Import cannot safely rewrite it.
+  const beforeJoined = await savedScripts();
+  await page.click('#import');
+  check(
+      await savedScripts() === beforeJoined &&
+          (await consoleText(page)).includes('Could not import workspace'),
+      'Import used a local script for a computed path');
   await page.evaluate(
       names => {
         for (const name of names) {
@@ -1578,6 +1639,38 @@ export default Manifold.cube(size);
         ...Object.keys(parts), 'unused', 'lib/size', 'involute-gear-library',
         ...Object.keys(requiring)
       ]);
+
+  // A new parts/gear would hide the top-level gear from parts/pin, even
+  // though there is no saved script called parts/gear.
+  await save(
+      {
+        pin: sizedBy(`require('./parts/pin')`),
+        'parts/pin': `export {size} from './gear';`,
+        gear: 'export const size = 36;',
+      },
+      '4');
+  const pin = {
+    entry: 'pin',
+    files: {
+      pin: sizedBy(`require('./parts/gear')`),
+      'parts/gear': requiring.gear
+    },
+  };
+  await open(
+      page,
+      site + '#v=4&' + encodeURIComponent('<workspace>' + JSON.stringify(pin)));
+  await waitForEditor(page);
+  check(await settle(page, '') === 'done', 'the shared pin failed to run');
+  await page.click('#import');
+  check(
+      await run(page) === 'done' &&
+          (await consoleText(page)).includes('size 12'),
+      'the imported pin lost its gear');
+  await choose(page, 'pin');
+  check(
+      await run(page) === 'done' &&
+          (await consoleText(page)).includes('size 36'),
+      'Import changed the gear used by the saved pin');
 
   // A link without a version runs on v3, and the console offers the versioned
   // link under the version, once, while the script is open on v3.

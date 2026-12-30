@@ -89,6 +89,10 @@ export function standsAlone(source, lines) {
 // the top. v3 only looks from the top. So does the script being run, whose
 // importer is null. `has` tells whether a script has a name.
 export function resolveLocal(path, importer, version, has) {
+  return localNames(path, importer, version).find(has) ?? null;
+}
+
+function localNames(path, importer, version) {
   const names = [];
   if (importer != null && version !== '3') {
     const parts = importer.split('/').slice(0, -1);
@@ -102,7 +106,7 @@ export function resolveLocal(path, importer, version, has) {
     names.push(parts.join('/'));
   }
   if (path.startsWith('./')) names.push(path.slice(2));
-  return names.find(has) ?? null;
+  return names;
 }
 
 // The script being run and those of `scripts` it reaches, by name.
@@ -124,4 +128,76 @@ export function collectFiles(entry, source, version, scripts, importsOf) {
   };
   visit(entry, null);
   return files;
+}
+
+// Use the same numbering as New and Rename, including for a group of files.
+export function freeSuffix(taken) {
+  let suffix = '';
+  for (let i = 1; taken(suffix); ++i) suffix = ' ' + i;
+  return suffix;
+}
+
+// Prepare all the copies before saving any of them.
+export function planImport({entry, version, files}, scripts, tokenize, taken) {
+  // Adding lib/size would change an existing lib/part that gets './size'
+  // from the top level. Protect both lookups, whatever runtime it uses.
+  const reserved = new Set();
+  for (const [name, code] of Object.entries(scripts)) {
+    if (!code.includes('./')) continue;
+    for (const {path} of localImports(code, tokenize(code))) {
+      for (const candidate of localNames(path, name)) reserved.add(candidate);
+    }
+  }
+
+  const groups =
+      new Map(Object.keys(files).map(name => [name, new Set([name])]));
+  const edits = new Map();
+  for (const [file, code] of Object.entries(files)) {
+    const {imports, complete} = findImports(code, tokenize(code));
+    if (!complete)
+      throw new Error(`Could not identify all imports in ${file}.`);
+    edits.set(file, imports);
+    for (const site of imports) {
+      const importer = file === entry ? null : file;
+      const target = resolveLocal(
+          site.path, importer, version, n => Object.hasOwn(files, n));
+      if (target == null) throw new Error(`Missing ${site.path} in ${file}.`);
+      site.target = target;
+
+      // If './size' uses the top-level size, its new name must also be
+      // free beside the importer. An entry can itself be imported in a
+      // cycle, so both names may refer to files that need the same suffix.
+      const [beside] = localNames(site.path, file, version);
+      if (beside === target) continue;
+      const group = groups.get(target);
+      for (const name of groups.get(beside) ?? [beside]) {
+        group.add(name);
+        groups.set(name, group);
+      }
+    }
+  }
+
+  const suffixes = new Map();
+  for (const group of new Set(groups.values())) {
+    const suffix = freeSuffix(
+        s => [...group].some(
+            name => taken(name + s) || reserved.has(name + s) ||
+                (s && groups.has(name + s))));
+    for (const name of group) {
+      suffixes.set(name, suffix);
+      reserved.add(name + suffix);
+    }
+  }
+
+  const copies = new Map();
+  for (const [file, imports] of edits) {
+    let code = files[file];
+    // Insert from the end so earlier positions stay valid.
+    for (const {target, end} of imports.reverse()) {
+      const suffix = suffixes.get(target);
+      if (suffix) code = code.slice(0, end) + suffix + code.slice(end);
+    }
+    copies.set(file + suffixes.get(file), code);
+  }
+  return {entry: entry + suffixes.get(entry), copies};
 }
