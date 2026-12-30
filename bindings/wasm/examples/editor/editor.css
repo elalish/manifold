@@ -154,6 +154,109 @@ model-viewer {
   min-width: 220px;
 }
 
+/* A script's parameters lie over its code, so that the editor keeps its size
+   and its place in the text. */
+#leftPane {
+  display: grid;
+  grid-template: auto minmax(0, 1fr) / minmax(0, 1fr);
+}
+
+#leftPane [hidden] {
+  display: none;
+}
+
+#editor,
+#params {
+  grid-area: 2 / 1;
+  z-index: 0;
+}
+
+#params-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 4px 8px;
+  background-color: #d8c5e5;
+}
+
+#params-bar button {
+  height: 30px;
+  background-color: transparent;
+}
+
+#params-bar button[aria-pressed=true] {
+  background-color: rgb(148, 221, 255);
+}
+
+#reset-params {
+  margin-left: auto;
+}
+
+#params {
+  overflow-y: auto;
+  padding: 8px 16px;
+  background-color: #fff;
+  font-size: 16px;
+  font-weight: 400;
+}
+
+/* The controls go below their label where the pane is too narrow. */
+.param {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 16px;
+  max-width: 640px;
+  padding: 8px 0;
+}
+
+.param > :first-child {
+  flex: 1 1 160px;
+}
+
+.param > :last-child {
+  flex: 2 1 240px;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.param small {
+  display: block;
+  font-size: 13px;
+  line-height: 18px;
+  opacity: 0.7;
+}
+
+.param :is(input, select) {
+  box-sizing: border-box;
+  min-width: 0;
+  margin: 0;
+  font: inherit;
+}
+
+.param :is(input[type=number], select) {
+  height: 32px;
+}
+
+.param input[type=number] {
+  flex: 0 0 6em;
+}
+
+.param input[type=checkbox] {
+  width: 20px;
+  height: 20px;
+}
+
+.param [aria-invalid=true] {
+  background-color: rgb(255, 177, 177);
+}
+
+.param .slider:focus-visible {
+  outline: 2px solid;
+  outline-offset: 8px;
+}
+
 .pane-right {
   width: auto;
   flex: 1 1 auto;
@@ -339,6 +442,11 @@ model-viewer {
   background-repeat: no-repeat;
   background-position: center;
   background-color: transparent;
+}
+
+.top-icon:disabled {
+  background-color: transparent !important;
+  opacity: 0.4;
 }
 
 .squish {

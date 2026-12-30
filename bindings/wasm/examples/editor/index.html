@@ -80,7 +80,16 @@
     </div>
     <!-- Draggable pane dividers-start -->
     <div id="workbench" class="container workbench" style="flex: 2;">
-      <div id="editor" class="col pane-left"></div>
+      <div id="leftPane" class="col pane-left">
+        <!-- The bar and the form show only for a script with parameters. -->
+        <div id="params-bar" hidden>
+          <button type="button" id="show-params">Parameters</button>
+          <button type="button" id="show-code">Code</button>
+          <button type="button" id="reset-params">Reset</button>
+        </div>
+        <div id="editor"></div>
+        <form id="params" aria-label="Parameters" novalidate hidden></form>
+      </div>
       <div id="split-x" class="splitter splitter-x" tabindex="0" role="separator"
         aria-label="Editor width" aria-controls="editor" aria-orientation="vertical"
         title="Drag or use ← → to resize. Double-click or press Enter to reset."></div>

@@ -20,6 +20,7 @@ import 'monaco-editor/esm/vs/editor/standalone/browser/standalone-tokens.css';
 
 import esbuildWasmUrl from 'esbuild-wasm/esbuild.wasm?url';
 import manifoldWasmUrl from 'manifold-3d/manifold.wasm?url';
+import {paramProblem} from 'manifold-cad/lib/params';
 import manifoldWorkerUrl from 'manifold-cad/lib/worker.bundled.js?worker&url';
 import {Box3, BufferGeometry, CanvasTexture, Float32BufferAttribute, Group, LineBasicMaterial, LineSegments, Mesh, MeshBasicMaterial, PlaneGeometry, SkinnedMesh,} from 'three';
 
@@ -729,6 +730,8 @@ function switchTo(scriptName) {
         mv.showPoster?.();
         poster.textContent = 'Run to see this model';
       }
+      codeInUse = editor.hasTextFocus();
+      showParams(runName === scriptName ? declaredParams : []);
 
       // Only call model.setValue() when the code actually changes.
       // This avoids unnecessary UI resets while still triggering
@@ -817,6 +820,7 @@ function addEdit(button) {
     } else if (performance.now() - lastClick > 500) {
       removeScript(label.textContent);
       setScriptRuntime(label.textContent, null);
+      paramValues.delete(label.textContent);
       if (heldScript?.name === label.textContent) heldScript = null;
       if (runName === label.textContent) runName = null;
       if (unversionedScript === label.textContent) unversionedScript = null;
@@ -870,6 +874,7 @@ function startRenameCurrentScript() {
       setScriptRuntime(oldName, null);
       if (heldScript?.name === oldName) heldScript.name = newName;
       if (output.name === oldName) output.name = newName;
+      moveParamValues(oldName, newName);
       if (runName === oldName) runName = newName;
       if (unversionedScript === oldName) unversionedScript = newName;
       history.replaceState(null, '', linkHash(newName));
@@ -992,6 +997,7 @@ function useRuntime(
   // The old worker made these, and they went with it.
   threeMFRequest = null;
   clearOutput();
+  declaredParams = [];
   // At startup there is no old model to hide.
   if (runtimeVersion) mv.showPoster();
   heldScript = null;
@@ -1278,7 +1284,10 @@ async function createEditor() {
     });
     ensureAutoTypings();
   });
-  editor.onDidFocusEditorText(() => startEditing());
+  editor.onDidFocusEditorText(() => {
+    startEditing();
+    codeInUse = true;
+  });
   editor.onDidType(() => startEditing());
 
   // Without a saved current name, the first example.
@@ -1359,6 +1368,7 @@ async function createEditor() {
       model.pushStackElement();
       // The copy starts as the example, so it keeps the example's model.
       if (output.name === activeName) output.name = copy.name;
+      moveParamValues(activeName, copy.name);
       if (runName === activeName) runName = copy.name;
       copy.button.click();
       editor.setSelections(selections);
@@ -1830,6 +1840,188 @@ function updateOrientationGrid() {
   scene.queueRender?.();
 }
 
+// Parameters -----------------------------------------------------------
+
+// A script may declare parameters. Its worker reports them when it runs, and
+// they show as a form in place of the code. Each run gets the form's values,
+// which never go into the script's text.
+const codeElement = document.querySelector('#editor');
+const paramsBar = document.querySelector('#params-bar');
+const paramsForm = document.querySelector('#params');
+const showParamsButton = document.querySelector('#show-params');
+const showCodeButton = document.querySelector('#show-code');
+const resetParamsButton = document.querySelector('#reset-params');
+// Each script's values that differ from the defaults, by name, until the page
+// closes.
+const paramValues = new Map();
+// The parameters of the script the latest run was started for.
+let declaredParams = [];
+// The parameters the form is made for, as JSON.
+let shownParams = '[]';
+// Whether the user has been in the current script's code. Then its form does
+// not open by itself.
+let codeInUse = false;
+
+const getParamValues = () =>
+    paramValues.get(currentFileElement.textContent) ?? {};
+const paramsKey = () => JSON.stringify(getParamValues());
+
+function moveParamValues(from, to) {
+  if (paramValues.has(from)) paramValues.set(to, paramValues.get(from));
+  paramValues.delete(from);
+}
+
+function setParamValues(values) {
+  paramValues.set(currentFileElement.textContent, values);
+  resetParamsButton.disabled = !Object.keys(values).length;
+  updateRunButton();
+  updateSaveButtons();
+}
+
+// Show the form in place of the code, or the code. The buttons that change the
+// code don't work while it is out of sight.
+function openParams(open) {
+  paramsForm.hidden = !open;
+  resetParamsButton.hidden = !open;
+  codeElement.inert = open;
+  showParamsButton.setAttribute('aria-pressed', open);
+  showCodeButton.setAttribute('aria-pressed', !open);
+  for (const button of [undoButton, redoButton, formatButton]) {
+    button.disabled = open;
+  }
+}
+
+// The controls of a parameter. A number with both limits has a slider too.
+function createParamInputs(param) {
+  const {name, type, min, max, options} = param;
+  const values = getParamValues();
+  const value = Object.hasOwn(values, name) ? values[name] : param.default;
+  // Called when a slider is let go, a number is left or a choice is made, so
+  // that nothing runs for a value on the way there.
+  const commit = (input, value) => {
+    const problem = paramProblem(param, value);
+    input.setCustomValidity(problem ? `${param.label} ${problem}.` : '');
+    input.setAttribute('aria-invalid', problem != null);
+    const values = {...getParamValues(), [name]: value};
+    if (value === param.default) delete values[name];
+    setParamValues(values);
+    runChangedParams();
+  };
+  if (type === 'choice') {
+    const select = document.createElement('select');
+    select.append(...options.map(({label}) => new Option(label)));
+    select.selectedIndex = options.findIndex(option => option.value === value);
+    select.onchange = () => commit(select, options[select.selectedIndex].value);
+    return [select];
+  }
+  const input = document.createElement('input');
+  if (type === 'boolean') {
+    input.type = 'checkbox';
+    input.checked = value;
+    input.onchange = () => commit(input, input.checked);
+    return [input];
+  }
+  const hasSlider = min < max;
+  input.type = 'number';
+  input.min = min ?? '';
+  input.max = max ?? '';
+  // Without a step, a slider gets at least 100 of them.
+  input.step = param.step ??
+      (type === 'integer' ? 1 :
+           hasSlider      ? `1e${Math.floor(Math.log10((max - min) / 100))}` :
+                            'any');
+  input.value = value;
+  input.onchange = () => commit(input, input.valueAsNumber);
+  if (!hasSlider) return [input];
+
+  const slider = input.cloneNode();
+  slider.type = 'range';
+  slider.className = 'slider';
+  slider.value = value;
+  slider.oninput = () => {
+    input.value = slider.value;
+  };
+  slider.onchange = () => commit(input, slider.valueAsNumber);
+  input.oninput = () => {
+    if (input.value) slider.value = input.value;
+  };
+  return [slider, input];
+}
+
+function createParamRow(param, index) {
+  const row = document.createElement('div');
+  const text = document.createElement('div');
+  const label = document.createElement('label');
+  const controls = document.createElement('div');
+  row.className = 'param';
+  row.append(text, controls);
+  text.append(label);
+  label.textContent = param.label;
+  label.htmlFor = `param-${index}`;
+  const inputs = createParamInputs(param);
+  controls.append(...inputs);
+  inputs.at(-1).id = label.htmlFor;
+  if (inputs.length > 1) inputs[0].setAttribute('aria-label', param.label);
+  if (param.description) {
+    const description = document.createElement('small');
+    description.textContent = param.description;
+    description.id = `${label.htmlFor}-description`;
+    text.append(description);
+    for (const input of inputs) {
+      input.setAttribute('aria-describedby', description.id);
+    }
+  }
+  return row;
+}
+
+function fillParamsForm() {
+  paramsForm.replaceChildren(...JSON.parse(shownParams).map(createParamRow));
+}
+
+// Show the parameters of the current script, if it has any. The same ones keep
+// their form, so that a run does not take the focus from it.
+function showParams(params) {
+  const json = JSON.stringify(params);
+  if (json === shownParams) return;
+  shownParams = json;
+  // The script may have changed since a value was set, and not take it now.
+  const values = {...getParamValues()};
+  for (const param of params) {
+    if (paramProblem(param, values[param.name])) delete values[param.name];
+  }
+  setParamValues(values);
+  fillParamsForm();
+  if (!params.length) {
+    openParams(false);
+  } else if (paramsBar.hidden) {
+    openParams(!codeInUse);
+  }
+  paramsBar.hidden = !params.length;
+}
+
+// Run the script if its settings differ from those of the latest run. Settings
+// that change during a run wait for its model, so runs never overlap, and only
+// the latest settings run next.
+function runChangedParams() {
+  const waitsForModel = output.code !== null && output.params === null;
+  if (runButton.classList.contains('cancel') || waitsForModel ||
+      runName !== currentFileElement.textContent || paramsKey() === runParams ||
+      paramsForm.querySelector('[aria-invalid=true]')) {
+    return;
+  }
+  run();
+}
+
+showParamsButton.onclick = () => openParams(true);
+showCodeButton.onclick = () => openParams(false);
+resetParamsButton.onclick = () => {
+  setParamValues({});
+  fillParamsForm();
+  runChangedParams();
+};
+// Enter in a field sets its value, as leaving it does.
+paramsForm.onsubmit = event => event.preventDefault();
+
 // Execution ------------------------------------------------------------
 const consolePane = document.querySelector('#console');
 const consoleElement = document.querySelector('#console-log');
@@ -1892,6 +2084,7 @@ function finishRun() {
 const output = {
   name: null,
   code: null,
+  params: null,
   worker: null,
   glbURL: null,
   threeMFURL: null
@@ -1904,13 +2097,15 @@ let threeMFRequest = null;
 // The script the latest run was started for.
 let runName = null;
 let runCode = null;
+let runParams = null;
 // Whether the latest run is still loading what it needs, such as esbuild.wasm.
 let runLoading = false;
 
-// Undo can return to the code that produced the current model.
+// Undo can return to the code that produced the current model, and a setting to
+// its value.
 function updateRunButton() {
   if (runButton.classList.contains('cancel')) return;
-  runButton.disabled = output.code !== null &&
+  runButton.disabled = output.code !== null && paramsKey() === runParams &&
       editor.getModel().getValueLength() === output.code.length &&
       editor.getValue() === output.code;
 }
@@ -1920,11 +2115,17 @@ function clearOutput() {
   if (output.threeMFURL) URL.revokeObjectURL(output.threeMFURL);
   output.name = null;
   output.code = null;
+  output.params = null;
   output.worker = null;
   output.glbURL = null;
   output.threeMFURL = null;
   ++outputGeneration;
-  glbButton.disabled = true;
+  updateSaveButtons();
+}
+
+// A model made with other settings than the form shows is not saved.
+function updateSaveButtons() {
+  glbButton.disabled = output.params !== paramsKey();
   updateThreeMFButton();
 }
 
@@ -2026,6 +2227,7 @@ function onWorkerMessage(e) {
     // Start all over again.  Stop the old worker first, or it stays alive
     // with its wasm memory after every error.
     restartWorker();
+    runChangedParams();
 
   } else if (message?.type === 'log') {
     const logMessage = String(message.message ?? '');
@@ -2034,6 +2236,10 @@ function onWorkerMessage(e) {
       addLine(logMessage);
     }
 
+  } else if (message?.type === 'params') {
+    declaredParams = message.params;
+    if (runName === currentFileElement.textContent) showParams(declaredParams);
+
   } else if (message?.type === 'done') {
     setScript('safe', 'true');
     finishRun();
@@ -2041,8 +2247,8 @@ function onWorkerMessage(e) {
     if (runName !== currentFileElement.textContent) return;
     e.target.postMessage({type: 'export', extension: 'glb'});
     // The saved files are out of date until the new ones come.
-    glbButton.disabled = true;
-    updateThreeMFButton();
+    output.params = null;
+    updateSaveButtons();
     // The script may have changed while the worker was evaluating it.
     output.code = runCode;
     updateRunButton();
@@ -2077,8 +2283,8 @@ function onWorkerMessage(e) {
       output.worker = e.target;
       ++outputGeneration;
       output.glbURL = message.blobURL;
-      glbButton.disabled = false;
-      updateThreeMFButton();
+      output.params = runParams;
+      updateSaveButtons();
       // Record view to maintain on reload
       camera.orbit = mv.getCameraOrbit();
       camera.target = mv.getCameraTarget();
@@ -2086,11 +2292,18 @@ function onWorkerMessage(e) {
       mv.fieldOfView = 'auto';
 
       mv.src = output.glbURL;
+      runChangedParams();
     }
   }
 }
 
 async function run() {
+  const invalid = paramsForm.querySelector('[aria-invalid=true]');
+  if (invalid && !paramsForm.hidden) {
+    invalid.reportValidity();
+    return;
+  }
+  if (runName !== currentFileElement.textContent) declaredParams = [];
   saveCurrent();
   runLoading = true;
   enableCancel();
@@ -2106,6 +2319,8 @@ async function run() {
   poster.textContent = 'Running...';
   const code = editor.getValue();
   runCode = code;
+  const params = getParamValues();
+  runParams = paramsKey();
   let worker;
   try {
     worker = await manifoldWorker;
@@ -2122,22 +2337,31 @@ async function run() {
     filename,
     files,
     jsCDN: 'jsDelivr',
-    baseUrl: window.location.href
+    baseUrl: window.location.href,
+    params
   });
 }
 
 function cancel() {
   restartWorker();
+  runParams = null;
   finishRun();
   poster.textContent = 'Run canceled';
   console.log('Run canceled');
 }
 
-runButton.onclick = function() {
-  if (runButton.classList.contains('cancel')) {
-    cancel();
-  } else {
+// Pressing Run takes the focus from a number being edited, which sets it and
+// starts a run. The same click must not cancel that.
+let pressedCancel = false;
+runButton.onpointerdown = () => {
+  pressedCancel = runButton.classList.contains('cancel');
+};
+runButton.onclick = function(event) {
+  if (!runButton.classList.contains('cancel')) {
     run();
+  } else if (pressedCancel || event.detail === 0) {
+    // Without a pointer, detail is 0.
+    cancel();
   }
 };
 
