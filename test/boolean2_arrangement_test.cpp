@@ -49,10 +49,41 @@ bool IsFilled(WindRule rule, int w) {
   return false;
 }
 
-Polygons Arrange(const Polygons& in, WindRule rule) {
+// The arrangement of the loops as the core returns it.
+OverlapResult ArrangeResult(const Polygons& in, WindRule rule) {
   const auto input = PolygonsToInput(in);
-  const OverlapResult r = Arrange2D(input.first, input.second, rule);
+  return Arrange2D(input.first, input.second, rule);
+}
+
+// The same with the cleanup.
+OverlapResult Clean(const Polygons& in, WindRule rule, double length = -1,
+                    bool* joined = nullptr) {
+  const auto input = PolygonsToInput(in);
+  return ArrangeAndClean2D(input.first, input.second, rule, length, joined);
+}
+
+Polygons ToPolygons(const OverlapResult& r) {
   return OutEdgesToPolygons(r.verts, r.edges);
+}
+
+Polygons Arrange(const Polygons& in, WindRule rule) {
+  return ToPolygons(ArrangeResult(in, rule));
+}
+
+// Whether the two have the same vertices, and the same edges between them.
+bool SameGeometry(const OverlapResult& r, const OverlapResult& s) {
+  return r.verts == s.verts && r.edges.size() == s.edges.size() &&
+         std::equal(r.edges.begin(), r.edges.end(), s.edges.begin(),
+                    [](const EdgeM& e, const EdgeM& f) {
+                      return e.v0 == f.v0 && e.v1 == f.v1;
+                    });
+}
+
+// The distance from p to the segment from a to b.
+double Distance(vec2 p, vec2 a, vec2 b) {
+  const vec2 ab = b - a;
+  const double t = la::dot(p - a, ab) / la::dot(ab, ab);
+  return la::length(p - a - std::min(1.0, std::max(0.0, t)) * ab);
 }
 
 // The winding number of the loops around a point that is on none of them.
@@ -69,15 +100,20 @@ int Winding(const Polygons& polys, vec2 s) {
   return w;
 }
 
-// For loops on whole numbers with edges along the axes or the diagonals: the
-// output must wind once around each sample that the rule fills, and not at all
-// around the others. No sample is on an edge.
-int CountWrongFill(const Polygons& in, WindRule rule, int lo, int hi) {
+// Fractions that put a sample on no line through two whole points up to 64.
+const vec2 kOffLines(0.318309886, 0.618033989);
+
+// The output must wind once around each sample that the rule fills, and not
+// at all around the others. The samples are `perUnit` to a unit each way from
+// lo to hi, moved by `offset`. No sample may be on an edge: the default ones
+// are for loops on whole numbers with edges along the axes or the diagonals.
+int CountWrongFill(const Polygons& in, WindRule rule, int lo, int hi,
+                   int perUnit = 2, vec2 offset = vec2(0.25, 0.375)) {
   const Polygons out = Arrange(in, rule);
   int wrong = 0;
-  for (int i = 2 * lo; i < 2 * hi; ++i) {
-    for (int j = 2 * lo; j < 2 * hi; ++j) {
-      const vec2 s(i * 0.5 + 0.25, j * 0.5 + 0.375);
+  for (int i = perUnit * lo; i < perUnit * hi; ++i) {
+    for (int j = perUnit * lo; j < perUnit * hi; ++j) {
+      const vec2 s = vec2(i, j) / static_cast<double>(perUnit) + offset;
       const int expect = IsFilled(rule, Winding(in, s)) ? 1 : 0;
       if (Winding(out, s) != expect) ++wrong;
     }
@@ -88,6 +124,17 @@ int CountWrongFill(const Polygons& in, WindRule rule, int lo, int hi) {
 SimplePolygon Reversed(SimplePolygon loop) {
   std::reverse(loop.begin(), loop.end());
   return loop;
+}
+
+SimplePolygon Transposed(SimplePolygon loop) {
+  for (vec2& v : loop) v = vec2(v.y, v.x);
+  return loop;
+}
+
+// Each loop transposed, and reversed so that it turns the way it did.
+Polygons Transposed(Polygons polys) {
+  for (SimplePolygon& loop : polys) loop = Reversed(Transposed(loop));
+  return polys;
 }
 
 SimplePolygon Square(double x0, double y0, double x1, double y1) {
@@ -103,12 +150,28 @@ SimplePolygon Moved(SimplePolygon loop, vec2 by) {
   return loop;
 }
 
-double Area(const Polygons& polys) {
-  double area = 0;
-  for (const SimplePolygon& loop : polys)
-    for (size_t i = 0; i < loop.size(); ++i)
-      area += la::cross(loop[i], loop[(i + 1) % loop.size()]) / 2;
-  return area;
+// n thin triangles that share the corner `hub` and lie right of it, or left
+// of it for a `side` of -1.
+Polygons Fan(int n, double side = 1, vec2 hub = vec2(0, 0)) {
+  Polygons fan;
+  for (int i = 0; i < n; ++i) {
+    const double a = -0.7 + 1.4 * i / n, b = a + 0.7 / n;
+    vec2 p(side * std::cos(a), std::sin(a));
+    vec2 q(side * std::cos(b), std::sin(b));
+    if (side < 0) std::swap(p, q);
+    fan.push_back({hub, p, q});
+  }
+  return fan;
+}
+
+// Up to three random triangles on whole numbers from 0 to 9.
+Polygons RandomTriangles(std::mt19937& rng) {
+  std::uniform_int_distribution<int> coordinate(0, 9), count(1, 3);
+  Polygons polys(count(rng));
+  for (SimplePolygon& loop : polys)
+    for (int i = 0; i < 3; ++i)
+      loop.push_back(vec2(coordinate(rng), coordinate(rng)));
+  return polys;
 }
 
 // No contour may hold two equal points.
@@ -131,10 +194,7 @@ double Clearance(const Polygons& polys) {
         for (size_t i = 0; i < loop.size(); ++i) {
           const vec2 a = loop[i], b = loop[(i + 1) % loop.size()];
           if (p == a || p == b) continue;
-          const vec2 ab = b - a;
-          const double t = la::dot(p - a, ab) / la::dot(ab, ab);
-          least = std::min(
-              least, la::length(p - a - std::min(1.0, std::max(0.0, t)) * ab));
+          least = std::min(least, Distance(p, a, b));
         }
       }
     }
@@ -189,13 +249,11 @@ TEST(Boolean2Arrangement, WindingNearEdges) {
     Polygons polys = {in.t1, in.r, in.s};
     std::sort(polys.begin(), polys.end());
     do {
-      const auto input = PolygonsToInput(polys);
-      const OverlapResult r =
-          Arrange2D(input.first, input.second, WindRule::Add);
+      const OverlapResult r = ArrangeResult(polys, WindRule::Add);
       bool hasP = false;
       for (const EdgeM& e : r.edges) hasP |= r.verts[e.v0] == in.p;
       EXPECT_TRUE(hasP) << "scale " << scale;
-      const Polygons out = OutEdgesToPolygons(r.verts, r.edges);
+      const Polygons out = ToPolygons(r);
       EXPECT_EQ(out.size(), 2u) << "scale " << scale;
       // T1's long edge cuts a triangle off R's top left corner, from half a
       // step left of the top right corner to the left side.
@@ -203,8 +261,9 @@ TEST(Boolean2Arrangement, WindingNearEdges) {
       const double width = 0x1p49 * scale;
       const double overlap = width * width * along.y / along.x / 2;
       const double expect =
-          Area({in.t1}) + Area({in.r}) + Area({in.s}) - overlap;
-      EXPECT_NEAR(Area(out), expect, 1e-9 * expect) << "scale " << scale;
+          SignedArea(in.t1) + SignedArea(in.r) + SignedArea(in.s) - overlap;
+      EXPECT_NEAR(TotalSignedArea(out), expect, 1e-9 * expect)
+          << "scale " << scale;
     } while (std::next_permutation(polys.begin(), polys.end()));
   }
 }
@@ -223,8 +282,8 @@ TEST(Boolean2Arrangement, WindingNearEdgesOperandOrder) {
          {arrange(arrange(s, r, WindRule::Add), t1, WindRule::Add),
           arrange(arrange(t1, r, WindRule::Add), s, WindRule::Add)}) {
       EXPECT_EQ(all.size(), 2u) << "scale " << scale;
-      EXPECT_NEAR(Area(arrange(all, s, WindRule::Intersect)), in.areaS,
-                  1e-9 * in.areaS)
+      EXPECT_NEAR(TotalSignedArea(arrange(all, s, WindRule::Intersect)),
+                  in.areaS, 1e-9 * in.areaS)
           << "scale " << scale;
     }
   }
@@ -251,7 +310,7 @@ TEST(Boolean2Arrangement, NestedParts) {
   EXPECT_EQ(Arrange(rings, WindRule::EvenOdd).size(), 6u);
   EXPECT_EQ(Arrange(rings, WindRule::Add).size(), 1u);
   EXPECT_EQ(Arrange(rings, WindRule::Intersect).size(), 1u);
-  EXPECT_DOUBLE_EQ(Area(Arrange(rings, WindRule::Intersect)), 100);
+  EXPECT_DOUBLE_EQ(TotalSignedArea(Arrange(rings, WindRule::Intersect)), 100);
 }
 
 TEST(Boolean2Arrangement, PartsInsideHoles) {
@@ -326,7 +385,7 @@ TEST(Boolean2Arrangement, PartsOnBoxBorder) {
     for (const WindRule rule : {WindRule::Add, WindRule::EvenOdd}) {
       const Polygons out = Arrange(in, rule);
       EXPECT_EQ(out.size(), 2u) << at.x << ", " << at.y;
-      EXPECT_DOUBLE_EQ(Area(out), 19) << at.x << ", " << at.y;
+      EXPECT_DOUBLE_EQ(TotalSignedArea(out), 19) << at.x << ", " << at.y;
     }
     EXPECT_TRUE(Arrange(in, WindRule::Intersect).empty());
   }
@@ -362,7 +421,8 @@ TEST(Boolean2Arrangement, ManySeparateParts) {
   ASSERT_GT(numDouble, 0);
   EXPECT_EQ(Arrange(in, WindRule::Add).size(),
             static_cast<size_t>(n * n + numHoles));
-  EXPECT_DOUBLE_EQ(Area(Arrange(in, WindRule::Add)), 9 * n * n - numHoles);
+  EXPECT_DOUBLE_EQ(TotalSignedArea(Arrange(in, WindRule::Add)),
+                   9 * n * n - numHoles);
   EXPECT_EQ(Arrange(in, WindRule::Intersect).size(),
             static_cast<size_t>(numDouble));
   in.push_back(Square(4 * n / 2 - 1, -2, 4 * n + 2, 4 * n + 2));
@@ -383,12 +443,8 @@ int CountWrongFillAt(const Polygons& in, const std::vector<vec2>& samples,
   for (const vec2 s : samples) {
     bool onEdge = false;
     for (const SimplePolygon& loop : in) {
-      for (size_t i = 0; i < loop.size() && !onEdge; ++i) {
-        const vec2 a = loop[i], ab = loop[(i + 1) % loop.size()] - a;
-        const double t = la::dot(s - a, ab) / la::dot(ab, ab);
-        onEdge =
-            la::length(s - a - std::min(1.0, std::max(0.0, t)) * ab) < 1e-6;
-      }
+      for (size_t i = 0; i < loop.size() && !onEdge; ++i)
+        onEdge = Distance(s, loop[i], loop[(i + 1) % loop.size()]) < 1e-6;
     }
     if (!onEdge) used.push_back(s);
   }
@@ -606,7 +662,7 @@ TEST(Boolean2Arrangement, ManyPartsFill) {
     const int step = parts.x1 - parts.x0 > 300 ? 3 : 1;
     for (int i = parts.x0; i < parts.x1; i += step)
       for (int j = parts.y0; j < parts.y1; ++j)
-        samples.push_back({i + 0.318309886, j + 0.618033989});
+        samples.push_back(vec2(i, j) + kOffLines);
     for (const bool shuffle : {false, true}) {
       if (shuffle) std::shuffle(parts.in.begin(), parts.in.end(), rng);
       int numUsed = 0;
@@ -657,17 +713,9 @@ TEST(Boolean2Arrangement, NoEqualPoints) {
 // No contour of a random sum, difference or xor holds a point twice.
 TEST(Boolean2Arrangement, NoEqualPointsRandom) {
   std::mt19937 rng(1);
-  std::uniform_int_distribution<int> coordinate(0, 9), count(1, 3);
-  const auto randomLoops = [&]() {
-    Polygons polys(count(rng));
-    for (SimplePolygon& loop : polys)
-      for (int i = 0; i < 3; ++i)
-        loop.push_back(vec2(coordinate(rng), coordinate(rng)));
-    return polys;
-  };
   int equal = 0, results = 0;
   for (int i = 0; i < 3000; ++i) {
-    const CrossSection a(randomLoops()), b(randomLoops());
+    const CrossSection a(RandomTriangles(rng)), b(RandomTriangles(rng));
     for (const CrossSection& result : {a + b, a - b, a ^ b}) {
       equal += CountEqualPoints(result.ToPolygons());
       if (!result.IsEmpty()) ++results;
@@ -739,17 +787,9 @@ TEST(Boolean2Arrangement, CleanupStripsSimplify) {
 // The cleanup removes the strips of no width of random chains too.
 TEST(Boolean2Arrangement, CleanupStripsRandom) {
   std::mt19937 rng(2);
-  std::uniform_int_distribution<int> coordinate(0, 9), count(1, 3);
-  const auto randomLoops = [&]() {
-    Polygons polys(count(rng));
-    for (SimplePolygon& loop : polys)
-      for (int i = 0; i < 3; ++i)
-        loop.push_back(vec2(coordinate(rng), coordinate(rng)));
-    return polys;
-  };
   int results = 0;
   for (int i = 0; i < 1000; ++i) {
-    const CrossSection a(randomLoops()), b(randomLoops());
+    const CrossSection a(RandomTriangles(rng)), b(RandomTriangles(rng));
     const CrossSection chains[] = {(a + b) - b, (a + b) ^ a, a - (a - b),
                                    (a - b) + (a ^ b)};
     const CrossSection direct[] = {a - b, a, a ^ b, a};
@@ -781,9 +821,7 @@ TEST(Boolean2Arrangement, CleanupOppositeEdges) {
                        {{1.1830521861667747e-271, 7.0983131170006483e-271},
                         {3.5491565585003241e-271, 4.7322087446670988e-271},
                         {3.5491565584635948e-271, 4.7322087445939485e-271}}};
-  const auto input = PolygonsToInput(in);
-  const OverlapResult r =
-      ArrangeAndClean2D(input.first, input.second, WindRule::NonZero);
+  const OverlapResult r = Clean(in, WindRule::NonZero);
   EXPECT_FALSE(r.edges.empty());
   int opposite = 0;
   for (const EdgeM& e : r.edges)
@@ -895,16 +933,14 @@ TEST(Boolean2Arrangement, CleanupShortSides) {
 // and found inside both.
 int CountKeptInside(const Polygons& in, const std::vector<vec2>& inside,
                     const std::string& name) {
-  const auto input = PolygonsToInput(in);
-  const OverlapResult e = Arrange2D(input.first, input.second, WindRule::Add);
-  const Polygons exact = OutEdgesToPolygons(e.verts, e.edges);
-  const OverlapResult c =
-      ArrangeAndClean2D(input.first, input.second, WindRule::Add);
-  const Polygons clean = OutEdgesToPolygons(c.verts, c.edges);
+  const Polygons exact = Arrange(in, WindRule::Add);
+  const Polygons clean = ToPolygons(Clean(in, WindRule::Add));
   vec2 lo(std::numeric_limits<double>::infinity()), hi = -lo;
-  for (const vec2 v : input.first) {
-    lo = la::min(lo, v);
-    hi = la::max(hi, v);
+  for (const SimplePolygon& loop : in) {
+    for (const vec2 v : loop) {
+      lo = la::min(lo, v);
+      hi = la::max(hi, v);
+    }
   }
   const double precision =
       kMinRelativePrecision *
@@ -913,14 +949,10 @@ int CountKeptInside(const Polygons& in, const std::vector<vec2>& inside,
   const double apart = 2.01 * precision;
   const auto distance = [&](vec2 s) {
     double least = std::numeric_limits<double>::infinity();
-    for (const SimplePolygon& loop : exact) {
-      for (size_t i = 0; i < loop.size(); ++i) {
-        const vec2 a = loop[i], ab = loop[(i + 1) % loop.size()] - a;
-        const double t = la::dot(s - a, ab) / la::dot(ab, ab);
-        least = std::min(
-            least, la::length(s - a - std::min(1.0, std::max(0.0, t)) * ab));
-      }
-    }
+    for (const SimplePolygon& loop : exact)
+      for (size_t i = 0; i < loop.size(); ++i)
+        least =
+            std::min(least, Distance(s, loop[i], loop[(i + 1) % loop.size()]));
     return least;
   };
   int wrong = 0, kept = 0;
@@ -1074,20 +1106,8 @@ TEST(Boolean2Arrangement, CleanupNoOp) {
       Moved(CrossSection::Circle(1, {1000}).ToPolygons()[0], {0.5, 0.1})};
   const Polygons star = {{{0, 0}, {9, 1}, {1, 5}, {5, -3}, {7, 6}}};
   for (const Polygons& in : {bars, bricks, circles, star}) {
-    const auto input = PolygonsToInput(in);
-    for (const WindRule rule : kRules) {
-      const OverlapResult exact = Arrange2D(input.first, input.second, rule);
-      const OverlapResult clean =
-          ArrangeAndClean2D(input.first, input.second, rule);
-      ASSERT_EQ(clean.verts.size(), exact.verts.size());
-      ASSERT_EQ(clean.edges.size(), exact.edges.size());
-      for (size_t i = 0; i < exact.verts.size(); ++i)
-        EXPECT_EQ(clean.verts[i], exact.verts[i]);
-      for (size_t i = 0; i < exact.edges.size(); ++i) {
-        EXPECT_EQ(clean.edges[i].v0, exact.edges[i].v0);
-        EXPECT_EQ(clean.edges[i].v1, exact.edges[i].v1);
-      }
-    }
+    for (const WindRule rule : kRules)
+      EXPECT_TRUE(SameGeometry(Clean(in, rule), ArrangeResult(in, rule)));
   }
   // And a second pass over a regular result returns it, up to the order of
   // the contours and where each starts.
@@ -1143,14 +1163,7 @@ TEST(Boolean2Arrangement, InputOrder) {
       if (rule == WindRule::Add) {
         EXPECT_GT(inRuns.edges.size(), 0u);
       }
-      ASSERT_EQ(inRuns.verts.size(), mixed.verts.size());
-      ASSERT_EQ(inRuns.edges.size(), mixed.edges.size());
-      for (size_t i = 0; i < inRuns.verts.size(); ++i)
-        ASSERT_EQ(inRuns.verts[i], mixed.verts[i]);
-      for (size_t i = 0; i < inRuns.edges.size(); ++i) {
-        ASSERT_EQ(inRuns.edges[i].v0, mixed.edges[i].v0);
-        ASSERT_EQ(inRuns.edges[i].v1, mixed.edges[i].v1);
-      }
+      ASSERT_TRUE(SameGeometry(inRuns, mixed));
     }
   }
 }
@@ -1161,9 +1174,7 @@ TEST(Boolean2Arrangement, InputOrder) {
 // it is not on.
 int CountMeetings(const OverlapResult& r) {
   const auto isOn = [](vec2 p, vec2 a, vec2 b) {
-    const vec2 ab = b - a;
-    const double t = la::dot(p - a, ab) / la::dot(ab, ab);
-    return la::length(p - a - std::min(1.0, std::max(0.0, t)) * ab) < 1e-9;
+    return Distance(p, a, b) < 1e-9;
   };
   int count = 0;
   for (size_t i = 0; i < r.edges.size(); ++i) {
@@ -1189,11 +1200,6 @@ int CountMeetings(const OverlapResult& r) {
     }
   }
   return count;
-}
-
-SimplePolygon Transposed(SimplePolygon loop) {
-  for (vec2& v : loop) v = vec2(v.y, v.x);
-  return loop;
 }
 
 // Inputs on whole numbers from 0 to 64 that try the search for near edges:
@@ -1306,20 +1312,9 @@ TEST(Boolean2Arrangement, SearchMeetingEdges) {
     // The input meets itself, so the output has points that the input lacks.
     EXPECT_GT(r.verts.size(), verts.first.size()) << name;
     EXPECT_EQ(CountMeetings(r), 0) << name;
-    for (const WindRule rule : {WindRule::EvenOdd, WindRule::NonZero}) {
-      const Polygons out = Arrange(in, rule);
-      int wrong = 0;
-      for (int i = 0; i < 64; ++i) {
-        for (int j = 0; j < 64; ++j) {
-          // On no edge: no line through two whole points is this close to
-          // these fractions.
-          const vec2 s(i + 0.318309886, j + 0.618033989);
-          const int expect = IsFilled(rule, Winding(in, s)) ? 1 : 0;
-          if (Winding(out, s) != expect) ++wrong;
-        }
-      }
-      EXPECT_EQ(wrong, 0) << name << " rule " << static_cast<int>(rule);
-    }
+    for (const WindRule rule : {WindRule::EvenOdd, WindRule::NonZero})
+      EXPECT_EQ(CountWrongFill(in, rule, 0, 64, 1, kOffLines), 0)
+          << name << " rule " << static_cast<int>(rule);
   }
 }
 
@@ -1389,23 +1384,16 @@ TEST(Boolean2Arrangement, CleanupMovedEdge) {
         {{-0.1 * length, -0.9 * length}, {-50, 10}, {-50, -50}},
         {p, p + vec2(-10, -50), p + vec2(10, -50)},
     };
-    if (transpose)
-      for (SimplePolygon& loop : in) loop = Reversed(Transposed(loop));
+    if (transpose) in = Transposed(in);
     const std::string name = transpose ? "transposed" : "as is";
-    const auto verts = PolygonsToInput(in);
-    const OverlapResult exact =
-        Arrange2D(verts.first, verts.second, WindRule::Add);
     // Only the two corners are within the length of anything.
-    const double before =
-        Clearance(OutEdgesToPolygons(exact.verts, exact.edges));
+    const double before = Clearance(Arrange(in, WindRule::Add));
     EXPECT_GT(before, 0.85 * length) << name;
     EXPECT_LT(before, length) << name;
     bool joined = false;
-    const OverlapResult clean = ArrangeAndClean2D(
-        verts.first, verts.second, WindRule::Add, length, &joined);
+    const OverlapResult clean = Clean(in, WindRule::Add, length, &joined);
     EXPECT_TRUE(joined) << name;
-    EXPECT_GT(Clearance(OutEdgesToPolygons(clean.verts, clean.edges)), length)
-        << name;
+    EXPECT_GT(Clearance(ToPolygons(clean)), length) << name;
   }
 }
 
@@ -1419,9 +1407,7 @@ TEST(Boolean2Arrangement, CleanupSharedGridPoint) {
     Polygons in = {{{-1, 0}, {3, step}, {1, 2}},
                    {{0, -1}, {2, 1}, {step, 3}},
                    {{0, 0}, {-2, -1}, {-1, -2}}};
-    if (transpose)
-      for (SimplePolygon& loop : in) loop = Reversed(Transposed(loop));
-    const auto verts = PolygonsToInput(in);
+    if (transpose) in = Transposed(in);
     // How many places the output has vertices at within a grid step of the
     // origin.
     const auto numAtOrigin = [&](const OverlapResult& r) {
@@ -1434,12 +1420,9 @@ TEST(Boolean2Arrangement, CleanupSharedGridPoint) {
       places.erase(std::unique(places.begin(), places.end()), places.end());
       return places.size();
     };
-    const OverlapResult exact =
-        Arrange2D(verts.first, verts.second, WindRule::Add);
-    EXPECT_EQ(numAtOrigin(exact), 2u) << transpose;
+    EXPECT_EQ(numAtOrigin(ArrangeResult(in, WindRule::Add)), 2u) << transpose;
     bool joined = false;
-    const OverlapResult clean = ArrangeAndClean2D(verts.first, verts.second,
-                                                  WindRule::Add, -1, &joined);
+    const OverlapResult clean = Clean(in, WindRule::Add, -1, &joined);
     EXPECT_TRUE(joined) << transpose;
     EXPECT_EQ(numAtOrigin(clean), 1u) << transpose;
   }
@@ -1478,21 +1461,6 @@ TEST(Boolean2Arrangement, CleanupHugeLength) {
   }
 }
 
-// The fill of the output at points with these fractions, which are on no
-// line through two whole points up to 64, against the winding of the input.
-int CountWrongFillOffLines(const Polygons& in, WindRule rule, int lo, int hi) {
-  const Polygons out = Arrange(in, rule);
-  int wrong = 0;
-  for (int i = lo; i < hi; ++i) {
-    for (int j = lo; j < hi; ++j) {
-      const vec2 s(i + 0.318309886, j + 0.618033989);
-      const int expect = IsFilled(rule, Winding(in, s)) ? 1 : 0;
-      if (Winding(out, s) != expect) ++wrong;
-    }
-  }
-  return wrong;
-}
-
 // Three inputs of a few edges, each of which a search can get wrong in one
 // way: a corner within the cleanup's length of an edge whose box it is not
 // in, a crossing of two edges that start far apart, and a part whose nearest
@@ -1513,18 +1481,13 @@ TEST(Boolean2Arrangement, SearchSmallInputs) {
                          {{0.5, 0.4 * length}, {0.7, 1}, {0.3, 1}},
                          Square(10000, 0, 10001, 1)};
     for (const bool transpose : {false, true}) {
-      Polygons turned = in;
-      if (transpose)
-        for (SimplePolygon& loop : turned) loop = Reversed(Transposed(loop));
-      const auto verts = PolygonsToInput(turned);
-      EXPECT_EQ(verts.second.size(), 15u);
+      const Polygons turned = transpose ? Transposed(in) : in;
+      EXPECT_EQ(PolygonsToInput(turned).second.size(), 15u);
       bool joined = false;
-      ArrangeAndClean2D(verts.first, verts.second, WindRule::Add, length,
-                        &joined);
+      Clean(turned, WindRule::Add, length, &joined);
       EXPECT_TRUE(joined) << transpose;
       joined = true;
-      ArrangeAndClean2D(verts.first, verts.second, WindRule::Add, 0.3 * length,
-                        &joined);
+      Clean(turned, WindRule::Add, 0.3 * length, &joined);
       EXPECT_FALSE(joined) << transpose;
     }
   }
@@ -1545,7 +1508,7 @@ TEST(Boolean2Arrangement, SearchSmallInputs) {
       EXPECT_GT(r.verts.size(), verts.first.size());
       EXPECT_EQ(CountMeetings(r), 0);
       for (const WindRule rule : kRules)
-        EXPECT_EQ(CountWrongFillOffLines(turned, rule, -1, 10), 0)
+        EXPECT_EQ(CountWrongFill(turned, rule, -1, 10, 1, kOffLines), 0)
             << static_cast<int>(rule) << " " << transpose;
     }
   }
@@ -1638,8 +1601,10 @@ TEST(Boolean2Arrangement, SortRunsPatterns) {
   }
 }
 
-// The pairs that the strips give, each with the lower id first, in order.
-std::vector<std::pair<int, int>> PairsOf(const Strips& strips) {
+// The pairs that the strips give with `skip`, each with the lower id first,
+// in order.
+template <typename Skip>
+std::vector<std::pair<int, int>> PairsOf(const Strips& strips, Skip skip) {
   std::vector<std::pair<int, int>> pairs;
   for (size_t strip = 0; strip < strips.NumStrip(); ++strip)
     strips.ForPairs(
@@ -1647,9 +1612,13 @@ std::vector<std::pair<int, int>> PairsOf(const Strips& strips) {
         [&](int i, int j) {
           pairs.push_back({std::min(i, j), std::max(i, j)});
         },
-        [](int, int) { return 0; });
+        skip);
   std::sort(pairs.begin(), pairs.end());
   return pairs;
+}
+
+std::vector<std::pair<int, int>> PairsOf(const Strips& strips) {
+  return PairsOf(strips, [](int, int) { return 0; });
 }
 
 // Boxes that try the strips: `family` is one of kBoxFamilies.
@@ -2089,12 +2058,6 @@ TEST(Boolean2Arrangement, StripsSegmentPairs) {
   EXPECT_GT(numNear, 10000);
 }
 
-// The arrangement of the loops by the even-odd rule, for its counts of work.
-OverlapResult ArrangeCounted(const Polygons& in) {
-  const auto input = PolygonsToInput(in);
-  return Arrange2D(input.first, input.second, WindRule::EvenOdd);
-}
-
 size_t NumEdges(const Polygons& polys) {
   size_t num = 0;
   for (const SimplePolygon& loop : polys) num += loop.size();
@@ -2116,7 +2079,7 @@ TEST(Boolean2Arrangement, WalkRowOfHoles) {
     Polygons in = {Square(-10, -1, 20 * n, 20)};
     for (size_t i = 0; i < n; ++i)
       in.push_back(Square(20 * i, 0, 20 * i + 10, 10));
-    const OverlapResult r = ArrangeCounted(in);
+    const OverlapResult r = ArrangeResult(in, WindRule::EvenOdd);
     EXPECT_GE(r.cost.walkSeen, n) << n;
     EXPECT_LE(r.cost.walkSeen, 16 * n) << n;
   }
@@ -2139,7 +2102,7 @@ TEST(Boolean2Arrangement, WalkNestedBars) {
     const double x = 0.5 + 0.5 * i / n;
     in.push_back(Square(x, y - 4 * d, x + 0.2 / n, y - 3 * d));
   }
-  const OverlapResult r = ArrangeCounted(in);
+  const OverlapResult r = ArrangeResult(in, WindRule::EvenOdd);
   EXPECT_GE(r.cost.walkSeen, n);
   EXPECT_LE(r.cost.walkSeen, 8 * NumEdges(in));
 }
@@ -2152,7 +2115,7 @@ TEST(Boolean2Arrangement, WalkEdgesAtSameX) {
   Polygons in = {kPole};
   for (size_t i = 0; i < n; ++i)
     in.push_back(Square(0, 2e-8 * (2 * i + 1), 1, 2e-8 * (2 * i + 2)));
-  const OverlapResult r = ArrangeCounted(in);
+  const OverlapResult r = ArrangeResult(in, WindRule::EvenOdd);
   EXPECT_GE(r.cost.walkSeen, n);
   EXPECT_LE(r.cost.walkSeen, 8 * NumEdges(in));
 }
@@ -2171,7 +2134,7 @@ TEST(Boolean2Arrangement, WalkFewExactTests) {
     in.push_back(
         Square(x, y + (2 * bars + 2) * d, x + 0.5 / n, y + (2 * bars + 3) * d));
   }
-  const OverlapResult r = ArrangeCounted(in);
+  const OverlapResult r = ArrangeResult(in, WindRule::EvenOdd);
   EXPECT_GE(r.cost.walkSeen, 16 * n);
   EXPECT_LE(r.cost.walkTested, NumEdges(in));
 }
@@ -2185,10 +2148,8 @@ TEST(Boolean2Arrangement, CleanupManyNearEdges) {
   Polygons in = {Square(0x1p52, 0, 0x1p52 + 0x1p40, 0x1p40)};
   for (int i = 0; i < n; ++i)
     in.push_back(Square(10 * i, 4 * (i % 2), 10 * i + 1, 4 * (i % 2) + 1));
-  const auto input = PolygonsToInput(in);
   bool joined = false;
-  const OverlapResult r =
-      ArrangeAndClean2D(input.first, input.second, WindRule::Add, -1, &joined);
+  const OverlapResult r = Clean(in, WindRule::Add, -1, &joined);
   EXPECT_TRUE(joined);
   EXPECT_EQ(r.edges.size(), 4u);
   EXPECT_EQ(r.cost.snapKept, 0u);
@@ -2254,21 +2215,11 @@ TEST(Boolean2Arrangement, StripsBandBesidePole) {
 // edge that ends at the corner.
 TEST(Boolean2Arrangement, CleanupTwoNearCorners) {
   const int n = 300;
-  Polygons in;
-  for (const int side : {-1, 1}) {
-    const vec2 hub(0, side > 0 ? 0.5e-12 : 0);
-    for (int i = 0; i < n; ++i) {
-      const double a = -0.7 + 1.4 * i / n, b = a + 0.7 / n;
-      vec2 p(side * std::cos(a), std::sin(a));
-      vec2 q(side * std::cos(b), std::sin(b));
-      if (side < 0) std::swap(p, q);
-      in.push_back({hub, p, q});
-    }
-  }
-  const auto input = PolygonsToInput(in);
+  Polygons in = Fan(n, -1);
+  for (const SimplePolygon& loop : Fan(n, 1, vec2(0, 0.5e-12)))
+    in.push_back(loop);
   bool joined = false;
-  const OverlapResult r =
-      ArrangeAndClean2D(input.first, input.second, WindRule::Add, -1, &joined);
+  const OverlapResult r = Clean(in, WindRule::Add, -1, &joined);
   EXPECT_TRUE(joined);
   EXPECT_GT(r.cost.snapKept, 0u);
   EXPECT_LE(r.cost.snapKept, 8 * NumEdges(in));
@@ -2304,7 +2255,7 @@ TEST(Boolean2Arrangement, WalkBarsInBand) {
   for (int j = 0; j < n; ++j)
     in.push_back(Square(j * 1.0 / n, (2 * bars + 5) * t, (j + 0.4) / n,
                         (2 * bars + 6) * t));
-  const OverlapResult r = ArrangeCounted(in);
+  const OverlapResult r = ArrangeResult(in, WindRule::EvenOdd);
   EXPECT_GT(r.cost.stripsCut, 0u);
   EXPECT_LE(r.cost.stripsCut, 3u);
   // In one strip each walk would pass both level edges of every bar, 1000
@@ -2396,11 +2347,6 @@ Polygons CutStripInput() {
   return in;
 }
 
-Polygons Transposed(Polygons polys) {
-  for (SimplePolygon& loop : polys) loop = Reversed(Transposed(loop));
-  return polys;
-}
-
 std::vector<std::pair<double, double>> SortedPoints(const Polygons& polys) {
   std::vector<std::pair<double, double>> points;
   for (const SimplePolygon& loop : polys)
@@ -2463,10 +2409,8 @@ TEST(Boolean2Arrangement, StripsCutCrossSection) {
   EXPECT_EQ(whole.NumContour(), wholeTurned.NumContour());
   EXPECT_NEAR(whole.Area(), wholeTurned.Area(), 1e-13);
   // The cleanup did run, on the output of strips that were cut.
-  const auto input = PolygonsToInput(in);
   bool joined = false;
-  const OverlapResult r =
-      ArrangeAndClean2D(input.first, input.second, WindRule::Add, -1, &joined);
+  const OverlapResult r = Clean(in, WindRule::Add, -1, &joined);
   EXPECT_TRUE(joined);
   EXPECT_GT(r.cost.stripsCut, 0u);
   const auto part = [](const Polygons& polys, size_t from, size_t to) {
@@ -2590,19 +2534,10 @@ TEST(Boolean2Arrangement, StripsCommonEnds) {
                                                          : 0;
   };
   const auto pairsOf = [&](size_t& asked) {
-    std::vector<std::pair<int, int>> pairs;
-    for (size_t strip = 0; strip < strips.NumStrip(); ++strip)
-      strips.ForPairs(
-          strip,
-          [&](int i, int j) {
-            pairs.push_back({std::min(i, j), std::max(i, j)});
-          },
-          [&](int i, int j) {
-            ++asked;
-            return shared(i, j);
-          });
-    std::sort(pairs.begin(), pairs.end());
-    return pairs;
+    return PairsOf(strips, [&](int i, int j) {
+      ++asked;
+      return shared(i, j);
+    });
   };
   std::vector<std::pair<int, int>> want;
   for (const auto& pair : PairsOf(strips))
@@ -2623,17 +2558,9 @@ TEST(Boolean2Arrangement, StripsCommonEnds) {
 // the time.
 TEST(Boolean2Arrangement, FanFewPairs) {
   for (const int n : {1200, 4000}) {
-    Polygons in;
-    for (const int side : {-1, 1}) {
-      for (int i = 0; i < n; ++i) {
-        const double a = -0.7 + 1.4 * i / n, b = a + 0.7 / n;
-        vec2 p(side * std::cos(a), std::sin(a));
-        vec2 q(side * std::cos(b), std::sin(b));
-        if (side < 0) std::swap(p, q);
-        in.push_back({vec2(0, 0), p, q});
-      }
-    }
-    const OverlapResult r = ArrangeCounted(in);
+    Polygons in = Fan(n, -1);
+    for (const SimplePolygon& loop : Fan(n)) in.push_back(loop);
+    const OverlapResult r = ArrangeResult(in, WindRule::EvenOdd);
     EXPECT_EQ(r.edges.size(), NumEdges(in));
     EXPECT_LE(r.cost.pairsSeen, 64 * NumEdges(in)) << n;
   }
@@ -2647,28 +2574,13 @@ TEST(Boolean2Arrangement, CleanupThinTriangle) {
   for (const bool transpose : {false, true}) {
     for (const double off : {0.5, 1.5}) {
       Polygons in = {{{0, 0}, {10, 0}, {5, off * length}}};
-      if (transpose)
-        for (SimplePolygon& loop : in) loop = Reversed(Transposed(loop));
-      const auto input = PolygonsToInput(in);
+      if (transpose) in = Transposed(in);
       bool joined = false;
-      const OverlapResult r = ArrangeAndClean2D(input.first, input.second,
-                                                WindRule::Add, length, &joined);
+      const OverlapResult r = Clean(in, WindRule::Add, length, &joined);
       EXPECT_EQ(joined, off < 1) << transpose << " " << off;
       EXPECT_EQ(r.edges.size(), off < 1 ? 0u : 3u) << transpose << " " << off;
     }
   }
-}
-
-// n thin triangles that share the corner (0, 0) and lie right of it, inside
-// the unit circle.
-Polygons Fan(int n) {
-  Polygons fan;
-  for (int i = 0; i < n; ++i) {
-    const double a = -0.7 + 1.4 * i / n, b = a + 0.7 / n;
-    fan.push_back(
-        {vec2(0, 0), {std::cos(a), std::sin(a)}, {std::cos(b), std::sin(b)}});
-  }
-  return fan;
 }
 
 // The cleanup's searches step over the edges at one corner too. Two squares
@@ -2680,10 +2592,8 @@ TEST(Boolean2Arrangement, CleanupFanPairs) {
     Polygons in = Fan(n);
     in.push_back(Square(2, 0, 3, 1));
     in.push_back(Square(2, 1 + length / 2, 3, 2));
-    const auto input = PolygonsToInput(in);
     bool joined = false;
-    const OverlapResult r = ArrangeAndClean2D(input.first, input.second,
-                                              WindRule::Add, length, &joined);
+    const OverlapResult r = Clean(in, WindRule::Add, length, &joined);
     EXPECT_TRUE(joined) << n;
     EXPECT_EQ(r.edges.size(), 3u * n + 6) << n;
     EXPECT_GT(r.cost.snapSeen, 0u) << n;
@@ -2723,10 +2633,8 @@ TEST(Boolean2Arrangement, CleanupClusterPairs) {
         const double x = x0 + 16 * (i % 30), y = 16 * (i / 30);
         in.push_back({{x, y}, {x + 24, y + 4}, {x + 8, y + 24}});
       }
-      const auto input = PolygonsToInput(in);
       bool joined = false;
-      const OverlapResult r = ArrangeAndClean2D(input.first, input.second,
-                                                WindRule::Add, -1, &joined);
+      const OverlapResult r = Clean(in, WindRule::Add, -1, &joined);
       EXPECT_TRUE(joined) << c.name << " " << n;
       EXPECT_EQ(r.edges.size(), c.numEdge) << c.name << " " << n;
       EXPECT_LE(r.cost.snapSeen, 2 * 64 * NumEdges(in)) << c.name << " " << n;
@@ -2767,10 +2675,8 @@ TEST(Boolean2Arrangement, CleanupFanJoins) {
   for (const Case& c : cases) {
     Polygons in = Fan(500);
     in.insert(in.end(), c.more.begin(), c.more.end());
-    const auto input = PolygonsToInput(in);
     bool joined = false;
-    const OverlapResult r = ArrangeAndClean2D(input.first, input.second,
-                                              WindRule::Add, length, &joined);
+    const OverlapResult r = Clean(in, WindRule::Add, length, &joined);
     EXPECT_TRUE(joined) << c.name;
     EXPECT_EQ(r.edges.size(), 3u * 500 + c.numEdge) << c.name;
   }
@@ -2783,22 +2689,19 @@ TEST(Boolean2Arrangement, CleanupThirdEdge) {
   const double length = 1e-3, e = length / 2;
   const Polygons in = {{{-10, 0}, {-5, -e}, {0, 0}},
                        {{-5, -e}, {1, -3}, {2, -3}}};
-  const auto input = PolygonsToInput(in);
   bool joined = false;
-  const OverlapResult r = ArrangeAndClean2D(input.first, input.second,
-                                            WindRule::Add, length, &joined);
+  const OverlapResult r = Clean(in, WindRule::Add, length, &joined);
   EXPECT_TRUE(joined);
   EXPECT_EQ(r.edges.size(), 3u);
 }
 
 bool SameResult(const OverlapResult& r, const OverlapResult& s) {
-  const auto sameEdge = [](const EdgeM& e, const EdgeM& f) {
-    return e.v0 == f.v0 && e.v1 == f.v1 && e.mult == f.mult;
+  const auto sameMult = [](const EdgeM& e, const EdgeM& f) {
+    return e.mult == f.mult;
   };
-  return r.verts == s.verts && r.inputVert2Grid == s.inputVert2Grid &&
-         r.edges.size() == s.edges.size() &&
+  return SameGeometry(r, s) && r.inputVert2Grid == s.inputVert2Grid &&
          std::equal(r.edges.begin(), r.edges.end(), s.edges.begin(),
-                    sameEdge) &&
+                    sameMult) &&
          r.cost.pairsSeen == s.cost.pairsSeen &&
          r.cost.walkSeen == s.cost.walkSeen &&
          r.cost.walkTested == s.cost.walkTested &&
@@ -2814,13 +2717,7 @@ bool SameResult(const OverlapResult& r, const OverlapResult& s) {
 std::vector<Polygons> InputsOfManyKinds() {
   std::vector<Polygons> inputs;
   inputs.push_back({Square(0, 0, 2, 2), Square(1, 1, 3, 3)});
-  Polygons fan;
-  for (int i = 0; i < 1200; ++i) {
-    const double a = -0.7 + 1.4 * i / 1200, b = a + 0.7 / 1200;
-    fan.push_back({vec2(0, 0), vec2(std::cos(a), std::sin(a)),
-                   vec2(std::cos(b), std::sin(b))});
-  }
-  inputs.push_back(fan);
+  inputs.push_back(Fan(1200));
   inputs.push_back(CutStripInput());
   inputs.push_back({Square(0, 0, 9, 9), Reversed(Square(1, 1, 8, 8)),
                     Square(2, 2, 3, 3), Square(5, 5, 6, 6)});
@@ -2875,12 +2772,10 @@ TEST(Boolean2Arrangement, CleanupLengthZero) {
                            {k - 1, -4 * k + low},
                            {-3 * k - 1, k + low},
                            {-1, low}}};
-  const auto in = PolygonsToInput(polys);
-  const OverlapResult exact = Arrange2D(in.first, in.second, WindRule::EvenOdd);
+  const OverlapResult exact = ArrangeResult(polys, WindRule::EvenOdd);
   EXPECT_EQ(exact.edges.size(), 11u);
   bool joined = true;
-  const OverlapResult cleaned =
-      ArrangeAndClean2D(in.first, in.second, WindRule::EvenOdd, 0.0, &joined);
+  const OverlapResult cleaned = Clean(polys, WindRule::EvenOdd, 0.0, &joined);
   EXPECT_FALSE(joined);
   EXPECT_EQ(cleaned.edges.size(), 11u);
   EXPECT_TRUE(SameResult(exact, cleaned));
