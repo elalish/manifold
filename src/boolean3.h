@@ -69,4 +69,10 @@ class Boolean3 {
   bool valid = true;
   ExecutionContext::Impl* ctx_ = nullptr;
 };
+
+// Until this runs, each triRef of outR has the triangle that it is a part of as
+// its faceID, and meshID zero if that is in P.
+void CreateProperties(Manifold::Impl& outR, const Manifold::Impl& inP,
+                      const Manifold::Impl& inQ, bool invertQ,
+                      ExecutionContext::Impl* ctx);
 }  // namespace manifold

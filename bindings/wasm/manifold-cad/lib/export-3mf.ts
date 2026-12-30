@@ -31,7 +31,7 @@ import type {Mat4} from 'manifold-3d/manifold-global-types.d.ts';
 
 import {realMaterials} from './debug.ts';
 import type {ExportOptions} from './export-model.ts';
-import {debugMeshes} from './gltf-io.ts';
+import {debugMeshes, exportTransformNodes} from './gltf-io.ts';
 import {ManifoldPrimitive} from './manifold-gltf.ts';
 import {baseColorOf} from './material.ts';
 
@@ -241,6 +241,43 @@ const plainMeshTriangles = (mesh: GLTFTransform.Mesh) => {
 };
 
 /**
+ * Weld the vertices of a mesh with the EXT_mesh_manifold extension.  glTF
+ * splits a vertex wherever its properties differ, such as normals for smooth
+ * shading or vertex colors, and the extension's merge vectors list which of
+ * those vertices are the same point.  3MF has positions only, so merge them
+ * back, and keep only the vertices the triangles use, so the mesh is closed.
+ *
+ * As in gltf-io's reader, each merge index is a position in `triVerts`, and
+ * its merge value is the vertex that triangle vertex becomes.
+ */
+export const weldManifoldMesh =
+    (positions: ArrayLike<number>, triVerts: ArrayLike<number>,
+     mergeTriVert?: ArrayLike<number>|null,
+     mergeTo?: ArrayLike<number>|null) => {
+      const numVert = positions.length / 3;
+      const merged = new Uint32Array(numVert).map((_, i) => i);
+      if (mergeTriVert && mergeTo) {
+        for (let i = 0; i < mergeTriVert.length; ++i) {
+          merged[triVerts[mergeTriVert[i]]] = mergeTo[i];
+        }
+      }
+      const newIndex = new Int32Array(numVert).fill(-1);
+      const vertices: number[] = [];
+      const indices = new Uint32Array(triVerts.length);
+      for (let i = 0; i < triVerts.length; ++i) {
+        const vert = merged[triVerts[i]];
+        if (newIndex[vert] < 0) {
+          newIndex[vert] = vertices.length / 3;
+          vertices.push(
+              positions[3 * vert], positions[3 * vert + 1],
+              positions[3 * vert + 2]);
+        }
+        indices[i] = newIndex[vert];
+      }
+      return {vertices: new Float32Array(vertices), indices};
+    };
+
+/**
  * Expand a Manifold run index, in triangle vertex units, into the run of
  * each triangle.  Runs map one to one onto glTF primitives.
  */
@@ -404,7 +441,8 @@ const removeEmptyComponents = (to3mf: To3MF, components: Component3MF[]) => {
  *
  * Finally, build items define what the slicer software actually sees.
  * ManifoldCAD doesn't have an equivalent comprehension.  We assume that top
- * level objects -- nodes with no parents -- are build objects.
+ * level objects are build objects. For ManifoldCAD scenes, skip the synthetic
+ * glTF coordinate conversion root: 3MF already uses millimetres and Z-up.
  *
  * @param doc The GLTF document to convert.
  * @returns A blob containing the converted model.
@@ -459,9 +497,12 @@ export async function toArrayBuffer(
 
       const objectID = setObjectID(mesh)
       const triVerts = indices.getArray()! as Uint32Array;
+      const welded = weldManifoldMesh(
+          positionAccessor.getArray()!, triVerts,
+          manifoldPrimitive.getMergeIndices()?.getArray(),
+          manifoldPrimitive.getMergeValues()?.getArray());
       to3mf.meshes.push({
-        vertices: positionAccessor.getArray()! as Float32Array,
-        indices: triVerts,
+        ...welded,
         id: objectID,
         triPrimitive: runsToTriangles(
             manifoldPrimitive.getRunIndex(), triVerts.length / 3),
@@ -504,6 +545,7 @@ export async function toArrayBuffer(
   // Create our components...
   const components: Component3MF[] = [];
   for (const node of doc.getRoot().listNodes()) {
+    if (exportTransformNodes.has(node)) continue;
     const meshID = node.getMesh() && getMeshID(node.getMesh()!);
     components.push({
       id: setObjectID(node),
@@ -515,6 +557,7 @@ export async function toArrayBuffer(
 
   // ...work out our component hierarchy...
   for (const node of doc.getRoot().listNodes()) {
+    if (exportTransformNodes.has(node)) continue;
     const objectID = getObjectID(node)
     if (!objectID) {
       console.log(`Could not find object ID for ${node.getName()}`)
@@ -530,7 +573,11 @@ export async function toArrayBuffer(
     };
     const parent = node.getParentNode();
 
-    if (parent) {
+    if (parent && exportTransformNodes.has(parent)) {
+      // The synthetic root only converts units and axes for glTF. Keep
+      // each original top-level object's local transform as its build item.
+      to3mf.items.push(child);
+    } else if (parent) {
       // This is a child node, add it to its parent.
       const parentID = getObjectID(parent);
       const parent3mf = components.find((comp) => comp.id == parentID)!;

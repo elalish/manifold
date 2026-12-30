@@ -494,15 +494,15 @@ void UpdateReference(Manifold::Impl& outR, const Manifold::Impl& inP,
     outR.meshRelation_.meshIDtransform[pair.first] = pair.second;
   }
   for (const auto& pair : inQ.meshRelation_.meshIDtransform) {
-    if (pair.first != 0 || splitQ0) {
-      outR.meshRelation_.meshIDtransform[pair.first + offsetQ] = pair.second;
-      outR.meshRelation_.meshIDtransform[pair.first + offsetQ].backSide ^=
-          invertQ;
-    }
+    Manifold::Impl::Relation rel = pair.second;
+    rel.backSide ^= invertQ;
+    const int offset = pair.first != 0 || splitQ0 ? offsetQ : 0;
+    // If both inputs use meshID 0 without a split, this keeps P's relation.
+    outR.meshRelation_.meshIDtransform.emplace(pair.first + offset, rel);
   }
 }
 
-struct Barycentric {
+struct ToBarycentric {
   VecView<vec3> uvw;
   VecView<const TriRef> ref;
   VecView<const vec3> vertPosP;
@@ -533,6 +533,10 @@ struct Barycentric {
   }
 };
 
+}  // namespace
+
+namespace manifold {
+
 void CreateProperties(Manifold::Impl& outR, const Manifold::Impl& inP,
                       const Manifold::Impl& inQ, bool invertQ,
                       ExecutionContext::Impl* ctx) {
@@ -548,9 +552,9 @@ void CreateProperties(Manifold::Impl& outR, const Manifold::Impl& inP,
   const int numTri = outR.NumTri();
   Vec<vec3> bary(outR.halfedge_.size());
   for_each_n(autoPolicy(numTri, 1e4), countAt(0), numTri, ctx,
-             Barycentric{bary, outR.meshRelation_.triRef, inP.vertPos_,
-                         inQ.vertPos_, outR.vertPos_, inP.halfedge_,
-                         inQ.halfedge_, outR.halfedge_, outR.epsilon_});
+             ToBarycentric{bary, outR.meshRelation_.triRef, inP.vertPos_,
+                           inQ.vertPos_, outR.vertPos_, inP.halfedge_,
+                           inQ.halfedge_, outR.halfedge_, outR.epsilon_});
   if (IsCancelled(ctx)) return;
 
   using Entry = std::pair<ivec3, int>;
@@ -607,7 +611,10 @@ void CreateProperties(Manifold::Impl& outR, const Manifold::Impl& inP,
           key[2] = std::min(p0, p1);
           key[3] = std::max(p0, p1);
         } else if (edge == -2) {
+          // A vert can be inside of several faces: near an edge due to
+          // rounding, or where a solid crosses itself.
           key[1] = vert;
+          key[3] = ref.faceID;
         }
       }
 
@@ -650,10 +657,6 @@ void CreateProperties(Manifold::Impl& outR, const Manifold::Impl& inP,
     }
   }
 }
-
-}  // namespace
-
-namespace manifold {
 
 Manifold::Impl Boolean3::Result(OpType op) const {
   ZoneScoped;

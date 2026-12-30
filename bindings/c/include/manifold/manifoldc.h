@@ -106,6 +106,16 @@ ManifoldManifold* manifold_level_set_seq(ManifoldSdf sdf,
                                          const ManifoldBox* bounds,
                                          double edge_length, double level,
                                          double tolerance, void* ctx);
+// Like manifold_level_set, with an optional range query (NULL disables it).
+// Both callbacks share ctx and may run concurrently unless using _seq.
+ManifoldManifold* manifold_level_set_with_range(
+    ManifoldSdf sdf, ManifoldLevelSetRangeQuery range,
+    const ManifoldBox* bounds, double edge_length, double level,
+    double tolerance, void* ctx);
+ManifoldManifold* manifold_level_set_with_range_seq(
+    ManifoldSdf sdf, ManifoldLevelSetRangeQuery range,
+    const ManifoldBox* bounds, double edge_length, double level,
+    double tolerance, void* ctx);
 // Like manifold_level_set, but sdf is called with chunks of up to 65536 points
 // at a time, and only ever from the calling thread, so it needs no _seq form.
 ManifoldManifold* manifold_level_set_batch(ManifoldBatchSdf sdf,
@@ -151,6 +161,20 @@ ManifoldManifold* manifold_minkowski_sum(const ManifoldManifold* a,
                                          const ManifoldManifold* b);
 ManifoldManifold* manifold_minkowski_difference(const ManifoldManifold* a,
                                                 const ManifoldManifold* b);
+// Each pose has 12 numbers, in the order of manifold_transform.
+ManifoldManifold* manifold_sweep(const ManifoldManifold* m, const double* path,
+                                 size_t n_poses);
+ManifoldManifold* manifold_sweep_polygons(const ManifoldPolygons* cs,
+                                          const double* path, size_t n_poses);
+// Like manifold_sweep, but fun gives each vertex its own way, so that m can
+// change its shape. It is called for each at time 0, 1 / num_steps, ..., 1.
+ManifoldManifold* manifold_sweep_warp(const ManifoldManifold* m, int num_steps,
+                                      ManifoldVec3 (*fun)(double x, double y,
+                                                          double z, double time,
+                                                          void* ctx),
+                                      void* ctx);
+
+ManifoldManifold* manifold_remove_overlaps(const ManifoldManifold* m);
 
 // 3D to 2D
 
@@ -246,8 +270,9 @@ const char* manifold_error_string(ManifoldError error);
 // Returns a copy of the manifold with the given ExecutionContext attached.
 // Only manifold_status, manifold_with_precision, manifold_get_precision and
 // the eager ops (the manifold_refine* family, manifold_hull,
-// manifold_convex_decomposition, manifold_minkowski_sum and
-// manifold_minkowski_difference) observe it,
+// manifold_convex_decomposition, manifold_minkowski_sum,
+// manifold_minkowski_difference, manifold_sweep* and
+// manifold_remove_overlaps) observe it,
 // reporting progress and cancellation through it. Other queries that force
 // evaluation, such as manifold_volume or manifold_get_meshgl, do not. Every
 // other op that returns a manifold ignores the attached ctx and returns a
@@ -331,6 +356,14 @@ ManifoldManifold* manifold_execution_context_level_set(
     double edge_length, double level, double tolerance, void* sdf_context);
 ManifoldManifold* manifold_execution_context_level_set_seq(
     ManifoldExecutionContext* ec, ManifoldSdf sdf, const ManifoldBox* bounds,
+    double edge_length, double level, double tolerance, void* sdf_context);
+ManifoldManifold* manifold_execution_context_level_set_with_range(
+    ManifoldExecutionContext* ec, ManifoldSdf sdf,
+    ManifoldLevelSetRangeQuery range, const ManifoldBox* bounds,
+    double edge_length, double level, double tolerance, void* sdf_context);
+ManifoldManifold* manifold_execution_context_level_set_with_range_seq(
+    ManifoldExecutionContext* ec, ManifoldSdf sdf,
+    ManifoldLevelSetRangeQuery range, const ManifoldBox* bounds,
     double edge_length, double level, double tolerance, void* sdf_context);
 ManifoldManifold* manifold_execution_context_level_set_batch(
     ManifoldExecutionContext* ec, ManifoldBatchSdf sdf,

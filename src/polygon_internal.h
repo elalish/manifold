@@ -16,7 +16,6 @@
 
 #include <cstdint>
 #include <memory>
-#include <unordered_map>
 #include <vector>
 
 #include "manifold/polygon.h"
@@ -33,17 +32,17 @@ struct HalfedgeTriangulation {
   size_t contourEnd = 0;
   double epsilon = -1;
 
+  // Adds the exterior contour halfedges, opposite the filled contour. They get
+  // their pairs from Pair().
   void AddContours(const PolygonsIdx& polys) {
     size_t numContourEdges = 0;
     for (const SimplePolygonIdx& poly : polys) numContourEdges += poly.size();
     halfedges.reserve(halfedges.size() + numContourEdges);
-    edge2halfedge.reserve(edge2halfedge.size() + numContourEdges);
     for (const SimplePolygonIdx& poly : polys) {
       for (size_t i = 0; i < poly.size(); ++i) {
         const int start = poly[i].idx;
         const int end = poly[i + 1 < poly.size() ? i + 1 : 0].idx;
-        // Store the exterior contour halfedge, opposite the filled contour.
-        AddHalfedge(end, start);
+        halfedges.push_back({end, start, -1, -1});
       }
     }
     contourEnd = halfedges.size();
@@ -51,13 +50,32 @@ struct HalfedgeTriangulation {
 
   void ReserveTriangles(size_t numTri) {
     halfedges.reserve(contourEnd + 3 * numTri);
-    edge2halfedge.reserve(edge2halfedge.size() + numTri);
   }
 
-  void AddTriangle(int first, int second, int third) {
-    AddHalfedge(first, second);
-    AddHalfedge(second, third);
-    AddHalfedge(third, first);
+  // Returns the first of the three new halfedges, which have no pairs yet.
+  int AddTriangle(int first, int second, int third) {
+    const int edge = halfedges.size();
+    halfedges.push_back({first, second, -1, -1});
+    halfedges.push_back({second, third, -1, -1});
+    halfedges.push_back({third, first, -1, -1});
+    return edge;
+  }
+
+  // Adds the triangle inside of two consecutive edges, given by the halfedges
+  // on their outside. Returns the halfedge that is outside of the remaining
+  // edge.
+  int AddTriangle(int across01, int across12) {
+    const int edge =
+        AddTriangle(halfedges[across01].endVert, halfedges[across01].startVert,
+                    halfedges[across12].startVert);
+    Pair(edge, across01);
+    Pair(edge + 1, across12);
+    return edge + 2;
+  }
+
+  void Pair(int a, int b) {
+    halfedges[a].pairedHalfedge = b;
+    halfedges[b].pairedHalfedge = a;
   }
 
   size_t NumTri() const { return (halfedges.size() - contourEnd) / 3; }
@@ -73,10 +91,8 @@ struct HalfedgeTriangulation {
     return triangles;
   }
 
-  void Finalize() {
 #ifdef MANIFOLD_DEBUG
-    DEBUG_ASSERT(edge2halfedge.empty(), topologyErr,
-                 "triangulation has unpaired halfedges");
+  void CheckPairs() const {
     for (size_t i = 0; i < halfedges.size(); ++i) {
       const int pair = halfedges[i].pairedHalfedge;
       DEBUG_ASSERT(pair >= 0 && pair < static_cast<int>(halfedges.size()),
@@ -87,48 +103,11 @@ struct HalfedgeTriangulation {
                        halfedges[i].endVert == halfedges[pair].startVert,
                    topologyErr, "halfedge pair endpoints do not match");
     }
+  }
 #endif
-    edge2halfedge.clear();
-    edge2halfedge.rehash(0);
-  }
-
- private:
-  // Where size_t is 32 bits, std::hash<uint64_t> in libc++ 21 and later calls
-  // a function from libc++'s compiled library. Hashing the key here saves a
-  // build without that library from having to supply it.
-  struct EdgeKeyHash {
-    size_t operator()(uint64_t key) const {
-      if constexpr (sizeof(size_t) >= sizeof(uint64_t)) {
-        return std::hash<uint64_t>()(key);
-      } else {
-        return static_cast<size_t>((key * 0x9E3779B97F4A7C15ull) >> 32);
-      }
-    }
-  };
-  std::unordered_map<uint64_t, std::vector<int>, EdgeKeyHash> edge2halfedge;
-
-  static uint64_t EdgeKey(int start, int end) {
-    return (uint64_t{static_cast<uint32_t>(start)} << 32) |
-           static_cast<uint32_t>(end);
-  }
-
-  void AddHalfedge(int start, int end) {
-    const int halfedge = halfedges.size();
-    Halfedge data = {start, end, -1, -1};
-    auto reverse = edge2halfedge.find(EdgeKey(end, start));
-    if (reverse != edge2halfedge.end() && !reverse->second.empty()) {
-      data.pairedHalfedge = reverse->second.back();
-      halfedges[data.pairedHalfedge].pairedHalfedge = halfedge;
-      reverse->second.pop_back();
-      if (reverse->second.empty()) edge2halfedge.erase(reverse);
-    } else {
-      edge2halfedge[EdgeKey(start, end)].push_back(halfedge);
-    }
-    halfedges.push_back(data);
-  }
 };
 
-// Reuses ear-clipping scratch allocations across sequential calls.
+// Reuses scratch allocations across sequential calls.
 class PolygonTriangulator {
  public:
   PolygonTriangulator();

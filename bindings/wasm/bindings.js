@@ -52,15 +52,19 @@ Module.setup = function() {
     return result;
   }
 
-  function withCallback(makeCallback, signature, operation) {
-    const state = {failed: false, failure: undefined};
-    const pointer = addFunction(makeCallback(state), signature);
-    let result;
+  function withFunction(callback, signature, operation) {
+    const pointer = addFunction(callback, signature);
     try {
-      result = operation(pointer);
+      return operation(pointer);
     } finally {
       removeFunction(pointer);
     }
+  }
+
+  function withCallback(makeCallback, signature, operation) {
+    const state = {failed: false, failure: undefined};
+    const result = withFunction(
+        makeCallback(state), signature, pointer => operation(pointer, state));
     if (state.failed) {
       result.delete();
       throw state.failure;
@@ -178,6 +182,11 @@ Module.setup = function() {
     if (matrix.length !== size) {
       throw new TypeError(`Expected matrix with ${size} elements`);
     }
+  }
+
+  function flatPoses(path) {
+    for (const pose of path) checkMatrixSize(pose, 16);
+    return path.flatMap(pose => [...pose]);
   }
 
   // CrossSection methods
@@ -323,6 +332,14 @@ Module.setup = function() {
     return checkedManifold(man);
   };
 
+  Module.CrossSection.prototype.sweep = function(path) {
+    const poses = flatPoses(path);
+    const polygonsVec = this._ToPolygons();
+    const man = Module._SweepPolygons(polygonsVec, poses);
+    polygonsVec.delete();
+    return checkedManifold(man);
+  };
+
   Module.CrossSection.prototype.add = function(other) {
     return withCrossSection(other, cs => this._add(cs));
   };
@@ -353,62 +370,83 @@ Module.setup = function() {
 
   // Manifold methods
 
+  // Lets func change a point. It also gets what else C++ passes.
+  const pointCallback = func => state => function(vec3Ptr, ...args) {
+    if (state.failed) return;
+    try {
+      const x = getValue(vec3Ptr, 'double');
+      const y = getValue(vec3Ptr + 8, 'double');
+      const z = getValue(vec3Ptr + 16, 'double');
+      const vert = [x, y, z];
+      func(vert, ...args);
+      setValue(vec3Ptr, vert[0], 'double');
+      setValue(vec3Ptr + 8, vert[1], 'double');
+      setValue(vec3Ptr + 16, vert[2], 'double');
+    } catch (error) {
+      // Return normally so C++ can destroy its local allocations.
+      state.failed = true;
+      state.failure = error;
+    }
+  };
+
   Module.Manifold.prototype.warp = function(func) {
-    const out = withCallback(state => function(vec3Ptr) {
-      if (state.failed) return;
-      try {
-        const x = getValue(vec3Ptr, 'double');
-        const y = getValue(vec3Ptr + 8, 'double');
-        const z = getValue(vec3Ptr + 16, 'double');
-        const vert = [x, y, z];
-        func(vert);
-        setValue(vec3Ptr, vert[0], 'double');
-        setValue(vec3Ptr + 8, vert[1], 'double');
-        setValue(vec3Ptr + 16, vert[2], 'double');
-      } catch (error) {
-        // Return normally so C++ can destroy its local allocations.
-        state.failed = true;
-        state.failure = error;
+    return checkedManifold(withCallback(
+        pointCallback(func), 'vi', pointer => this._Warp(pointer)));
+  };
+
+  // The same for all points at once.
+  const batchCallback = func => state => function(ptr, count, ...args) {
+    if (state.failed) return;
+    try {
+      const heapF64 = Module.HEAPF64 ?? HEAPF64;
+      if (!heapF64) {
+        throw new Error('WASM heap is not initialized (HEAPF64 unavailable)');
       }
-    }, 'vi', pointer => this._Warp(pointer));
-    return checkedManifold(out);
+      // Commit only after success, as in scalar warp. The temporary also
+      // stays valid if the callback allocates enough to grow WASM memory.
+      const verts = new Float64Array(heapF64.buffer, ptr, count * 3).slice();
+      func(verts, count, ...args);
+      const currentHeap = Module.HEAPF64 ?? HEAPF64;
+      new Float64Array(currentHeap.buffer, ptr, count * 3).set(verts);
+    } catch (error) {
+      // Return normally so C++ can destroy its local allocations.
+      state.failed = true;
+      state.failure = error;
+    }
   };
 
   Module.Manifold.prototype.warpBatch = function(func) {
-    const out = withCallback(state => function(ptr, count) {
-      if (state.failed) return;
-      try {
-        const heapF64 = Module.HEAPF64 ?? HEAPF64;
-        if (!heapF64) {
-          throw new Error('WASM heap is not initialized (HEAPF64 unavailable)');
-        }
-        // Commit only after success, as in scalar warp. The temporary also
-        // stays valid if the callback allocates enough to grow WASM memory.
-        const verts = new Float64Array(heapF64.buffer, ptr, count * 3).slice();
-        func(verts, count);
-        const currentHeap = Module.HEAPF64 ?? HEAPF64;
-        new Float64Array(currentHeap.buffer, ptr, count * 3).set(verts);
-      } catch (error) {
-        // Return normally so C++ can destroy its local allocations.
-        state.failed = true;
-        state.failure = error;
-      }
-    }, 'vii', pointer => this._WarpBatch(pointer));
-    return checkedManifold(out);
+    return checkedManifold(withCallback(
+        batchCallback(func), 'vii', pointer => this._WarpBatch(pointer)));
   };
 
   // These evaluate this Manifold and return a new one, which carries any error
   // of the input.
   for (const name
            of ['hull', 'refine', 'refineToLength', 'refineToTolerance',
-               'minkowskiSum', 'minkowskiDifference', 'withPrecision',
-               'calculateCurvature', 'removeDegenerates']) {
+               'minkowskiSum', 'minkowskiDifference', 'removeOverlaps',
+               'withPrecision', 'calculateCurvature', 'removeDegenerates']) {
     const op =
         Module.Manifold.prototype['_' + name[0].toUpperCase() + name.slice(1)];
     Module.Manifold.prototype[name] = function(...args) {
       return checkedManifold(op.apply(this, args));
     };
   }
+
+  Module.Manifold.prototype.sweep = function(path, func) {
+    if (func) {
+      return checkedManifold(withCallback(
+          pointCallback(func), 'vid',
+          pointer => this._SweepWarp(path, pointer)));
+    }
+    return checkedManifold(this._Sweep(flatPoses(path)));
+  };
+
+  Module.Manifold.prototype.sweepBatch = function(numSteps, func) {
+    return checkedManifold(withCallback(
+        batchCallback(func), 'viid',
+        pointer => this._SweepBatch(numSteps, pointer)));
+  };
 
   Module.Manifold.prototype.asOriginal = function(id = -1) {
     return checkedManifold(this._AsOriginal(id));
@@ -905,34 +943,48 @@ Module.setup = function() {
   Module.Manifold.difference = manifoldBatchbool('Difference');
   Module.Manifold.intersection = manifoldBatchbool('Intersection');
 
-  function withLevelSetCallback(sdf, level, operation) {
-    return withCallback(state => function(vec3Ptr) {
-      // Outside the surface, so later evaluations add no geometry.
-      if (state.failed) return level - 1;
-      try {
-        const x = getValue(vec3Ptr, 'double');
-        const y = getValue(vec3Ptr + 8, 'double');
-        const z = getValue(vec3Ptr + 16, 'double');
-        return sdf([x, y, z]);
-      } catch (error) {
-        // Return normally so C++ can destroy its local allocations.
-        state.failed = true;
-        state.failure = error;
-        return level - 1;
-      }
-    }, 'di', operation);
-  }
-
-  Module.Manifold.levelSet = function(
-      sdf, bounds, edgeLength, level = 0, tolerance = -1) {
+  function levelSet(target, sdf, bounds, edgeLength, level, tolerance, range) {
     const bounds2 = {
       min: {x: bounds.min[0], y: bounds.min[1], z: bounds.min[2]},
       max: {x: bounds.max[0], y: bounds.max[1], z: bounds.max[2]},
     };
-    return checkedManifold(withLevelSetCallback(
-        sdf, level,
-        pointer =>
-            Module._LevelSet(pointer, bounds2, edgeLength, level, tolerance)));
+    const point = ptr =>
+        [getValue(ptr, 'double'), getValue(ptr + 8, 'double'),
+         getValue(ptr + 16, 'double')];
+    // Share the first failure so neither user callback runs again. Return
+    // normally through WASM to release native allocations before rethrowing.
+    return checkedManifold(withCallback(
+        state => function(ptr) {
+          if (state.failed) return level - 1;
+          try {
+            return sdf(point(ptr));
+          } catch (error) {
+            state.failed = true;
+            state.failure = error;
+            return level - 1;
+          }
+        },
+        'di',
+        (sdfPtr, state) => {
+          const run = rangePtr => target._LevelSet(
+              sdfPtr, bounds2, edgeLength, level, tolerance, rangePtr);
+          if (range == null) return run(0);
+          return withFunction((min, max) => {
+            if (state.failed) return 1;
+            try {
+              return range({min: point(min), max: point(max)}) ? 1 : 0;
+            } catch (error) {
+              state.failed = true;
+              state.failure = error;
+              return 1;
+            }
+          }, 'iii', run);
+        }));
+  }
+
+  Module.Manifold.levelSet = function(
+      sdf, bounds, edgeLength, level = 0, tolerance = -1, range) {
+    return levelSet(Module, sdf, bounds, edgeLength, level, tolerance, range);
   };
 
   function withLevelSetBatchCallback(sdf, level, operation) {
@@ -987,15 +1039,8 @@ Module.setup = function() {
   };
 
   Module.ExecutionContext.prototype.levelSet = function(
-      sdf, bounds, edgeLength, level = 0, tolerance = -1) {
-    const bounds2 = {
-      min: {x: bounds.min[0], y: bounds.min[1], z: bounds.min[2]},
-      max: {x: bounds.max[0], y: bounds.max[1], z: bounds.max[2]},
-    };
-    return checkedManifold(withLevelSetCallback(
-        sdf, level,
-        pointer =>
-            this._LevelSet(pointer, bounds2, edgeLength, level, tolerance)));
+      sdf, bounds, edgeLength, level = 0, tolerance = -1, range) {
+    return levelSet(this, sdf, bounds, edgeLength, level, tolerance, range);
   };
 
   Module.ExecutionContext.prototype.levelSetBatch = function(

@@ -30,6 +30,7 @@ set(
   context_test.cpp
   measurement_test.cpp
   boolean_test.cpp
+  overlap_test.cpp
   sdf_test.cpp
   smooth_test.cpp
   hull_test.cpp

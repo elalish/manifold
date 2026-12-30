@@ -407,6 +407,20 @@ try {
       await shown() === firstModel,
       `the first run changed ${firstModel} to ${await shown()}`);
   await earlyContext.close();
+  // A model that needs nothing but manifoldCAD runs without esbuild.wasm. Every
+  // release so far waits for it.
+  const simpleContext = await browser.createBrowserContext();
+  const simple = await newPage(simpleContext);
+  server.hold('esbuild.wasm');
+  await open(
+      simple,
+      `${site}?no-sw#v=alpha&` +
+          encodeURIComponent(`Shared<code>${scripts.good}`));
+  check(
+      await settle(simple, '') === 'done',
+      'a shared model did not run without esbuild.wasm');
+  server.hold(null);
+  await simpleContext.close();
   check(
       !(await consoleNotes(page)).includes('retired'),
       'the newest release says it will be retired');
@@ -480,6 +494,22 @@ try {
       await paneSizes() === '40.5%,60%',
       `the saved panes came back as ${await paneSizes()}`);
   check(await settle(page, '') === 'done', 'Intro did not run after a reload');
+  await page.click('#split-x');
+  await page.keyboard.press('ArrowRight');
+  check(
+      await paneSizes() === '42.5%,60%', 'keyboard resize moved the wrong pane');
+  await page.keyboard.press('Enter');
+  check(
+      await paneSizes() === '50%,60%',
+      'resetting editor width changed viewer height');
+  await page.click('#split-y');
+  await page.keyboard.press('ArrowUp');
+  check(
+      await paneSizes() === '50%,58%',
+      'clicking the viewer divider did not focus it for keyboard resizing');
+  await page.click('#split-y', {count: 2});
+  check(
+      await paneSizes() === '50%,75%', 'double-click did not reset the viewer');
   check(
       await page.evaluate(
           () => localStorage.getItem('manifoldcad-last-runtime')) === null,
@@ -487,6 +517,7 @@ try {
 
   // A single paste into the initial example creates a saved copy.
   check(await current(page) === 'Intro', 'paste test did not start on Intro');
+  const runDisabled = () => page.$eval('#compile', button => button.disabled);
   const introCode = await editorCode(page);
   const pasteCode = `import {Manifold} from 'manifold-cad/manifoldCAD';
 export default Manifold.cube([12, 8, 4]);
@@ -498,12 +529,23 @@ export default Manifold.cube([12, 8, 4]);
   }, pasteCode);
   const newName = await current(page);
   check(newName !== 'Intro', 'a new script was not created from the paste');
+  check(!await runDisabled(), 'editing Intro did not enable Run');
+  await page.click('#undo');
+  check(
+      await current(page) === newName && await editorCode(page) === introCode &&
+          await runDisabled(),
+      'undo did not restore the rendered example in the copy and disable Run');
+  await page.click('#redo');
+  check(
+      await editorCode(page) === pasteCode && !await runDisabled(),
+      'redo did not restore the edit and enable Run');
   check(
       await page.evaluate(
           name => localStorage.getItem('ManifoldCAD' + name), newName) ===
           pasteCode,
       `the new script ${newName} was not saved`);
   check(await run(page) === 'done', 'the pasted script did not run');
+  check(await runDisabled(), 'Run stayed enabled after rendering the copy');
   await page.reload({waitUntil: 'domcontentloaded', timeout: 15000});
   await waitForEditor(page);
   check(
@@ -520,6 +562,11 @@ export default Manifold.cube([12, 8, 4]);
       await current(staleTab) === newName &&
           await editorCode(staleTab) === pasteCode,
       'a second tab did not open the same script');
+  // If a tab closes while its script runs, the page takes it for a crash, and
+  // does not run the script at the next visit.
+  check(
+      await settle(staleTab, '') === 'done',
+      'the script did not run in a second tab');
   await page.bringToFront();
   const editedCode = pasteCode.replace('[12, 8, 4]', '[4, 8, 12]');
   await page.evaluate(
@@ -568,6 +615,9 @@ export default Manifold.cube([12, 8, 4]);
   const rename = async (from, to, finish) => {
     await staleTab.click('#current-edit');
     await staleTab.keyboard.type(to);
+    check(
+        !await staleTab.$('#fileDropdown.show'),
+        'typing the script name opened the file menu');
     await finish();
     check(await current(staleTab) === to, `${from} was not renamed to ${to}`);
     const runtimes = await storedRuntimes(page);
@@ -685,13 +735,9 @@ ${pasteCode}`;
     editor.setValue(edit);
   }, scripts.good, pasteCode);
   check(await settle(page, beforeEdit) === 'done', 'the first run failed');
-  check(
-      !await page.$eval('#compile', button => button.disabled),
-      'Run was disabled after editing the script during a run');
+  check(!await runDisabled(), 'Run was disabled after editing during a run');
   check(await run(page) === 'done', 'the edited script did not run');
-  check(
-      await page.$eval('#compile', button => button.disabled),
-      'Run stayed enabled after running the unchanged script');
+  check(await runDisabled(), 'Run stayed enabled after running the edit');
 
   await choose(page, 'Intro');
   check(await editorCode(page) === introCode, 'the paste changed Intro');
@@ -830,8 +876,11 @@ ${pasteCode}`;
   await choose(page, 'bad');
   check(await run(page) === 'error', 'bad did not fail');
   check(
-      (await consoleText(page)).includes('deliberate model error'),
-      'the error message is missing');
+      await page.$eval(
+          '#console-log .error',
+          error => error.textContent.includes('deliberate model error')) &&
+          !await runDisabled(),
+      'a failed run should show the error and allow a retry');
   // Thousands of lines all arrive, and do not block the page: it would take
   // longer than run() waits.
   await choose(page, 'chatty');
@@ -1090,6 +1139,7 @@ ${pasteCode}`;
       site + '#v=alpha&' + encodeURIComponent('preview<code>' + scripts.slow));
   await waitForEditor(page);
   await page.click('#compile.cancel');
+  check(!await runDisabled(), 'canceling the first run disabled Run');
   check(
       await page.$eval('#poster', poster => poster.textContent) ===
           'Run canceled',
@@ -1117,6 +1167,7 @@ export default node;`);
           await page.$eval('#scrubber', slider => slider.checkVisibility()) &&
           await page.$eval('#glb', button => button.disabled),
       'cancel should leave the animation visible but not saveable');
+  check(!await runDisabled(), 'canceling with a model in view disabled Run');
 
   // Errors cover the model and its controls until another animation loads.
   const errors = [
@@ -1240,6 +1291,18 @@ export const size = spurGear ? length : 7;
       await run(page) === 'done' &&
           (await consoleText(page)).includes('size 12'),
       'the edit changed the workspace');
+
+  // Undo in the copy brings back the code, but not the workspace's scripts.
+  await edit(parts.shaft + '\n');
+  await page.click('#undo');
+  check(
+      await current(page) !== 'shaft 1' &&
+          await editorCode(page) === parts.shaft && !await runDisabled(),
+      'Run was disabled for a copy of a workspace script');
+  check(
+      await run(page) === 'done' &&
+          (await consoleText(page)).includes('size 7'),
+      `the copy said ${await consoleText(page)}`);
 
   // A saved script does not find the workspace's files, and still runs.
   await choose(page, 'shaft');
@@ -1598,14 +1661,14 @@ export default Manifold.cube(size);
   server.renameMenus(false);
 
   // A reload while a run still loads its files is not the script's fault, so
-  // the script runs again.
+  // the script runs again. One that uses another script needs esbuild.wasm.
   const slowContext = await browser.createBrowserContext();
   const slowVisitor = await newPage(slowContext);
   server.hold('esbuild.wasm');
   await open(
       slowVisitor,
       site + '?no-sw#v=alpha&' +
-          encodeURIComponent('waits<code>' + scripts.good));
+          encodeURIComponent(`waits<code>export {default} from './good';`));
   await slowVisitor.waitForSelector('#compile.cancel', {timeout: 30000});
   server.hold(null);
   await slowVisitor.reload({waitUntil: 'domcontentloaded', timeout: 15000});

@@ -90,6 +90,31 @@ def test_rerun_of_another_job_lists_nothing_twice(github):
     assert len(github(1, job("A"), attempt=3)) == 2
 
 
+def setup_failure(name, step):
+    ran = [] if step == "Set up job" else [OK]
+    return {**job(name), "steps": [*ran, {"name": step, "conclusion": "failure"}]}
+
+
+@pytest.mark.parametrize("step", ["Set up job", "Initialize containers"])
+def test_setup_failure_is_listed_once_reruns_are_over(github, step):
+    failed = setup_failure("A", step)
+    no_runner = {**job("No runner"), "steps": []}
+    for attempt in (1, 2):
+        assert github(1, failed, no_runner, job("CI passed"), attempt=attempt) == []
+    (row,) = github(1, failed, job("CI passed"), attempt=3)
+    assert f"`A` at `{step}`" in row
+
+
+def test_setup_failure_is_listed_at_once_without_a_rerun(github):
+    failed = setup_failure("A", "Set up job")
+    # Another job that ran and didn't succeed blocks the rerun.
+    sibling = job("Sibling", "cancelled", note="The operation was canceled.")
+    assert len(github(1, failed, sibling)) == 1
+    assert "`A`" in github(2, failed, job("B"))[0]
+    assert len(github(3, failed, workflow="Deploy documentation")) == 3
+    assert len(github(4, failed, conclusion="cancelled")) == 4
+
+
 def test_comment_only_for_a_job_not_listed(github):
     github(1, job("A"))
     github(2, job("A"), conclusion="success")

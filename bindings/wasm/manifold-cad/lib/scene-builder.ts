@@ -31,7 +31,7 @@ import {addAnimationToDoc, addComposedMotion, addMotion, cleanup as cleanupAnima
 import {cleanup as cleanupDebug, getDebugGLTFMesh, getMaterialByID, highlightNode, isHighlighting, realMaterials, recordRealMaterials} from './debug.ts'
 import {cleanup as cleanupExport, getPropertyResolver} from './export-model.ts';
 import type {Properties} from './gltf-io.ts';
-import {writeMesh} from './gltf-io.ts';
+import {exportTransformNodes, writeMesh} from './gltf-io.ts';
 import type {GLTFMaterial} from './gltf-node.ts';
 import {BaseGLTFNode, CrossSectionGLTFNode, GLTFNode, VisualizationGLTFNode} from './gltf-node.ts';
 import {cleanup as cleanupImport} from './import-model.ts';
@@ -193,7 +193,8 @@ function writeManifold(
     const material = getMaterialByID(id) || backupMaterial;
     id2properties.set(id, {
       material: getCachedMaterial(doc, material),
-      attributes: ['POSITION', ...material.attributes ?? []]
+      attributes: ['POSITION', ...material.attributes ?? []],
+      attributeWidths: material.attributeWidths
     });
   }
 
@@ -315,8 +316,11 @@ function cloneNodeNewMaterial(
   newMesh.setExtras({clonedFrom: oldMesh});
 }
 
+const attributeLayout = ({attributes = [], attributeWidths}: GLTFMaterial) =>
+    attributes.map(attribute => `${attribute}:${attributeWidths?.[attribute]}`)
+        .join();
 const sameAttributes = (a: GLTFMaterial, b: GLTFMaterial) =>
-    (a.attributes ?? []).join() === (b.attributes ?? []).join();
+    attributeLayout(a) === attributeLayout(b);
 
 /**
  * Write a Manifold or CrossSection object, reusing previous conversions if
@@ -464,6 +468,7 @@ function exportTransform(doc: Document) {
   const mm2m = 1 / 1000;
 
   const wrapper = doc.createNode('wrapper');
+  exportTransformNodes.add(wrapper);
   wrapper.setRotation(euler2quat([-90, 0, 0]));
   wrapper.setScale([mm2m, mm2m, mm2m]);
   doc.createScene().addChild(wrapper);

@@ -1,5 +1,6 @@
 #include "manifold/manifoldc.h"
 
+#include <atomic>
 #include <cfloat>
 #include <cmath>
 #include <cstddef>
@@ -385,6 +386,23 @@ TEST(CBIND, warp_translation) {
   free(context);
 }
 
+TEST(CBIND, sweep_warp) {
+  // The top moves, but the bottom stays.
+  double slope = 2;
+  ManifoldVec3 (*lean)(double, double, double, double, void*) =
+      [](double x, double y, double z, double time, void* ctx) {
+        return ManifoldVec3{x + *static_cast<double*>(ctx) * z * time, y, z};
+      };
+  ManifoldManifold* cube = manifold_cube(1., 1., 1., 0);
+  ManifoldManifold* sweep = manifold_sweep_warp(cube, 2, lean, &slope);
+  EXPECT_NEAR(manifold_volume(sweep), 2, 1e-9);
+  ManifoldManifold* none = manifold_sweep_warp(cube, 0, lean, &slope);
+  EXPECT_EQ(manifold_status(none), MANIFOLD_INVALID_CONSTRUCTION);
+  manifold_delete_manifold(cube);
+  manifold_delete_manifold(sweep);
+  manifold_delete_manifold(none);
+}
+
 struct BatchCalls {
   int calls = 0;
   size_t count = 0;
@@ -598,6 +616,43 @@ TEST(CBIND, level_set) {
   manifold_delete_manifold(sdf_man_context);
   manifold_delete_box(bounds);
   free(context);
+}
+
+TEST(CBIND, level_set_with_range) {
+  struct Data {
+    double radius = 1;
+    std::atomic<int> queries{0};
+  } data;
+  ManifoldSdf sdf = [](double x, double y, double z, void* ctx) {
+    return static_cast<Data*>(ctx)->radius - std::sqrt(x * x + y * y + z * z);
+  };
+  ManifoldLevelSetRangeQuery range = [](const ManifoldBox* box,
+                                        void* ctx) -> int {
+    auto& d = *static_cast<Data*>(ctx);
+    ++d.queries;
+    return manifold_box_min(box).x > d.radius ||
+           manifold_box_max(box).x < -d.radius;
+  };
+  auto* bounds = manifold_box(-2, -2, -2, 2, 2, 2);
+  auto* dense = manifold_level_set(sdf, bounds, 0.125, 0, -1, &data);
+  auto* ec = manifold_execution_context();
+  auto check = [&](ManifoldManifold* result) {
+    EXPECT_GT(data.queries.exchange(0), 0);
+    EXPECT_EQ(manifold_status(result), MANIFOLD_NO_ERROR);
+    EXPECT_DOUBLE_EQ(manifold_volume(result), manifold_volume(dense));
+    manifold_delete_manifold(result);
+  };
+  check(manifold_level_set_with_range(sdf, range, bounds, 0.125, 0, -1, &data));
+  check(manifold_level_set_with_range_seq(sdf, range, bounds, 0.125, 0, -1,
+                                          &data));
+  check(manifold_execution_context_level_set_with_range(ec, sdf, range, bounds,
+                                                        0.125, 0, -1, &data));
+  check(manifold_execution_context_level_set_with_range_seq(
+      ec, sdf, range, bounds, 0.125, 0, -1, &data));
+  EXPECT_DOUBLE_EQ(manifold_execution_context_progress(ec), 1.0);
+  manifold_delete_execution_context(ec);
+  manifold_delete_manifold(dense);
+  manifold_delete_box(bounds);
 }
 
 TEST(CBIND, level_set_batch) {
@@ -835,6 +890,50 @@ TEST(CBIND, extrude) {
   manifold_delete_manifold(diff);
   manifold_delete_simple_polygon(sq[0]);
   manifold_delete_polygons(polys);
+}
+
+TEST(CBIND, sweep) {
+  ManifoldManifold* cube = manifold_cube(1, 1, 1, 0);
+  // It moves along x, and then along y while it grows in z.
+  const double path[] = {1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0,  //
+                         1, 0, 0, 0, 1, 0, 0, 0, 1, 3, 0, 0,  //
+                         1, 0, 0, 0, 1, 0, 0, 0, 3, 3, 1, 0};
+  ManifoldManifold* line = manifold_sweep(cube, path, 2);
+  EXPECT_NEAR(manifold_volume(line), 4, 1e-9);
+  ManifoldManifold* all = manifold_sweep(cube, path, 3);
+  EXPECT_NEAR(manifold_volume(all), 4 + 2 + 2, 1e-9);
+  // A cross-section only fills space where it leaves its plane.
+  ManifoldPolygons* square = manifold_slice(cube, 0.5);
+  ManifoldManifold* slope = manifold_sweep_polygons(square, path, 3);
+  EXPECT_TRUE(manifold_is_empty(slope));
+  const double up[] = {1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0,  //
+                       1, 0, 0, 0, 1, 0, 0, 0, 1, 3, 0, 2};
+  ManifoldManifold* leaning = manifold_sweep_polygons(square, up, 2);
+  EXPECT_NEAR(manifold_volume(leaning), 2, 1e-9);
+  manifold_delete_manifold(leaning);
+  manifold_delete_manifold(slope);
+  manifold_delete_polygons(square);
+  manifold_delete_manifold(all);
+  manifold_delete_manifold(line);
+  manifold_delete_manifold(cube);
+}
+
+TEST(CBIND, remove_overlaps) {
+  ManifoldManifold* cube = manifold_cube(1, 1, 1, 1);
+  // Drags one corner through the opposite one.
+  ManifoldManifold* poked = manifold_warp(
+      cube,
+      [](double x, double y, double z, void*) {
+        const bool isCorner = x > 0 && y > 0 && z > 0;
+        return isCorner ? ManifoldVec3{-1, -1, -1} : ManifoldVec3{x, y, z};
+      },
+      nullptr);
+  ManifoldManifold* clean = manifold_remove_overlaps(poked);
+  EXPECT_EQ(manifold_status(clean), MANIFOLD_NO_ERROR);
+  EXPECT_NEAR(manifold_volume(clean), 0.25, 1e-12);
+  manifold_delete_manifold(clean);
+  manifold_delete_manifold(poked);
+  manifold_delete_manifold(cube);
 }
 
 TEST(CBIND, centroid) {

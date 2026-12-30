@@ -32,6 +32,7 @@ set(
   impl.cpp
   manifold.cpp
   minkowski.cpp
+  overlap.cpp
   polygon.cpp
   properties.cpp
   hull.cpp
@@ -39,12 +40,13 @@ set(
   smoothing.cpp
   sort.cpp
   subdivision.cpp
-  tree2d.cpp
+  sweep.cpp
 )
 
 set(
   MANIFOLD_PRIVATE_HDRS
   atomic_compat.h
+  arrangement.h
   boolean2.h
   boolean2_diagnostics.h
   boolean3.h
@@ -60,7 +62,7 @@ set(
   polygon_internal.h
   shared.h
   svd.h
-  tree2d.h
+  triangulator.h
   tri_dist.h
   utils.h
   vec.h

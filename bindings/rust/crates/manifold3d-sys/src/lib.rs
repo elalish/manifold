@@ -325,6 +325,11 @@ pub const MANIFOLD_MIN_RELATIVE_PRECISION: f64 = 1e-12;
 /// SDF callback: `fn(x, y, z, ctx) -> distance`
 pub type ManifoldSdf = Option<unsafe extern "C" fn(f64, f64, f64, *mut std::ffi::c_void) -> f64>;
 
+/// Return nonzero only if the SDF is strictly on one side of the level
+/// throughout the box. The box is borrowed for the duration of the call.
+pub type ManifoldLevelSetRangeQuery =
+    Option<unsafe extern "C" fn(*const ManifoldBox, *mut c_void) -> c_int>;
+
 /// Batch SDF callback: `fn(points, values, n, ctx)`, which writes the signed
 /// distance of each of the `n` points, stored as x, y, z triples, to `values`.
 pub type ManifoldBatchSdf =
@@ -667,6 +672,28 @@ unsafe extern "C" {
         ctx: *mut c_void,
     ) -> *mut ManifoldManifold;
 
+    /// Like [`manifold_level_set`], with an optional range query sharing `ctx`.
+    pub fn manifold_level_set_with_range(
+        sdf: ManifoldSdf,
+        range: ManifoldLevelSetRangeQuery,
+        bounds: *const ManifoldBox,
+        edge_length: f64,
+        level: f64,
+        tolerance: f64,
+        ctx: *mut c_void,
+    ) -> *mut ManifoldManifold;
+
+    /// Sequential [`manifold_level_set_with_range`].
+    pub fn manifold_level_set_with_range_seq(
+        sdf: ManifoldSdf,
+        range: ManifoldLevelSetRangeQuery,
+        bounds: *const ManifoldBox,
+        edge_length: f64,
+        level: f64,
+        tolerance: f64,
+        ctx: *mut c_void,
+    ) -> *mut ManifoldManifold;
+
     /// Like [`manifold_level_set`], but `sdf` is called with chunks of up to
     /// 65536 points at a time, and only ever from the calling thread.
     pub fn manifold_level_set_batch(
@@ -751,6 +778,38 @@ unsafe extern "C" {
         a: *const ManifoldManifold,
         b: *const ManifoldManifold,
     ) -> *mut ManifoldManifold;
+
+    /// The space that a manifold passes through while it moves along a path.
+    ///
+    /// Each pose has 12 numbers, in the order of [`manifold_transform`].
+    pub fn manifold_sweep(
+        m: *const ManifoldManifold,
+        path: *const f64,
+        n_poses: usize,
+    ) -> *mut ManifoldManifold;
+
+    /// Like [`manifold_sweep`], but `fun` gives each vertex its own way, so
+    /// that the manifold can change its shape. It gets the position and the
+    /// time, and is called for each at time 0, 1 / `num_steps`, ..., 1.
+    pub fn manifold_sweep_warp(
+        m: *const ManifoldManifold,
+        num_steps: c_int,
+        fun: Option<
+            unsafe extern "C" fn(f64, f64, f64, f64, *mut std::ffi::c_void) -> ManifoldVec3,
+        >,
+        ctx: *mut std::ffi::c_void,
+    ) -> *mut ManifoldManifold;
+
+    /// The space that a 2D polygon set passes through while it moves along a
+    /// path.
+    pub fn manifold_sweep_polygons(
+        cs: *const ManifoldPolygons,
+        path: *const f64,
+        n_poses: usize,
+    ) -> *mut ManifoldManifold;
+
+    /// Resolve the places where a manifold overlaps itself.
+    pub fn manifold_remove_overlaps(m: *const ManifoldManifold) -> *mut ManifoldManifold;
 
     // ── Plane operations ────────────────────────────────────────────────
 
@@ -963,7 +1022,7 @@ unsafe extern "C" {
     pub fn manifold_error_string(error: ManifoldError) -> *const c_char;
     /// Returns a copy of `m` with `ctx` attached. Only `manifold_status`,
     /// `manifold_with_precision`, `manifold_get_precision` and the eager ops (`manifold_refine*`, `manifold_hull`,
-    /// `manifold_convex_decomposition`, `manifold_minkowski_sum`, `manifold_minkowski_difference`) observe it.
+    /// `manifold_convex_decomposition`, `manifold_minkowski_sum`, `manifold_minkowski_difference`, `manifold_sweep`, `manifold_remove_overlaps`) observe it.
     /// Other ops ignore it and return results with no attached context.
     /// Copies keep the attachment.
     pub fn manifold_with_context(
@@ -1103,6 +1162,30 @@ unsafe extern "C" {
     pub fn manifold_execution_context_level_set_seq(
         ec: *mut ManifoldExecutionContext,
         sdf: ManifoldSdf,
+        bounds: *const ManifoldBox,
+        edge_length: f64,
+        level: f64,
+        tolerance: f64,
+        sdf_context: *mut c_void,
+    ) -> *mut ManifoldManifold;
+
+    /// Context-aware [`manifold_level_set_with_range`].
+    pub fn manifold_execution_context_level_set_with_range(
+        ec: *mut ManifoldExecutionContext,
+        sdf: ManifoldSdf,
+        range: ManifoldLevelSetRangeQuery,
+        bounds: *const ManifoldBox,
+        edge_length: f64,
+        level: f64,
+        tolerance: f64,
+        sdf_context: *mut c_void,
+    ) -> *mut ManifoldManifold;
+
+    /// Context-aware [`manifold_level_set_with_range_seq`].
+    pub fn manifold_execution_context_level_set_with_range_seq(
+        ec: *mut ManifoldExecutionContext,
+        sdf: ManifoldSdf,
+        range: ManifoldLevelSetRangeQuery,
         bounds: *const ManifoldBox,
         edge_length: f64,
         level: f64,

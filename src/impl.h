@@ -90,7 +90,8 @@ struct Manifold::Impl {
                       double edgeLength, double level, double tolerance,
                       bool canParallel, ExecutionContext::Impl* ctx = nullptr,
                       std::function<void(VecView<const vec3>, VecView<double>)>
-                          batchSdf = nullptr);
+                          batchSdf = nullptr,
+                      const LevelSetRangeQuery& range = {});
 
   template <typename F>
   inline void ForVert(int halfedge, F func) const;
@@ -239,6 +240,7 @@ struct Manifold::Impl {
   int SwapDegenerateEdges(Vec<int>& scratch, bool nearFlatOnly);
   bool SplitQuad(int edge, bool nextDiag);
   void RemoveIfFolded(int edge);
+  bool SwapFolds();
   void PairUp(int edge0, int edge1);
   void UpdateVert(int vert, int startEdge, int endEdge);
   void FormLoop(int current, int end);
@@ -283,6 +285,15 @@ struct Manifold::Impl {
   // convolution.cpp
   void Convolve(const Impl& a, const Impl& b, bool isSweep,
                 ExecutionContext::Impl* ctx);
+
+  // sweep.cpp
+  Impl Sweep(const std::vector<mat3x4>& path,
+             ExecutionContext::Impl* ctx) const;
+  Impl Sweep(int numSteps, std::function<void(VecView<vec3>, double)> warpFunc,
+             ExecutionContext::Impl* ctx) const;
+
+  // overlap.cpp
+  Impl RemoveOverlaps(ExecutionContext::Impl* ctx) const;
 };
 
 extern Mutex dump_lock;

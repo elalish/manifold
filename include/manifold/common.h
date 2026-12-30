@@ -41,6 +41,10 @@ struct Box;  // defined below; needed by ExecutionContext::LevelSet
 template <typename T>
 class VecView;  // defined in vec_view.h; needed by LevelSetBatch
 
+/// Return true only when the entire box is strictly on one side of the
+/// requested level. Return false if unsure or if the box touches the level.
+using LevelSetRangeQuery = std::function<bool(const Box&)>;
+
 // MANIFOLD_NO_THREADS (a CMake option) makes the locks no-ops, for a standard
 // library without std::mutex. Manifold objects are then not safe to share
 // between threads. libc++ 19 and earlier spell it _LIBCPP_HAS_NO_THREADS.
@@ -243,8 +247,9 @@ struct RayHit {
  * Attach to a Manifold via Manifold::WithContext(ctx); the next *eager* op
  * invoked on the result (Status, WithPrecision, GetPrecision, Refine /
  * RefineToLength / RefineToTolerance, Hull, ConvexDecomposition, MinkowskiSum /
- * MinkowskiDifference) snapshots the ctx and reports progress and observes
- * cancellation through it. Safe to read/write from any thread.
+ * MinkowskiDifference, Sweep, RemoveOverlaps) snapshots the ctx and reports
+ * progress and observes cancellation through it. Safe to read/write from any
+ * thread.
  *
  * Copyable and movable: copies share the same underlying state via a
  * shared_ptr, so one thread can evaluate while another holds a copy and
@@ -268,7 +273,8 @@ struct RayHit {
  * sub-booleans and between the phases inside each one; Hull checks at the
  * boundaries of its main phases (after building the hull and after sorting);
  * ConvexDecomposition checks between its rounds of cuts and before each merge;
- * Minkowski checks between and inside of its main phases.
+ * Minkowski, Sweep and RemoveOverlaps check between and inside of their main
+ * phases.
  *
  * Example: cancel a long-running BatchBoolean from an observer thread.
  * @code
@@ -334,6 +340,10 @@ class ExecutionContext {
   Manifold LevelSet(std::function<double(vec3)> sdf, Box bounds,
                     double edgeLength, double level = 0, double tolerance = -1,
                     bool canParallel = true);
+  /// Eager ctx-aware LevelSet with conservative range queries.
+  Manifold LevelSet(std::function<double(vec3)> sdf, LevelSetRangeQuery range,
+                    Box bounds, double edgeLength, double level = 0,
+                    double tolerance = -1, bool canParallel = true);
   /// Eager ctx-aware `Manifold::LevelSetBatch`, the same as LevelSet above,
   /// and cancel is also checked between batch calls.
   Manifold LevelSetBatch(

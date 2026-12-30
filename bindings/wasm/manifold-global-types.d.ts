@@ -170,10 +170,11 @@ export type ErrorStatus = 'NoError'|'NonFiniteVertex'|'NotManifold'|
  * Observe and control a long-running Manifold evaluation. Attach to a
  * Manifold via Manifold.withContext(); the next eager op invoked on the
  * result (status(), withPrecision(), getPrecision(), one of the refine*
- * family, hull(), convexDecomposition(), or minkowskiSum() /
- * minkowskiDifference()) snapshots the ctx and reports progress / observes
- * cancellation through it. Deferred ops (Boolean, transforms, batch ops) ignore
- * any attached ctx. Safe to read/write from any thread/worker.
+ * family, hull(), convexDecomposition(), minkowskiSum() /
+ * minkowskiDifference(), sweep(), or removeOverlaps()) snapshots the ctx and
+ * reports progress / observes cancellation through it. Deferred ops (Boolean,
+ * transforms, batch ops) ignore any attached ctx. Safe to read/write from any
+ * thread/worker.
  *
  * Cancellation is permanent for a Manifold: once cancelled and detected,
  * the Manifold's status becomes 'Cancelled' and stays 'Cancelled'. The eager
@@ -208,7 +209,8 @@ export interface ExecutionContext {
    */
   levelSet(
       sdf: (point: Vec3) => number, bounds: Box, edgeLength: number,
-      level?: number, tolerance?: number): Manifold;
+      level?: number, tolerance?: number,
+      range?: (box: Box) => boolean): Manifold;
   /**
    * Like {@link Manifold.levelSetBatch}, observed/cancellable via this
    * context. Throws a ManifoldError with code 'Cancelled' on cancel.

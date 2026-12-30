@@ -27,7 +27,7 @@ export {ExecutionContext} from './manifold-global-types';
  * polygons and/or holes.
  * @param epsilon The value of epsilon, bounding the uncertainty of the input.
  * @param allowConvex If true (default), the triangulator will use a fast
- * triangulation if the input is convex, falling back to ear-clipping if not.
+ * triangulation if the input is convex, falling back to a slower one if not.
  * The triangle quality may be lower, so set to false to disable this
  * optimization.
  * @return The triangles, referencing the original polygon points in order.
@@ -166,6 +166,20 @@ export class CrossSection {
    * @group Transformations
    */
   revolve(quality?: CircularQuality, revolveDegrees?: number): Manifold;
+
+  /**
+   * The space that this cross-section passes through while it moves along a
+   * path. Throws a ManifoldError with code 'InvalidConstruction' if a pose or a
+   * vertex is not finite.
+   *
+   * Between two poses each vert moves in a straight line, so use enough of them
+   * for turns.
+   *
+   * @param path The poses in order, of which the Z-axis is not used. For a
+   *     closed loop, repeat the first one at the end.
+   * @group Transformations
+   */
+  sweep(path: readonly Readonly<Mat4>[]): Manifold;
 
   // Transformations
 
@@ -647,11 +661,16 @@ export class Manifold {
    * surface. Defaults to -1, which will return the interpolated
    * crossing-point based on the two nearest grid points. Small positive values
    * will require more sdf evaluations per output vertex.
+   * @param range Return true to skip a box only if the SDF is strictly above
+   * or strictly below the level throughout the box. Return false if unsure.
+   * Skipping a crossing can omit geometry or cause an InvalidConstruction
+   * error.
    * @group Constructors
    */
   static levelSet(
       sdf: (point: Vec3) => number, bounds: Box, edgeLength: number,
-      level?: number, tolerance?: number): Manifold;
+      level?: number, tolerance?: number,
+      range?: (box: Box) => boolean): Manifold;
 
   /**
    * The same as levelSet(), but the sdf is evaluated on many points per call,
@@ -741,9 +760,9 @@ export class Manifold {
    * moved according to any arbitrary input function. It is easy to create a
    * function that warps a geometrically valid object into one which overlaps,
    * but that is not checked here, so it is up to the user to choose their
-   * function with discretion. Throws a ManifoldError if the result has an
-   * error status, such as a non-finite vertex, and rethrows any error from
-   * warpFunc.
+   * function with discretion. removeOverlaps() resolves them. Throws a
+   * ManifoldError if the result has an error status, such as a non-finite
+   * vertex, and rethrows any error from warpFunc.
    *
    * Clears smoothing tangents and recorded-normal flags. Preserves all property
    * values, including previous normals, which may no longer match the warped
@@ -995,6 +1014,86 @@ export class Manifold {
   minkowskiDifference(other: Manifold): Manifold;
 
   /**
+   * The space that this manifold passes through while it moves along a path.
+   *
+   * Between two poses each vert moves in a straight line, so use enough of them
+   * for turns. A large face that turns can reach a bit too far, so split it
+   * with refineToLength() first if that matters. If it only moves, the result
+   * is exact.
+   *
+   * Each point of the result has the properties of the point that came there,
+   * without normals.
+   *
+   * @param path The poses in order. Each can move, turn, scale and shear. A
+   *     scale of zero is fine, but a pose that mirrors throws an error with the
+   *     code InvalidConstruction. For a closed loop, repeat the first pose at
+   *     the end.
+   * @group Boolean
+   */
+  sweep(path: readonly Readonly<Mat4>[]): Manifold;
+
+  /**
+   * The space that this manifold passes through while it changes its shape.
+   *
+   * The function gives each vert its own way, so that a solid can bend, twist
+   * or turn into another one while it moves. It is called for each vert at the
+   * times 0, 1 / numSteps, ..., 1. In between each vert moves in a straight
+   * line, so use enough steps, and split large faces with refineToLength()
+   * first.
+   *
+   * Each point of the result has the properties of the point that came there,
+   * without normals.
+   *
+   * The result never overlaps itself, even if the function makes the solid do
+   * so for a while. Where that turns parts of it inside out, they also count as
+   * space that it passes through. Only if they are already inside out at time
+   * 0, some of the space there can be missing.
+   *
+   * @param numSteps The number of steps, at least one.
+   * @param warpFunc A function that modifies a given vertex position. It also
+   *     gets the time from 0 to 1. A solid that is inside out as a whole at one
+   *     of the times throws an error with the code InvalidConstruction.
+   * @group Boolean
+   */
+  sweep(numSteps: number, warpFunc: (vert: Vec3, time: number) => void):
+      Manifold;
+
+  /**
+   * Batch version of sweep() with a function. The callback is called once for
+   * each time. It receives a flat array of xyzxyz... (length = count * 3) and
+   * may modify it in-place.
+   * @group Boolean
+   */
+  sweepBatch(
+      numSteps: number,
+      warpFunc: (verts: Float64Array, count: number, time: number) => void):
+      Manifold;
+
+  /**
+   * Resolves the places where this manifold overlaps itself, for example after
+   * a warp() or because the input mesh already does.
+   *
+   * The surface is closed, even if it crosses itself, so it winds around each
+   * point a whole number of times. The result is the space where that number is
+   * positive: parts that overlap or contain each other become one solid. Parts
+   * that are inside out take away from the others, and vanish where there is
+   * nothing to take. Solids that only touch in an edge or a vert stay apart, as
+   * separate components.
+   *
+   * If nothing overlaps or touches, the result is this manifold, unchanged.
+   * Faces that touch within the precision are joined, as in a Boolean, and
+   * properties are kept in the same way.
+   *
+   * Where many faces touch or cross in one place, rounding leaves some limits:
+   * the result can still cross itself by a tiny bit, or keep a sheet without a
+   * volume, and calling this again can change the mesh there. Parts of less
+   * than about 100 times the precision can get lost.
+   *
+   * @group Boolean
+   */
+  removeOverlaps(): Manifold;
+
+  /**
    * Returns the cross section of this object parallel to the X-Y plane at the
    * specified height. Using a height equal to the bottom
    * of the bounding box will return the bottom faces, while using a height
@@ -1224,9 +1323,9 @@ export class Manifold {
    * The attachment is consumed by the next eager op invoked on the result:
    * status(), withPrecision() or getPrecision() for a deferred CSG tree,
    * refine() / refineToLength() / refineToTolerance(), hull(),
-   * convexDecomposition(), or minkowskiSum() / minkowskiDifference().
-   * Deferred ops (Boolean operators, transforms, batch ops) ignore any
-   * attached ctx and produce a result with no attached ctx. See
+   * convexDecomposition(), minkowskiSum() / minkowskiDifference(), sweep(), or
+   * removeOverlaps(). Deferred ops (Boolean operators, transforms, batch ops)
+   * ignore any attached ctx and produce a result with no attached ctx. See
    * ExecutionContext for the full model.
    *
    * @group Information
@@ -1628,7 +1727,8 @@ export class Mesh64 {
  * example the Manifold constructor on an invalid mesh, cube() with a negative
  * size, or warp() when the result has a non-finite vertex. Queries throw for an
  * errored input. Booleans, transforms, trimByPlane(), withContext(), status()
- * and CrossSection operations other than extrude() and revolve() never throw.
+ * and CrossSection operations other than extrude(), revolve() and sweep() never
+ * throw.
  * A detected cancel throws with code 'Cancelled'. Its message is a short
  * description of the status.
  *
