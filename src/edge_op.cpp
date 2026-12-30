@@ -692,14 +692,18 @@ int Manifold::Impl::SwapDegenerateEdges(Vec<int>& scratch, bool nearFlatOnly) {
   return swaps;
 }
 
-// Where two neighboring triangles lie on each other, swaps their edge, which
-// removes the part that both cover. That can leave a smaller fold next to it.
+// Where two neighboring triangles lie on each other, removes the part that both
+// cover. Swapping their edge does that if the apex of one is on the other. If
+// it is past that, one new triangle is still turned over, and lies on the next
+// one. So this goes on there, but only if the surface gets smaller in the end.
+// That can move the borders between faces in one plane, unless keepFaces.
 // The solid doesn't change, only sheets without a volume go. Follow this by
 // RemoveDegenerates() if it returns true, since it leaves triangles without an
 // area.
-bool Manifold::Impl::SwapFolds() {
-  // The cap guards against cycles.
+bool Manifold::Impl::SwapFolds(bool keepFaces) {
+  // The caps guard against cycles.
   constexpr uint8_t kMaxSwapsPerEdge = 16;
+  constexpr int kMaxSteps = 16;
   std::vector<uint8_t> swapCount(halfedge_.size(), 0);
   std::vector<int> stack;
   for (int edge = 0; edge < static_cast<int>(halfedge_.size()); ++edge) {
@@ -711,12 +715,57 @@ bool Manifold::Impl::SwapFolds() {
   const auto apex = [&](int edge) {
     return halfedge_.Start(PrevHalfedge(edge));
   };
-  const auto size = [&](int edge) {
+  const auto areaVec = [&](int edge) {
     const vec3 start = vertPos_[halfedge_.Start(edge)];
-    return length2(cross(vertPos_[halfedge_.End(edge)] - start,
-                         vertPos_[apex(edge)] - start));
+    return cross(vertPos_[halfedge_.End(edge)] - start,
+                 vertPos_[apex(edge)] - start);
   };
   const int numProp = NumProp();
+  const auto isContinuous = [&](int edge) {
+    const int pair = halfedge_.Pair(edge);
+    return numProp == 0 ||
+           (halfedge_.Prop(edge) == halfedge_.Prop(NextHalfedge(pair)) &&
+            halfedge_.Prop(NextHalfedge(edge)) == halfedge_.Prop(pair));
+  };
+  const auto isInFace = [&](int edge) {
+    const TriRef& a = meshRelation_.triRef[edge / 3];
+    const TriRef& b = meshRelation_.triRef[halfedge_.Pair(edge) / 3];
+    return a.meshID == b.meshID && a.faceID == b.faceID && a.triID == b.triID &&
+           isContinuous(edge);
+  };
+  // How many swaps it takes until the triangles of an edge and those next to
+  // them are smaller together, or zero if that doesn't happen. The last
+  // triangle is the one that the apex is on.
+  const auto countSwaps = [&](int edge, int& last) {
+    last = halfedge_.Pair(edge);
+    const vec3 up = SafeNormalize(areaVec(last));
+    const auto area = [up](vec3 a, vec3 b, vec3 c) {
+      return la::dot(cross(b - a, c - a), up);
+    };
+    const vec3 tip = vertPos_[apex(edge)];
+    vec3 start = vertPos_[halfedge_.Start(edge)];
+    vec3 end = vertPos_[halfedge_.End(edge)];
+    const double minGain = epsilon_ * la::length(end - start);
+    double gain = 0;
+    for (int i = 1; i <= kMaxSteps; ++i) {
+      const vec3 next = vertPos_[apex(last)];
+      const double nextArea = area(end, start, next);
+      if (nextArea < 0 || la::abs(la::dot(next - tip, up)) > epsilon_) break;
+      const double atEnd = area(next, end, tip);
+      const double atStart = area(tip, start, next);
+      gain += nextArea + la::abs(area(start, end, tip)) - la::abs(atEnd) -
+              la::abs(atStart);
+      const bool isInside = atEnd >= -epsilon_ * la::length(end - next) &&
+                            atStart >= -epsilon_ * la::length(start - next);
+      if (gain > minGain && (isInside || !keepFaces)) return i;
+      if ((atEnd < 0) == (atStart < 0)) break;
+      (atEnd < 0 ? start : end) = next;
+      const int side = atEnd < 0 ? PrevHalfedge(last) : NextHalfedge(last);
+      if (keepFaces && !isInFace(side)) break;
+      last = halfedge_.Pair(side);
+    }
+    return 0;
+  };
   bool didSwap = false;
   while (!stack.empty()) {
     int edge = stack.back();
@@ -724,48 +773,78 @@ bool Manifold::Impl::SwapFolds() {
     if (!halfedge_.Valid(edge)) continue;
     int pair = halfedge_.Pair(edge);
     if (IsDegenerate(edge / 3).colinear || IsDegenerate(pair / 3).colinear ||
-        !IsFolded(edge) || !IsFolded(pair))
+        !IsFolded(edge) || !IsFolded(pair) ||
+        swapCount[std::min(edge, pair)]++ >= kMaxSwapsPerEdge)
       continue;
-    if (apex(edge) == apex(pair)) {
-      RemoveIfFolded(edge);
-      didSwap = true;
-      continue;
+    // Start with the smaller one, whose apex is more likely on the other.
+    if (length2(areaVec(edge)) > length2(areaVec(pair))) std::swap(edge, pair);
+    int last = -1;
+    int numSwap = countSwaps(edge, last);
+    if (numSwap == 0) {
+      std::swap(edge, pair);
+      numSwap = countSwaps(edge, last);
+      if (numSwap == 0) continue;
     }
-    // Both new triangles are in the plane of the larger one, the pair.
-    if (size(edge) > size(pair)) std::swap(edge, pair);
-    const ivec3 corner = {pair, NextHalfedge(pair), PrevHalfedge(pair)};
-    mat3 pos;
-    ivec3 prop(-1);
-    for (int i : {0, 1, 2}) {
-      pos[i] = vertPos_[halfedge_.Start(corner[i])];
-      if (numProp > 0) prop[i] = halfedge_.Prop(corner[i]);
-    }
-    const vec3 uvw = GetBarycentric(vertPos_[apex(edge)], pos, epsilon_);
-    const bool hasLessArea = la::abs(uvw[0]) + la::abs(uvw[1]) < 1 + uvw[2];
-    if (!hasLessArea || swapCount[std::min(edge, pair)]++ >= kMaxSwapsPerEdge)
-      continue;
-    const bool isContinuous =
-        numProp == 0 || (halfedge_.Prop(edge) == prop[1] &&
-                         halfedge_.Prop(NextHalfedge(edge)) == prop[0]);
-    SwapEdge(edge, 0);
     didSwap = true;
-    swapCount.resize(halfedge_.size(), 0);
-    if (!isContinuous) {
+    int newProp = -1;
+    if (!isContinuous(edge)) {
       // The apex is not on the edge, as SwapEdge() assumes.
-      const int newProp = properties_.size() / numProp;
+      const ivec3 tri = TriOf(last);
+      mat3 pos;
+      for (int i : {0, 1, 2}) pos[i] = vertPos_[halfedge_.Start(tri[i])];
+      const vec3 uvw = GetBarycentric(vertPos_[apex(edge)], pos, epsilon_);
+      newProp = properties_.size() / numProp;
       for (int p = 0; p < numProp; ++p) {
         double value = 0;
         for (int i : {0, 1, 2})
-          value += uvw[i] * properties_[numProp * prop[i] + p];
+          value += uvw[i] * properties_[numProp * halfedge_.Prop(tri[i]) + p];
         properties_.push_back(value);
       }
-      for (int e : {pair, PrevHalfedge(edge)})
-        if (halfedge_.Valid(e)) halfedge_.SetProp(e, newProp);
     }
-    for (int tri : {edge / 3, pair / 3})
-      for (int i : {0, 1, 2}) stack.push_back(3 * tri + i);
+    const vec3 up = areaVec(pair);
+    const vec3 oldNormal = faceNormal_[edge / 3];
+    const TriRef oldRef = meshRelation_.triRef[edge / 3];
+    for (; numSwap > 0 && edge >= 0; --numSwap) {
+      pair = halfedge_.Pair(edge);
+      if (apex(edge) == apex(pair)) {
+        for (int e : {edge, pair}) {
+          stack.push_back(halfedge_.Pair(NextHalfedge(e)));
+          stack.push_back(halfedge_.Pair(PrevHalfedge(e)));
+        }
+        RemoveIfFolded(edge);
+        break;
+      }
+      // Both new triangles are in the plane of the pair.
+      SwapEdge(edge, 0);
+      for (int tri : {edge / 3, pair / 3})
+        for (int i : {0, 1, 2}) stack.push_back(3 * tri + i);
+      if (newProp >= 0)
+        for (int e : {pair, PrevHalfedge(edge)})
+          if (halfedge_.Valid(e)) halfedge_.SetProp(e, newProp);
+      // One of them can still be turned over, and stays what it was. SwapEdge()
+      // removes it if that triangle existed on the other side already.
+      const ivec2 outer = {edge, NextHalfedge(pair)};
+      edge = -1;
+      for (int e : {outer[0], outer[1]}) {
+        if (!halfedge_.Valid(e) || la::dot(areaVec(e), up) >= 0) continue;
+        faceNormal_[e / 3] = oldNormal;
+        meshRelation_.triRef[e / 3] = oldRef;
+        edge = e;
+      }
+    }
+    swapCount.resize(halfedge_.size(), 0);
   }
   return didSwap;
+}
+
+// Faces in one plane can be apart by rounding, with a film between them that
+// exact numbers can't see as empty. After RemoveDegenerates(), its two sides
+// lie on each other. Returns whether there were any.
+bool Manifold::Impl::RemoveFolds(bool keepFaces) {
+  constexpr int kMaxPasses = 4;
+  int i = 0;
+  for (; i < kMaxPasses && SwapFolds(keepFaces); ++i) RemoveDegenerates();
+  return i > 0;
 }
 
 // Returns true if another halfedge leaving this edge's startVert also ends at

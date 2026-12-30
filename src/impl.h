@@ -240,7 +240,8 @@ struct Manifold::Impl {
   int SwapDegenerateEdges(Vec<int>& scratch, bool nearFlatOnly);
   bool SplitQuad(int edge, bool nextDiag);
   void RemoveIfFolded(int edge);
-  bool SwapFolds();
+  bool SwapFolds(bool keepFaces);
+  bool RemoveFolds(bool keepFaces);
   void PairUp(int edge0, int edge1);
   void UpdateVert(int vert, int startEdge, int endEdge);
   void FormLoop(int current, int end);

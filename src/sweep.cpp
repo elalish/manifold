@@ -288,7 +288,13 @@ Impl SweepAlong(const Impl& in, const SweepPath& path,
       numFace = std::max(numFace, ref.faceID + 1);
     for (TriRef& ref : half[1].meshRelation_.triRef) ref.faceID += numFace;
   }
-  return Boolean3(half[0], half[1], OpType::Add, ctx).Result(OpType::Add);
+  Impl whole = Boolean3(half[0], half[1], OpType::Add, ctx).Result(OpType::Add);
+  // They can also lie on each other where they meet.
+  if (!IsCancelled(ctx) && whole.RemoveFolds(in.NumProp() > 0)) {
+    whole.RemoveUnreferencedVerts();
+    whole.SortGeometry();
+  }
+  return whole;
 }
 }  // namespace
 
