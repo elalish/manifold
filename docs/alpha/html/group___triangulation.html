@@ -131,8 +131,8 @@ std::vector&lt; ivec3 &gt;&#160;</td><td class="memItemRight"><b>TriangulateIdx<
 <dl class="params"><dt>Parameters</dt><dd>
   <table class="params">
     <tr><td class="paramname">polygons</td><td>The set of polygons, wound CCW and representing multiple polygons and/or holes. </td></tr>
-    <tr><td class="paramname">epsilon</td><td>The value of &epsilon;, bounding the uncertainty of the input. </td></tr>
-    <tr><td class="paramname">allowConvex</td><td>If true (default), the triangulator will use a fast triangulation if the input is convex, falling back to ear-clipping if not. The triangle quality may be lower, so set to false to disable this optimization. </td></tr>
+    <tr><td class="paramname">epsilon</td><td>The value of &epsilon;, bounding the uncertainty of the input. Triangles can be clockwise by up to twice this value, measured as the height from their longest side, since two verts that touch can both be off. </td></tr>
+    <tr><td class="paramname">allowConvex</td><td>If true (default), the triangulator will use a fast triangulation if the input is convex, falling back to a slower one if not. The triangle quality may be lower, so set to false to disable this optimization. </td></tr>
   </table>
   </dd>
 </dl>

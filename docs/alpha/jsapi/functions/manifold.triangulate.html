@@ -3,7 +3,7 @@
 polygons and/or holes.</p>
 </div></li><li><span><code class="tsd-tag">Optional</code><span class="tsd-kind-parameter">epsilon</span>: <span class="tsd-signature-type">number</span></span><div class="tsd-comment tsd-typography"><p>The value of epsilon, bounding the uncertainty of the input.</p>
 </div></li><li><span><code class="tsd-tag">Optional</code><span class="tsd-kind-parameter">allowConvex</span>: <span class="tsd-signature-type">boolean</span></span><div class="tsd-comment tsd-typography"><p>If true (default), the triangulator will use a fast
-triangulation if the input is convex, falling back to ear-clipping if not.
+triangulation if the input is convex, falling back to a slower one if not.
 The triangle quality may be lower, so set to false to disable this
 optimization.</p>
 </div></li></ul></div><h4 class="tsd-returns-title">Returns <a href="../types/manifold.Vec3.html" class="tsd-signature-type tsd-kind-type-alias">Vec3</a><span class="tsd-signature-symbol">[]</span></h4><p>The triangles, referencing the original polygon points in order.</p>
