@@ -114,6 +114,7 @@ suite('Bundler', () => {
         Manifold
       } from 'manifold-cad/manifoldCAD';
       import {GLTFNode, getGLTFNodes} from "manifold-3d/manifoldCAD";
+      // This doesn't require('./anything') else.
       enum Side {Short = 2, Long}
       // A name that the worker uses too.
       const module: number = await Promise.resolve(1);
@@ -139,6 +140,12 @@ suite('Bundler', () => {
       x();`
     ],
     ['a dynamic import', `const x = await import /* later */ ('./x');`],
+    ['a require', `const {x} = require('./x');`],
+    ['a require in a function', `const f = () => \`\${require('./x')}\`;`],
+    [
+      'a require as an import', `import x = require('./x');
+      x();`
+    ],
     ['its own URL', `const url = import.meta.url;`],
     ['a named export', `export const x = 1;`],
     ['a namespace', `namespace $n /* note */ { export const x = 1; }`],
@@ -158,6 +165,17 @@ suite('Bundler', () => {
 ${line.replace(/^ {6}/gm, '')}
 export default Manifold.cube(1);`))
         .toBeNull();
+  });
+
+  test('Runs a model that only imports by require()', async () => {
+    const script = `const {Manifold} = require('manifold-cad/manifoldCAD');
+const {size} = require('./size');
+export default Manifold.cube(size);`;
+    const files = {'./size': 'export const size = 12;'};
+    const doc = await worker.evaluate(script, {files});
+    const position = doc.getRoot().listAccessors().find(
+        accessor => accessor.getType() === 'VEC3')!;
+    expect(position.getMax([])).toEqual([12, 12, 12]);
   });
 
   test(

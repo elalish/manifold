@@ -1092,6 +1092,21 @@ TEST(Boolean, PlaneAtOrInsideBounds) {
   }
 }
 
+TEST(Boolean, PlaneNormalNearZ) {
+  // Translate along the plane so it still bisects the cube. The tilt matters
+  // even though the normalized Z component rounds to 1.
+  const vec3 normal(1e-8, 0, 1);
+  const Manifold cube = Manifold::Cube(vec3(1), true)
+                            .WithPrecision(1e-12)
+                            .Translate({1000, 0, -1000 * normal.x});
+  for (const vec3 n : {normal, -normal}) {
+    const auto split = cube.SplitByPlane(n, 0);
+    EXPECT_NEAR(split.first.Volume(), 0.5, 1e-9);
+    EXPECT_NEAR(split.second.Volume(), 0.5, 1e-9);
+    EXPECT_NEAR(cube.TrimByPlane(n, 0).Volume(), 0.5, 1e-9);
+  }
+}
+
 // A normal's length does not matter, even when its square would overflow or
 // underflow.
 TEST(Boolean, PlaneExtremeNormals) {
