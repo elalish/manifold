@@ -143,7 +143,8 @@ the 3D Boolean ends with `RemoveDegenerates`. `ArrangeAndClean2D` does it:
    that share no end, as the arrangement's does, and find the corner of a
    triangle near the side across by a look of their own. It keeps no list
    of the vertices that are near each other, since those can be every two
-   of them. It works in two steps:
+   of them. Where a strip holds many pairs, it takes every vertex there as
+   near another without a look at the pairs. It works in two steps:
    - **Vertices.** In order of x, then y: a vertex stays where it is unless
      an earlier vertex that stays is within the length of it. Then it becomes
      the first such vertex. So no vertex moves further than the length, and a
@@ -153,6 +154,8 @@ the 3D Boolean ends with `RemoveDegenerates`. `ArrangeAndClean2D` does it:
      became. It is split at each vertex that stays within the length of it.
      This is tested against the moved edge, not the original one: a vertex
      that was only near an end that moved away is not on the edge any more.
+     An edge whose ends became one vertex is gone. If neither end stays, the
+     search for the vertices beside the edges leaves it out.
    Edges that are then equal and opposite cancel.
 4. **Arrange again.** If the snap changed anything, the snapped edges are
    arranged once more with the `Add` rule. This result is not checked again.
@@ -214,9 +217,12 @@ These are slower than the pipeline before this one, or as slow:
   corner is near every edge of the other, and those are pairs. The first
   arrangement, the cleanup and the second arrangement each list them: 4.6 s,
   against 0.2 s before.
-- **Many edges within the cleanup's length of each other.** The strips give
-  every two of them, as the search before this one did. 20,000 edges all
-  within the length take about 3 s. The cleanup's memory stays linear.
+- **Many edges within the cleanup's length of each other.** The strips of
+  the first arrangement give every two of them, as the search before this
+  one did: 1920 triangles that cross each other, all within the length, take
+  about 0.2 s. The snap does not list them: it takes every end in a deep
+  strip as near another, and after the vertices are joined it searches only
+  the edges that are left or end at a vertex that stays.
 - **A deep stack that is not cut.** A strip keeps its height where as many
   tall edges pass through a stack of long level edges as the stack has
   edges, since a cut would give each tall edge a span in every lower strip.
