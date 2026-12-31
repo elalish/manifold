@@ -590,7 +590,9 @@ std::vector<RayHit> Manifold::Impl::NearestPoint(
     if (hit.distance > 0.0 && std::isfinite(hit.distance))
       hit.crossing = winding[i] != 0 ? -1 : 1;
   };
-  for_each_n(autoPolicy(points.size()), countAt(0_uz), points.size(), query);
+  // Use the collider query threshold here too. Each point traverses the BVH.
+  for_each_n(autoPolicy(points.size(), collider_internal::kSequentialThreshold),
+             countAt(0_uz), points.size(), query);
   return out;
 }
 
