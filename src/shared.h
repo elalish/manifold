@@ -89,7 +89,7 @@ inline mat3 NormalTransform(const mat3x4& transform) {
 }
 
 /**
- * Symbolic perturbation primitives shared by Boolean3 and Boolean2.
+ * Symbolic perturbation primitives of Boolean3.
  * Carefully designed to minimize FP rounding error and eliminate it at edge
  * cases.
  */

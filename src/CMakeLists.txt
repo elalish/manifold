@@ -15,10 +15,8 @@
 set(
   MANIFOLD_SRCS
   boolean2.cpp
-  boolean2_diagnostics.cpp
+  boolean2_arrangement.cpp
   boolean2_offset.cpp
-  boolean2_predicates.cpp
-  boolean2_sweep.cpp
   boolean3.cpp
   boolean_result.cpp
   constructors.cpp
@@ -49,7 +47,7 @@ set(
   atomic_compat.h
   arrangement.h
   boolean2.h
-  boolean2_diagnostics.h
+  boolean2_strips.h
   boolean3.h
   collider.h
   csg_tree.h

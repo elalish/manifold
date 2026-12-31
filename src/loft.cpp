@@ -1005,9 +1005,9 @@ class Mesher {
   std::vector<vec2> flat_;
   Places vert_;
   // The faces at both ends by their height
-  std::vector<std::pair<double, std::vector<OutEdge>>> outlines_;
+  std::vector<std::pair<double, std::vector<EdgeM>>> outlines_;
   // Where the sides of the cuts start
-  std::vector<OutEdge> cuts_[2];
+  std::vector<EdgeM> cuts_[2];
   double tiny_ = 0;
 
   void Add(int v0, int v1, int v2) {
@@ -1114,12 +1114,12 @@ class Mesher {
   // the triangles without area that connect them.
   void CloseCuts(int s) {
     std::vector<int> verts;
-    for (const OutEdge& e : cuts_[s])
+    for (const EdgeM& e : cuts_[s])
       for (const int v : {e.v0, e.v1}) verts.push_back(v);
     const std::vector<int> order = Order(verts.size(), [&](int i, int j) {
       return flat_[verts[i]].x < flat_[verts[j]].x;
     });
-    for (const OutEdge& e : cuts_[s]) {
+    for (const EdgeM& e : cuts_[s]) {
       const vec2 start = flat_[e.v0];
       const vec2 along = flat_[e.v1] - start;
       const double least = start.x + std::min(0.0, along.x) - 2 * tiny_;
@@ -1208,7 +1208,7 @@ class Mesher {
         const int w = Vert(Place(y.p[s], at));
         flat_.resize(pos.size());
         flat_[w] = y.p[s];
-        const OutEdge edge = {v, w};
+        const EdgeM edge = {v, w};
         if (x.isCut[s]) {
           cuts_[s].push_back(edge);
           continue;
@@ -2118,24 +2118,42 @@ class LevelSpace {
   }
 };
 
+// The multiplicity of the edges of the second profile in an Overlay, so that
+// one winding number has those of both profiles
+constexpr int kSecondMult = 1 << 16;
+
 // The step between two profiles that are laid over each other in a view
 class Overlay {
  public:
   Vec<vec3> pos;
   Vec<ivec3> tris;
 
-  // The edges of the second profile have the multiplicity kSecondMult.
   Overlay(const std::vector<vec2>& verts, const std::vector<EdgeM>& edges,
           const View& view)
       : view_(view) {
-    const double eps = InferEps({verts}, {});
-    const auto region = [&](WindRule rule) {
-      const OverlapResult r = RemoveOverlaps2D(verts, edges, eps, false, rule);
-      return AddLoops(r.verts, r.edges);
+    double size = 0;
+    for (const vec2& v : verts) size = std::max(size, la::maxelem(la::abs(v)));
+    const Windings2D pieces =
+        ArrangeWindings2D(verts, edges, CleanupLength(size));
+    // Which profiles are at a winding number: 1 for the first, 2 for the second
+    const auto in = [](int winding) {
+      const int second = (winding + kSecondMult / 2) >> 16;
+      return (winding - second * kSecondMult > 0 ? 1 : 0) +
+             (second > 0 ? 2 : 0);
     };
-    const Loops both = region(WindRule::Both);
-    const Loops only0 = region(WindRule::OnlyFirst);
-    const Loops only1 = region(WindRule::OnlySecond);
+    const auto region = [&](int which) {
+      std::vector<EdgeM> outline;
+      for (const WoundEdge& e : pieces.edges) {
+        const bool right = in(e.right) == which;
+        const bool left = in(e.right + e.mult) == which;
+        if (left && !right) outline.push_back({e.v0, e.v1});
+        if (right && !left) outline.push_back({e.v1, e.v0});
+      }
+      return AddLoops(pieces.verts, outline);
+    };
+    const Loops both = region(3);
+    const Loops only0 = region(1);
+    const Loops only1 = region(2);
     const Loops first = Join(both, only0);
     const Loops second = Join(both, only1);
     const Loops all = Join(first, only1);
@@ -2174,7 +2192,7 @@ class Overlay {
   Places pointOf_;
 
   Loops AddLoops(const std::vector<vec2>& verts,
-                 const std::vector<OutEdge>& edges) {
+                 const std::vector<EdgeM>& edges) {
     Loops loops;
     for (const SimplePolygon& poly : OutEdgesToPolygons(verts, edges)) {
       loops.push_back({});
@@ -2205,7 +2223,7 @@ class Overlay {
     Edges edges;
     AddEdges(edges, a);
     AddEdges(edges, b, subtract);
-    std::vector<OutEdge> out;
+    std::vector<EdgeM> out;
     for (const auto& e : edges) out.push_back({e.first, e.second});
     return AddLoops(std::vector<vec2>(point_), out);
   }
