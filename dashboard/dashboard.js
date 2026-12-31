@@ -261,6 +261,7 @@ function renderHighchartsChart(config, data) {
   const stat = currentStat();
   const {categories, series, totalSeries} =
       data ?? buildSeries(config.metric, stat, config.maxSeries);
+  const scale = config.scale ?? state.scale;
 
   Highcharts.chart({
     chart: {
@@ -282,8 +283,9 @@ function renderHighchartsChart(config, data) {
     },
     yAxis: {
       title: {text: config.unit},
-      min: state.scale === 'linear' ? 0 : undefined,
-      type: state.scale === 'log' ? 'logarithmic' : undefined,
+      min: scale === 'linear' && config.zeroBaseline !== false ? 0 : undefined,
+      softMax: config.softMax,
+      type: scale === 'log' ? 'logarithmic' : undefined,
     },
     xAxis: {
       categories,
@@ -292,21 +294,25 @@ function renderHighchartsChart(config, data) {
     tooltip: {
       shared: false,
       valueSuffix: config.valueSuffix,
+      valueDecimals: config.valueDecimals,
     },
     series,
   });
 }
 
+let releaseSizes;
+
 async function renderReleaseSizeChart() {
   const element = qs('wasm-release-chart');
-  if (!element || !window.Highcharts) {
+  if (!element || !window.Highcharts || !state.branchRoot) {
     return;
   }
 
   let releases;
   try {
-    const payload =
-        await fetchJson(`${state.branchRoot}/weekly/wasm-release-sizes.json`);
+    releaseSizes ??=
+        fetchJson(`${state.branchRoot}/weekly/wasm-release-sizes.json`);
+    const payload = await releaseSizes;
     releases = payload.releases || [];
   } catch (error) {
     // Written by the weekly publish step; absent until that has run once.
@@ -495,10 +501,9 @@ async function loadDashboard() {
     state.dataRoot = root;
     state.branchRoot = loaded.branchRoot;
     state.index = loaded.index;
+    releaseSizes = undefined;
 
-    const runs = [...loaded.index.runs].sort(
-        (a, b) => a.timestamp.localeCompare(b.timestamp),
-    );
+    const runs = loaded.index.runs;
     const count = selectedRunCount(runs.length);
     const selected = runs.slice(-count);
 
@@ -521,6 +526,7 @@ async function loadDashboard() {
             loaded.index.latest_run_id || 'unknown'}.`,
     );
     renderDashboard();
+    if (currentTab() === 'load') showEditorLoad();
   } catch (error) {
     setStatus('Load failed');
     setText('data-summary', 'The dashboard could not load benchmark data.');
@@ -544,7 +550,7 @@ function handleScaleChange(event) {
   }
 }
 
-const TABS = ['graphs', 'latest', 'runs', 'help'];
+const TABS = ['graphs', 'load', 'latest', 'runs', 'help'];
 
 function currentTab() {
   const hash = window.location.hash.replace(/^#/, '');
@@ -563,6 +569,8 @@ function showTab(tab) {
   }
   if (tab === 'graphs') {
     renderCharts();
+  } else if (tab === 'load') {
+    showEditorLoad();
   }
 }
 
@@ -579,6 +587,7 @@ function init() {
   qs('run-count')?.addEventListener('change', loadDashboard);
   qs('linear-scale-input')?.addEventListener('input', handleScaleChange);
   qs('log-scale-input')?.addEventListener('input', handleScaleChange);
+  initEditorLoad();
 
   loadDashboard();
 }
