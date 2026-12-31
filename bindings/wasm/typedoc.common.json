@@ -1,5 +1,6 @@
 {
   "$schema": "https://typedoc.org/schema.json",
+  "includeVersion": true,
   "tsconfig": "./manifold-cad/tsconfig.json",
   "favicon": "https://manifoldcad.org/samples/models/favicon.png",
   "navigationLinks": {
