@@ -96,7 +96,7 @@ class Manifold {
   ///@}
 
   /** @name Constructors
-   *  Topological ops, primitives, and SDF
+   *  Topological ops and primitives
    */
   ///@{
   std::vector<Manifold> Decompose() const;
@@ -106,17 +106,6 @@ class Manifold {
                            double radiusHigh = -1.0,
                            CircularQuality quality = {}, bool center = false);
   static Manifold Sphere(double radius, CircularQuality quality = {});
-  static Manifold LevelSet(std::function<double(vec3)> sdf, Box bounds,
-                           double edgeLength, double level = 0,
-                           double tolerance = -1, bool canParallel = true);
-  static Manifold LevelSet(std::function<double(vec3)> sdf,
-                           LevelSetRangeQuery range, Box bounds,
-                           double edgeLength, double level = 0,
-                           double tolerance = -1, bool canParallel = true);
-  static Manifold LevelSetBatch(
-      std::function<void(VecView<const vec3>, VecView<double>)> sdf, Box bounds,
-      double edgeLength, double level = 0, double tolerance = -1,
-      bool canParallel = true);
   ///@}
 
   /** @name Polygons
@@ -200,28 +189,6 @@ class Manifold {
   int Genus() const;
   ///@}
 
-  /** @name Measurement
-   */
-  ///@{
-  double SurfaceArea() const;
-  double Volume() const;
-  vec3 Centroid() const;
-  double MinGap(const Manifold& other, double searchLength) const;
-  std::vector<RayHit> RayCast(vec3 origin, vec3 endpoint) const;
-  std::vector<RayHit> NearestPoint(const std::vector<vec3>& points) const;
-  std::vector<int> WindingNumber(const std::vector<vec3>& points) const;
-  ///@}
-
-  /** @name Mesh ID
-   *  Details of the manifold's relation to its input meshes, for the purposes
-   * of reapplying mesh properties.
-   */
-  ///@{
-  int OriginalID() const;
-  Manifold AsOriginal(int id = -1) const;
-  static uint32_t ReserveIDs(uint32_t);
-  ///@}
-
   /** @name Transformations
    */
   ///@{
@@ -231,10 +198,6 @@ class Manifold {
                   double zDegrees = 0.0) const;
   Manifold Mirror(vec3) const;
   Manifold Transform(const mat3x4&) const;
-  Manifold Warp(std::function<void(vec3&)>) const;
-  Manifold WarpBatch(std::function<void(VecView<vec3>)>) const;
-  Manifold Simplify(double tolerance = 0) const;
-  Manifold RemoveDegenerates() const;
   ///@}
 
   /** @name Boolean
@@ -257,16 +220,53 @@ class Manifold {
   Manifold TrimByPlane(vec3 normal, double originOffset) const;
   Manifold MinkowskiSum(const Manifold&) const;
   Manifold MinkowskiDifference(const Manifold&) const;
+  ///@}
+
+  /** @name Cleanup
+   *  Simplify a mesh, or remove its degenerate triangles and overlaps
+   */
+  ///@{
+  Manifold Simplify(double tolerance = 0) const;
+  Manifold RemoveDegenerates() const;
+  Manifold RemoveOverlaps() const;
+  ///@}
+
+  /** @name Functions
+   *  Shapes and motions that are given by a function, or by a path of poses
+   */
+  ///@{
+  static Manifold LevelSet(std::function<double(vec3)> sdf, Box bounds,
+                           double edgeLength, double level = 0,
+                           double tolerance = -1, bool canParallel = true);
+  static Manifold LevelSet(std::function<double(vec3)> sdf,
+                           LevelSetRangeQuery range, Box bounds,
+                           double edgeLength, double level = 0,
+                           double tolerance = -1, bool canParallel = true);
+  static Manifold LevelSetBatch(
+      std::function<void(VecView<const vec3>, VecView<double>)> sdf, Box bounds,
+      double edgeLength, double level = 0, double tolerance = -1,
+      bool canParallel = true);
+  Manifold Warp(std::function<void(vec3&)>) const;
+  Manifold WarpBatch(std::function<void(VecView<vec3>)>) const;
   Manifold Sweep(const std::vector<mat3x4>& path) const;
   Manifold Sweep(int numSteps,
                  std::function<void(vec3&, double)> warpFunc) const;
   Manifold SweepBatch(
       int numSteps, std::function<void(VecView<vec3>, double)> warpFunc) const;
-  Manifold RemoveOverlaps() const;
+  ///@}
+
+  /** @name Convex Hull
+   */
+  ///@{
+  std::vector<Manifold> ConvexDecomposition(double tolerance = 0) const;
+  Manifold Hull() const;
+  static Manifold Hull(const std::vector<Manifold>& manifolds);
+  static Manifold Hull(const std::vector<vec3>& points);
   ///@}
 
   /** @name Properties
-   * Create and modify vertex properties.
+   * Create and modify vertex properties, and relate a manifold to its input
+   * meshes, for the purposes of reapplying mesh properties.
    */
   ///@{
   Manifold SetProperties(
@@ -275,6 +275,9 @@ class Manifold {
   Manifold CalculateCurvature(int gaussianIdx, int meanIdx) const;
   Manifold CalculateNormals(double minSharpAngle = 52.5) const;
   Manifold FlagNormals(bool hasNormals) const;
+  int OriginalID() const;
+  Manifold AsOriginal(int id = -1) const;
+  static uint32_t ReserveIDs(uint32_t);
   ///@}
 
   /** @name Smoothing
@@ -288,56 +291,17 @@ class Manifold {
   Manifold SmoothByNormals() const;
   ///@}
 
-  /** @name Convex Hull
+  /** @name Measurement
    */
   ///@{
-  Manifold Hull() const;
-  static Manifold Hull(const std::vector<Manifold>& manifolds);
-  static Manifold Hull(const std::vector<vec3>& points);
-  std::vector<Manifold> ConvexDecomposition(double tolerance = 0) const;
+  double SurfaceArea() const;
+  double Volume() const;
+  vec3 Centroid() const;
+  double MinGap(const Manifold& other, double searchLength) const;
+  std::vector<RayHit> RayCast(vec3 origin, vec3 endpoint) const;
+  std::vector<RayHit> NearestPoint(const std::vector<vec3>& points) const;
+  std::vector<int> WindingNumber(const std::vector<vec3>& points) const;
   ///@}
-
-  /** @name I/O
-   * Self-contained mechanism for reading and writing high precision Manifold
-   * data.  Write function creates special-purpose OBJ files, and Read function
-   * reads them in.
-   *
-   * To work with a file, the caller should prepare the ifstream/ostream
-   * themselves, as follows:
-   *
-   * Reading:
-   * @code
-   * std::ifstream ifile;
-   * ifile.open(filename);
-   * if (ifile.is_open()) {
-   *   Manifold obj_m = Manifold::ReadOBJ(ifile);
-   *   ifile.close();
-   *   if (obj_m.Status() != Manifold::Error::NoError) {
-   *      std::cerr << "Failed reading " << filename << ": "
-   *                << ToString(obj_m.Status()) << "\n";
-   *   }
-   * }
-   * @endcode
-   *
-   * Writing:
-   * @code
-   * std::ofstream ofile;
-   * ofile.open(filename);
-   * if (ofile.is_open()) {
-   *    if (!m.WriteOBJ(ofile)) {
-   *       std::cerr << "Failed writing to " << filename << "\n";
-   *    }
-   * }
-   * ofile.close();
-   * @endcode
-   *
-   * ReadOBJ reads double-precision positions, so the result has
-   * kMinRelativePrecision, like Manifold(MeshGL64).
-   */
-#ifndef MANIFOLD_NO_IOSTREAM
-  static Manifold ReadOBJ(std::istream& stream);
-  bool WriteOBJ(std::ostream& stream) const;
-#endif
 
   /** @name Testing Hooks
    *  These are just for internal testing.
@@ -348,15 +312,33 @@ class Manifold {
   size_t NumDegenerateTris() const;
   double GetEpsilon() const;
   Manifold TriID2FaceID() const;
+#ifndef MANIFOLD_NO_IOSTREAM
+  /**
+   * Import a mesh from a Wavefront OBJ file.
+   * Legacy Manifold tolerance and epsilon comments are ignored. The positions
+   * are read in double precision, so the result has kMinRelativePrecision, like
+   * Manifold(MeshGL64).
+   */
+  static Manifold ReadOBJ(std::istream& stream);
+
+  /**
+   * Export the mesh to a Wavefront OBJ file in a way that preserves the full
+   * 64-bit precision of the vertex positions, as well as storing epsilon
+   * metadata.
+   */
+  bool WriteOBJ(std::ostream& stream) const;
+#endif
   ///@}
 
   struct Impl;
 
-  /// @internal Wrap a fully-built Impl into a leaf-node Manifold.
+  /// @cond
+  /// Wrap a fully-built Impl into a leaf-node Manifold.
   /// Caller is responsible for the invariants the public ctors enforce
   /// (in particular, calling `MakeEmpty(status)` on error). Used by
   /// ctx-aware static factories on `ExecutionContext`.
   static Manifold FromImpl(std::shared_ptr<Impl> pImpl);
+  /// @endcond
 
  private:
   Manifold(std::shared_ptr<CsgNode> pNode_);

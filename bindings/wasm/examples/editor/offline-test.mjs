@@ -97,7 +97,10 @@ function startServer() {
     let name = url.pathname.slice(prefix.length);
     if (name === '' || name.endsWith('/')) name += 'index.html';
     requested.push(name);
-    if (held && name.endsWith(held)) return;
+    if (held && name.endsWith(held.file)) {
+      if (!held.until) return;
+      await held.until;
+    }
     const file = resolve(dist, name);
     if (relative(dist, file).startsWith('..')) {
       response.writeHead(403);
@@ -139,9 +142,9 @@ function startServer() {
       renameMenus: on => {
         renamed = on;
       },
-      // Never answer requests for this file, until called with null.
-      hold: file => {
-        held = file;
+      // Hold this file's responses until the promise resolves, if provided.
+      hold: (file, until) => {
+        held = file ? {file, until} : null;
       },
       stop: () => new Promise(resolveStop => {
         for (const socket of sockets) socket.destroy();
@@ -323,12 +326,13 @@ async function newPage(context) {
   return page;
 }
 
-// Open the site in a new profile, and wait until the service worker has taken
-// over and stored every file loaded before it did.
-async function firstVisit(page) {
-  await page.goto(site, {waitUntil: 'domcontentloaded', timeout: 30000});
+// Wait for the service worker to take over and store the page's files and the
+// expected worker WASM files.
+async function firstVisit(
+    page, wasm = ['manifold.wasm', 'esbuild.wasm'], url = site) {
+  await page.goto(url, {waitUntil: 'domcontentloaded', timeout: 30000});
   await waitForEditor(page);
-  await page.waitForFunction(async site => {
+  await page.waitForFunction(async (site, wasm) => {
     if (!navigator.serviceWorker.controller) return false;
     const stored = new Set();
     for (const key of await caches.keys()) {
@@ -339,11 +343,9 @@ async function firstVisit(page) {
     const loaded = performance.getEntriesByType('resource')
                        .map(({name}) => name)
                        .filter(name => name.startsWith(site));
-    // The runtime's worker loads these, so the page may have no entry yet.
-    const wasm = ['manifold.wasm', 'esbuild.wasm'];
     return loaded.every(name => stored.has(name)) &&
         wasm.every(name => [...stored].some(url => url.endsWith(name)));
-  }, {timeout: 30000, polling: 100}, site);
+  }, {timeout: 30000, polling: 100}, site, wasm);
   check(
       await page.evaluate(
           () => performance.getEntriesByType('navigation')[0].type) ===
@@ -421,6 +423,98 @@ try {
       'a shared model did not run without esbuild.wasm');
   server.hold(null);
   await simpleContext.close();
+
+  // The first model is still downloading its data when the SW takes control.
+  const dataContext = await browser.createBrowserContext();
+  const dataVisitor = await newPage(dataContext);
+  const dataFile = 'models/moon.glb';
+  const dataModel =
+      `await (await fetch('${site}${dataFile}')).arrayBuffer();\n` + scripts.good;
+  const dataLink =
+      site + '#v=alpha&' + encodeURIComponent('Data<code>' + dataModel);
+  const compilerUrl = site + 'assets/esbuild.wasm';
+  const compilerCached = url => caches.match(url).then(Boolean);
+  const compilerStarts = [];
+  const dataCdp = await dataVisitor.createCDPSession();
+  dataCdp.on('Network.requestWillBeSent', ({request, wallTime}) => {
+    if (request.url === compilerUrl) compilerStarts.push(wallTime * 1000);
+  });
+  await dataCdp.send('Network.enable');
+  const beforeData = server.requested.length;
+  const data = Promise.withResolvers();
+  server.hold(dataFile, data.promise);
+  await firstVisit(dataVisitor, ['manifold.wasm'], dataLink);
+  check(
+      server.requested.slice(beforeData).includes(dataFile) &&
+          await dataVisitor.$('#compile.cancel') != null,
+      'the first model was not waiting for data');
+  await dataVisitor.$eval('#compile.cancel', button => {
+    const observer = new MutationObserver(() => {
+      if (button.classList.contains('cancel')) return;
+      window.runEndedAt = performance.timeOrigin + performance.now();
+      observer.disconnect();
+    });
+    observer.observe(button, {attributes: true, attributeFilter: ['class']});
+  });
+  // Leave the input pending long enough to catch a delayed eager request.
+  await new Promise(done => setTimeout(done, 7000));
+  data.resolve();
+  server.hold(null);
+  check(await settle(dataVisitor, '') === 'done', 'the data model did not run');
+  await dataVisitor.waitForFunction(
+      compilerCached, {timeout: 30000, polling: 100}, compilerUrl);
+  const runEndedAt = await dataVisitor.evaluate(() => window.runEndedAt);
+  check(
+      compilerStarts.length > 0, 'no compiler request was recorded');
+  check(
+      compilerStarts.every(start => start >= runEndedAt),
+      'esbuild prefetch started while the first model was still downloading');
+  await dataContext.close();
+
+  // Leave the first visit before its run ends, but with the SW installed.
+  const revisitContext = await browser.createBrowserContext();
+  const abandoned = await newPage(revisitContext);
+  server.hold(dataFile);
+  await firstVisit(abandoned, ['manifold.wasm'], dataLink);
+  check(
+      await abandoned.$('#compile.cancel') != null &&
+          !await abandoned.evaluate(compilerCached, compilerUrl),
+      'the first visit did not leave with its run pending and esbuild uncached');
+  await abandoned.close();
+  server.hold(null);
+
+  // A simple run on an already controlled page fills in the missing compiler.
+  const revisit = await newPage(revisitContext);
+  await revisit.evaluateOnNewDocument(() => {
+    window.startedControlled = navigator.serviceWorker.controller != null;
+  });
+  await open(
+      revisit, site + '#v=alpha&' +
+          encodeURIComponent(`Simple<code>${scripts.good}`));
+  check(
+      await revisit.evaluate(() => window.startedControlled),
+      'the revisit did not start under service worker control');
+  check(await settle(revisit, '') === 'done', 'the online revisit did not run');
+  // Still exercise the offline link if the revisit never fills the cache.
+  await revisit.waitForFunction(
+      compilerCached, {timeout: 10000, polling: 100}, compilerUrl)
+      .catch(error => {
+        if (error.name !== 'TimeoutError') throw error;
+      });
+
+  server.setOffline('drop');
+  const named = `import {Manifold} from 'manifold-cad/manifoldCAD';
+export default function make() { return Manifold.cube(2); }
+`;
+  await open(
+      revisit, site + '#v=alpha&' + encodeURIComponent('Named<code>' + named));
+  const result = await settle(revisit, '');
+  check(
+      result === 'done',
+      `offline named default after a controlled revisit: ${result}`);
+  await revisitContext.close();
+  server.setOffline(false);
+
   check(
       !(await consoleNotes(page)).includes('retired'),
       'the newest release says it will be retired');
@@ -494,6 +588,22 @@ try {
       await paneSizes() === '40.5%,60%',
       `the saved panes came back as ${await paneSizes()}`);
   check(await settle(page, '') === 'done', 'Intro did not run after a reload');
+  await page.click('#split-x');
+  await page.keyboard.press('ArrowRight');
+  check(
+      await paneSizes() === '42.5%,60%', 'keyboard resize moved the wrong pane');
+  await page.keyboard.press('Enter');
+  check(
+      await paneSizes() === '50%,60%',
+      'resetting editor width changed viewer height');
+  await page.click('#split-y');
+  await page.keyboard.press('ArrowUp');
+  check(
+      await paneSizes() === '50%,58%',
+      'clicking the viewer divider did not focus it for keyboard resizing');
+  await page.click('#split-y', {count: 2});
+  check(
+      await paneSizes() === '50%,75%', 'double-click did not reset the viewer');
   check(
       await page.evaluate(
           () => localStorage.getItem('manifoldcad-last-runtime')) === null,
@@ -501,6 +611,7 @@ try {
 
   // A single paste into the initial example creates a saved copy.
   check(await current(page) === 'Intro', 'paste test did not start on Intro');
+  const runDisabled = () => page.$eval('#compile', button => button.disabled);
   const introCode = await editorCode(page);
   const pasteCode = `import {Manifold} from 'manifold-cad/manifoldCAD';
 export default Manifold.cube([12, 8, 4]);
@@ -512,12 +623,23 @@ export default Manifold.cube([12, 8, 4]);
   }, pasteCode);
   const newName = await current(page);
   check(newName !== 'Intro', 'a new script was not created from the paste');
+  check(!await runDisabled(), 'editing Intro did not enable Run');
+  await page.click('#undo');
+  check(
+      await current(page) === newName && await editorCode(page) === introCode &&
+          await runDisabled(),
+      'undo did not restore the rendered example in the copy and disable Run');
+  await page.click('#redo');
+  check(
+      await editorCode(page) === pasteCode && !await runDisabled(),
+      'redo did not restore the edit and enable Run');
   check(
       await page.evaluate(
           name => localStorage.getItem('ManifoldCAD' + name), newName) ===
           pasteCode,
       `the new script ${newName} was not saved`);
   check(await run(page) === 'done', 'the pasted script did not run');
+  check(await runDisabled(), 'Run stayed enabled after rendering the copy');
   await page.reload({waitUntil: 'domcontentloaded', timeout: 15000});
   await waitForEditor(page);
   check(
@@ -587,6 +709,9 @@ export default Manifold.cube([12, 8, 4]);
   const rename = async (from, to, finish) => {
     await staleTab.click('#current-edit');
     await staleTab.keyboard.type(to);
+    check(
+        !await staleTab.$('#fileDropdown.show'),
+        'typing the script name opened the file menu');
     await finish();
     check(await current(staleTab) === to, `${from} was not renamed to ${to}`);
     const runtimes = await storedRuntimes(page);
@@ -704,13 +829,9 @@ ${pasteCode}`;
     editor.setValue(edit);
   }, scripts.good, pasteCode);
   check(await settle(page, beforeEdit) === 'done', 'the first run failed');
-  check(
-      !await page.$eval('#compile', button => button.disabled),
-      'Run was disabled after editing the script during a run');
+  check(!await runDisabled(), 'Run was disabled after editing during a run');
   check(await run(page) === 'done', 'the edited script did not run');
-  check(
-      await page.$eval('#compile', button => button.disabled),
-      'Run stayed enabled after running the unchanged script');
+  check(await runDisabled(), 'Run stayed enabled after running the edit');
 
   await choose(page, 'Intro');
   check(await editorCode(page) === introCode, 'the paste changed Intro');
@@ -849,8 +970,11 @@ ${pasteCode}`;
   await choose(page, 'bad');
   check(await run(page) === 'error', 'bad did not fail');
   check(
-      (await consoleText(page)).includes('deliberate model error'),
-      'the error message is missing');
+      await page.$eval(
+          '#console-log .error',
+          error => error.textContent.includes('deliberate model error')) &&
+          !await runDisabled(),
+      'a failed run should show the error and allow a retry');
   // Thousands of lines all arrive, and do not block the page: it would take
   // longer than run() waits.
   await choose(page, 'chatty');
@@ -1109,6 +1233,7 @@ ${pasteCode}`;
       site + '#v=alpha&' + encodeURIComponent('preview<code>' + scripts.slow));
   await waitForEditor(page);
   await page.click('#compile.cancel');
+  check(!await runDisabled(), 'canceling the first run disabled Run');
   check(
       await page.$eval('#poster', poster => poster.textContent) ===
           'Run canceled',
@@ -1136,6 +1261,7 @@ export default node;`);
           await page.$eval('#scrubber', slider => slider.checkVisibility()) &&
           await page.$eval('#glb', button => button.disabled),
       'cancel should leave the animation visible but not saveable');
+  check(!await runDisabled(), 'canceling with a model in view disabled Run');
 
   // Errors cover the model and its controls until another animation loads.
   const errors = [

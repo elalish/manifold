@@ -15,10 +15,8 @@
 set(
   MANIFOLD_SRCS
   boolean2.cpp
-  boolean2_diagnostics.cpp
+  boolean2_arrangement.cpp
   boolean2_offset.cpp
-  boolean2_predicates.cpp
-  boolean2_sweep.cpp
   boolean3.cpp
   boolean_result.cpp
   constructors.cpp
@@ -41,7 +39,6 @@ set(
   sort.cpp
   subdivision.cpp
   sweep.cpp
-  tree2d.cpp
 )
 
 set(
@@ -49,7 +46,7 @@ set(
   atomic_compat.h
   arrangement.h
   boolean2.h
-  boolean2_diagnostics.h
+  boolean2_strips.h
   boolean3.h
   collider.h
   csg_tree.h
@@ -63,7 +60,7 @@ set(
   polygon_internal.h
   shared.h
   svd.h
-  tree2d.h
+  triangulator.h
   tri_dist.h
   utils.h
   vec.h

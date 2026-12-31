@@ -27,7 +27,8 @@ namespace manifold {
 struct PolyVert {
   /// X-Y position
   vec2 pos;
-  /// ID or index into another vertex vector
+  /// ID or index into another vertex vector. Vertices with the same one should
+  /// have the same position, as otherwise a triangle can have it twice.
   int idx;
 };
 

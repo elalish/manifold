@@ -135,20 +135,27 @@ const editing = new Promise(resolve => {
 });
 firstLoad.then(startEditing);
 
+// Resolves when the first run ends so the compiler prefetch waits for it.
+let endFirstRun;
+const firstRun = new Promise(resolve => {
+  endFirstRun = resolve;
+});
+
 // The files the runtimes' workers load, which the page has no record of.
-const workerFiles = new Set([esbuildWasmUrl]);
+const workerFiles = new Set();
+
+const fetched = new Set();
+function fetchAgain(name) {
+  const {href} = new URL(name, window.location.href);
+  if (fetched.has(href) || !href.startsWith(siteRoot.href)) return;
+  fetched.add(href);
+  fetch(href).catch(() => {});
+}
 
 // What a first visit loads before the service worker takes over is not in its
 // cache. Fetch it again, now through the service worker. The browser still has
 // these files, so they are not downloaded twice.
 function cacheLoadedFiles() {
-  const fetched = new Set();
-  const fetchAgain = name => {
-    const {href} = new URL(name, window.location.href);
-    if (fetched.has(href) || !href.startsWith(siteRoot.href)) return;
-    fetched.add(href);
-    fetch(href).catch(() => {});
-  };
   workerFiles.forEach(fetchAgain);
   new PerformanceObserver(list => {
     for (const {name, workerStart} of list.getEntries()) {
@@ -196,14 +203,23 @@ if (navigator.serviceWorker) {
             .catch(error => {
               console.error('Service worker registration failed:', error);
             });
+    const cacheCompiler = () => {
+      firstRun
+          .then(async () => {
+            if (!await caches.match(esbuildWasmUrl)) fetchAgain(esbuildWasmUrl);
+          })
+          .catch(() => {});
+    };
     if (navigator.serviceWorker.controller) {
+      cacheCompiler();
       register();
     } else {
       // A first visit. Installing the service worker downloads the app shell.
       // Another tab's can take over earlier, while this one is still loading.
-      navigator.serviceWorker.addEventListener(
-          'controllerchange', () => firstLoad.then(cacheLoadedFiles),
-          {once: true});
+      navigator.serviceWorker.addEventListener('controllerchange', () => {
+        firstLoad.then(cacheLoadedFiles);
+        cacheCompiler();
+      }, {once: true});
       firstLoad.then(register);
     }
   }
@@ -234,7 +250,6 @@ let monacoNavigationPromise = null;
 let monacoContributionsReady = false;
 let autoTypings = null;
 let autoTypingsPromise = null;
-let esbuildWasmPreloadPromise = null;
 let updateTypeIndicator = () => {};
 
 function memoizeAsync(loadFn, {resetOnReject = false} = {}) {
@@ -349,9 +364,10 @@ function attachSplitterDrag(splitterElement, handleDragMove) {
 
   splitterElement.addEventListener('pointerdown', pointerDownEvent => {
     const isMobileLayout = window.matchMedia('(max-width: 820px)').matches;
-    if (isMobileLayout) return;
+    if (isMobileLayout || pointerDownEvent.button !== 0) return;
 
     pointerDownEvent.preventDefault();
+    splitterElement.focus({preventScroll: true});
     splitterElement.setPointerCapture(pointerDownEvent.pointerId);
 
     const dragAbortController = new AbortController();
@@ -379,54 +395,58 @@ function setupPaneSplitters() {
   const rightPaneElement = document.getElementById('rightPane');
   const horizontalSplitterElement = document.getElementById('split-x');
   const verticalSplitterElement = document.getElementById('split-y');
-  const leftPaneStorageKey = 'leftPanePercent';
-  const viewerPaneStorageKey = 'viewerPanePercent';
-
   if (!pageElement || !workbenchElement || !rightPaneElement) return;
 
-  // Restore saved pane percentages on refresh when they are valid numbers.
-  // With none saved, parseFloat(null) is NaN, where Number(null) would be 0.
-  const savedLeftPane =
-      parseFloat(window.localStorage.getItem(leftPaneStorageKey));
-  if (Number.isFinite(savedLeftPane)) {
-    const clampedLeftPanePercent = clampToRange(
-        savedLeftPane, LEFT_PANE_MIN_PERCENT, LEFT_PANE_MAX_PERCENT);
-    pageElement.style.setProperty('--left-pane', `${clampedLeftPanePercent}%`);
+  function setup(splitter, container, property, key, min, max) {
+    if (!splitter) return;
+    const across = splitter.getAttribute('aria-orientation') === 'vertical';
+    const decrease = across ? 'ArrowLeft' : 'ArrowUp';
+    const increase = across ? 'ArrowRight' : 'ArrowDown';
+    const defaultSize =
+        parseFloat(getComputedStyle(pageElement).getPropertyValue(property));
+    let size;
+    splitter.setAttribute('aria-valuemin', min);
+    splitter.setAttribute('aria-valuemax', max);
+
+    function resize(percent, save = true) {
+      size = clampToRange(percent, min, max);
+      pageElement.style.setProperty(property, `${size}%`);
+      splitter.setAttribute('aria-valuenow', Math.round(size));
+      if (save) localStorage.setItem(key, size);
+    }
+
+    function reset() {
+      resize(defaultSize, false);
+      localStorage.removeItem(key);
+    }
+
+    const saved = parseFloat(localStorage.getItem(key));
+    resize(Number.isFinite(saved) ? saved : defaultSize, false);
+    attachSplitterDrag(splitter, event => {
+      const bounds = container.getBoundingClientRect();
+      const fraction = across ? (event.clientX - bounds.left) / bounds.width :
+                                (event.clientY - bounds.top) / bounds.height;
+      resize(fraction * 100);
+    });
+    splitter.addEventListener('dblclick', reset);
+    splitter.addEventListener('keydown', event => {
+      if (event.key === 'Enter') {
+        reset();
+      } else if (event.key === decrease || event.key === increase) {
+        resize(size + (event.key === decrease ? -2 : 2));
+      } else {
+        return;
+      }
+      event.preventDefault();
+    });
   }
 
-  const savedViewerPane =
-      parseFloat(window.localStorage.getItem(viewerPaneStorageKey));
-  if (Number.isFinite(savedViewerPane)) {
-    const clampedViewerPanePercent = clampToRange(
-        savedViewerPane, VIEWER_PANE_MIN_PERCENT, VIEWER_PANE_MAX_PERCENT);
-    pageElement.style.setProperty(
-        '--viewer-pane', `${clampedViewerPanePercent}%`);
-  }
-
-  attachSplitterDrag(horizontalSplitterElement, moveEvent => {
-    // Convert pointer X position to a percentage of the full workbench width.
-    const workbenchBounds = workbenchElement.getBoundingClientRect();
-    const leftPanePercent =
-        ((moveEvent.clientX - workbenchBounds.left) / workbenchBounds.width) *
-        100;
-    const clampedLeftPanePercent = clampToRange(
-        leftPanePercent, LEFT_PANE_MIN_PERCENT, LEFT_PANE_MAX_PERCENT);
-    pageElement.style.setProperty('--left-pane', `${clampedLeftPanePercent}%`);
-    window.localStorage.setItem(leftPaneStorageKey, clampedLeftPanePercent);
-  });
-
-  attachSplitterDrag(verticalSplitterElement, moveEvent => {
-    // Convert pointer Y position to a percentage of the right pane height.
-    const rightPaneBounds = rightPaneElement.getBoundingClientRect();
-    const viewerPanePercent =
-        ((moveEvent.clientY - rightPaneBounds.top) / rightPaneBounds.height) *
-        100;
-    const clampedViewerPanePercent = clampToRange(
-        viewerPanePercent, VIEWER_PANE_MIN_PERCENT, VIEWER_PANE_MAX_PERCENT);
-    pageElement.style.setProperty(
-        '--viewer-pane', `${clampedViewerPanePercent}%`);
-    window.localStorage.setItem(viewerPaneStorageKey, clampedViewerPanePercent);
-  });
+  setup(
+      horizontalSplitterElement, workbenchElement, '--left-pane',
+      'leftPanePercent', LEFT_PANE_MIN_PERCENT, LEFT_PANE_MAX_PERCENT);
+  setup(
+      verticalSplitterElement, rightPaneElement, '--viewer-pane',
+      'viewerPanePercent', VIEWER_PANE_MIN_PERCENT, VIEWER_PANE_MAX_PERCENT);
 }
 
 setupPaneSplitters();
@@ -557,6 +577,8 @@ const hideDropdown = function() {
   versionPicker.setAttribute('aria-expanded', 'false');
 };
 const toggleFileDropdown = function(event) {
+  // A space typed while renaming can also activate the enclosing button.
+  if (currentFileElement.isContentEditable) return;
   event.stopPropagation();
   fileDropdown.classList.toggle('show');
 };
@@ -1335,23 +1357,32 @@ async function createEditor() {
       return;
     }
 
-    // The user edited an example.
-    // Copy it into a new script.
-    if (isExample && exampleFunctions.get(activeName) != editor.getValue()) {
-      const cursor = editor.getPosition();
-      const copy = newItem(editor.getValue());
+    if (isExample) {
+      const original = exampleFunctions.get(activeName);
+      const code = editor.getValue();
+      if (code === original) return;
+
+      const selections = editor.getSelections();
+      const copy = newItem(code);
+      // Record the first edit in the copy's undo history. A single typing
+      // action can emit several changes, so use the resulting text.
+      const model = getModelForScript(copy.name);
+      model.setValue(original);
+      model.pushEditOperations(
+          selections, [{range: model.getFullModelRange(), text: code}],
+          () => selections);
+      model.pushStackElement();
       // The copy starts as the example, so it keeps the example's model.
       if (output.name === activeName) output.name = copy.name;
       if (runName === activeName) runName = copy.name;
       copy.button.click();
-      editor.setPosition(cursor);
-      runButton.disabled = false;
+      editor.setSelections(selections);
       return;
     }
 
     // And if we're here, the user made an edit.
     unsavedEdits = true;
-    runButton.disabled = false;
+    updateRunButton();
   });
 
   // On a first visit the viewer already has this script's model.
@@ -1847,6 +1878,8 @@ function clearConsole() {
 }
 
 function enableCancel() {
+  runButton.setAttribute('aria-label', 'Cancel run');
+  runButton.title = 'Cancel run';
   runButton.firstChild.style.visibility = 'hidden';
   runButton.classList.add('red', 'cancel');
 }
@@ -1854,6 +1887,8 @@ function enableCancel() {
 function disableCancel() {
   runButton.firstChild.style.visibility = 'visible';
   runButton.classList.remove('red', 'cancel');
+  runButton.removeAttribute('aria-label');
+  runButton.removeAttribute('title');
 }
 
 function finishRun() {
@@ -1865,12 +1900,14 @@ function finishRun() {
   // Remove "Running..."
   consoleElement.textContent = log.substring(log.indexOf('\n') + 1);
   updateThreeMFButton();
+  endFirstRun();
 }
 
 // The latest model, the script that made it, and the worker that holds it.
 // The 3MF is made only when Save 3MF asks for it.
 const output = {
   name: null,
+  code: null,
   worker: null,
   glbURL: null,
   threeMFURL: null
@@ -1886,10 +1923,19 @@ let runCode = null;
 // Whether the latest run is still loading what it needs, such as esbuild.wasm.
 let runLoading = false;
 
+// Undo can return to the code that produced the current model.
+function updateRunButton() {
+  if (runButton.classList.contains('cancel')) return;
+  runButton.disabled = output.code !== null &&
+      editor.getModel().getValueLength() === output.code.length &&
+      editor.getValue() === output.code;
+}
+
 function clearOutput() {
   if (output.glbURL) URL.revokeObjectURL(output.glbURL);
   if (output.threeMFURL) URL.revokeObjectURL(output.threeMFURL);
   output.name = null;
+  output.code = null;
   output.worker = null;
   output.glbURL = null;
   output.threeMFURL = null;
@@ -1981,17 +2027,17 @@ function onWorkerMessage(e) {
 
     // Show errors.  If the stack trace makes more sense, show that.
     const errorText = `${message.name}: ${message.message}`;
-    if (message.stack && message.stack.startsWith(errorText)) {
-      addLine(message.stack);
-    } else {
-      addLine(errorText);
-    }
-    showPendingLines();
+    const error = document.createElement('span');
+    error.className = 'error';
+    error.textContent =
+        message.stack?.startsWith(errorText) ? message.stack : errorText;
+    consoleElement.append(error, '\r\n');
+    consolePane.scrollTop = consolePane.scrollHeight;
     mv.showPoster();
     poster.textContent = 'Error';
     animationContainer.style.display = 'none';
 
-    clearOutput();
+    runButton.disabled = false;
 
     // Start all over again.  Stop the old worker first, or it stays alive
     // with its wasm memory after every error.
@@ -2014,7 +2060,8 @@ function onWorkerMessage(e) {
     glbButton.disabled = true;
     updateThreeMFButton();
     // The script may have changed while the worker was evaluating it.
-    runButton.disabled = editor.getValue() === runCode;
+    output.code = runCode;
+    updateRunButton();
 
   } else if (message?.type === 'blob' && message.extension === '3mf') {
     // Keep a 3MF only if it was asked for, of this worker, for this model.

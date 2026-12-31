@@ -278,7 +278,16 @@ static_assert(std::is_same<MeshGL, MeshGLP<float, uint32_t>>::value,
               "MeshGL default index type must stay uint32_t");
 
 #ifndef MANIFOLD_NO_IOSTREAM
+/**
+ * Import a mesh from a Wavefront OBJ file.
+ */
 MeshGL64 ReadOBJ(std::istream& stream);
+
+/**
+ * Export the mesh to a Wavefront OBJ file in a way that preserves the full
+ * 64-bit precision of the vertex positions. Returns false without writing if
+ * the mesh has fewer than three properties per vertex.
+ */
 bool WriteOBJ(std::ostream& stream, const MeshGL64& mesh);
 #endif
 /** @} */

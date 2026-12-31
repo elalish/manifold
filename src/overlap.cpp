@@ -147,7 +147,10 @@ class Overlaps : public WindingArrangement {
                  AddOutline(p, out);
                }
              }));
-    if (!IsCancelled(ctx_)) SetFacets(SortedByPosition(polygon));
+    if (IsCancelled(ctx_)) return;
+    // Frees the unsorted ones.
+    polygon = SortedByPosition(polygon);
+    SetFacets(polygon);
   }
 
   // A vert of the input stays where it is, without rounding it to the grid.
@@ -230,7 +233,7 @@ class Overlaps : public WindingArrangement {
     }
     if (step_ > 0) MoveBack(out, point);
     out.RemoveDegenerates();
-    RemoveFolds(out);
+    out.RemoveFolds(true);
     for (TriRef& r : out.meshRelation_.triRef)
       r.triID = triRef[source(r)].triID;
     out.SetFaceAndVertNormals();

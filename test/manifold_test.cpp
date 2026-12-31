@@ -1126,6 +1126,63 @@ TEST(Manifold, BooleanSubtractMixedQPerMeshIDNegation) {
   EXPECT_EQ(bad, 0);
 }
 
+TEST(Manifold, BooleanTrackedWithUntracked) {
+  // An untracked input keeps its relation when the other one is tracked,
+  // whichever comes first. The normals rotate only if their flag is kept, so
+  // compare them to those of a tracked sphere.
+  const Manifold cube =
+      Manifold::Cube(vec3(8), true).Translate({4, 0, 0}).AsOriginal();
+  const uint32_t cubeID = cube.OriginalID();
+  const Manifold sphere = Manifold::Sphere(5, {32}).CalculateNormals();
+  ASSERT_EQ(sphere.OriginalID(), 0);
+  for (const OpType op : {OpType::Add, OpType::Subtract, OpType::Intersect}) {
+    for (const bool sphereFirst : {false, true}) {
+      const bool inverted = op == OpType::Subtract && !sphereFirst;
+      const auto countNormals = [&](const Manifold& m, MeshGL& gl) {
+        gl = (sphereFirst ? m.Boolean(cube, op) : cube.Boolean(m, op))
+                 .Rotate(90, 0, 0)
+                 .GetMeshGL();
+        return CountSphereNormalAlignment(gl, 5.0, 3, [inverted](vec3 pos) {
+          return la::normalize(inverted ? -pos : pos);
+        });
+      };
+      MeshGL gl, glTracked;
+      const auto actual = countNormals(sphere, gl);
+      const auto expected = countNormals(sphere.AsOriginal(), glTracked);
+      EXPECT_GT(expected.first, 0);
+      EXPECT_EQ(actual, expected);
+      ASSERT_EQ(gl.runOriginalID, (std::vector<uint32_t>{0, cubeID}));
+      EXPECT_TRUE(gl.HasNormals(0));
+      EXPECT_FALSE(gl.HasNormals(1));
+      EXPECT_EQ(gl.Backside(0), inverted);
+      EXPECT_EQ(gl.Backside(1), op == OpType::Subtract && sphereFirst);
+    }
+  }
+}
+
+TEST(Manifold, BooleanTrackedThenUntrackedTwice) {
+  // Untracked inputs share the first one's relation, so their coplanar faces
+  // still merge after a tracked input.
+  const Manifold tracked =
+      Manifold::Cube().Translate({0.25, 0.25, 0.5}).AsOriginal();
+  const uint32_t id = tracked.OriginalID();
+  const Manifold a = Manifold::Cube();
+  const Manifold b = a.Translate({0.5, 0, 0});
+  const Manifold first = tracked + a;
+  // Evaluate the first Boolean, so the two aren't reordered.
+  ASSERT_EQ(first.Status(), Manifold::Error::NoError);
+  for (const Manifold& result : {first + b, first - b}) {
+    const MeshGL gl = result.GetMeshGL();
+    ASSERT_EQ(gl.runOriginalID, (std::vector<uint32_t>{0, id}));
+    EXPECT_EQ(gl.GetRunTransform(0)[3].x, 0);
+    EXPECT_FALSE(gl.Backside(0));
+  }
+  const Manifold untracked = a + b;
+  ASSERT_EQ(untracked.Status(), Manifold::Error::NoError);
+  EXPECT_EQ((first + b).Simplify().NumTri(),
+            (tracked + untracked).Simplify().NumTri());
+}
+
 TEST(Manifold, ErrorPropagationSmoothByNormals) {
   MeshGL in = TetGL();
   in.vertProperties[2 * 3 + 1] = NAN;
