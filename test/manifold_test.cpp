@@ -1701,6 +1701,14 @@ TEST(Manifold, Decompose) {
   RelatedGL(manifolds, input);
 }
 
+TEST(Manifold, DecomposeTranslatedVug) {
+  const Manifold hollow = Manifold::Cube(vec3(16), true) -
+                          Manifold::Cube(vec3(4), true);
+  const auto parts = hollow.Translate({8388608, 0, 0}).Decompose();
+  ASSERT_EQ(parts.size(), 1);
+  EXPECT_NEAR(parts[0].Volume(), 4032, 1e-6);
+}
+
 TEST(Manifold, DecomposeGroupsEnclosedNegativeVolume) {
   const Manifold outer = Manifold::Cube({10, 10, 10}, true);
   const Manifold largeVug =
