@@ -1,0 +1,1024 @@
+// Examples for the functions in the C++ docs. Doxygen puts each of these comments
+// below the one in the header. The code comes from test/docs_test.cpp, so it is
+// compiled and run with the tests. The Doxyfile defines movie and wiki: a video
+// from the wiki by its name, height and description, and a link to its page.
+
+/**
+@fn manifold::Manifold::Cube(vec3 size=vec3(1.0), bool center=false)
+
+<b>Example</b>
+
+@movie{train,333,A toy train gets rounder\, from 4 to 48 segments}
+
+Everything in this train is one of these four. The number in braces, like {24},
+is the number of sides of everything round. If you leave it out, Manifold takes
+a number that fits the size.
+
+@snippet{trimleft} docs_test.cpp Train
+
+@wiki{Constructors#cube-cylinder-sphere-tetrahedron}
+*/
+
+/**
+@fn manifold::Manifold::Decompose() const
+
+<b>Example</b>
+
+@movie{football,358,A football opens into 12 black and 20 white parts}
+
+Gives each part that doesn't touch the others as a solid of its own. The seams
+of this football go all the way through, so there are 32 parts, and each one can
+move away from the middle.
+
+@snippet{trimleft} docs_test.cpp Football
+
+@wiki{Constructors#decompose}
+*/
+
+/**
+@fn manifold::Manifold::Manifold(const MeshGL &)
+
+<b>Example</b>
+
+@movie{mountain,333,The heights of a grid grow into a mountain}
+
+Makes a solid from any mesh that is closed. Here the verts are a grid of
+heights, with the same grid flat on the ground. If the mesh isn't closed,
+Status() says so, and Merge() may help.
+
+@snippet{trimleft} docs_test.cpp Mountain
+
+@wiki{Input-and-Output#new-manifold}
+*/
+
+/**
+@fn manifold::Manifold::GetMeshGL() const
+
+<b>Example</b>
+
+@movie{lantern,384,The edges of a solid become the bars of a lantern}
+
+Gives the verts and triangles of a solid, to draw it, to save it, or to make
+something else from it. Here each edge becomes a bar of a lantern.
+
+@snippet{trimleft} docs_test.cpp Lantern
+
+@wiki{Input-and-Output#getmesh}
+*/
+
+/**
+@fn manifold::MeshGLP::Merge(Precision tolerance=0) const
+
+<b>Example</b>
+
+@movie{bird,358,Loose triangles fly together and become a bird}
+
+In many files, for example STL, each triangle has its own three verts, so
+nothing is connected. Merge() connects the verts that are at the same place.
+Only then can it become a solid.
+
+@snippet{trimleft} docs_test.cpp Bird
+
+@wiki{Input-and-Output#merge}
+*/
+
+/**
+@fn manifold::Manifold::Extrude(const Polygons &crossSection, double height, int nDivisions=0, double twistDegrees=0.0, vec2 scaleTop=vec2(1.0))
+
+<b>Straight, tapered or twisted</b>
+
+@movie{vases,275,The outline of a flower grows into a straight\, a tapered and a twisted vase\, and into a ring}
+
+Pulls a flat shape up. It can get smaller or turn on its way. The ring on the
+right is made with Revolve().
+
+@snippet{trimleft} docs_test.cpp Vases
+
+@wiki{Polygons#straight-tapered-or-twisted}
+
+<b>Two halves with opposite twists</b>
+
+@movie{gears,333,Planet gears roll between a sun gear and a ring}
+
+Each gear is one outline, extruded with a twist, and its mirror image. So the
+teeth look like arrows and hold each other. You can print it in one go, and it
+turns. The idea is from Emmett Lalish's gear bearing,
+https://www.thingiverse.com/thing:53451
+
+@snippet{trimleft} docs_test.cpp Gears
+
+@wiki{Polygons#two-halves-with-opposite-twists}
+*/
+
+/**
+@fn manifold::Manifold::Revolve(const Polygons &crossSection, CircularQuality quality={}, double revolveDegrees=360.0f)
+
+<b>Example</b>
+
+@movie{chess,320,Four chess pieces grow around their axes}
+
+Turns half of an outline around an axis, all the way or only a part of it. Here
+Offset() rounds the corners first, and the notch, the crown and the cross are
+Booleans.
+
+@snippet{trimleft} docs_test.cpp Chess
+
+@wiki{Polygons#revolve}
+*/
+
+/**
+@fn manifold::Manifold::Sweep(const Polygons &crossSection, const std::vector< mat3x4 > &path)
+
+<b>Example</b>
+
+Moves a flat shape along a path. Each pose says where the shape is and how it is
+turned. For solids, see Sweep() along a path.
+
+<b>Along a curve</b>
+
+@movie{coaster,333,A track grows along its path\, and a small train drives on it}
+
+The shape can lean into the curves, like this track of a roller coaster.
+
+@snippet{trimleft} docs_test.cpp Coaster
+
+@wiki{Polygons#along-a-curve}
+
+<b>In a closed loop</b>
+
+@movie{loops,256,A picture frame\, a band with half a turn\, and a star that moves along a knot}
+
+If the last pose is the first one again, the loop closes. A frame with sharp
+corners needs only five poses.
+
+@snippet{trimleft} docs_test.cpp Loops
+
+@wiki{Polygons#in-a-closed-loop}
+*/
+
+/**
+@fn manifold::Manifold::Slice(double height=0) const
+
+<b>Example</b>
+
+@movie{printer,333,A twisted star is printed layer by layer\, next to its current layer}
+
+The flat shape of a solid at a height. This is what a program for 3D printers
+does: two offsets of each slice make the walls, and some lines fill the inside.
+
+@snippet{trimleft} docs_test.cpp Printer
+
+@wiki{Polygons#slice}
+*/
+
+/**
+@fn manifold::Manifold::Project() const
+
+<b>Example</b>
+
+@movie{peg,333,The same peg falls through a round\, a square and a triangular hole}
+
+The shadow of a solid. The shadows of the same peg from three sides are the
+three holes.
+
+@snippet{trimleft} docs_test.cpp Peg
+
+@wiki{Polygons#project}
+*/
+
+/**
+@fn manifold::Manifold::Warp(std::function< void(vec3 &)>) const
+
+<b>Example</b>
+
+Moves each vert to a new place.
+
+<b>Bend a flat pattern</b>
+
+@movie{lamp,307,A flat pattern of holes bends until its ends meet}
+
+The pattern is flat first, where it is easy to draw. Then Warp() bends it into a
+tube. It only moves verts, so the surface can only bend where there are some.
+That's why the pattern is cut into narrow strips first.
+
+@snippet{trimleft} docs_test.cpp Lamp
+
+@wiki{Functions#bend-a-flat-pattern}
+
+<b>Lay it along a curve</b>
+
+@movie{rope,346,Three strands roll along a knot}
+
+Three thin rings, and each vert of them goes to its place on the knot.
+
+@snippet{trimleft} docs_test.cpp Rope
+
+@wiki{Functions#lay-it-along-a-curve}
+*/
+
+/**
+@fn manifold::Manifold::Sweep(const std::vector< mat3x4 > &path) const
+
+<b>Example</b>
+
+All the space that a solid needs while it moves. Each pose says where it is and
+how it is turned. Take the result away from another solid, and you get the path
+of a tool, or a part with just enough room. There is also a Sweep() for flat
+shapes.
+
+<b>What a tool cuts</b>
+
+@movie{rosette,384,A bit cuts a rosette into a blue plate}
+
+A V-shaped bit follows a closed curve, and goes deeper and higher on its way. So
+the lines get wider and thinner.
+
+@snippet{trimleft} docs_test.cpp Rosette
+
+@wiki{Functions#what-a-tool-cuts}
+
+<b>Room for parts that move</b>
+
+@movie{ring-cube,384,Four identical pieces with two fingers each leave a cube}
+
+This puzzle only opens if all four pieces move and turn at the same time. The
+holes are the sweeps of the other pieces' fingers, a bit larger, so everything
+fits by construction. It is by bramcohen, who also printed it. The original
+program, with all details for printing:
+https://github.com/elalish/manifold/pull/2399#issuecomment-8142602097
+
+@snippet{trimleft} docs_test.cpp RingCube
+
+@wiki{Functions#room-for-parts-that-move}
+*/
+
+/**
+@fn manifold::Manifold::Sweep(int numSteps, std::function< void(vec3 &, double)> warpFunc) const
+
+<b>Example</b>
+
+The function moves each vert, for each point in time. So the solid can also
+change its shape.
+
+<b>A solid that bends on its way</b>
+
+@movie{fish,358,A fish swims through a block and leaves a tunnel}
+
+The fish bends while it swims, and its tunnel shows it.
+
+@snippet{trimleft} docs_test.cpp Fish
+
+@wiki{Functions#a-solid-that-bends-on-its-way}
+
+<b>Room for a part that bends</b>
+
+@movie{clip,346,An arm bends in a housing that has just enough room for it}
+
+The arm bends down and up again when you push it in. The housing gets a hole for
+exactly the space that it needs.
+
+@snippet{trimleft} docs_test.cpp Clip
+
+@wiki{Functions#room-for-a-part-that-bends}
+*/
+
+/**
+@fn manifold::Manifold::LevelSet(std::function< double(vec3)> sdf, Box bounds, double edgeLength, double level=0, double tolerance=-1, bool canParallel=true)
+
+<b>Example</b>
+
+A solid from a formula. Everywhere your function is positive, there is material.
+This is the easiest way to get shapes that flow or repeat.
+
+<b>Blobs that flow together</b>
+
+@movie{lava,384,Blobs rise\, join and part in three lamps}
+
+Each blob adds a bit to the function, less with the distance. Where two of them
+come close, they flow together.
+
+@snippet{trimleft} docs_test.cpp Lava
+
+@wiki{Functions#blobs-that-flow-together}
+
+<b>Patterns that repeat</b>
+
+@movie{gyroid,256,Balls cut out of a gyroid\, a Schwarz P and a diamond surface}
+
+A short formula with sines divides space into two mazes that never meet. A
+Boolean with a ball gives it a clean outside. Such walls are light and stiff, so
+they are often used inside 3D prints.
+
+@snippet{trimleft} docs_test.cpp Gyroid
+
+@wiki{Functions#patterns-that-repeat}
+
+<b>Fractals</b>
+
+@movie{julia,371,A Julia set changes its shape}
+
+The function can be anything, also a small program. This one squares a number
+with four parts again and again, and looks whether it stays small.
+
+@snippet{trimleft} docs_test.cpp Julia
+
+@wiki{Functions#fractals}
+
+<b>A blend of two shapes</b>
+
+@movie{morph,307,A cube turns into a ring\, a star with six tips\, and a cube again}
+
+Each shape is a function that says how deep a point is inside. The average of
+two such functions is a shape in between, and a hole can open on the way.
+
+@snippet{trimleft} docs_test.cpp Morph
+
+@wiki{Functions#a-blend-of-two-shapes}
+*/
+
+/**
+@fn manifold::Manifold::Translate(vec3) const
+
+<b>Example</b>
+
+@movie{duck,218,Five rubber ducks: moved\, turned\, stretched\, flipped and leaning}
+
+Moves, turns, stretches or flips a solid. Transform() does all of this at once,
+with a matrix.
+
+@snippet{trimleft} docs_test.cpp Duck
+
+@wiki{Transformations#translate-rotate-scale-mirror-transform}
+*/
+
+/**
+@fn manifold::Manifold::Simplify(double tolerance=0) const
+
+<b>Example</b>
+
+@movie{rabbit,384,A rabbit gets fewer and larger triangles}
+
+Removes triangles as long as the surface stays within a tolerance. From 18,384
+triangles to 436, it is still a rabbit.
+
+@snippet{trimleft} docs_test.cpp Rabbit
+
+@wiki{Transformations#simplify}
+*/
+
+/**
+@fn manifold::Manifold::RemoveDegenerates() const
+
+<b>Example</b>
+
+@movie{pyramid,282,A stepped pyramid with many triangles\, and the same one with few}
+
+Removes triangles that are too thin to matter, and edges that change nothing.
+Together with AsOriginal(), it makes one face of all that lies in the same
+plane: 284 triangles instead of 1,890, for exactly the same pyramid.
+
+@snippet{trimleft} docs_test.cpp Pyramid
+
+@wiki{Transformations#removedegenerates}
+*/
+
+/**
+@fn manifold::Manifold::Boolean(const Manifold &second, OpType op) const
+
+<b>Example</b>
+
+The operators are +, - and ^. BatchBoolean() does the same for a whole list of
+solids.
+
+<b>All three together</b>
+
+@movie{dice,282,A cube loses its corners to a ball\, and 21 hollows appear}
+
+Only what the cube and a ball share is left, so the corners are gone. 21 small
+balls make the pips: BatchBoolean() joins them, and one subtraction takes them
+away.
+
+@snippet{trimleft} docs_test.cpp Dice
+
+@wiki{Booleans#all-three-together}
+
+<b>Each face keeps its material</b>
+
+@movie{bubbles,307,Colored bubbles move through a block and leave colored hollows}
+
+130 balls are cut out of a block. Each hollow keeps the material of the ball
+that made it, because a Boolean keeps track of where each face came from.
+
+@snippet{trimleft} docs_test.cpp Bubbles
+
+@wiki{Booleans#each-face-keeps-its-material}
+*/
+
+/**
+@fn manifold::Manifold::Split(const Manifold &) const
+
+<b>Example</b>
+
+@movie{jigsaw,333,A heart falls apart into nine puzzle pieces\, and closes again}
+
+Gives both parts at once: what is inside the cutter, and what is outside. The
+heart is the one from Emmett Lalish, https://www.thingiverse.com/thing:6190
+
+@snippet{trimleft} docs_test.cpp Jigsaw
+
+@wiki{Booleans#split}
+*/
+
+/**
+@fn manifold::Manifold::TrimByPlane(vec3 normal, double originOffset) const
+
+<b>Example</b>
+
+Keeps what is on one side of a plane.
+
+<b>One plane</b>
+
+@movie{sponge,333,A plane moves through a Menger sponge and shows star-shaped holes}
+
+A cut across the diagonal of a Menger sponge shows stars.
+
+@snippet{trimleft} docs_test.cpp Sponge
+
+@wiki{Booleans#one-plane}
+
+<b>Many planes</b>
+
+@movie{shatter,358,A vase breaks into shards and becomes whole again}
+
+Each shard is what is closest to one of some points, so all its sides are
+planes. The shards together have exactly the volume of the vase.
+
+@snippet{trimleft} docs_test.cpp Shatter
+
+@wiki{Booleans#many-planes}
+*/
+
+/**
+@fn manifold::Manifold::SplitByPlane(vec3 normal, double originOffset) const
+
+<b>Example</b>
+
+@movie{melon,333,A melon falls apart into slices\, and closes again}
+
+Cuts with a plane, and gives both sides at once: first the one that the normal
+points to. Here one side is the next slice, and the other one is cut again.
+
+@snippet{trimleft} docs_test.cpp Melon
+
+@wiki{Booleans#splitbyplane}
+*/
+
+/**
+@fn manifold::Manifold::RemoveOverlaps() const
+
+<b>Example</b>
+
+Makes one clean solid of a mesh that runs into itself.
+
+<b>Parts that stick into each other</b>
+
+@movie{hedgehog,307,Two hedgehogs are cut open: one has walls inside\, the other one is solid}
+
+Many models are made of parts that just stick into each other. That is fine for
+a picture, but not for a printer.
+
+@snippet{trimleft} docs_test.cpp Hedgehog
+
+@wiki{Booleans#parts-that-stick-into-each-other}
+
+<b>A surface that runs into itself</b>
+
+@movie{pretzel,333,The dough of a pretzel rises until it runs into itself\, and is cut open}
+
+A roll of dough gets thicker until it runs into itself. The walls inside (red)
+are gone afterwards.
+
+@snippet{trimleft} docs_test.cpp Pretzel
+
+@wiki{Booleans#a-surface-that-runs-into-itself}
+
+<b>A surface that folds over</b>
+
+@movie{waves,384,Waves rise until their crests turn inside out\, which is cut off below}
+
+If Warp() moves the verts too far, parts of the surface fold over and turn
+inside out (red). They are taken away.
+
+@snippet{trimleft} docs_test.cpp Waves
+
+@wiki{Booleans#a-surface-that-folds-over}
+*/
+
+/**
+@fn manifold::Manifold::MinkowskiSum(const Manifold &) const
+
+<b>Example</b>
+
+All the space that one solid covers while its center is somewhere in the other
+one.
+
+<b>A part and a tool</b>
+
+@movie{turning-tool,282,A part\, a turning tool\, and their Minkowski sum}
+
+All places that the tool covers while its center is somewhere in the part.
+
+@snippet{trimleft} docs_test.cpp TurningTool
+
+@wiki{Minkowski-Sums#a-part-and-a-tool}
+
+<b>A blend of two solids</b>
+
+@movie{star-to-ring,282,A star turns into a ring}
+
+If each solid is scaled down first, the sum is a blend of both.
+
+@snippet{trimleft} docs_test.cpp StarToRing
+
+@wiki{Minkowski-Sums#a-blend-of-two-solids}
+
+<b>A curve of solids</b>
+
+@movie{bezier,307,A solid moves along a curve from a cube to a slab\, pulled by a ball and a cone\, and leaves a pale body behind}
+
+With four solids and the usual Bézier weights, the blend becomes a curve with
+solids as its control points. It goes from the cube to the slab, and the ball
+and the cone only pull at it.
+
+@snippet{trimleft} docs_test.cpp Bezier
+
+@wiki{Minkowski-Sums#a-curve-of-solids}
+*/
+
+/**
+@fn manifold::Manifold::MinkowskiDifference(const Manifold &) const
+
+<b>Example</b>
+
+What is left of a solid if the other one may not touch its outside. Together
+with the sum, it rounds edges.
+
+<b>Round only the outer or the inner edges</b>
+
+@movie{rounding,282,Three crosses: the outer edges get round\, the inner edges get filled\, or both}
+
+Smaller by a ball and larger again: only the outer edges become round. Larger
+and smaller again fills the inner ones.
+
+@snippet{trimleft} docs_test.cpp Rounding
+
+@wiki{Minkowski-Sums#round-only-the-outer-or-the-inner-edges}
+
+<b>What a tool leaves over</b>
+
+@movie{machining,282,The path of a milling tool\, and the stock it cuts}
+
+The Minkowski sum of a part and the flipped tool is the surface that the tip of
+the tool has to follow (left). The example computes what is left when the tool
+goes everywhere it may. In narrow corners some material stays, because the tool
+is too thick for them.
+
+@snippet{trimleft} docs_test.cpp Machining
+
+@wiki{Minkowski-Sums#what-a-tool-leaves-over}
+*/
+
+/**
+@fn manifold::Manifold::Hull(const std::vector< Manifold > &manifolds)
+
+<b>Example</b>
+
+@movie{tree,384,A tree grows\, branch by branch}
+
+The tightest convex solid around some points or solids. Each branch of this tree
+is the hull of two balls, a thick one and a thin one. This makes smooth bars
+with round ends, for wire models as well.
+
+@snippet{trimleft} docs_test.cpp Tree
+
+@wiki{Convex-Hulls#hull}
+*/
+
+/**
+@fn manifold::Manifold::ConvexDecomposition(double tolerance=0) const
+
+<b>Divide a solid</b>
+
+@movie{castle,358,A castle comes apart into convex pieces and closes again}
+
+The convex pieces fit exactly. Physics engines need such pieces to find
+collisions.
+
+@snippet{trimleft} docs_test.cpp Castle
+
+@wiki{Convex-Hulls#divide-a-solid}
+
+<b>Hulls of solids with hollows</b>
+
+@movie{lines,307,All straight lines from a small ball to a star\, and from a ring to a ring}
+
+All straight lines from one solid to another: the light that gets from one
+opening to the next, or the shadow of a small lamp. For convex solids it's just
+the hull of both. So split them first, and join the hulls of all pairs.
+
+@snippet{trimleft} docs_test.cpp Lines
+
+@wiki{Convex-Hulls#hulls-of-solids-with-hollows}
+*/
+
+/**
+@fn manifold::Manifold::SmoothByNormals() const
+
+<b>Example</b>
+
+@movie{smooth-gyroid,288,A gyroid of flat triangles next to the same one with a smooth surface}
+
+Bends the triangles, so that they fit to the normals of their verts. Here the
+normals come from the formula itself. Then RefineToLength() divides the
+triangles, and the surface is 20 times closer to the formula than before. If you
+don't have any normals, use CalculateNormals(). This is a simpler version of an
+example by Emmett Lalish.
+
+@snippet{trimleft} docs_test.cpp SmoothGyroid
+
+@wiki{Smoothing#smoothbynormals}
+*/
+
+/**
+@fn manifold::Manifold::Refine(int) const
+
+<b>Example</b>
+
+@movie{scallop,282,A scallop whose ridges get sharper and softer\, with hollows in blue and ridges in red}
+
+Divides each triangle into equal parts, here 40 x 40. The scallop starts with 48
+triangles, and each edge has a sharpness of its own: here the ridges change from
+sharp to soft. The colors show the mean curvature, from CalculateCurvature().
+The shape is from Manifold's own samples, by Emmett Lalish.
+
+@snippet{trimleft} docs_test.cpp Scallop
+
+@wiki{Smoothing#refine}
+*/
+
+/**
+@fn manifold::Manifold::RefineToTolerance(double) const
+
+<b>Example</b>
+
+@movie{tolerance,294,A ring gets more and more triangles where it bends}
+
+Adds triangles only until the surface is close enough to the ideal one. So the
+number of triangles follows from the error that you allow.
+
+@snippet{trimleft} docs_test.cpp Tolerance
+
+@wiki{Smoothing#refinetotolerance}
+*/
+
+/**
+@fn manifold::Manifold::SetProperties(int numProp, std::function< void(double *, vec3, const double *)> propFunc) const
+
+<b>Example</b>
+
+@movie{pond,294,Rings run over the water of a small pond}
+
+Gives each vert more data, for example a color. Here it comes from the height of
+the water, which a Warp() made.
+
+@snippet{trimleft} docs_test.cpp Pond
+
+@wiki{Properties#setproperties}
+*/
+
+/**
+@fn manifold::Manifold::CalculateNormals(double minSharpAngle=52.5) const
+
+<b>Example</b>
+
+@movie{spinning-top,282,Three spinning tops: with flat sides\, round with some sharp edges\, and all round}
+
+Decides which edges are round: those that are sharper than the angle stay sharp.
+Then SmoothByNormals() bends the triangles to fit. All three tops start with the
+same 96 triangles.
+
+@snippet{trimleft} docs_test.cpp SpinningTop
+
+@wiki{Properties#calculatenormals}
+*/
+
+/**
+@fn manifold::Manifold::CalculateCurvature(int gaussianIdx, int meanIdx) const
+
+<b>Example</b>
+
+@movie{bear,333,A bronze bear gets shiny on its ridges and green in its hollows}
+
+How much the surface bends at each vert. The mean curvature is above zero on
+ridges and below in hollows, so this bear gets shiny where many hands touch it,
+and green elsewhere. You can also get the Gaussian curvature.
+
+@snippet{trimleft} docs_test.cpp Bear
+
+@wiki{Properties#calculatecurvature}
+*/
+
+/**
+@fn manifold::Manifold::AsOriginal(int id=-1) const
+
+<b>Example</b>
+
+@movie{tools,346,A bracket is cut out of a block\, and each face has the color of its tool}
+
+AsOriginal() gives a solid a number, and OriginalID() tells you which. After any
+number of Booleans, the mesh still knows for each triangle which solid it is
+from. So you can color the faces, or find out how much each tool has cut.
+
+@snippet{trimleft} docs_test.cpp Tools
+
+@wiki{Properties#asoriginal-originalid}
+*/
+
+/**
+@fn manifold::Manifold::Volume() const
+
+<b>Example</b>
+
+@movie{bottle,384,Water fills an uneven bottle\, with a mark for each 100 ml}
+
+Where is the mark for 200 ml? Cut the inside of the bottle at a height, ask for
+the Volume(), and try again until it fits.
+
+@snippet{trimleft} docs_test.cpp Bottle
+
+@wiki{Measurement#volume}
+*/
+
+/**
+@fn manifold::Manifold::SurfaceArea() const
+
+<b>Example</b>
+
+@movie{plane,358,A toy plane turns in a box\, and a graph shows how much space the box needs}
+
+BoundingBox() is the smallest upright box around a solid. Turn the solid step by
+step, and you find the smallest one of all. SurfaceArea() tells how much there
+is to paint.
+
+@snippet{trimleft} docs_test.cpp Plane
+
+@wiki{Measurement#surfacearea-boundingbox}
+*/
+
+/**
+@fn manifold::Manifold::Centroid() const
+
+<b>Example</b>
+
+@movie{mobile,410,A mobile with a whale\, a heart\, a fish and a comet turns slowly}
+
+The point at which a solid is in balance (white). Each plate hangs from there,
+and each arm from the common one of all that it carries. So everything hangs
+level.
+
+@snippet{trimleft} docs_test.cpp Mobile
+
+@wiki{Measurement#centroid}
+*/
+
+/**
+@fn manifold::Manifold::MinGap(const Manifold &other, double searchLength) const
+
+<b>Example</b>
+
+@movie{geneva,333,A Geneva drive turns\, and a graph shows the smallest gap between its parts}
+
+The smallest distance between two solids. Checked over a whole turn, it shows
+that these two never touch, and never have more play than they should.
+
+@snippet{trimleft} docs_test.cpp Geneva
+
+@wiki{Measurement#mingap}
+*/
+
+/**
+@fn manifold::Manifold::RayCast(vec3 origin, vec3 endpoint) const
+
+<b>Example</b>
+
+@movie{laser,358,Rays in all colors bounce between walls and mirrors}
+
+Where a ray meets a solid, and which way the surface points there. That is all
+you need to follow light between mirrors.
+
+@snippet{trimleft} docs_test.cpp Laser
+
+@wiki{Measurement#raycast}
+*/
+
+/**
+@fn manifold::Manifold::NearestPoint(const std::vector< vec3 > &points) const
+
+<b>Example</b>
+
+@movie{fireflies,384,Fireflies fly around a shell\, each with a thread to the closest place on it}
+
+The closest place on the surface, and how far away it is, for many points at
+once.
+
+@snippet{trimleft} docs_test.cpp Fireflies
+
+@wiki{Measurement#nearestpoint}
+*/
+
+/**
+@fn manifold::Manifold::WindingNumber(const std::vector< vec3 > &points) const
+
+<b>Example</b>
+
+@movie{blocks,371,A cat is built from small blocks\, layer by layer}
+
+How often the surface goes around a point: 1 is inside, 0 is outside. Asked for
+the middle of each block, it tells which 1,410 blocks make this cat.
+
+@snippet{trimleft} docs_test.cpp Blocks
+
+@wiki{Measurement#windingnumber}
+*/
+
+/**
+@fn manifold::Manifold::Genus() const
+
+<b>Example</b>
+
+@movie{holes,371,A bowl\, a cup\, glasses\, a pretzel\, a button and the frame of a cube\, with 0 to 5 holes}
+
+How many holes go all the way through a solid. A bowl has none, and a cup has
+one, in its handle. The solid has to be in one piece, so use Decompose() first
+if there are several.
+
+@snippet{trimleft} docs_test.cpp Holes
+
+@wiki{Measurement#genus}
+*/
+
+/**
+@fn manifold::CrossSection::CrossSection(const Polygons &contours)
+
+<b>Example</b>
+
+@movie{owl,358,An owl on a branch is put together from flat tiles}
+
+A Square() can have two different sides, and a Circle() can have any number of
+corners. For everything else, the constructor takes the corners of an outline,
+or of several.
+
+@snippet{trimleft} docs_test.cpp Owl
+
+@wiki{2D-Shapes#new-crosssection-circle-square}
+*/
+
+/**
+@fn manifold::CrossSection::EvenOdd(const Polygons &contours)
+
+<b>Example</b>
+
+@movie{rules,250,One line crosses itself again and again\, and becomes a flower with holes or without}
+
+What is inside when a line crosses itself? For EvenOdd(), it is where the line
+goes around an odd number of times, so there are holes. For NonZero(), it is
+wherever the line goes around at all.
+
+@snippet{trimleft} docs_test.cpp Rules
+
+@wiki{2D-Shapes#evenodd-nonzero}
+*/
+
+/**
+@fn manifold::CrossSection::Boolean(const CrossSection &second, OpType op) const
+
+<b>Example</b>
+
+@movie{cookies,250,A star moves around over a flower: both together\, the flower without the star\, and what they share}
+
+The same three Booleans as for solids: both shapes together, one without the
+other, and what they share. BatchBoolean() does it for a whole list of shapes.
+
+@snippet{trimleft} docs_test.cpp Cookies
+
+@wiki{2D-Shapes#add-subtract-intersect}
+*/
+
+/**
+@fn manifold::CrossSection::Translate(const vec2 v) const
+
+<b>Example</b>
+
+@movie{flat-duck,384,Six flat ducks: moved\, turned\, stretched\, flipped\, leaning and wavy}
+
+Moves, turns, stretches or flips a shape. Transform() does all of this at once
+with a matrix, and Warp() moves each point with a function of your own.
+
+@snippet{trimleft} docs_test.cpp FlatDuck
+
+@wiki{2D-Shapes#translate-rotate-scale-mirror-transform-warp}
+*/
+
+/**
+@fn manifold::CrossSection::Hull(const std::vector< CrossSection > &crossSections)
+
+<b>Example</b>
+
+@movie{snow,371,A snow crystal grows and shrinks}
+
+The tightest outline around some shapes. Each bar of this snow crystal is the
+hull of two small circles. Offset() out and back in then rounds the corners
+between the bars.
+
+@snippet{trimleft} docs_test.cpp Snow
+
+@wiki{2D-Shapes#hull}
+*/
+
+/**
+@fn manifold::CrossSection::Offset(double delta, JoinType joinType=JoinType::Round, double miter_limit=2.0, CircularQuality quality={}) const
+
+<b>Example</b>
+
+@movie{terraces,256,Four stacks of stars\, with round\, pointed\, cut and square corners}
+
+Moves the outline in or out. When it goes out, you choose what happens at the
+corners: Round, Miter, Bevel or Square.
+
+@snippet{trimleft} docs_test.cpp Terraces
+
+@wiki{2D-Shapes#offset}
+*/
+
+/**
+@fn manifold::Triangulate(const Polygons &polygons, double epsilon, bool allowConvex)
+
+<b>Example</b>
+
+@movie{triangles,448,A fish with an eye is divided into triangles\, step by step}
+
+Divides an outline with any number of holes into triangles. Each flat face of a
+solid gets its triangles this way. The picture shows how that works.
+
+@snippet{trimleft} docs_test.cpp Triangles
+
+@wiki{2D-Shapes#triangulate}
+*/
+
+/**
+@fn manifold::CrossSection::Decompose() const
+
+<b>Example</b>
+
+@movie{islands,256,The sea rises around an island with hills\, until only four small islands are left}
+
+Gives each part as a shape of its own. The outline of the land is one
+CrossSection, no matter how many islands there are. Here each one gets its own
+color.
+
+@snippet{trimleft} docs_test.cpp Islands
+
+@wiki{2D-Shapes#decompose}
+*/
+
+/**
+@fn manifold::CrossSection::Simplify(double tolerance=0) const
+
+<b>Example</b>
+
+@movie{coast,333,The coast of an island gets fewer and fewer points}
+
+Removes points that change the outline by less than the tolerance. From 1,408
+points, 85 are enough for this island if its coast may move by about half a
+millimeter.
+
+@snippet{trimleft} docs_test.cpp Coast
+
+@wiki{2D-Shapes#simplify}
+*/
+
+/**
+@fn manifold::CrossSection::Area() const
+
+<b>Example</b>
+
+@movie{key,346,A key turns in a box that always fits\, next to a grid of points that shows where it is}
+
+How large a shape is, where it is in balance (white), and the smallest upright
+box around it (blue). WindingNumber() tells for any points how often the outline
+goes around them. If it isn't 0, the point is inside.
+
+@snippet{trimleft} docs_test.cpp Key
+
+@wiki{2D-Shapes#area-centroid-bounds-windingnumber}
+*/

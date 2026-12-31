@@ -61,13 +61,13 @@ PROJECT_BRIEF          = "Robust geometry"
 # pixels and the maximum width should not exceed 200 pixels. Doxygen will copy
 # the logo to the output directory.
 
-PROJECT_LOGO           = bindings/wasm/examples/public/icons/mengerSponge64.png
+PROJECT_LOGO           = bindings/wasm/examples/editor/public/icons/mengerSponge64.png
 
 # With the PROJECT_ICON tag one can specify an icon that is included in the tabs
 # when the HTML document is shown. Doxygen will copy the logo to the output
 # directory.
 
-PROJECT_ICON           = bindings/wasm/examples/public/icons/mengerSponge64.png
+PROJECT_ICON           = bindings/wasm/examples/editor/public/icons/mengerSponge64.png
 
 # The OUTPUT_DIRECTORY tag is used to specify the (relative or absolute) path
 # into which the generated documentation will be written. If a relative path is
@@ -289,7 +289,8 @@ TAB_SIZE               = 4
 # with the commands \{ and \} for these it is advised to use the version @{ and
 # @} or use a double escape (\\{ and \\})
 
-ALIASES                =
+ALIASES                = "movie{3}=@htmlonly <img src='https://raw.githubusercontent.com/wiki/elalish/manifold/images/\1.still.webp' alt='\3' width='640' height='\2' loading='lazy' style='max-width: 100%; height: auto'><script src='play.js'></script> @endhtmlonly" \
+                         "wiki{1}=<a href='https://github.com/elalish/manifold/wiki/Examples-\1'>The full program, in JavaScript</a>"
 
 # Set the OPTIMIZE_OUTPUT_FOR_C tag to YES if your project consists of C sources
 # only. Doxygen will then generate output that is more tailored for C. For
@@ -981,7 +982,8 @@ INPUT                  = include/manifold/manifold.h \
                          README.md \
                          docs/migrating.md \
                          samples/include/samples.h \
-                         samples/src
+                         samples/src \
+                         docs/doxygen/examples.dox
 
 # This tag can be used to specify the character encoding of the source files
 # that Doxygen parses. Internally Doxygen uses the UTF-8 encoding. Doxygen uses
@@ -1112,7 +1114,7 @@ EXCLUDE_SYMBOLS        =
 # that contain example code fragments that are included (see the \include
 # command).
 
-EXAMPLE_PATH           =
+EXAMPLE_PATH           = test
 
 # If the value of the EXAMPLE_PATH tag contains directories, you can use the
 # EXAMPLE_PATTERNS tag to specify one or more wildcard pattern (like *.cpp and
@@ -1433,7 +1435,7 @@ HTML_STYLESHEET        =
 # documentation.
 # This tag requires that the tag GENERATE_HTML is set to YES.
 
-HTML_EXTRA_STYLESHEET  =
+HTML_EXTRA_STYLESHEET  = docs/doxygen/extra.css
 
 # The HTML_EXTRA_FILES tag can be used to specify one or more extra images or
 # other source files which should be copied to the HTML output directory. Note
@@ -1443,7 +1445,7 @@ HTML_EXTRA_STYLESHEET  =
 # files will be copied as-is; there are no commands or markers available.
 # This tag requires that the tag GENERATE_HTML is set to YES.
 
-HTML_EXTRA_FILES       =
+HTML_EXTRA_FILES       = docs/doxygen/play.js
 
 # The HTML_COLORSTYLE tag can be used to specify if the generated HTML output
 # should be rendered with a dark or light theme.
