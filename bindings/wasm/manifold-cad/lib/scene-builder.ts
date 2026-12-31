@@ -196,7 +196,8 @@ function withoutEmptyRuns(mesh: Mesh): Mesh {
 /**
  * A part without a material of its own takes the node's. If that one reads
  * COLOR_0 but the part has no vertex colors, as when a plain part is joined to
- * a colored one, they are all zero and it renders black, so say so.
+ * a colored one, they are all zero and it renders black. The mesh can't tell
+ * that from colors that are black on purpose, so the warning says both.
  */
 function warnUncoloredParts(mesh: Mesh, backupMaterial: GLTFMaterial) {
   const attributes =
@@ -227,9 +228,9 @@ function warnUncoloredParts(mesh: Mesh, backupMaterial: GLTFMaterial) {
     }
   }
   if (uncolored === 0) return;
-  log(`  Warning: ${uncolored.toLocaleString()} triangles have no vertex ` +
-      `colors but use COLOR_0 from the node's material, so they render ` +
-      `black. To color only some parts, use setMaterial() on them instead.`);
+  log(`  Warning: ${uncolored.toLocaleString()} triangles render black, as ` +
+      `their COLOR_0 is zero. If that's a part with no vertex colors, use ` +
+      `setMaterial() on the colored part instead.`);
 }
 
 function writeManifold(

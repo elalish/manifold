@@ -59,6 +59,18 @@ test('setMaterial() again keeps vertex colors', async () => {
   expect(part).toEqual({color: [1, 1, 1], roughness: 1, colors: true});
 });
 
+test(
+    'setMaterial() again keeps the settings of parts that share them',
+    async () => {
+      const parts = await materials(`
+    const red = {baseColorFactor: [1, 0, 0]};
+    const both = setMaterial(Manifold.cube(1), red).add(
+        setMaterial(Manifold.cube(1).translate([3, 0, 0]), red));
+    export default setMaterial(both, {roughness: 1});
+  `);
+      expect(parts).toEqual([{color: [1, 0, 0], roughness: 1, colors: false}]);
+    });
+
 test('setMaterial() replaces the materials of different parts', async () => {
   const parts = await materials(`
     const red = setMaterial(Manifold.cube(5), {baseColorFactor: [1, 0, 0]});
@@ -125,5 +137,6 @@ test.each([
   const warning = log.mock.calls.flat().find(
       line => typeof line === 'string' && line.includes('Warning:'));
   expect(warning !== undefined).toBe(warns);
-  if (warns) expect(warning).toContain('no vertex colors');
+  if (warns)
+    expect(warning).toContain('render black, as their COLOR_0 is zero');
 });

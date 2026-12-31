@@ -352,7 +352,10 @@ function earlierMaterial(manifold: Manifold): GLTFMaterial|undefined {
   for (const id of runIDs(manifold)) {
     const material = id2material.get(id);
     if (!material || !fromSetMaterial.has(material)) return undefined;
-    if (earlier && material !== earlier) return undefined;
+    // Compare the settings, as each call stores its own copy, even of the same.
+    if (earlier && JSON.stringify(material) !== JSON.stringify(earlier)) {
+      return undefined;
+    }
     earlier = material;
   }
   return earlier;
