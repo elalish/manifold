@@ -72,6 +72,38 @@
 
   <section id="page-load" hidden>
     <h1>Editor load benchmark</h1>
+
+    <details open>
+      <summary>What does this measure?</summary>
+      <p>
+        How long manifoldCAD.org takes to load for a new visitor, in headless
+        Chrome on a shaped network. Each point is the median of nine loads with
+        an empty cache.
+      </p>
+      <ul>
+        <li><strong>First visit</strong> opens the editor with no link. It shows
+          the prebuilt intro model, then gets ready to run.</li>
+        <li><strong>Shared link</strong> opens a link to a one-line script, which
+          the editor runs as soon as it can.</li>
+        <li><strong>Shared link with esbuild</strong> opens a link to a script
+          that alpha's quick path can't run, such as one with another import or
+          an <code>export default function</code>. The editor has to download
+          esbuild, about 3.6 MB gzipped, before it can run it, so it is slower.</li>
+        <li><strong>Repeat visit</strong> reloads after a first visit, so most
+          files come from the service worker's cache.</li>
+      </ul>
+      <p>
+        <strong>Newest release</strong> is the runtime the site loads by
+        default, and it always downloads esbuild before the first run.
+        <strong>Alpha</strong> is built from master. <strong>Prebuilt
+        model</strong> is when the intro model shows on a first visit. <strong>Editor
+        usable</strong> is when the script text shows, <strong>Run
+        ready</strong> is when Run can be clicked, and <strong>First run
+        model</strong> is when the first run's model reaches the viewer. Fast 4G
+        is Chrome's DevTools preset, about 1 MB/s with 165 ms latency. Broadband
+        is 6.25 MB/s with 20 ms. The <a href="#help">help</a> tab has the details.
+      </p>
+    </details>
     <p id="editor-load-status" role="status"></p>
     <div id="editor-load-results" hidden>
       <div class="controls">
