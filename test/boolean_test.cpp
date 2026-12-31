@@ -2193,6 +2193,42 @@ TEST(Boolean, SweepSectionsHole) {
   EXPECT_EQ(hollow.Genus(), -1);
 }
 
+// A hole moves so far that the triangles of one end would fold over at the
+// other one. Nothing closes it there, also if it's there more than once.
+TEST(Boolean, SweepSectionsMovingHole) {
+  ManifoldParamGuard guard;
+  ManifoldParams().processOverlaps = true;
+  const SimplePolygon outside = {{-2, -2}, {2, -2}, {2, 2}, {-2, 2}};
+  const auto hole = [](vec2 move) {
+    SimplePolygon out = {{-0.5, -0.5}, {-0.5, 0.5}, {0.5, 0.5}, {0.5, -0.5}};
+    for (vec2& v : out) v += move;
+    return out;
+  };
+  for (const int copies : {1, 3}) {
+    Polygons from = {outside}, to = {outside};
+    for (int i = 0; i < copies; ++i) {
+      from.push_back(hole({-1.2, -1}));
+      to.push_back(hole({1.2, 1.1}));
+    }
+    for (const double degrees : {0, 37}) {
+      const auto pose = [&](double height) {
+        const mat3 turn = la::qmat(
+            la::rotation_quat(la::normalize(vec3(1, 2, 3)), radians(degrees)));
+        return mat3x4(turn, turn[2] * height);
+      };
+      const Manifold sweep =
+          Manifold::Sweep({from, to, to}, {pose(0), pose(1), pose(3)});
+      EXPECT_NEAR(sweep.Volume(), 15 * 3, 1e-9);
+      EXPECT_EQ(sweep.Genus(), 1);
+      EXPECT_EQ(sweep.Decompose().size(), 1);
+      // There and back again
+      EXPECT_EQ(Manifold::Sweep({from, to, from}, {pose(0), pose(3), pose(0)})
+                    .Genus(),
+                1);
+    }
+  }
+}
+
 // A pipe that is square at one end and round at the other one.
 TEST(Boolean, SweepSectionsElbow) {
   const int numSide = 32, numStep = 16;
