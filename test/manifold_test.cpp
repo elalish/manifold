@@ -50,12 +50,8 @@ bool SameMeshPayload(const MeshGL64& a, const MeshGL64& b) {
 }
 
 template <typename T>
-int NumUnique(const std::vector<T>& in) {
-  std::set<int> unique;
-  for (const T& v : in) {
-    unique.emplace(v);
-  }
-  return unique.size();
+size_t NumUnique(const std::vector<T>& in) {
+  return std::set<T>(in.begin(), in.end()).size();
 }
 
 // A disjoint Union of a CubeSTL (no hasNormals) and a Sphere with
@@ -3021,6 +3017,56 @@ TEST(Manifold, FromMeshGLIndexed) {
     ASSERT_EQ(m.NumTri(), indexed.NumTri());
     ASSERT_EQ(m.NumVert(), indexed.NumVert());
     ASSERT_EQ(m.Genus(), 0);
+  }
+}
+
+TEST(Manifold, ExportSharpConeTip) {
+  constexpr int kSides = 4096;
+  const Manifold cone =
+      Manifold::Cylinder(1, 1, 0, {kSides}).CalculateNormals(0);
+  auto check = [&](const auto& mesh) {
+    // Each side needs its own normal at the tip.
+    std::vector<size_t> tips;
+    for (const size_t v : mesh.triVerts) {
+      if (mesh.GetVertPos(v).z == 1) tips.push_back(v);
+    }
+    ASSERT_EQ(tips.size(), kSides);
+    EXPECT_EQ(NumUnique(tips), kSides);
+
+    // Splits merge into the first tip in triangle order.
+    ASSERT_EQ(mesh.mergeFromVert.size(), mesh.mergeToVert.size());
+    std::vector<size_t> splits;
+    for (size_t i = 0; i < mesh.mergeFromVert.size(); ++i) {
+      if (mesh.mergeToVert[i] == tips.front())
+        splits.push_back(mesh.mergeFromVert[i]);
+    }
+    EXPECT_EQ(splits, std::vector<size_t>(tips.begin() + 1, tips.end()));
+  };
+  check(cone.GetMeshGL());
+  check(cone.GetMeshGL64());
+}
+
+TEST(Manifold, ExportSharedCutFaceProperty) {
+  // The uncolored cutter contributes one zero-filled property row shared
+  // by the four corners of the cut face. Export the colored faces first.
+  const Manifold cube = WithPositionColors(Manifold::Cube());
+  const Manifold cutter = Manifold::Cube().AsOriginal().Translate({0, 0, 0.5});
+  const MeshGL mesh = (cube - cutter).GetMeshGL();
+
+  ASSERT_EQ(mesh.numProp, 6u);
+  ASSERT_EQ(mesh.NumRun(), 2u);
+  const std::vector<uint32_t> cut(mesh.triVerts.begin() + mesh.runIndex[1],
+                                  mesh.triVerts.end());
+  EXPECT_EQ(NumUnique(cut), 4);
+  ASSERT_EQ(mesh.mergeFromVert.size(), 4u);
+  ASSERT_EQ(mesh.mergeToVert.size(), 4u);
+  EXPECT_EQ(NumUnique(mesh.mergeToVert), 4);
+  for (size_t i = 0; i < mesh.mergeFromVert.size(); ++i) {
+    const auto from = mesh.mergeFromVert[i];
+    const auto to = mesh.mergeToVert[i];
+    EXPECT_EQ(mesh.GetVertPos(from), mesh.GetVertPos(to));
+    EXPECT_EQ(mesh.vertProperties[from * mesh.numProp + 5], 0);
+    EXPECT_EQ(mesh.vertProperties[to * mesh.numProp + 5], 0.5);
   }
 }
 
