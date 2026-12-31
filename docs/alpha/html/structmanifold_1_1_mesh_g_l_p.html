@@ -6,6 +6,7 @@
 <meta name="generator" content="Doxygen 1.18.0"/>
 <meta name="viewport" content="width=device-width, initial-scale=1"/>
 <title>Manifold: MeshGLP&lt; Precision, I &gt; Struct Template Reference</title>
+<link rel="icon" href="mengerSponge64.png" type="image/x-icon" />
 <link href="tabs.css" rel="stylesheet" type="text/css"/>
 <meta name="doxygen-page-layout" content="1" />
 <script type="text/javascript" src="dynsections.js"></script>
@@ -19,6 +20,7 @@
 <script type="text/javascript" src="search/searchdata.js"></script>
 <script type="text/javascript" src="search/search.js"></script>
 <link href="doxygen.css" rel="stylesheet" type="text/css" />
+<link href="extra.css" rel="stylesheet" type="text/css"/>
 </head>
 <body>
 <div id="side-nav" class="ui-resizable side-nav-resizable"><!-- do not remove this div, it is closed by doxygen! -->
@@ -27,6 +29,7 @@
 <table cellspacing="0" cellpadding="0">
  <tbody>
  <tr id="projectrow">
+  <td id="projectlogo"><img alt="Logo" src="mengerSponge64.png"/></td>
   <td id="projectalign">
    <div id="projectname">Manifold<span id="projectnumber">&#160;3.0</span>
    </div>
@@ -172,10 +175,22 @@ template&lt;typename Precision, typename I&gt; </div>
 <p>There is no guarantee the result will be manifold - this is a best-effort helper function designed primarily to aid in the case where a manifold multi-material MeshGL was produced, but its merge vectors were lost due to a round-trip through a file format. Constructing a <a class="el" href="classmanifold_1_1_manifold.html" title="This library&#39;s internal representation of an oriented, 2-manifold, triangle mesh - a simple boundary-...">Manifold</a> from the result will report an error status if it is not manifold.</p>
 <dl class="params"><dt>Parameters</dt><dd>
   <table class="params">
-    <tr><td class="paramname">tolerance</td><td>Merge open-edge verts closer than this. NaN is treated as 0. </td></tr>
+    <tr><td class="paramname">tolerance</td><td>Merge open-edge verts closer than this. NaN is treated as 0.</td></tr>
   </table>
   </dd>
 </dl>
+<p><b>Example</b></p>
+<p> <img src='https://raw.githubusercontent.com/wiki/elalish/manifold/images/bird.still.webp' alt='Loose triangles fly together and become a bird' width='640' height='358' loading='lazy' style='max-width: 100%; height: auto'><script src='play.js'></script> </p>
+<p>In many files, for example STL, each triangle has its own three verts, so nothing is connected. <a class="el" href="#a654c44a0abfbfaafca3ee5e25c118227">Merge()</a> connects the verts that are at the same place. Only then can it become a solid.</p>
+<div class="fragment"><div class="line"><span class="comment">// Each triangle has three verts of its own, so nothing is connected.</span></div>
+<div class="line">MeshGL loose;</div>
+<div class="line">loose.<a class="code hl_variable" href="#aed2b741b3f096c286368a79060823c2d">numProp</a> = 3;</div>
+<div class="line">loose.<a class="code hl_variable" href="#a46f72e2c73b83104e4a089142cb033d7">vertProperties</a> = corners;</div>
+<div class="line"><span class="keywordflow">for</span> (uint32_t i = 0; i &lt; corners.size() / 3; ++i) loose.<a class="code hl_variable" href="#ab0aa7d9b8f8adbb059ff0c6b70d38e6e">triVerts</a>.push_back(i);</div>
+<div class="line"><span class="comment">// Manifold(loose) would have an error now: it isn&#39;t closed.</span></div>
+<div class="line"> </div>
+<div class="line"><a class="code hl_class" href="classmanifold_1_1_manifold.html">Manifold</a> bird(loose.<a class="code hl_function" href="#a654c44a0abfbfaafca3ee5e25c118227">Merge</a>());  <span class="comment">// connects verts at the same place</span></div>
+</div><!-- fragment --><p><a href="https://github.com/elalish/manifold/wiki/Examples-Input-and-Output#merge">The full program, in JavaScript</a> </p>
 
 </div>
 </div>

@@ -6,6 +6,7 @@
 <meta name="generator" content="Doxygen 1.18.0"/>
 <meta name="viewport" content="width=device-width, initial-scale=1"/>
 <title>Manifold: CrossSection Class Reference</title>
+<link rel="icon" href="mengerSponge64.png" type="image/x-icon" />
 <link href="tabs.css" rel="stylesheet" type="text/css"/>
 <meta name="doxygen-page-layout" content="1" />
 <script type="text/javascript" src="dynsections.js"></script>
@@ -19,6 +20,7 @@
 <script type="text/javascript" src="search/searchdata.js"></script>
 <script type="text/javascript" src="search/search.js"></script>
 <link href="doxygen.css" rel="stylesheet" type="text/css" />
+<link href="extra.css" rel="stylesheet" type="text/css"/>
 </head>
 <body>
 <div id="side-nav" class="ui-resizable side-nav-resizable"><!-- do not remove this div, it is closed by doxygen! -->
@@ -27,6 +29,7 @@
 <table cellspacing="0" cellpadding="0">
  <tbody>
  <tr id="projectrow">
+  <td id="projectlogo"><img alt="Logo" src="mengerSponge64.png"/></td>
   <td id="projectalign">
    <div id="projectname">Manifold<span id="projectnumber">&#160;3.0</span>
    </div>
@@ -271,10 +274,18 @@ Convex Hull</h2></td></tr>
 <p>Create a 2d cross-section from a set of contours (complex polygons). A boolean union operation (with the Positive filling rule) is performed to combine overlapping polygons and ensure the resulting <a class="el" href="classmanifold_1_1_cross_section.html" title="Two-dimensional cross sections guaranteed to be without self-intersections, or overlaps between polyg...">CrossSection</a> is free of intersections.</p>
 <dl class="params"><dt>Parameters</dt><dd>
   <table class="params">
-    <tr><td class="paramname">contours</td><td>A set of closed paths describing zero or more complex polygons. </td></tr>
+    <tr><td class="paramname">contours</td><td>A set of closed paths describing zero or more complex polygons.</td></tr>
   </table>
   </dd>
 </dl>
+<p><b>Example</b></p>
+<p> <img src='https://raw.githubusercontent.com/wiki/elalish/manifold/images/owl.still.webp' alt='An owl on a branch is put together from flat tiles' width='640' height='358' loading='lazy' style='max-width: 100%; height: auto'><script src='play.js'></script> </p>
+<p>A <a class="el" href="#a43e92332e827adee0914baf746fa677b">Square()</a> can have two different sides, and a <a class="el" href="#aefd23d6f50d8950751583180d4867a44">Circle()</a> can have any number of corners. For everything else, the constructor takes the corners of an outline, or of several.</p>
+<div class="fragment"><div class="line"><a class="code hl_class" href="classmanifold_1_1_cross_section.html">CrossSection</a> eye = <a class="code hl_function" href="#aefd23d6f50d8950751583180d4867a44">CrossSection::Circle</a>(9.5).<a class="code hl_function" href="#a38bcb89b28140acbceca56f0bbda67b9">Translate</a>({-9, 9});</div>
+<div class="line"><a class="code hl_class" href="classmanifold_1_1_cross_section.html">CrossSection</a> body = <a class="code hl_function" href="#a43e92332e827adee0914baf746fa677b">CrossSection::Square</a>({37, 46}, <span class="keyword">true</span>).Translate({0, -2});</div>
+<div class="line"><span class="comment">// Any other outline: its corners, counter-clockwise</span></div>
+<div class="line"><a class="code hl_class" href="classmanifold_1_1_cross_section.html">CrossSection</a> beak({{-3.6, 5}, {0, -4}, {3.6, 5}});</div>
+</div><!-- fragment --><p><a href="https://github.com/elalish/manifold/wiki/Examples-2D-Shapes#new-crosssection-circle-square">The full program, in JavaScript</a> </p>
 
 </div>
 </div>
@@ -361,10 +372,26 @@ Convex Hull</h2></td></tr>
 <p>The rule only decides how these contours are read. The result is regularized and normal-oriented like any other <a class="el" href="classmanifold_1_1_cross_section.html" title="Two-dimensional cross sections guaranteed to be without self-intersections, or overlaps between polyg...">CrossSection</a>, so every later operation behaves the same. Note that <a class="el" href="classmanifold_1_1_manifold.html#a37da082109050d748421069e22eff876">Manifold::Extrude</a> and <a class="el" href="classmanifold_1_1_manifold.html#a8d93a51d679579e50af9b5a6d6f3a58f">Manifold::Revolve</a> take raw contours straight to the triangulator without applying any fill rule, so even-odd input has to be regularized here first, by passing EvenOdd(contours).<a class="el" href="#a209a83b1c39a84e094da9e854a7b8bc2">ToPolygons()</a> to them.</p>
 <dl class="params"><dt>Parameters</dt><dd>
   <table class="params">
-    <tr><td class="paramname">contours</td><td>A set of closed paths describing zero or more complex polygons. </td></tr>
+    <tr><td class="paramname">contours</td><td>A set of closed paths describing zero or more complex polygons.</td></tr>
   </table>
   </dd>
 </dl>
+<p><b>Example</b></p>
+<p> <img src='https://raw.githubusercontent.com/wiki/elalish/manifold/images/rules.still.webp' alt='One line crosses itself again and again, and becomes a flower with holes or without' width='640' height='250' loading='lazy' style='max-width: 100%; height: auto'><script src='play.js'></script> </p>
+<p>What is inside when a line crosses itself? For <a class="el" href="#a8d48930c2ec556f849d6928de3230ed5">EvenOdd()</a>, it is where the line goes around an odd number of times, so there are holes. For <a class="el" href="#ad21052ac7d3a5be98b390d9272c7260d">NonZero()</a>, it is wherever the line goes around at all.</p>
+<div class="fragment"><div class="line"><span class="comment">// The line goes around the middle three times, and in and out seven times.</span></div>
+<div class="line"><a class="code hl_typedef" href="group___structs.html#gac63dd7235f7caf5698ab44acb83ba362">SimplePolygon</a> line;</div>
+<div class="line"><span class="keywordflow">for</span> (<span class="keywordtype">int</span> i = 0; i &lt; 300; ++i) {</div>
+<div class="line">  <span class="keyword">const</span> <span class="keywordtype">double</span> a = 3 * 360 * i / 300.0;</div>
+<div class="line">  <span class="keyword">const</span> <span class="keywordtype">double</span> r = 17 + 12 * <a class="code hl_function" href="group___scalar.html#gac61fa065167cefe7117d0064744c7a52">cosd</a>(7 * a / 3);</div>
+<div class="line">  line.push_back({r * <a class="code hl_function" href="group___scalar.html#gac61fa065167cefe7117d0064744c7a52">cosd</a>(a), r * <a class="code hl_function" href="group___scalar.html#gacbb1fe7fd1a4e41a0754ed80abaa593d">sind</a>(a)});</div>
+<div class="line">}</div>
+<div class="line"><span class="comment">// Inside is where it goes around an odd number of times.</span></div>
+<div class="line"><a class="code hl_class" href="classmanifold_1_1_cross_section.html">CrossSection</a> odd = <a class="code hl_function" href="#a8d48930c2ec556f849d6928de3230ed5">CrossSection::EvenOdd</a>(line);</div>
+<div class="line"><span class="comment">// Inside is wherever it goes around at all. CrossSection(line) does the same</span></div>
+<div class="line"><span class="comment">// for a line that goes around counter-clockwise.</span></div>
+<div class="line"><a class="code hl_class" href="classmanifold_1_1_cross_section.html">CrossSection</a> all = <a class="code hl_function" href="#ad21052ac7d3a5be98b390d9272c7260d">CrossSection::NonZero</a>(line);</div>
+</div><!-- fragment --><p><a href="https://github.com/elalish/manifold/wiki/Examples-2D-Shapes#evenodd-nonzero">The full program, in JavaScript</a> </p>
 
 </div>
 </div>
@@ -465,7 +492,16 @@ Convex Hull</h2></td></tr>
         </tr>
       </table>
 </div><div class="memdoc">
-<p>This operation returns a vector of CrossSections whose interiors are disconnected, each containing one outline contour with zero or more holes. Regions that touch only at points go in separate CrossSections. </p>
+<p>This operation returns a vector of CrossSections whose interiors are disconnected, each containing one outline contour with zero or more holes. Regions that touch only at points go in separate CrossSections.</p>
+<p><b>Example</b></p>
+<p> <img src='https://raw.githubusercontent.com/wiki/elalish/manifold/images/islands.still.webp' alt='The sea rises around an island with hills, until only four small islands are left' width='640' height='256' loading='lazy' style='max-width: 100%; height: auto'><script src='play.js'></script> </p>
+<p>Gives each part as a shape of its own. The outline of the land is one <a class="el" href="classmanifold_1_1_cross_section.html" title="Two-dimensional cross sections guaranteed to be without self-intersections, or overlaps between polyg...">CrossSection</a>, no matter how many islands there are. Here each one gets its own color.</p>
+<div class="fragment"><div class="line"><span class="comment">// The outline of the land at the height of the sea, as one CrossSection</span></div>
+<div class="line"><a class="code hl_class" href="classmanifold_1_1_cross_section.html">CrossSection</a> coast = land.<a class="code hl_function" href="classmanifold_1_1_manifold.html#ad03837de2290a269fa14e0773c9913fa">Slice</a>(sea);</div>
+<div class="line"> </div>
+<div class="line"><span class="comment">// Each island for itself</span></div>
+<div class="line">std::vector&lt;CrossSection&gt; islands = coast.<a class="code hl_function" href="#a48f77ce6390caee13a94f681893fb65c">Decompose</a>();</div>
+</div><!-- fragment --><p><a href="https://github.com/elalish/manifold/wiki/Examples-2D-Shapes#decompose">The full program, in JavaScript</a> </p>
 
 </div>
 </div>
@@ -629,7 +665,20 @@ Convex Hull</h2></td></tr>
         </tr>
       </table>
 </div><div class="memdoc">
-<p>Return the total area covered by complex polygons making up the <a class="el" href="classmanifold_1_1_cross_section.html" title="Two-dimensional cross sections guaranteed to be without self-intersections, or overlaps between polyg...">CrossSection</a>. </p>
+<p>Return the total area covered by complex polygons making up the <a class="el" href="classmanifold_1_1_cross_section.html" title="Two-dimensional cross sections guaranteed to be without self-intersections, or overlaps between polyg...">CrossSection</a>.</p>
+<p><b>Example</b></p>
+<p> <img src='https://raw.githubusercontent.com/wiki/elalish/manifold/images/key.still.webp' alt='A key turns in a box that always fits, next to a grid of points that shows where it is' width='640' height='346' loading='lazy' style='max-width: 100%; height: auto'><script src='play.js'></script> </p>
+<p>How large a shape is, where it is in balance (white), and the smallest upright box around it (blue). <a class="el" href="#a117b843d29530acfab0ee7e6d8b5112b">WindingNumber()</a> tells for any points how often the outline goes around them. If it isn't 0, the point is inside.</p>
+<div class="fragment"><div class="line"><span class="keyword">const</span> <span class="keywordtype">double</span> area = shape.<a class="code hl_function" href="#ac84b151a969c68d662637e8245548666">Area</a>();</div>
+<div class="line"><span class="keyword">const</span> vec2 center = shape.<a class="code hl_function" href="#a3c6848f6a23be9ca9a5fc0268f779cab">Centroid</a>();  <span class="comment">// where it is in balance</span></div>
+<div class="line"><span class="keyword">const</span> <a class="code hl_struct" href="structmanifold_1_1_rect.html">Rect</a> box = shape.<a class="code hl_function" href="#ae69af2b193a98c4adc6f613a7463482c">Bounds</a>();       <span class="comment">// the smallest upright box around it</span></div>
+<div class="line"> </div>
+<div class="line"><span class="comment">// How often the outline goes around each of these points: 0 is outside.</span></div>
+<div class="line">std::vector&lt;vec2&gt; grid;</div>
+<div class="line"><span class="keywordflow">for</span> (<span class="keywordtype">double</span> x = -32; x &lt;= 32; x += 4)</div>
+<div class="line">  <span class="keywordflow">for</span> (<span class="keywordtype">double</span> y = -32; y &lt;= 32; y += 4) grid.push_back({x, y});</div>
+<div class="line"><span class="keyword">const</span> std::vector&lt;int&gt; winding = shape.<a class="code hl_function" href="#a117b843d29530acfab0ee7e6d8b5112b">WindingNumber</a>(grid);</div>
+</div><!-- fragment --><p><a href="https://github.com/elalish/manifold/wiki/Examples-2D-Shapes#area-centroid-bounds-windingnumber">The full program, in JavaScript</a> </p>
 
 </div>
 </div>
@@ -692,10 +741,23 @@ Convex Hull</h2></td></tr>
 <p>Move this <a class="el" href="classmanifold_1_1_cross_section.html" title="Two-dimensional cross sections guaranteed to be without self-intersections, or overlaps between polyg...">CrossSection</a> in space. This operation can be chained. Transforms are combined and applied lazily.</p>
 <dl class="params"><dt>Parameters</dt><dd>
   <table class="params">
-    <tr><td class="paramname">v</td><td>The vector to add to every vertex. </td></tr>
+    <tr><td class="paramname">v</td><td>The vector to add to every vertex.</td></tr>
   </table>
   </dd>
 </dl>
+<p><b>Example</b></p>
+<p> <img src='https://raw.githubusercontent.com/wiki/elalish/manifold/images/flat-duck.still.webp' alt='Six flat ducks: moved, turned, stretched, flipped, leaning and wavy' width='640' height='384' loading='lazy' style='max-width: 100%; height: auto'><script src='play.js'></script> </p>
+<p>Moves, turns, stretches or flips a shape. <a class="el" href="#a4c84b6c8b521f867f7fa7416d36909de">Transform()</a> does all of this at once with a matrix, and <a class="el" href="#ac50618697f91880859f4d536f2569b5e">Warp()</a> moves each point with a function of your own.</p>
+<div class="fragment"><div class="line"><a class="code hl_class" href="classmanifold_1_1_cross_section.html">CrossSection</a> moved = duck.<a class="code hl_function" href="#a38bcb89b28140acbceca56f0bbda67b9">Translate</a>({12, 6});</div>
+<div class="line"><a class="code hl_class" href="classmanifold_1_1_cross_section.html">CrossSection</a> turned = duck.<a class="code hl_function" href="#a794f36c935736ecf71806fb3ccd46956">Rotate</a>(45);  <span class="comment">// in degrees</span></div>
+<div class="line"><a class="code hl_class" href="classmanifold_1_1_cross_section.html">CrossSection</a> larger = duck.<a class="code hl_function" href="#a8671be06f6286268b5df477d69d3e2be">Scale</a>({0.55, 1.4});</div>
+<div class="line"><a class="code hl_class" href="classmanifold_1_1_cross_section.html">CrossSection</a> mirrored = duck.<a class="code hl_function" href="#af93c39e19b8fd185989b9015b58bcc08">Mirror</a>({1, 0});</div>
+<div class="line"><span class="comment">// Any matrix, column by column. This one makes the duck lean over.</span></div>
+<div class="line"><a class="code hl_class" href="classmanifold_1_1_cross_section.html">CrossSection</a> leaning = duck.<a class="code hl_function" href="#a4c84b6c8b521f867f7fa7416d36909de">Transform</a>({{1, 0}, {0.8, 1}, {0, 0}});</div>
+<div class="line"><span class="comment">// Any function, for each point of the outline</span></div>
+<div class="line"><a class="code hl_class" href="classmanifold_1_1_cross_section.html">CrossSection</a> wavy =</div>
+<div class="line">    duck.<a class="code hl_function" href="#ac50618697f91880859f4d536f2569b5e">Warp</a>([](vec2&amp; p) { p.y += 2 * std::sin(p.x / 3.4); });</div>
+</div><!-- fragment --><p><a href="https://github.com/elalish/manifold/wiki/Examples-2D-Shapes#translate-rotate-scale-mirror-transform-warp">The full program, in JavaScript</a> </p>
 
 </div>
 </div>
@@ -861,10 +923,17 @@ Convex Hull</h2></td></tr>
 <p>Offset keeps a copy of every input vertex, even collinear ones, so this is useful after it, especially before offsetting again.</p>
 <dl class="params"><dt>Parameters</dt><dd>
   <table class="params">
-    <tr><td class="paramname">tolerance</td><td>Default 0 uses the cross-section's own tolerance, which is geometry-scale-derived and may be larger than a fixed epsilon for large-coordinate geometry. Pass an explicit value to override. </td></tr>
+    <tr><td class="paramname">tolerance</td><td>Default 0 uses the cross-section's own tolerance, which is geometry-scale-derived and may be larger than a fixed epsilon for large-coordinate geometry. Pass an explicit value to override.</td></tr>
   </table>
   </dd>
 </dl>
+<p><b>Example</b></p>
+<p> <img src='https://raw.githubusercontent.com/wiki/elalish/manifold/images/coast.still.webp' alt='The coast of an island gets fewer and fewer points' width='640' height='333' loading='lazy' style='max-width: 100%; height: auto'><script src='play.js'></script> </p>
+<p>Removes points that change the outline by less than the tolerance. From 1,408 points, 85 are enough for this island if its coast may move by about half a millimeter.</p>
+<div class="fragment"><div class="line"><a class="code hl_class" href="classmanifold_1_1_cross_section.html">CrossSection</a> island(coast);</div>
+<div class="line"><span class="comment">// The outline moves by 1 at most.</span></div>
+<div class="line"><a class="code hl_class" href="classmanifold_1_1_cross_section.html">CrossSection</a> simple = island.<a class="code hl_function" href="classmanifold_1_1_manifold.html#ae1d9b86f7268b531161eb7d510ed90a7">Simplify</a>(1);</div>
+</div><!-- fragment --><p><a href="https://github.com/elalish/manifold/wiki/Examples-2D-Shapes#simplify">The full program, in JavaScript</a> </p>
 
 </div>
 </div>
@@ -887,7 +956,7 @@ Convex Hull</h2></td></tr>
         <tr>
           <td class="paramkey"></td>
           <td></td>
-          <td class="paramtype">double</td>          <td class="paramname"><span class="paramname"><em>miterLimit</em></span><span class="paramdefsep"> = </span><span class="paramdefval">2.0</span>, </td>
+          <td class="paramtype">double</td>          <td class="paramname"><span class="paramname"><em>miter_limit</em></span><span class="paramdefsep"> = </span><span class="paramdefval">2.0</span>, </td>
         </tr>
         <tr>
           <td class="paramkey"></td>
@@ -900,12 +969,25 @@ Convex Hull</h2></td></tr>
 <dl class="params"><dt>Parameters</dt><dd>
   <table class="params">
     <tr><td class="paramname">delta</td><td>How far to move the boundary. Positive values grow the shape: outer contours move out and holes shrink. Negative values shrink it. </td></tr>
-    <tr><td class="paramname">join_type</td><td>How to close the gap at corners where the offset edges pull apart. Defaults to Round. </td></tr>
+    <tr><td class="paramname">joinType</td><td>How to close the gap at corners where the offset edges pull apart. Defaults to Round. </td></tr>
     <tr><td class="paramname">miter_limit</td><td>For Miter joins, how far a miter point may be from its corner vertex, as a multiple of |delta|, before Square is used instead. Values below 2 or not finite are treated as 2, the default. </td></tr>
-    <tr><td class="paramname">quality</td><td>Number of segments per 360 degrees of <b><a class="el" href="group___structs.html#ggaef400c43b34e3ecc3f7b342aa821395dab7f41fc1412ad2ee75e9b2635d3b9d5c">JoinType::Round</a></b> corners (roughly, the number of vertices that will be added to each contour), see <a class="el" href="structmanifold_1_1_circular_quality.html" title="Controls how circular shapes are quantized on construction. Pass one to CrossSection::Circle(),...">CircularQuality</a>. </td></tr>
+    <tr><td class="paramname">quality</td><td>Number of segments per 360 degrees of <b><a class="el" href="group___structs.html#ggaef400c43b34e3ecc3f7b342aa821395dab7f41fc1412ad2ee75e9b2635d3b9d5c">JoinType::Round</a></b> corners (roughly, the number of vertices that will be added to each contour), see <a class="el" href="structmanifold_1_1_circular_quality.html" title="Controls how circular shapes are quantized on construction. Pass one to CrossSection::Circle(),...">CircularQuality</a>.</td></tr>
   </table>
   </dd>
 </dl>
+<p><b>Example</b></p>
+<p> <img src='https://raw.githubusercontent.com/wiki/elalish/manifold/images/terraces.still.webp' alt='Four stacks of stars, with round, pointed, cut and square corners' width='640' height='256' loading='lazy' style='max-width: 100%; height: auto'><script src='play.js'></script> </p>
+<p>Moves the outline in or out. When it goes out, you choose what happens at the corners: Round, Miter, Bevel or Square.</p>
+<div class="fragment"><div class="line"><span class="comment">// Each layer of the stack is a bit smaller. The type is for corners that</span></div>
+<div class="line"><span class="comment">// point away from the way of the outline: Round, Miter, Bevel or Square.</span></div>
+<div class="line">std::vector&lt;Manifold&gt; stack;</div>
+<div class="line"><span class="keywordflow">for</span> (<span class="keywordtype">int</span> i = 0; i &lt; 5; ++i) {</div>
+<div class="line">  <a class="code hl_class" href="classmanifold_1_1_cross_section.html">CrossSection</a> outline = star.<a class="code hl_function" href="#a8f30a6fe3351a8a1a7fec6c7b3cb7c1f">Offset</a>(-step * i, <a class="code hl_enumvalue" href="group___structs.html#ggaef400c43b34e3ecc3f7b342aa821395dab7f41fc1412ad2ee75e9b2635d3b9d5c">JoinType::Round</a>);</div>
+<div class="line">  stack.push_back(</div>
+<div class="line">      <a class="code hl_function" href="classmanifold_1_1_manifold.html#a37da082109050d748421069e22eff876">Manifold::Extrude</a>(outline.<a class="code hl_function" href="#a209a83b1c39a84e094da9e854a7b8bc2">ToPolygons</a>(), 2).Translate({0, 0, 2.0 * i}));</div>
+<div class="line">}</div>
+<div class="line"><a class="code hl_class" href="classmanifold_1_1_manifold.html">Manifold</a> terraces = <a class="code hl_function" href="classmanifold_1_1_manifold.html#a1b30c42e224bda7e71a3ed3cf02319c1">Manifold::BatchBoolean</a>(stack, OpType::Add);</div>
+</div><!-- fragment --><p><a href="https://github.com/elalish/manifold/wiki/Examples-2D-Shapes#offset">The full program, in JavaScript</a> </p>
 
 </div>
 </div>
@@ -927,7 +1009,14 @@ Convex Hull</h2></td></tr>
         </tr>
       </table>
 </div><div class="memdoc">
-<p>Perform the given boolean operation between this and another <a class="el" href="classmanifold_1_1_cross_section.html" title="Two-dimensional cross sections guaranteed to be without self-intersections, or overlaps between polyg...">CrossSection</a>. </p>
+<p>Perform the given boolean operation between this and another <a class="el" href="classmanifold_1_1_cross_section.html" title="Two-dimensional cross sections guaranteed to be without self-intersections, or overlaps between polyg...">CrossSection</a>.</p>
+<p><b>Example</b></p>
+<p> <img src='https://raw.githubusercontent.com/wiki/elalish/manifold/images/cookies.still.webp' alt='A star moves around over a flower: both together, the flower without the star, and what they share' width='640' height='250' loading='lazy' style='max-width: 100%; height: auto'><script src='play.js'></script> </p>
+<p>The same three Booleans as for solids: both shapes together, one without the other, and what they share. <a class="el" href="#a8543728360bc7dda5472d5aa8647b36e">BatchBoolean()</a> does it for a whole list of shapes.</p>
+<div class="fragment"><div class="line"><a class="code hl_class" href="classmanifold_1_1_cross_section.html">CrossSection</a> joined = flower + star;</div>
+<div class="line"><a class="code hl_class" href="classmanifold_1_1_cross_section.html">CrossSection</a> without = flower - star;</div>
+<div class="line"><a class="code hl_class" href="classmanifold_1_1_cross_section.html">CrossSection</a> shared = flower ^ star;</div>
+</div><!-- fragment --><p><a href="https://github.com/elalish/manifold/wiki/Examples-2D-Shapes#add-subtract-intersect">The full program, in JavaScript</a> </p>
 
 </div>
 </div>
@@ -1112,10 +1201,27 @@ Convex Hull</h2></td></tr>
 <p>Compute the convex hull enveloping a set of cross-sections.</p>
 <dl class="params"><dt>Parameters</dt><dd>
   <table class="params">
-    <tr><td class="paramname">crossSections</td><td>A vector of cross-sections over which to compute a convex hull. </td></tr>
+    <tr><td class="paramname">crossSections</td><td>A vector of cross-sections over which to compute a convex hull.</td></tr>
   </table>
   </dd>
 </dl>
+<p><b>Example</b></p>
+<p> <img src='https://raw.githubusercontent.com/wiki/elalish/manifold/images/snow.still.webp' alt='A snow crystal grows and shrinks' width='640' height='371' loading='lazy' style='max-width: 100%; height: auto'><script src='play.js'></script> </p>
+<p>The tightest outline around some shapes. Each bar of this snow crystal is the hull of two small circles. <a class="el" href="#a8f30a6fe3351a8a1a7fec6c7b3cb7c1f">Offset()</a> out and back in then rounds the corners between the bars.</p>
+<div class="fragment"><div class="line"><span class="comment">// A bar with pointed ends</span></div>
+<div class="line"><span class="keyword">const</span> <span class="keyword">auto</span> bar = [](<span class="keywordtype">double</span> <a class="code hl_function" href="group__vec__algebra.html#gaf95c4ba484d6efe575e8fe8225f7203f">length</a>, <span class="keywordtype">double</span> width) {</div>
+<div class="line">  <a class="code hl_class" href="classmanifold_1_1_cross_section.html">CrossSection</a> end = <a class="code hl_function" href="#aefd23d6f50d8950751583180d4867a44">CrossSection::Circle</a>(width / 2, {6});</div>
+<div class="line">  <span class="keywordflow">return</span> <a class="code hl_function" href="#aa5ea1caf54ddac72d939a00d13763ace">CrossSection::Hull</a>({end, end.Translate({<a class="code hl_function" href="group__vec__algebra.html#gaf95c4ba484d6efe575e8fe8225f7203f">length</a>, 0})});</div>
+<div class="line">};</div>
+<div class="line"> </div>
+<div class="line"><span class="comment">// An arm with two branches, and then six of them</span></div>
+<div class="line"><a class="code hl_class" href="classmanifold_1_1_cross_section.html">CrossSection</a> arm = bar(52, 3.4);</div>
+<div class="line"><span class="keywordflow">for</span> (<span class="keywordtype">double</span> side : {-60, 60})</div>
+<div class="line">  arm += bar(18, 2.4).<a class="code hl_function" href="classmanifold_1_1_manifold.html#a7f74bf3b7c5dd34e84b82e7738fd25ff">Rotate</a>(side).<a class="code hl_function" href="classmanifold_1_1_manifold.html#a78fbea69555ea755f8731255060f7c9d">Translate</a>({28, 0});</div>
+<div class="line">std::vector&lt;CrossSection&gt; arms;</div>
+<div class="line"><span class="keywordflow">for</span> (<span class="keywordtype">int</span> i = 0; i &lt; 6; ++i) arms.push_back(arm.<a class="code hl_function" href="#a794f36c935736ecf71806fb3ccd46956">Rotate</a>(60 * i));</div>
+<div class="line"><a class="code hl_class" href="classmanifold_1_1_cross_section.html">CrossSection</a> crystal = <a class="code hl_function" href="#a8543728360bc7dda5472d5aa8647b36e">CrossSection::BatchBoolean</a>(arms, OpType::Add);</div>
+</div><!-- fragment --><p><a href="https://github.com/elalish/manifold/wiki/Examples-2D-Shapes#hull">The full program, in JavaScript</a> </p>
 
 </div>
 </div>

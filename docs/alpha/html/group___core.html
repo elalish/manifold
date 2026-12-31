@@ -6,6 +6,7 @@
 <meta name="generator" content="Doxygen 1.18.0"/>
 <meta name="viewport" content="width=device-width, initial-scale=1"/>
 <title>Manifold: Core</title>
+<link rel="icon" href="mengerSponge64.png" type="image/x-icon" />
 <link href="tabs.css" rel="stylesheet" type="text/css"/>
 <meta name="doxygen-page-layout" content="1" />
 <script type="text/javascript" src="dynsections.js"></script>
@@ -19,6 +20,7 @@
 <script type="text/javascript" src="search/searchdata.js"></script>
 <script type="text/javascript" src="search/search.js"></script>
 <link href="doxygen.css" rel="stylesheet" type="text/css" />
+<link href="extra.css" rel="stylesheet" type="text/css"/>
 </head>
 <body>
 <div id="side-nav" class="ui-resizable side-nav-resizable"><!-- do not remove this div, it is closed by doxygen! -->
@@ -27,6 +29,7 @@
 <table cellspacing="0" cellpadding="0">
  <tbody>
  <tr id="projectrow">
+  <td id="projectlogo"><img alt="Logo" src="mengerSponge64.png"/></td>
   <td id="projectalign">
    <div id="projectname">Manifold<span id="projectnumber">&#160;3.0</span>
    </div>
@@ -111,14 +114,53 @@ Classes</h2></td></tr>
 </table><table class="memberdecls">
 <tr class="heading"><td colspan="2"><h2 id="header-func-members" class="groupheader"><a id="func-members" name="func-members"></a>
 Functions</h2></td></tr>
-<tr class="memitem:gad2cceb9ea72522ff41aa312a83a0da73" id="r_gad2cceb9ea72522ff41aa312a83a0da73"><td class="memItemLeft"><a id="gad2cceb9ea72522ff41aa312a83a0da73" name="gad2cceb9ea72522ff41aa312a83a0da73"></a>
-MeshGL64&#160;</td><td class="memItemRight"><b>ReadOBJ</b> (std::istream &amp;stream)</td></tr>
-<tr class="memitem:ga4519db8840f1b7e05f5e779059516bde" id="r_ga4519db8840f1b7e05f5e779059516bde"><td class="memItemLeft"><a id="ga4519db8840f1b7e05f5e779059516bde" name="ga4519db8840f1b7e05f5e779059516bde"></a>
-bool&#160;</td><td class="memItemRight"><b>WriteOBJ</b> (std::ostream &amp;stream, const MeshGL64 &amp;mesh)</td></tr>
+<tr class="memitem:gad2cceb9ea72522ff41aa312a83a0da73" id="r_gad2cceb9ea72522ff41aa312a83a0da73"><td class="memItemLeft">MeshGL64&#160;</td><td class="memItemRight"><a class="el" href="#gad2cceb9ea72522ff41aa312a83a0da73">ReadOBJ</a> (std::istream &amp;stream)</td></tr>
+<tr class="memitem:ga4519db8840f1b7e05f5e779059516bde" id="r_ga4519db8840f1b7e05f5e779059516bde"><td class="memItemLeft">bool&#160;</td><td class="memItemRight"><a class="el" href="#ga4519db8840f1b7e05f5e779059516bde">WriteOBJ</a> (std::ostream &amp;stream, const MeshGL64 &amp;mesh)</td></tr>
 </table>
 <a name="details" id="details"></a><h2 id="header-details" class="groupheader">Detailed Description</h2>
 <div class="textblock"><p>The central classes of the library. </p>
-</div></div><!-- contents -->
+</div><a name="doc-func-members" id="doc-func-members"></a><h2 id="header-doc-func-members" class="groupheader">Function Documentation</h2>
+<a id="gad2cceb9ea72522ff41aa312a83a0da73" name="gad2cceb9ea72522ff41aa312a83a0da73"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#gad2cceb9ea72522ff41aa312a83a0da73">&#9670;&#160;</a></span>ReadOBJ()</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname">MeshGL64 ReadOBJ </td>
+          <td>(</td>
+          <td class="paramtype">std::istream &amp;</td>          <td class="paramname"><span class="paramname"><em>stream</em></span></td><td>)</td>
+          <td></td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+<p>Import a mesh from a Wavefront OBJ file. </p>
+
+</div>
+</div>
+<a id="ga4519db8840f1b7e05f5e779059516bde" name="ga4519db8840f1b7e05f5e779059516bde"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#ga4519db8840f1b7e05f5e779059516bde">&#9670;&#160;</a></span>WriteOBJ()</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname">bool WriteOBJ </td>
+          <td>(</td>
+          <td class="paramtype">std::ostream &amp;</td>          <td class="paramname"><span class="paramname"><em>stream</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">const MeshGL64 &amp;</td>          <td class="paramname"><span class="paramname"><em>mesh</em></span>&#160;)</td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+<p>Export the mesh to a Wavefront OBJ file in a way that preserves the full 64-bit precision of the vertex positions. Returns false without writing if the mesh has fewer than three properties per vertex. </p>
+
+</div>
+</div>
+</div><!-- contents -->
 </div><!-- doc-content -->
 <div id="page-nav" class="page-nav-panel">
 <div id="page-nav-resize-handle"></div>

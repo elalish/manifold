@@ -6,6 +6,7 @@
 <meta name="generator" content="Doxygen 1.18.0"/>
 <meta name="viewport" content="width=device-width, initial-scale=1"/>
 <title>Manifold: Triangulation</title>
+<link rel="icon" href="mengerSponge64.png" type="image/x-icon" />
 <link href="tabs.css" rel="stylesheet" type="text/css"/>
 <meta name="doxygen-page-layout" content="1" />
 <script type="text/javascript" src="dynsections.js"></script>
@@ -19,6 +20,7 @@
 <script type="text/javascript" src="search/searchdata.js"></script>
 <script type="text/javascript" src="search/search.js"></script>
 <link href="doxygen.css" rel="stylesheet" type="text/css" />
+<link href="extra.css" rel="stylesheet" type="text/css"/>
 </head>
 <body>
 <div id="side-nav" class="ui-resizable side-nav-resizable"><!-- do not remove this div, it is closed by doxygen! -->
@@ -27,6 +29,7 @@
 <table cellspacing="0" cellpadding="0">
  <tbody>
  <tr id="projectrow">
+  <td id="projectlogo"><img alt="Logo" src="mengerSponge64.png"/></td>
   <td id="projectalign">
    <div id="projectname">Manifold<span id="projectnumber">&#160;3.0</span>
    </div>
@@ -136,7 +139,22 @@ std::vector&lt; ivec3 &gt;&#160;</td><td class="memItemRight"><b>TriangulateIdx<
   </table>
   </dd>
 </dl>
-<dl class="section return"><dt>Returns</dt><dd>std::vector&lt;ivec3&gt; The triangles, referencing the original polygon points in order. </dd></dl>
+<dl class="section return"><dt>Returns</dt><dd>std::vector&lt;ivec3&gt; The triangles, referencing the original polygon points in order.</dd></dl>
+<p><b>Example</b></p>
+<p> <img src='https://raw.githubusercontent.com/wiki/elalish/manifold/images/triangles.still.webp' alt='A fish with an eye is divided into triangles, step by step' width='640' height='448' loading='lazy' style='max-width: 100%; height: auto'><script src='play.js'></script> </p>
+<p>Divides an outline with any number of holes into triangles. Each flat face of a solid gets its triangles this way. The picture shows how that works.</p>
+<div class="fragment"><div class="line"><span class="comment">// The outline goes around counter-clockwise, and holes go the other way.</span></div>
+<div class="line">std::vector&lt;ivec3&gt; triangles = <a class="code hl_function" href="#gad94a4b0c8fcbba40756f72d741adf160">Triangulate</a>({outline, eye});</div>
+<div class="line"> </div>
+<div class="line"><span class="comment">// The numbers count the points of all contours.</span></div>
+<div class="line"><a class="code hl_typedef" href="group___structs.html#gac63dd7235f7caf5698ab44acb83ba362">SimplePolygon</a> points = outline;</div>
+<div class="line">points.insert(points.end(), eye.begin(), eye.end());</div>
+<div class="line"><span class="keywordtype">double</span> area = 0;</div>
+<div class="line"><span class="keywordflow">for</span> (<span class="keyword">const</span> ivec3&amp; tri : triangles) {</div>
+<div class="line">  <span class="keyword">const</span> vec2 a = points[tri[0]], b = points[tri[1]], c = points[tri[2]];</div>
+<div class="line">  area += la::cross(b - a, c - a) / 2;</div>
+<div class="line">}</div>
+</div><!-- fragment --><p><a href="https://github.com/elalish/manifold/wiki/Examples-2D-Shapes#triangulate">The full program, in JavaScript</a> </p>
 
 </div>
 </div>
