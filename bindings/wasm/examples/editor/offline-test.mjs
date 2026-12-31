@@ -500,8 +500,24 @@ try {
             return [style.backgroundColor, style.color, style.boxShadow].join(' ');
           })
           .join(';'));
+  // Dividers sit between the menu and viewer shades. The grips stand out
+  // in the opposite direction in each theme.
+  const dividersMatchTheme = isDark => page.evaluate(isDark => {
+    const rgb = (element, pseudo) =>
+        getComputedStyle(element, pseudo).backgroundColor.match(/\d+/g).map(Number);
+    const bar = rgb(document.querySelector('.header'));
+    const viewer = rgb(document.querySelector('#viewer'));
+    return ['#split-x', '#split-y'].every(id => {
+      const divider = document.querySelector(id);
+      const grip = rgb(divider, '::before');
+      return rgb(divider).every((value, i) => isDark ?
+          viewer[i] < value && value < bar[i] && value < grip[i] :
+          viewer[i] > value && value > bar[i] && value > grip[i]);
+    });
+  }, isDark);
   await page.hover('#theme');
   const lightMenu = await menuColours();
+  check(await dividersMatchTheme(false), 'unexpected light divider colours');
   const orbit = () =>
       page.$eval('#viewer', viewer => viewer.getCameraOrbit().toString());
   await page.$eval('#viewer', viewer => {
@@ -515,14 +531,7 @@ try {
   await page.keyboard.press('Space');
   check(await dark(), 'the theme did not change');
   check(await menuColours() === lightMenu, 'menu colours changed with theme');
-  check(
-      await page.evaluate(() => {
-        const bar = getComputedStyle(document.querySelector('.header'));
-        return ['#split-x', '#split-y'].every(
-            id => getComputedStyle(document.querySelector(id)).backgroundColor ===
-                bar.backgroundColor);
-      }),
-      'dark theme dividers do not match the menu bar');
+  check(await dividersMatchTheme(true), 'unexpected dark divider colours');
   check(
       await viewerSrc(page) === originalSrc &&
           await orbit() === originalOrbit &&

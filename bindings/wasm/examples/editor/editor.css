@@ -40,13 +40,13 @@ html[data-theme="dark"] {
 [data-theme="dark"] .workbench {
   color-scheme: dark;
   --ink: #f6f6f6;
-  --divider: var(--bar);
+  --divider: #715983;
   --control: #69a8c5;
   --subtle: #c0c0c0;
   --focus: #fff;
   --hover: rgb(255 255 255 / 8%);
   --error: #ffacac;
-  --grip: #261234;
+  --grip: #efdefa;
   --viewport: #303030;
   color: var(--ink);
 }
