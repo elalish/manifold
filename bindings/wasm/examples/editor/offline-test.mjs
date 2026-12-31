@@ -493,11 +493,15 @@ try {
   await systemTheme('light');
   await page.waitForSelector(
       'html[data-theme="light"] #theme[aria-pressed="false"]');
-  const runColours = () => page.$eval('#compile:disabled', button => {
-    const style = getComputedStyle(button);
-    return [style.backgroundColor, style.color].join(' ');
-  });
-  const disabledColours = await runColours();
+  const menuColours = () => page.evaluate(() =>
+      ['.header', '.top-edit', '#theme', '#compile:disabled', '#file']
+          .map(selector => {
+            const style = getComputedStyle(document.querySelector(selector));
+            return [style.backgroundColor, style.color, style.boxShadow].join(' ');
+          })
+          .join(';'));
+  await page.hover('#theme');
+  const lightMenu = await menuColours();
   const orbit = () =>
       page.$eval('#viewer', viewer => viewer.getCameraOrbit().toString());
   await page.$eval('#viewer', viewer => {
@@ -510,7 +514,15 @@ try {
   await page.focus('#theme');
   await page.keyboard.press('Space');
   check(await dark(), 'the theme did not change');
-  check(await runColours() === disabledColours, 'disabled Run changed colour');
+  check(await menuColours() === lightMenu, 'menu colours changed with theme');
+  check(
+      await page.evaluate(() => {
+        const bar = getComputedStyle(document.querySelector('.header'));
+        return ['#split-x', '#split-y'].every(
+            id => getComputedStyle(document.querySelector(id)).backgroundColor ===
+                bar.backgroundColor);
+      }),
+      'dark theme dividers do not match the menu bar');
   check(
       await viewerSrc(page) === originalSrc &&
           await orbit() === originalOrbit &&

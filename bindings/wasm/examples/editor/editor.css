@@ -33,29 +33,27 @@ html {
 }
 
 html[data-theme="dark"] {
-  color-scheme: dark;
   --paper: #1c1c1c;
+}
+
+/* Keep the menu bar and its controls the same in both themes. */
+[data-theme="dark"] .workbench {
+  color-scheme: dark;
   --ink: #f6f6f6;
-  --bar: #453151;
-  --divider: #392e40;
+  --divider: var(--bar);
   --control: #69a8c5;
-  --action: #73bd71;
-  --danger: #de8a8b;
-  --disabled: #393939;
   --subtle: #c0c0c0;
   --focus: #fff;
   --hover: rgb(255 255 255 / 8%);
   --error: #ffacac;
-  --grip: #c4adcf;
+  --grip: #261234;
   --viewport: #303030;
+  color: var(--ink);
 }
 
-/* Both themes use dark text and symbols on the colored controls.
-   Links and arrows inside them read the same local ink color. */
-:where([data-theme="dark"]) :is(.blue, .green, .red, .icon) {
-  --ink: #18151a;
-  --focus: var(--ink);
-  color: var(--ink);
+[data-theme="dark"] #play {
+  color: #18151a;
+  --focus: currentColor;
 }
 
 body {
