@@ -43,7 +43,7 @@ class PathSweep : public WindingArrangement {
  public:
   using Arrangement::Outward;
 
-  PathSweep(const Impl& in, const SweepPath& path, bool isFlat,
+  PathSweep(const Impl& in, const SweepPath& path, double thickness,
             ExecutionContext::Impl* ctx)
       : WindingArrangement(in, ctx),
         numVert_(in.NumVert()),
@@ -65,7 +65,7 @@ class PathSweep : public WindingArrangement {
           pos_[i] =
               la::apply(round, (path.pos[i] - offset_) / grid_) + move_[i];
         });
-    ChooseDiagonals(isFlat);
+    ChooseDiagonals(thickness);
   }
 
  private:
@@ -84,12 +84,15 @@ class PathSweep : public WindingArrangement {
   // and the other one in. The side that it sweeps crosses itself, and one of
   // its diagonals is outside of the solid in both poses. Take the other one, or
   // the wedge in between would count as space that the solid passes through.
-  void ChooseDiagonals(bool isFlat) {
+  void ChooseDiagonals(double thickness) {
     const size_t numEdge = in_.halfedge_.size();
     // Moves within the precision don't turn a face.
     const double noise = 4 * step_;
     // After a large turn, both diagonals can be outside of a thin solid.
     const double minCos = cosd(20);
+    // The wedges at both sides of a thin plate are the smallest if they are one
+    // and the same, which they often are if both sides choose by number.
+    const double maxOut = 10 * thickness;
     for_each_n(
         autoPolicy(diagonal_.size(), 1e4), countAt(0_uz), diagonal_.size(),
         ctx_, [&](size_t i) {
@@ -117,11 +120,11 @@ class PathSweep : public WindingArrangement {
             const double length = la::length(mid);
             if (std::min(std::abs(outA), std::abs(outB)) > noise * length &&
                 la::dot(n[0], n[1]) >
-                    minCos * la::length(n[0]) * la::length(n[1]))
+                    minCos * la::length(n[0]) * la::length(n[1]) &&
+                std::abs(outA - outB) < maxOut * length)
               out += (outA - outB) / length;
           };
-          // A solid without an inside has no diagonal there.
-          if (!isFlat && la::length2(moveA - moveB) > noise * noise) {
+          if (la::length2(moveA - moveB) > noise * noise) {
             addFace(edge / 3);
             addFace(pair / 3);
           }
@@ -327,8 +330,8 @@ void TurnFolds(Impl& pose, const Impl& in) {
       pose.faceNormal_[tri] = -pose.faceNormal_[tri];
 }
 
-// Whether a pose has no thickness.
-bool IsFlat(const Impl& in, VecView<const vec3> pos) {
+// How thick a pose is on average, which is exactly zero if it's flat.
+double Thickness(const Impl& in, VecView<const vec3> pos) {
   constexpr double kFlat = 1e-12;
   double volume = 0, area = 0, size = 0;
   for (size_t tri = 0; tri < in.NumTri(); ++tri) {
@@ -339,7 +342,8 @@ bool IsFlat(const Impl& in, VecView<const vec3> pos) {
     area += la::length(la::cross(v[1] - v[0], v[2] - v[0]));
     size = std::max(size, la::length(v[0]));
   }
-  return std::abs(volume) <= kFlat * size * area;
+  volume = std::abs(volume);
+  return volume <= kFlat * size * area ? 0 : volume / area * 2 / 3;
 }
 
 Impl SweepAlong(const Impl& in, const SweepPath& path,
@@ -348,11 +352,12 @@ Impl SweepAlong(const Impl& in, const SweepPath& path,
   const size_t numPose = path.pos.size() / numVert;
   // Two parts that meet in a flat pose have no thickness to hide the rounding
   // between them, and pieces of it could stay inside. So they share a step.
-  const size_t shared =
-      IsFlat(in, path.pos.view(numPose / 2 * numVert, numVert)) ? 1 : 0;
+  const double thickness =
+      Thickness(in, path.pos.view(numPose / 2 * numVert, numVert));
+  const size_t shared = thickness == 0 ? 1 : 0;
   Impl sweep;
   sweep.relPrecision_ = in.relPrecision_;
-  if (PathSweep(in, path, shared > 0, ctx).Run(sweep, numPose > 2 + shared))
+  if (PathSweep(in, path, thickness, ctx).Run(sweep, numPose > 2 + shared))
     return sweep;
   // A solid that turns in place has all of its poses in one spot, and so has
   // the inside of a tight bend. Then what is hidden has to go before there is

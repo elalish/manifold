@@ -2132,10 +2132,10 @@ TEST(Boolean, SweepFold) {
 // and the other half moves in. A few steps must be as good as many.
 TEST(Boolean, SweepTurnsInPlace) {
   const Manifold cube = Manifold::Cube(vec3(10.0), true);
-  const auto turn = [](int numStep) {
+  const auto turn = [](int numStep, double degrees = 30) {
     std::vector<mat3x4> path;
     for (int i = 0; i <= numStep; ++i) {
-      const double angle = 30.0 * i / numStep;
+      const double angle = degrees * i / numStep;
       const double c = cosd(angle), s = sind(angle);
       path.push_back({{c, s, 0}, {-s, c, 0}, {0, 0, 1}, {0, 0, 0}});
     }
@@ -2147,6 +2147,16 @@ TEST(Boolean, SweepTurnsInPlace) {
   // The space around it moves in at the same places.
   const Manifold around = Manifold::Cube(vec3(20.0), true) - cube;
   EXPECT_NEAR((cube - around.Sweep(turn(8))).Volume(), 839.2, 0.1);
+
+  // A plate that is much thinner than the wedge would have one at both sides.
+  const auto extra = [&](double thick) {
+    const Manifold plate = Manifold::Cube({2, thick, 2}, true);
+    return plate.Sweep(turn(1, 10)).Volume() /
+               plate.Sweep(turn(32, 10)).Volume() -
+           1;
+  };
+  EXPECT_LT(extra(0.1), 0.001);
+  EXPECT_LT(extra(0.01), 0.5);
 }
 
 // Folds can also reach past the next triangle, or be where the two halves of a
