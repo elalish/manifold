@@ -1,169 +1,125 @@
 # Boolean2 CrossSection Core
 
-Boolean2 is the sole `CrossSection` implementation. There is no
-`MANIFOLD_CROSS_SECTION_BACKEND` selector and no Clipper2 dependency; Boolean2 is
-always built in-tree.
+Boolean2 is the 2D engine behind `CrossSection`. It applies fill rules and
+Boolean operations to polygons. It is always built in-tree and has no outside
+dependency.
 
-Boolean2 is a manifold-native 2D arrangement pipeline for polygon fill and
-Boolean operations. The core library lives in `src/boolean2*.{h,cpp}`, and the
-public `CrossSection` methods dispatch to it. Sibling utilities provide the
-decomposition and offset pieces that cover the rest of the public `CrossSection`
-API.
+It decides everything exactly on an integer grid, with the fixed-width
+integers of `src/exact.h` that the 3D overlap removal also uses. Only the
+cleanup at the end has a tolerance. The details and the proofs are in the
+comments of the source files listed at the end.
 
-## Goals
+The pictures are schematics, not output of the code.
+`python3 docs/assets/boolean2/make_pictures.py` draws them again.
 
-- Reuse manifold's geometric primitives where practical: `DisjointSets` for
-  vertex equality and the shared `Interpolate` segment helper.
-- Make robustness testable through deterministic regression tests and FuzzTest
-  targets that exercise the public `CrossSection` API and
-  `CrossSection`/`Manifold` round trips.
+## How it works
 
-## Algorithm Outline
+**1. Grid.** Each vertex gets an integer copy on a grid with 53 bits for the
+largest coordinate, so the step is about 1e-16 of the size. The copy is used
+for decisions, and the output keeps the original doubles. A double is already
+a fraction, so it does not matter how the input was computed.
 
-Boolean2 builds a planar arrangement with a sweep line and classifies it by
-winding:
+![Two polygons with numbered vertices, and one vertex with its integer copy on the grid](assets/boolean2/boolean2-1-grid.svg)
 
-1. Merge vertices within the operation epsilon.
-2. Collapse edges whose endpoints merge together.
-3. Bin the eps-padded edge boxes into a uniform grid, or a `Collider` tree if
-   the edges are too unevenly spread for one.
-4. Incidence pre-split: each vertex queries the grid to find the edges whose
-   interior it lies within eps of, and every edge is split at those vertices
-   into two-vertex sub-edges. This is the one eps-scale quantization the
-   pipeline applies to input features; the sweep adds no more.
-5. Sweep-line arrangement. A Bentley-Ottmann sweep over the sub-edges maintains
-   the edges crossing the sweep line in sorted order, so two edges are tested for
-   a crossing exactly when they become adjacent, and every crossing is
-   discovered. Near-concurrent events are grouped by Smith's block rule (section
-   7.6.2): the contiguous run of status edges bracketing an event point is
-   treated as passing through it. The result is a topologically valid
-   arrangement - each vertex acts as start-vertex to as many sub-edges as it acts
-   as end-vertex (section 7.6.3), the balance the winding walk needs. Because the
-   arithmetic is rounded, sub-eps residual crossings can remain; the next pass
-   clears them.
-6. Forced-through winding. A second sweep classifies the arrangement and cleans
-   up those residuals: it splits each block's edges at the event in status order
-   (so a residual sub-eps crossing is split out rather than left as a
-   self-intersection), accumulates the winding number through the block, and
-   emits a boundary sub-edge wherever the requested rule's fill differs across it.
-   Deciding membership by the maintained order, rather than an independent
-   per-vertex ray cast, keeps the classification consistent across the residuals
-   a dense arrangement leaves.
-7. Turn the retained directed sub-edges back into regularized
-   `manifold::Polygons`.
+**2. Strips.** The crossing tests of step 3 need a short list of pairs of
+edges that can meet. The plane is cut into horizontal strips. In each strip an
+edge gets a box around only its part in that strip, so a long slanted edge has
+many small boxes and not one large one. A strip sorts its boxes by x and scans
+them once, and only boxes that overlap are tested. The strips are independent,
+so threads share them. Where many boxes stack up in one strip, that strip is
+cut into lower ones.
 
-Steps 5 and 6 run as two lexicographic passes of the same sweep, in
-`boolean2_sweep.cpp`. Offset and containment helpers live in
-`boolean2_offset.cpp`, declared alongside the core API in `boolean2.h`.
+![Horizontal strips with a box per edge, and a deep strip that is cut](assets/boolean2/boolean2-2-strips.svg)
 
-## Architecture
+**3. Crossings.** For a pair of edges, the signs of four cross products of
+grid vectors say if they cross, touch or miss. A crossing is kept as its two
+edges, not as a rounded position. Each sign is tried in doubles with an error
+bound first, and in wide integers only when it is in doubt. A cross product of
+grid vectors fits in two words, so the widths are fixed and cannot overflow.
 
-The main dataflow is:
+![The two crossings of the polygons, and the sign tests for a pair of edges](assets/boolean2/boolean2-3-crossings.svg)
 
-`boolean2.h` -> `boolean2.cpp` (conversion -> merge/incidence pre-split ->
-sweep driver) -> `boolean2_sweep.cpp` (sweep-line arrangement + winding) ->
-regularized `Polygons`.
+**4. Split and sort.** The place of a point along an edge is a fraction of two
+cross products, so two places compare exactly, by one product of each with the
+other. The points on an edge are sorted that way, the edge is cut at each of
+them, and pieces that coincide become one. Then the pieces around each point
+are sorted by direction.
 
-| Layer | Files | Role |
+![An edge cut into pieces at its crossings, and the pieces around one crossing in order](assets/boolean2/boolean2-4-split.svg)
+
+**5. Winding.** An edge counts as 1, or -1 if its polygon is subtracted. The
+winding number changes by that count across it, and the order around each
+point carries it through everything connected. A separate part gets its start
+from a walk: along a level line from the far left, then straight up to its
+leftmost point. A piece is kept if the fill rule gives a different answer on
+its two sides.
+
+![Winding numbers in each region, and the walk to a hole](assets/boolean2/boolean2-5-winding.svg)
+
+**6. Cleanup.** Output is in doubles, so a crossing ends up a little off its
+edges, and the next operation would see slivers of no width. So each operation
+cleans up at the end, as the 3D Boolean does. A vertex within the cleanup
+length of an earlier one becomes that one. An edge that passes that near a
+vertex is bent through it. Then the result is arranged once more. Clean input
+skips all of this: the first arrangement notes whether anything is that near.
+
+![A vertex joins a near vertex, and an edge is bent through a near vertex](assets/boolean2/boolean2-6-cleanup.svg)
+
+## The cleanup length
+
+The cleanup length is `kMinRelativePrecision` (1e-12) times the largest
+absolute coordinate of the operation's input. It is the finest precision a 3D
+mesh can ask for. It is a choice, not something the algorithm needs.
+
+**The guarantee.** A point further than two cleanup lengths from the boundary
+of the exact result is inside the result if and only if it is inside the exact
+result.
+
+So features below the length are joined or dropped on purpose: a contour
+thinner than it vanishes, and two contours closer than it join. The length
+grows with the distance from the origin, as in 3D. The cleanup runs once, so
+it does not promise that nothing is nearer than the length afterwards.
+
+The output can hold a vertex on a straight edge, where another edge touched or
+crossed it. `CrossSection::Simplify` removes those.
+
+## Fill rules
+
+| Rule | Filled where the winding `w` is | Used by |
 | --- | --- | --- |
-| Public core API | `boolean2.h`, `boolean2.cpp` (entry points) | Converts `Polygons` to local vertices plus directed edges, runs one arrangement build, and turns retained edges back into regularized output. |
-| Arrangement coordinator | `boolean2.cpp` (driver section) | Runs vertex merge, edge collapse, and the incidence pre-split, then hands the sub-edges to the sweep. |
-| Sweep-line engine | `boolean2_sweep.cpp` | The maintained-status Bentley-Ottmann sweep: a collect pass that discovers crossings and applies the block rule, and a measure pass that forces residual crossings through and classifies the fill by winding. |
-| Geometry leaves | `boolean2.cpp` (vertex merge, incidence list sections), `boolean2_predicates.cpp` | Local geometric operations and the epsilon predicates used before the sweep. |
-| Sibling helpers | `boolean2_offset.cpp` | Offset and decomposition support for the rest of the `CrossSection` API. |
+| `Add` | `w > 0` | Union, subtraction (second operand counted as -1), and construction by default |
+| `Intersect` | `w > 1` | Intersection |
+| `EvenOdd` | odd | `CrossSection::EvenOdd` |
+| `NonZero` | `w != 0` | `CrossSection::NonZero` |
 
-Debug and performance tracing live in `boolean2_diagnostics.{h,cpp}`.
+## Limits
 
-## Relationship To Smith, And To The Sketch
+- **Many long edges within the cleanup length of each other** are pairs, and
+  the searches can list every two of them. Two corners of 4000 thin triangles
+  each, half a cleanup length apart, take about 4 s. One corner of 8000
+  takes 0.2 s.
+- **A deep stack that is not cut.** A strip keeps its height where as many
+  tall edges pass through a stack of long level edges as the stack has edges.
+  The pair search then tries every two edges of the stack.
+- **Memory at rest.** The arrangement keeps its buffers between calls, for
+  speed: about 200 bytes for each input edge of the largest call so far.
+- **Counts** of spans, pieces and points are `int`, and nothing checks this.
 
-This engine is Julian Smith's 2D simplification sweep
-([RobustBoolean.pdf](RobustBoolean.pdf), chapter 7): a Bentley-Ottmann sweep in
-rounded arithmetic, with the section 7.6.2 block rule handling degenerate
-near-concurrent events by the status order, followed by a winding classification
-of the resulting arrangement. A computed intersection point lies within
-`alpha = sqrt(153)*u*L = 12.37*u*L` of both source segments (section 8.2), and
-`EpsilonFromScale(L, k)` is the `(k+1)*alpha` budget the eps predicates use (the
-input feature merge and incidence pre-split use budget 1000).
+## Files
 
-The architecture differs from the original sketch (issue #289), which used a
-broad phase with point-order crossing insertion and exact-distinct vertex
-identity - chosen so the broad phase recovers the sweep's `O(n log n)` and
-parallelizes, on the argument that Smith's rounding analysis keeps it robust
-without the sweep. An earlier version of this engine followed that sketch. It
-handles ordinary inputs, but does not stay consistent across dense
-near-concurrent clusters: independent pairwise crossing decisions need not
-compose, so the arrangement can become non-manifold and construction trips the
-closed-walk assert (or, with asserts off, drops the region). A maintained sweep
-order decides those clusters globally, which is why this engine uses the sweep.
-Smith reports the same trade-off (section 7.8, where his non-sweep alternatives
-either iterate excessively or give too much geometric error) and ties
-arrangement validity to the sweep (section 7.6.3).
+| File | Role |
+| --- | --- |
+| `src/boolean2.h` | The internal API. |
+| `src/boolean2.cpp` | Converts `Polygons` to edges and back, runs the fill rule and the Boolean. A Boolean copies contours that are far from the other operand without arranging them. |
+| `src/boolean2_arrangement.cpp` | `Arrange2D`: steps 1 to 5. `ArrangeAndClean2D`: the same, then the cleanup. |
+| `src/boolean2_strips.h` | The strips of step 2. |
+| `src/boolean2_offset.cpp` | `Offset` and `DecomposeByContainment`. |
+| `src/exact.h` | The fixed-width integers. |
 
-The remaining implementation notes:
-
-- Vertex merging uses deterministic union-find over all pairs within epsilon,
-  then chooses the source vertex nearest each cluster centroid as the
-  representative. Boolean2 treats the first arrangement pass as the robustness
-  boundary rather than relying on a production fixed-point cleanup loop.
-- The grid serves only the incidence pre-split; the sweep discovers crossings
-  itself from the sorted status, so there is no separate crossing broad phase.
-- The incidence pre-split (step 4) applies eps-scale vertex-on-edge
-  quantization to input features that the sweep does not reproduce; it is kept
-  for that reason.
-
-## Winding Rules
-
-The winding pass keeps a sub-edge iff the requested rule classifies its two
-sides differently: one side inside the result, the other outside. The internal
-Boolean2 predicates are:
-
-- `Add`: `w > 0`, used for union/fill under the default positive-winding rule.
-- `Subtract`: implemented by appending the second input with negative
-  multiplicity, then using `Add`.
-- `Intersect`: `w > 1`, which corresponds to both operands covering a side for
-  normalized unit-winding operands.
-- `EvenOdd`: `w` odd, reachable from `CrossSection::EvenOdd` for input authored
-  against an even-odd tool. It reads the same signed winding by parity rather
-  than sign, so unlike `Add` it fills a lone clockwise contour (`w == -1`).
-- `NonZero`: `w != 0`, reachable from `CrossSection::NonZero`. It fills both
-  signs at every nonzero magnitude.
-
-The rule is not selectable for boolean operations - `Boolean2D` picks `Add` or
-`Intersect` from the `OpType`. It is selectable only where the input's own
-winding is first read, which is single-operand construction. What gets stored is
-normal-oriented and positive either way, so nothing downstream sees the
-difference.
-
-## Regularization And Epsilon
-
-The core operates on `manifold::Polygons`, which cannot encode isolated
-one-dimensional features. Output is therefore regularized: zero-area loops,
-collapsed edges, and cancelled opposing sub-edges are dropped.
-
-Epsilon quantization applies to input features - the vertex merge and the
-incident-vertex pre-split. The sweep itself is tolerance-free: it runs in rounded
-double arithmetic but with no eps band - crossings are constructed and split by
-exact sign predicates, and near-concurrent clusters are resolved by the block
-rule's status order rather than by a distance-based snap. Output vertices around
-a resolved sub-epsilon tangle may consequently sit closer than epsilon to each
-other; a subsequent pass fuses them as input features on re-ingest.
-
-Callers may pass an explicit epsilon. A non-positive epsilon asks the core to
-infer an operation scale and apply the local floating-point budget used by the
-Boolean2 predicates. The inferred scale includes the inputs' distance from the
-origin, so inputs are not translated into a local frame.
-
-The core runs one arrangement pass and returns that regularized output. Repeated
-`Simplify()` calls are not part of the public contract: tiny perturbations from
-floating-point arithmetic, transforms, or serialization can legitimately change
-future cleanup decisions within the epsilon regime.
-
-## Validation
-
-Build and run the `CrossSection` regression tests:
+## Tests
 
 ```sh
-cmake -S . -B build -DMANIFOLD_TEST=ON
-cmake --build build -j4 --target manifold_test
-ctest --test-dir build -R '^CrossSection\.' --output-on-failure
+cmake -S . -B build -DMANIFOLD_TEST=ON -DMANIFOLD_DEBUG=ON -DMANIFOLD_ASSERT=ON
+cmake --build build --target manifold_test
+build/test/manifold_test --gtest_filter='CrossSection*:Boolean2Arrangement*'
 ```
