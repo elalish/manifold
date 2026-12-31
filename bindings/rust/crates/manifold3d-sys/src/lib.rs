@@ -1125,6 +1125,14 @@ unsafe extern "C" {
         min_sharp_angle: f64,
     ) -> *mut ManifoldManifold;
 
+    /// Set whether the first three property channels after the position are
+    /// recorded as normals, which follow transforms and Booleans. Does nothing
+    /// if there are fewer than three.
+    pub fn manifold_flag_normals(
+        m: *const ManifoldManifold,
+        has_normals: c_int,
+    ) -> *mut ManifoldManifold;
+
     // ── Spatial queries ──────────────────────────────────────────────────
 
     /// Cast a ray from `origin` to `end` against a manifold, returning all hits.

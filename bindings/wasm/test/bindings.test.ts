@@ -263,6 +263,24 @@ suite('Manifold Bindings', () => {
     manifold.delete();
   });
 
+  test('flagNormals makes setProperties normals follow transforms', () => {
+    const ball = manifoldModule.Manifold.sphere(1, 16).setProperties(
+        3, (newProp: number[], position: number[]) => {
+          for (let i = 0; i < 3; i++) newProp[i] = position[i];
+        });
+    for (const flag of [true, false]) {
+      const mesh = ball.flagNormals(flag).rotate(20, 40, 60).getMesh();
+      expect(mesh.hasNormals(0)).toBe(flag);
+      const p = mesh.vertProperties;
+      let maxError = 0;
+      for (let i = 0; i < p.length; i += mesh.numProp) {
+        for (let j = 0; j < 3; j++)
+          maxError = Math.max(maxError, Math.abs(p[i + 3 + j] - p[i + j]));
+      }
+      expect(maxError < 1e-5).toBe(flag);
+    }
+  });
+
   test('merge returns a new mesh', () => {
     const {Manifold, Mesh} = manifoldModule;
     // Normals split the vertices, so the mesh without its merge vectors is

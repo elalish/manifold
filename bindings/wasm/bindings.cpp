@@ -203,6 +203,7 @@ EMSCRIPTEN_BINDINGS(whatever) {
       .function("_WindingNumber", &Manifold::WindingNumber)
       .function("_CalculateCurvature", &Manifold::CalculateCurvature)
       .function("_CalculateNormals", &Manifold::CalculateNormals)
+      .function("_FlagNormals", &Manifold::FlagNormals)
       .function("_OriginalID", &Manifold::OriginalID)
       .function("_AsOriginal", &Manifold::AsOriginal);
 

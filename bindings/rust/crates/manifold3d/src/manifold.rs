@@ -840,6 +840,10 @@ impl Manifold {
     /// Zero-length normals count as missing and defer to their neighbors, and
     /// fewer than three properties count as missing normals. Where normals
     /// disagree at a vertex, the edge stays sharp.
+    ///
+    /// The normals are read in the current frame of this manifold. They only
+    /// follow earlier transforms if they were recorded, see
+    /// [`flag_normals`](Self::flag_normals).
     #[must_use]
     pub fn smooth_by_normals(&self) -> Self {
         // SAFETY: self.ptr is valid (invariant), and the call returns a new handle.
@@ -1386,13 +1390,30 @@ impl Manifold {
     /// normals follow later transforms and booleans, and
     /// [`to_meshgl64`](Self::to_meshgl64) / [`to_meshgl`](Self::to_meshgl)
     /// return them in world space, flagged per run (see
-    /// [`MeshGL64::has_normals`](crate::MeshGL64::has_normals)). Normals
-    /// written with [`set_properties`](Self::set_properties) are not tracked
-    /// this way.
+    /// [`MeshGL64::has_normals`](crate::MeshGL64::has_normals)). To record
+    /// normals written with [`set_properties`](Self::set_properties), use
+    /// [`flag_normals`](Self::flag_normals).
     #[must_use]
     pub fn calculate_normals(&self, min_sharp_angle: f64) -> Self {
         // SAFETY: self.ptr is valid (invariant), and the call returns a new handle.
         Self::from_handle(unsafe { manifold_calculate_normals(self.ptr, min_sharp_angle) })
+    }
+
+    /// Set whether the first three properties are recorded as vertex normals.
+    /// No property values change. Recorded normals follow transforms and
+    /// booleans, while other properties do not.
+    ///
+    /// [`calculate_normals`](Self::calculate_normals) already records the
+    /// normals it writes. Use this for normals that you write with
+    /// [`set_properties`](Self::set_properties), before any transform they
+    /// should follow. They should be outward unit vectors in the current frame
+    /// of this manifold, or zero if missing.
+    ///
+    /// This does nothing if there are fewer than three properties.
+    #[must_use]
+    pub fn flag_normals(&self, has_normals: bool) -> Self {
+        // SAFETY: self.ptr is valid (invariant), and the call returns a new handle.
+        Self::from_handle(unsafe { manifold_flag_normals(self.ptr, i32::from(has_normals)) })
     }
 
     /// Calculate Gaussian and mean curvature and store as vertex properties.

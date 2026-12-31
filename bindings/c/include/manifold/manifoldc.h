@@ -323,6 +323,11 @@ double manifold_min_gap(const ManifoldManifold* m,
                         const ManifoldManifold* other, double search_length);
 ManifoldManifold* manifold_calculate_normals(const ManifoldManifold* m,
                                              double min_sharp_angle);
+// Sets whether the first three property channels after the position are
+// recorded as normals, which follow transforms and Booleans. Does nothing if
+// there are fewer than three.
+ManifoldManifold* manifold_flag_normals(const ManifoldManifold* m,
+                                        int has_normals);
 
 // Ray Casting
 ManifoldRayHitVec* manifold_ray_cast(const ManifoldManifold* m, double origin_x,

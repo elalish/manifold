@@ -92,10 +92,9 @@ manifold__set_properties__num_prop__prop_func:
   supplying a function that takes the existing position and properties as
   input. You may specify any number of output properties, allowing creation and
   removal of channels.
-  Any normals recording set by calculate_normals() is preserved if
-  num_prop is at least 3, and dropped otherwise. If the new properties
-  overwrite slot 0..2 with non-normal data, the recording becomes stale. Call
-  calculate_normals() again to reset.
+  Any normals recording set by calculate_normals() or flag_normals() is
+  preserved if num_prop is at least 3, and dropped otherwise. If this starts or
+  stops storing normals in slot 0..2, call flag_normals() on the result.
   :param num_prop: The new number of properties per vertex.
   :param prop_func: A function that takes the vertex position and an ndarray
   of its old properties, and returns its new properties as an array or list of

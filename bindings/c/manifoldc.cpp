@@ -1037,6 +1037,12 @@ ManifoldManifold* manifold_calculate_normals(const ManifoldManifold* m,
   return to_c(new Manifold(man));
 }
 
+ManifoldManifold* manifold_flag_normals(const ManifoldManifold* m,
+                                        int has_normals) {
+  auto man = from_c(m)->FlagNormals(has_normals);
+  return to_c(new Manifold(man));
+}
+
 // Version
 
 void manifold_version(int version[3]) {

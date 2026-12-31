@@ -55,6 +55,7 @@ const manifoldMemberFunctions = [
   'mirror',
   'calculateCurvature',
   'calculateNormals',
+  'flagNormals',
   'smoothByNormals',
   'refine',
   'refineToLength',

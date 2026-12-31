@@ -169,6 +169,7 @@ CATEGORIES = {
         ],
     ),
     "Manifold.calculate_normals": (A, [(NFV, lambda: bad().calculate_normals())]),
+    "Manifold.flag_normals": (A, [(NFV, lambda: bad().flag_normals(True))]),
     "Manifold.smooth_by_normals": (A, [(NFV, lambda: bad().smooth_by_normals())]),
     "Manifold.simplify": (A, [(NFV, lambda: bad().simplify())]),
     "Manifold.remove_degenerates": (A, [(NFV, lambda: bad().remove_degenerates())]),

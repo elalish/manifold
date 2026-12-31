@@ -542,6 +542,12 @@ NB_MODULE(manifold3d, m) {
           nb::arg("min_sharp_angle") = 52.5,
           manifold__calculate_normals__min_sharp_angle)
       .def(
+          "flag_normals",
+          [](const Manifold& self, bool hasNormals) {
+            return Check(self.FlagNormals(hasNormals));
+          },
+          nb::arg("has_normals"), manifold__flag_normals__has_normals)
+      .def(
           "smooth_by_normals",
           [](const Manifold& self) { return Check(self.SmoothByNormals()); },
           manifold__smooth_by_normals)

@@ -851,6 +851,31 @@ TEST(CBIND, properties) {
   free(context);
 }
 
+TEST(CBIND, flag_normals) {
+  void (*up)(double*, ManifoldVec3, const double*,
+             void*) = [](double* new_prop, ManifoldVec3, const double*, void*) {
+    new_prop[0] = 0;
+    new_prop[1] = 0;
+    new_prop[2] = 1;
+  };
+  ManifoldManifold* cube = manifold_cube(1.0, 1.0, 1.0, 1);
+  ManifoldManifold* with_props = manifold_set_properties(cube, 3, up, NULL);
+  for (const int flag : {0, 1}) {
+    ManifoldManifold* flagged = manifold_flag_normals(with_props, flag);
+    ManifoldManifold* rotated = manifold_rotate(flagged, 90, 0, 0);
+    ManifoldMeshGL* mesh = manifold_get_meshgl(rotated);
+    EXPECT_EQ(manifold_meshgl_has_normals(mesh, 0), flag);
+    const float* props = manifold_meshgl_vert_properties(mesh);
+    EXPECT_NEAR(props[4], flag ? -1 : 0, 1e-6);
+    EXPECT_NEAR(props[5], flag ? 0 : 1, 1e-6);
+    manifold_delete_meshgl(mesh);
+    manifold_delete_manifold(rotated);
+    manifold_delete_manifold(flagged);
+  }
+  manifold_delete_manifold(with_props);
+  manifold_delete_manifold(cube);
+}
+
 TEST(CBIND, set_properties_null_zero_fills) {
   ManifoldManifold* cube = manifold_cube(1.0, 1.0, 1.0, 1);
   ManifoldManifold* zeroed = manifold_set_properties(cube, 2, NULL, NULL);
