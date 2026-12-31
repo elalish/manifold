@@ -689,9 +689,9 @@ export declare interface GLTFMaterial {
      * and uses 10-12 for color.
      *
      * Normals follow transforms only when they come from `calculateNormals()` or
-     * a Mesh input whose corresponding runFlags bit 1 is set. Values supplied
-     * by `setProperties()` remain ordinary properties. In a morph animation, all
-     * normals follow the surface.
+     * a Mesh input whose corresponding runFlags bit 1 is set, or when
+     * `flagNormals(true)` marks values supplied by `setProperties()`. In a morph
+     * animation, all normals follow the surface.
      *
      * Some properties such as `TEXCOORD_0` or `COLOR_0` may be set when importing
      * a model that has a texture or material. An imported model also keeps its
@@ -1162,6 +1162,9 @@ export declare class Manifold {
      * uses standard vertex normal properties to define the tangent vectors. Fewer
      * than three properties count as missing normals. Any vertex where multiple
      * normals exist and don't agree will result in a sharp edge.
+     *
+     * The normals are read in the current frame of this Manifold. They only
+     * follow earlier transforms if they were recorded, see flagNormals().
      * @group Smoothing
      */
     smoothByNormals(): Manifold;
@@ -1252,9 +1255,8 @@ export declare class Manifold {
      *
      * Normals are stored in the first three extra property channels. The
      * Manifold records them so a subsequent getMesh() returns world-frame
-     * normals. Normals supplied by setProperties() are not recorded; use this
-     * instead of setProperties() on every operand when normals must follow
-     * transforms.
+     * normals. To record normals written with setProperties(), use
+     * flagNormals().
      *
      * @param minSharpAngle Any edges with angles greater than this value will
      * remain sharp, getting different normal vector properties on each side of
@@ -1264,6 +1266,24 @@ export declare class Manifold {
      * @group Properties
      */
     calculateNormals(minSharpAngle?: number): Manifold;
+
+    /**
+     * Sets whether the first three extra property channels are recorded as vertex
+     * normals. No property values change. Recorded normals follow transforms and
+     * Booleans, while other properties do not.
+     *
+     * calculateNormals() already records the normals it writes. Use this for
+     * normals that you write with setProperties(), before any transform they
+     * should follow. They should be outward unit vectors in the current frame of
+     * this Manifold, or zero if missing.
+     *
+     * This does nothing if there are fewer than three extra property channels.
+     *
+     * @param hasNormals True to record the channels as normals, false to treat
+     * them as ordinary properties.
+     * @group Properties
+     */
+    flagNormals(hasNormals: boolean): Manifold;
 
     // Boolean Operations
 
@@ -1744,8 +1764,8 @@ export declare class Manifold {
      * property channels contain world-frame normals. Non-original results
      * normalize them for graphics output. Unflagged values in those channels are
      * ordinary properties. To have normals follow transforms, call
-     * calculateNormals() on every operand or import a Mesh with runFlags bit 1
-     * set.
+     * calculateNormals() or flagNormals() on every operand, or import a Mesh with
+     * runFlags bit 1 set.
      * @group Input & Output
      */
     getMesh(): Mesh;
@@ -2056,9 +2076,9 @@ export declare class Mesh {
 
     /**
      * Returns true if the first three extra-property channels of this run
-     * carry world-frame vertex normals (set by `calculateNormals()` and
-     * round-tripped via `runFlags` bit 1). Consumers should treat the slot
-     * as normals and skip re-applying `runTransform` to it.
+     * carry world-frame vertex normals (set by `calculateNormals()` or
+     * `flagNormals()` and round-tripped via `runFlags` bit 1). Consumers should
+     * treat the slot as normals and skip re-applying `runTransform` to it.
      *
      * hasNormals is per-run, so different runs may set it differently.
      * Behavior is undefined when a single propVert is shared by triangles
