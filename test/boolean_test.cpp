@@ -2395,16 +2395,16 @@ TEST(Boolean, SweepSectionsClosesLoops) {
 
 // Only the X- and Y-axes and the positions count.
 TEST(Boolean, SweepSectionsZAxis) {
-  const Polygons small = {{{-1, -1}, {1, -1}, {1, 1}, {-1, 1}}};
-  const Polygons big = {{{-2, -2}, {2, -2}, {2, 2}, {-2, 2}}};
+  const Polygons one = {{{-1, -1}, {1, -1}, {1, 1}, {-1, 1}}};
+  const Polygons two = {{{-2, -2}, {2, -2}, {2, 2}, {-2, 2}}};
   const double inf = std::numeric_limits<double>::infinity();
   const double nan = std::numeric_limits<double>::quiet_NaN();
   for (const double z : {0.0, 1e200, inf, -inf, nan}) {
     SCOPED_TRACE(z);
     std::vector<mat3x4> path = {AtHeight(0), AtHeight(3)};
     for (mat3x4& pose : path) pose[2] = vec3(z);
-    EXPECT_NEAR(Manifold::Sweep({small, big}, path).Volume(), 28, 1e-12);
-    EXPECT_NEAR(Manifold::Sweep(small, path).Volume(), 12, 1e-12);
+    EXPECT_NEAR(Manifold::Sweep({one, two}, path).Volume(), 28, 1e-12);
+    EXPECT_NEAR(Manifold::Sweep(one, path).Volume(), 12, 1e-12);
   }
 }
 
