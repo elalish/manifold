@@ -34,7 +34,6 @@ suite('Called in a loop, the bindings', () => {
       throws(() => big.extrude(0));
       throws(() => big.extrude(0, 0, 0, 1, true));
       throws(() => Manifold.extrude(bigPolygons, 0));
-      throws(() => Manifold.loft([big, bigPolygons], []));
       throws(() => errored.decompose());
       throws(() => errored.split(cube));
       throws(() => Manifold.hull([bigPoints, errored]));

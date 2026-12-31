@@ -635,43 +635,41 @@ export class Manifold {
       revolveDegrees?: number): Manifold;
 
   /**
-   * Constructs a manifold that passes through a series of 2D profiles in space,
-   * like a wing through its sections.
+   * The space that a cross-section passes through while it moves along a path
+   * and changes its shape.
    *
-   * Each step from one profile to the next has straight sides, so a curve needs
-   * enough profiles. The result is the union of all steps: a path can cross
-   * itself, and is closed if it ends where it starts.
+   * Between two poses each point of an outline moves in a straight line to the
+   * same point of the same outline in the next cross-section. So the order of
+   * the points decides what becomes what. For curved sides, use more poses.
    *
-   * The profiles can be of any shape. If two of them hardly differ in more than
-   * size and place, the same points are pairs. If not, the outlines are paired
-   * by the place, the direction and the length of their parts, keep mirror
-   * lines and half turns that both have, and are connected by flat triangles
-   * that bend as little as possible. Only where those would cross, the sides
-   * are twisted, and divided to be closer than 1% of the size of the profiles.
-   * This only looks at the 2D coordinates, so to twist the solid, turn the
-   * poses, and by less than 90 degrees for each step. Of two profiles that face
-   * opposite ways, one is seen from the back.
+   * The outlines can touch or cross each other and themselves, and the result
+   * will still never overlap itself. So the number of parts or holes can
+   * change:
+   * - Where a part divides, use two outlines from the start, which share the
+   *   cut.
+   * - Where a hole or a part starts or ends, all of its points are in one
+   *   place.
+   * - Where a ring opens, one outline goes around its outside, in along the
+   *   cut, around its inside, and out again.
    *
-   * If one profile has more parts than the other one, each whole part goes to
-   * all of those that it becomes, and so do its holes. So where a pipe becomes
-   * several ones, its wall has no gap. If a part has more holes on one end, a
-   * hole opens to the side, ends at a point on the way, or divides in the
-   * middle. If the sides would cross in any case, the step connects the
-   * profiles where they overlap, seen along its direction. This is not possible
-   * if the plane of one profile cuts through the other, which throws an error
-   * with the code InvalidConstruction.
+   * Parts that only touch along a cut in one of the poses are not connected
+   * there. To connect them, use that cross-section for two poses in a row.
    *
-   * A pose with a scale of zero makes a tip. A step within a plane adds
-   * nothing, so it can be used for a sudden change. If no step has a volume,
-   * the result is empty.
+   * Throws a ManifoldError with code 'InvalidConstruction' if the
+   * cross-sections don't fit to each other or to the path, or if anything is
+   * not finite.
    *
-   * @param profiles Two or more sets of non-overlapping polygons.
-   * @param poses The transform of each profile from the XY plane to its place.
+   * @param crossSections The outlines at each pose, counter-clockwise with
+   * clockwise holes. Each cross-section needs the same number of outlines with
+   * the same numbers of points, and those with fewer than three are ignored. A
+   * CrossSection can drop or reorder points, so make them without it.
+   * @param path The poses in order, of which the Z-axis is not used. For a
+   * closed loop, repeat the first one at the end, and its cross-section too.
    * @group Polygons
    */
-  static loft(
-      profiles: readonly(CrossSection|Polygons)[],
-      poses: readonly Readonly<Mat4>[]): Manifold;
+  static sweepSections(
+      crossSections: readonly Polygons[],
+      path: readonly Readonly<Mat4>[]): Manifold;
 
   // Signed Distance Functions
 

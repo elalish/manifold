@@ -782,16 +782,13 @@ NB_MODULE(manifold3d, m) {
           nb::arg("revolve_degrees") = 360.0,
           manifold__revolve__cross_section__quality__revolve_degrees)
       .def_static(
-          "loft",
-          [](const std::vector<CrossSection>& profiles,
-             const std::vector<mat3x4>& poses) {
-            std::vector<Polygons> polygons;
-            for (const CrossSection& profile : profiles)
-              polygons.push_back(profile.ToPolygons());
-            return Check(Manifold::Loft(polygons, poses));
+          "sweep_sections",
+          [](const std::vector<Polygons>& crossSections,
+             const std::vector<mat3x4>& path) {
+            return Check(Manifold::Sweep(crossSections, path));
           },
-          nb::arg("profiles"), nb::arg("poses"),
-          manifold__loft__profiles__poses, release_gil())
+          nb::arg("cross_sections"), nb::arg("path"),
+          manifold__sweep__cross_sections__path, release_gil())
       .def_static(
           "level_set",
           [](const std::function<double(double, double, double)>& f,

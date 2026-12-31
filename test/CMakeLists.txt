@@ -34,7 +34,6 @@ set(
   sdf_test.cpp
   smooth_test.cpp
   hull_test.cpp
-  loft_test.cpp
   convex_decomposition_test.cpp
   samples_test.cpp
   docs_test.cpp

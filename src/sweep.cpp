@@ -14,6 +14,7 @@
 
 #include "arrangement.h"
 #include "boolean3.h"
+#include "manifold/polygon.h"
 
 // Between two poses each triangle sweeps a prism, which is split into three
 // tetrahedra. Some enter new space, and the others leave it. The surface of the
@@ -24,6 +25,11 @@
 // Where a function turns parts of the solid inside out, those also take space
 // when they leave it. So then all of the tetrahedra count.
 //
+// A cross-section is a flat solid, so either its top or its bottom enters. If
+// its outline changes, triangles inside can fold over beyond it. So where they
+// do, the tetrahedra of the top count with their signs, and what is outside of
+// the outline cancels.
+//
 // All verts are rounded to a common grid first, so every decision is exact.
 // They also move outward by a quarter of the precision, so that no gap stays
 // where the path passes right beside itself. The result moves back.
@@ -32,12 +38,27 @@ namespace {
 using namespace manifold;
 using namespace manifold::arrangement;
 
+// Which tetrahedra of a step count: those that enter, none, or all of the top,
+// with the sign that they have if the step goes forward or backward.
+enum class Way : signed char { Enter, None, Forward, Backward };
+// If signs could cancel out what they shouldn't, the step has to go both ways.
+using Ways = std::array<Way, 2>;
+
 // All poses in one list. The verts of each are at its size times its number.
 struct SweepPath {
   VecView<const vec3> pos;
-  VecView<const vec3> outward;  // the way of each vert that Outward() gives
-  bool canFold = false;         // whether parts can be inside out
+  VecView<const vec3> outward;    // the way of each vert that Outward() gives
+  bool canFold = false;           // whether parts can be inside out
+  VecView<const Ways> ways = {};  // of each step, only for cross-sections
 };
+
+// Whether a triangle is on top of a cross-section that is a solid from 0 to 1.
+bool IsTop(const Impl& solid, size_t tri) {
+  bool isTop = true;
+  for (int i : {0, 1, 2})
+    isTop &= solid.vertPos_[solid.halfedge_.Start(3 * tri + i)].z == 1;
+  return isTop;
+}
 
 class PathSweep : public WindingArrangement {
  public:
@@ -48,7 +69,7 @@ class PathSweep : public WindingArrangement {
         numVert_(in.NumVert()),
         numTri_(in.NumTri()),
         numStep_(path.pos.size() / numVert_ - 1),
-        canFold_(path.canFold),
+        path_(path),
         pos_(path.pos.size()),
         move_(pos_.size()) {
     Box box;
@@ -67,7 +88,7 @@ class PathSweep : public WindingArrangement {
 
  private:
   size_t numVert_, numTri_, numStep_;
-  bool canFold_;
+  SweepPath path_;
   Vec<vec3> pos_;   // of each vert in each pose, integers
   Vec<vec3> move_;  // how much of it is not in the input
 
@@ -122,6 +143,16 @@ class PathSweep : public WindingArrangement {
     Vec<signed char> way(3 * numPrism);
     for_each_n(autoPolicy(numPrism, 1e3), countAt(0_uz), numPrism, ctx_,
                [&](size_t i) {
+                 const Way step = path_.ways.empty()
+                                      ? Way::Enter
+                                      : path_.ways[i / numTri_][0];
+                 if (step != Way::Enter) {
+                   const bool isTop = IsTop(in_, i % numTri_);
+                   for (int k : {0, 1, 2})
+                     way[3 * i + k] = isTop * (step == Way::Forward) -
+                                      isTop * (step == Way::Backward);
+                   return;
+                 }
                  const Sorted s = Sort(i % numTri_);
                  for (int k : {0, 1, 2}) {
                    vec3 p[4];
@@ -129,7 +160,7 @@ class PathSweep : public WindingArrangement {
                      p[j] = pos_[vert(i / numTri_, s, kTet[k][j])];
                    const int sign = Orient(p[0], p[1], p[2], p[3]);
                    const int w = s.isTurned ^ (k == 1) ? -sign : sign;
-                   way[3 * i + k] = canFold_ || w > 0 ? w : 0;
+                   way[3 * i + k] = path_.canFold || w > 0 ? w : 0;
                  }
                });
     if (IsCancelled(ctx_)) return;
@@ -264,23 +295,38 @@ Impl SweepAlong(const Impl& in, const SweepPath& path,
   // between them, and pieces of it could stay inside. So they share a step.
   const size_t shared =
       IsFlat(in, path.pos.view(numPose / 2 * numVert, numVert)) ? 1 : 0;
-  Impl sweep;
-  sweep.relPrecision_ = in.relPrecision_;
-  if (PathSweep(in, path, ctx).Run(sweep, numPose > 2 + shared)) return sweep;
-  // A solid that turns in place has all of its poses in one spot, and so has
-  // the inside of a tight bend. Then what is hidden has to go before there is
-  // too much of it, so the parts and their union are faster.
-  const size_t middle = (numPose - shared) / 2;
+  const bool canSplit = numPose > 2 + shared;
+  const auto open = std::find_if(path.ways.begin(), path.ways.end(),
+                                 [](const Ways& w) { return w[0] != w[1]; });
   Impl half[2];
-  for_each_n(ExecutionPolicy::Par, countAt(0), 2, [&](int i) {
-    const size_t begin = i == 0 ? 0 : middle * numVert;
-    const size_t end =
-        i == 0 ? (middle + 1 + shared) * numVert : path.pos.size();
-    half[i] = SweepAlong(in,
-                         {path.pos.view(begin, end - begin),
-                          path.outward.view(begin, end - begin), path.canFold},
-                         ctx);
-  });
+  if (open != path.ways.end() && !canSplit) {
+    for (int i : {0, 1}) {
+      Vec<Ways> ways(path.ways);
+      ways[open - path.ways.begin()] = {(*open)[i], (*open)[i]};
+      SweepPath part = path;
+      part.ways = ways;
+      half[i] = SweepAlong(in, part, ctx);
+    }
+  } else {
+    if (open == path.ways.end()) {
+      Impl sweep;
+      sweep.relPrecision_ = in.relPrecision_;
+      if (PathSweep(in, path, ctx).Run(sweep, canSplit)) return sweep;
+    }
+    // A solid that turns in place has all of its poses in one spot, and so has
+    // the inside of a tight bend. Then what is hidden has to go before there is
+    // too much of it, so the parts and their union are faster.
+    const size_t middle = (numPose - shared) / 2;
+    for_each_n(ExecutionPolicy::Par, countAt(0), 2, [&](int i) {
+      const size_t begin = i == 0 ? 0 : middle;
+      const size_t num = (i == 0 ? middle + 1 + shared : numPose) - begin;
+      SweepPath part = path;
+      part.pos = path.pos.view(begin * numVert, num * numVert);
+      part.outward = path.outward.view(begin * numVert, num * numVert);
+      if (!path.ways.empty()) part.ways = path.ways.view(begin, num - 1);
+      half[i] = SweepAlong(in, part, ctx);
+    });
+  }
   // Both count their faces from zero, and equal numbers would let them merge.
   if (in.NumProp() > 0) {
     int numFace = 0;
@@ -295,6 +341,82 @@ Impl SweepAlong(const Impl& in, const SweepPath& path,
     whole.SortGeometry();
   }
   return whole;
+}
+
+// How a step between two cross-sections counts. For all poses, points are the
+// verts of the solid in 2D, and pos is where they are. Each step has a box.
+Ways WaysOf(size_t step, const Impl& solid, VecView<const vec2> points,
+            VecView<const vec3> pos, VecView<const Box> box,
+            const std::vector<mat3x4>& path) {
+  constexpr double kTiny = 1e-11;
+  const size_t num = solid.NumVert();
+  const auto from = points.view(step * num, num);
+  const auto to = points.view((step + 1) * num, num);
+  const auto start = pos.view(step * num, num);
+  const auto end = pos.view((step + 1) * num, num);
+  const bool isSame = std::equal(from.begin(), from.end(), to.begin());
+
+  // Whether a pose has points in front of the plane of another one, or behind.
+  const auto side = [&](size_t pose, size_t other) {
+    const mat3x4& plane = path[other];
+    const vec3 n = la::cross(plane[0], plane[1]);
+    ivec2 is(0);
+    for (const vec3& p : pos.view(pose * num, num)) {
+      const double h = la::dot(n, p - plane[3]);
+      const double tiny = kTiny * la::length(n) * la::length(p - plane[3]);
+      is[0] |= h > tiny;
+      is[1] |= h < -tiny;
+    }
+    return is;
+  };
+  const ivec2 next = side(step + 1, step), last = side(step, step + 1);
+  const bool isForward = next[0] || last[1], isBackward = next[1] || last[0];
+  const bool isCrossing = isForward && isBackward;
+  const Way way = isBackward ? Way::Backward : Way::Forward;
+
+  Rect size;
+  for (const vec2 p : points.view(step * num, 2 * num)) size.Union(p);
+  const double minArea = -kTiny * la::length2(size.Size());
+  const double length = la::length(box[step].Size());
+  const double minVolume = -kTiny * length * length * length;
+  // Whether any of the three tetrahedra of a triangle on top is inside out. The
+  // first and the last one have a side in one of the poses, so only the areas
+  // matter there. If the planes cross, it's about what parallel ones would
+  // make.
+  const auto isFolded = [&](size_t tri) {
+    if (!IsTop(solid, tri)) return false;
+    ivec3 v;
+    for (int i : {0, 1, 2}) v[i] = solid.halfedge_.Start(3 * tri + i);
+    while (v[0] > std::min(v[1], v[2])) v = {v[1], v[2], v[0]};
+    const int a = v[0], b = v[1], c = v[2], second = std::min(b, c);
+    if (la::cross(from[b] - from[a], from[c] - from[a]) < minArea ||
+        la::cross(to[b] - to[a], to[c] - to[a]) < minArea)
+      return true;
+    if (isCrossing || isSame)
+      return la::cross(from[second] - from[a], to[c] - to[b]) < minArea;
+    const double volume =
+        la::dot(start[second] - start[a],
+                la::cross(end[c] - start[a], end[b] - start[a]));
+    return (isBackward ? -volume : volume) < minVolume;
+  };
+  bool canCancel = false;
+  for (size_t tri = 0; tri < solid.NumTri(); ++tri) canCancel |= isFolded(tri);
+  if (!canCancel) {
+    // An outline that stays the same moves like the solid that it makes.
+    const Way all = isCrossing || isSame ? Way::Enter : way;
+    return {all, all};
+  }
+  if (isCrossing) return {Way::Forward, Way::Backward};
+
+  // An outline can turn inside out on its way, which would take something from
+  // other steps at the same place.
+  for (size_t i = 0; i < box.size(); ++i) {
+    if (i == step || !box[step].DoesOverlap(box[i])) continue;
+    const ivec2 before = side(i, step) + side(i + 1, step);
+    const ivec2 after = side(i, step + 1) + side(i + 1, step + 1);
+    if (before[isBackward] && after[!isBackward]) return {way, Way::None};
+  }
+  return {way, way};
 }
 }  // namespace
 
@@ -357,5 +479,105 @@ Manifold::Impl Manifold::Impl::Sweep(
     std::copy(outward.begin(), outward.end(), out.begin() + step * numVert);
   }
   return SweepAlong(*this, {pos, out, true}, ctx);
+}
+
+/**
+ * The space that an outline passes through while it changes. All cross-sections
+ * have the same numbers of points, which move in straight lines.
+ */
+Manifold::Impl Manifold::Impl::Sweep(const std::vector<Polygons>& crossSections,
+                                     const std::vector<mat3x4>& path,
+                                     ExecutionContext::Impl* ctx) {
+  // The longest outline has all holes and gaps open, so it gives the best
+  // triangles.
+  size_t longest = 0;
+  double maxLength = -1;
+  for (size_t step = 0; step < path.size(); ++step) {
+    double length = 0;
+    for (const SimplePolygon& poly : crossSections[step])
+      for (size_t i = 0; i < poly.size(); ++i)
+        length += la::distance(poly[i], poly[(i + 1) % poly.size()]);
+    if (length > maxLength) longest = step;
+    maxLength = std::max(maxLength, length);
+  }
+  // The same as Extrude() makes, but with the number of each vert as a
+  // property, so that sorting doesn't lose it.
+  Impl solid;
+  for (const double z : {0, 1})
+    for (const SimplePolygon& poly : crossSections[longest])
+      for (const vec2 p : poly) {
+        solid.properties_.push_back(solid.vertPos_.size());
+        solid.vertPos_.push_back({p, z});
+      }
+  solid.numProp_ = 1;
+  const int num = solid.NumVert() / 2;
+  Vec<ivec3> triVerts;
+  int first = 0;
+  for (const SimplePolygon& poly : crossSections[longest]) {
+    const int n = poly.size();
+    for (int i = 0; i < n && n > 2; ++i) {
+      const int v = first + i, last = first + (i + n - 1) % n;
+      triVerts.push_back({v + num, last + num, v});
+      triVerts.push_back({last + num, last, v});
+    }
+    first += n;
+  }
+  for (const ivec3& t : Triangulate(crossSections[longest])) {
+    triVerts.push_back({t[0], t[2], t[1]});
+    triVerts.push_back(t + num);
+  }
+  solid.CreateHalfedges(triVerts);
+  // Outlines that cross can give the same edge twice.
+  solid.CleanupTopology();
+  solid.RemoveUnreferencedVerts();
+  solid.CalculateBBox();
+  solid.SortGeometry();
+  if (solid.IsEmpty()) return solid;
+  const int numVert = solid.NumVert();
+  Vec<int> origin(numVert, 0);
+  for (size_t e = 0; e < solid.halfedge_.size(); ++e) {
+    const int v = solid.halfedge_.Start(e);
+    origin[v] = solid.properties_[solid.halfedge_.Prop(e)];
+    solid.halfedge_.SetProp(e, v);
+  }
+  solid.numProp_ = 0;
+  solid.properties_.clear();
+  solid.SetFaceAndVertNormals();
+
+  Impl section = solid;
+  Vec<vec2> outline, points(path.size() * numVert);
+  Vec<vec3> pos(points.size()), out(points.size());
+  Vec<Box> box(path.size() - 1, Box());
+  for (size_t step = 0; step < path.size(); ++step) {
+    const mat3x4& pose = path[step];
+    outline.clear();
+    for (const SimplePolygon& poly : crossSections[step])
+      for (const vec2 p : poly) outline.push_back(p);
+    for (int v = 0; v < numVert; ++v) {
+      const size_t i = step * numVert + v;
+      points[i] = outline[origin[v] % num];
+      pos[i] = pose * vec4(points[i], 0.0, 1.0);
+      section.vertPos_[v] = vec3(points[i], solid.vertPos_[v].z);
+      if (step > 0) box[step - 1].Union(pos[i]);
+      if (step < box.size()) box[step].Union(pos[i]);
+    }
+    section.SetFaceAndVertNormals();
+    TurnFolds(section, solid);
+    int numTilted;
+    const Vec<vec3> outward = PathSweep::Outward(section, numTilted);
+    mat3 turn(pose);
+    // At both ends it also moves along its normal, so that a loop closes.
+    turn[2] = step == 0 || step == path.size() - 1
+                  ? SafeNormalize(la::cross(turn[0], turn[1]))
+                  : vec3(0.0);
+    for (int v = 0; v < numVert; ++v)
+      out[step * numVert + v] = turn * outward[v];
+  }
+  Vec<Ways> ways(box.size());
+  for_each_n(autoPolicy(points.size(), 1e4), countAt(0_uz), ways.size(),
+             [&](size_t step) {
+               ways[step] = WaysOf(step, solid, points, pos, box, path);
+             });
+  return SweepAlong(solid, {pos, out, false, ways}, ctx);
 }
 }  // namespace manifold

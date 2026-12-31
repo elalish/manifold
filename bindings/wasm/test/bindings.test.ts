@@ -1,6 +1,6 @@
 import {beforeAll, expect, suite, test} from 'vitest';
 
-import Module, {type Box, type ManifoldToplevel, type Mat4, type Polygons} from '../manifold'
+import Module, {type Box, type ManifoldToplevel, type Mat4, type Polygons, type SimplePolygon} from '../manifold'
 
 let manifoldModule: ManifoldToplevel;
 
@@ -180,6 +180,26 @@ suite('Manifold Bindings', () => {
     }));
   });
 
+  test('sweepSections changes the outlines', () => {
+    const {Manifold} = manifoldModule;
+    const at =
+        (z: number): Mat4 => [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, z, 1];
+    const square = (x: number, size = 1):
+        SimplePolygon => [[x, 0], [x + size, 0], [x + size, size], [x, size]];
+    // One part becomes two. As a CrossSection, they would be one outline.
+    const together = [square(0), square(1)], apart = [square(-2), square(3)];
+    const fork = Manifold.sweepSections(
+        [together, together, apart], [at(0), at(1), at(3)]);
+    expect(fork.volume()).toBeCloseTo(6);
+    expect(fork.decompose().length).toBe(1);
+    const wider =
+        Manifold.sweepSections([square(0), square(0, 2)], [at(0), at(3)]);
+    expect(wider.volume()).toBeCloseTo(7);
+    expect(() => Manifold.sweepSections([together], [
+      [1, 2, 3] as unknown as Mat4
+    ])).toThrow(TypeError);
+  });
+
   test('sweep of a cross-section closes a loop', () => {
     const {CrossSection} = manifoldModule;
     // The section stands on the circle, and faces along it.
@@ -193,24 +213,6 @@ suite('Manifold Bindings', () => {
     expect(ring.volume()).toBeCloseTo(18);
     expect(() => square.sweep([[1, 2, 3] as unknown as Mat4]))
         .toThrow(TypeError);
-  });
-
-  test('loft passes through its profiles', () => {
-    const {CrossSection, Manifold} = manifoldModule;
-    const at = (z: number, scale = 1):
-        Mat4 => [scale, 0, 0, 0, 0, scale, 0, 0, 0, 0, scale, 0, 0, 0, z, 1];
-    const polygons: Polygons = [[[-1, -1], [1, -1], [1, 1], [-1, 1]]];
-    const square = new CrossSection(polygons);
-    expect(Manifold.loft([square, polygons], [at(0), at(3)]).volume())
-        .toBeCloseTo(12);
-    expect(Manifold.loft([square, square], [at(0), at(3, 0)]).volume())
-        .toBeCloseTo(4);
-    expect(
-        Manifold.loft([square, CrossSection.circle(1)], [at(0), at(1)]).genus())
-        .toBe(0);
-    expect(() => Manifold.loft([square, square], [
-      at(0), [1, 2, 3] as unknown as Mat4
-    ])).toThrow(TypeError);
   });
 
   test('removeOverlaps resolves a warp through itself', () => {

@@ -157,6 +157,28 @@ corners needs only five poses.
 */
 
 /**
+@fn manifold::Manifold::Sweep(const std::vector< Polygons > &crossSections, const std::vector< mat3x4 > &path)
+
+<b>Example</b>
+
+Moves a flat shape along a path, but each pose has its own shape. The points of
+the outlines say what becomes what.
+
+<b>From square to round</b>
+
+Both outlines have the same number of points at the same angles, and so has each
+one in between.
+
+@snippet{trimleft} docs_test.cpp Duct
+
+<b>One part becomes two</b>
+
+There are two outlines from the start, which share an edge.
+
+@snippet{trimleft} docs_test.cpp Fork
+*/
+
+/**
 @fn manifold::Manifold::Slice(double height=0) const
 
 <b>Example</b>

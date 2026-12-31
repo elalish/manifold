@@ -31,7 +31,6 @@ struct EdgeM {
 
 double SignedArea(const SimplePolygon& loop);
 double TotalSignedArea(const Polygons& polys);
-int PointWinding(vec2 p, const Polygons& paths);
 // About 1e4 ulps of L, between 1.4 and 2.7 times CleanupLength(L). The
 // Boolean and the fill rule do not use it. Simplify uses it as the lower limit
 // of its tolerance. Offset uses it for edges too short to have a direction,
@@ -76,20 +75,6 @@ struct OverlapResult {
 // The vertices must be finite. Nothing here checks this: a caller must.
 OverlapResult Arrange2D(const std::vector<vec2>& verts,
                         const std::vector<EdgeM>& edges, WindRule rule);
-// Every piece of the arrangement, with the winding number on its right. The
-// winding number on its left is right + mult.
-struct WoundEdge {
-  int v0, v1, mult, right;
-};
-struct Windings2D {
-  std::vector<vec2> verts;
-  std::vector<WoundEdge> edges;
-};
-// The exact arrangement of the edges, with all of its pieces, then the cleanup
-// with this length, as in ArrangeAndClean2D. The pieces close as well, so they
-// can go through it with their multiplicities. No cleanup if it's zero.
-Windings2D ArrangeWindings2D(const std::vector<vec2>& verts,
-                             const std::vector<EdgeM>& edges, double length);
 // The length of the cleanup, for the largest coordinate of an operation's
 // input: what is nearer than this is joined. It is the finest precision of the
 // 3D Boolean.

@@ -928,13 +928,10 @@ Module.setup = function() {
         polygons, cs => cs.revolve(quality, revolveDegrees));
   };
 
-  Module.Manifold.loft = function(profiles, poses) {
-    const array = flatPoses(poses);
-    const v = new Module.Vector_crossSection();
-    for (const p of profiles) withCrossSection(p, cs => v.push_back(cs));
-    const man = Module._Loft(v, array);
-    v.delete();
-    return checkedManifold(man);
+  Module.Manifold.sweepSections = function(crossSections, path) {
+    // Not as CrossSections, which would change their points.
+    return checkedManifold(Module._SweepSections(
+        crossSections.map(packPolygons), flatPoses(path)));
   };
 
   Module.Manifold.reserveIDs = function(n) {

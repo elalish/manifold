@@ -211,25 +211,6 @@ pub struct ManifoldMeshGL64Options {
     pub face_id: *const u64,
 }
 
-/// Options for [`manifold_loft`]. There are none yet, but there will be.
-///
-/// Set `struct_size` to `size_of::<ManifoldLoftOptions>()`: upstream aborts on
-/// a smaller value and treats fields past it as empty, so the struct can grow.
-#[repr(C)]
-#[derive(Debug)]
-pub struct ManifoldLoftOptions {
-    pub struct_size: usize,
-}
-
-/// Rust version of the `static inline` `manifold_loft_options_init()` in
-/// `types.h`. See [`manifold_meshgl_options_init`].
-#[must_use]
-pub const fn manifold_loft_options_init() -> ManifoldLoftOptions {
-    ManifoldLoftOptions {
-        struct_size: core::mem::size_of::<ManifoldLoftOptions>(),
-    }
-}
-
 /// Rust version of the `static inline` `manifold_meshgl_options_init()` in
 /// `types.h`, which has no symbol to link: every field empty and
 /// `struct_size` set. Start from this and fill in the fields you need.
@@ -827,6 +808,14 @@ unsafe extern "C" {
         n_poses: usize,
     ) -> *mut ManifoldManifold;
 
+    /// Like [`manifold_sweep_polygons`], but each pose has its own 2D polygon
+    /// set, with the same numbers of outlines and points as the others.
+    pub fn manifold_sweep_sections(
+        sections: *const *const ManifoldPolygons,
+        path: *const f64,
+        n_poses: usize,
+    ) -> *mut ManifoldManifold;
+
     /// Resolve the places where a manifold overlaps itself.
     pub fn manifold_remove_overlaps(m: *const ManifoldManifold) -> *mut ManifoldManifold;
 
@@ -1022,17 +1011,6 @@ unsafe extern "C" {
         cs: *const ManifoldPolygons,
         quality: *const ManifoldCircularQuality,
         revolve_degrees: f64,
-    ) -> *mut ManifoldManifold;
-
-    /// Create a 3D manifold that passes through a series of 2D polygon sets.
-    ///
-    /// Each profile has a pose of 12 numbers, in the order of
-    /// [`manifold_transform`]. `options` may be null for the defaults.
-    pub fn manifold_loft(
-        profiles: *const *const ManifoldPolygons,
-        poses: *const f64,
-        n_profiles: usize,
-        options: *const ManifoldLoftOptions,
     ) -> *mut ManifoldManifold;
 
     /// Decompose a manifold into its connected components.

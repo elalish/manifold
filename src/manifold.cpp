@@ -1336,6 +1336,57 @@ Manifold Manifold::Sweep(const Polygons& crossSection,
 }
 
 /**
+ * The space that a cross-section passes through while it moves along a path and
+ * changes its shape.
+ *
+ * Between two poses each point of an outline moves in a straight line to the
+ * same point of the same outline in the next cross-section. So the order of the
+ * points decides what becomes what. For curved sides, use more poses.
+ *
+ * The outlines can touch or cross each other and themselves, and the result
+ * will still never overlap itself. So the number of parts or holes can change:
+ * - Where a part divides, use two outlines from the start, which share the cut.
+ * - Where a hole or a part starts or ends, all of its points are in one place.
+ * - Where a ring opens, one outline goes around its outside, in along the cut,
+ *   around its inside, and out again.
+ *
+ * Parts that only touch along a cut in one of the poses are not connected
+ * there. To connect them, use that cross-section for two poses in a row.
+ *
+ * @param crossSections The outlines at each pose, counter-clockwise with
+ * clockwise holes. Each cross-section needs the same number of outlines with
+ * the same numbers of points, and those with fewer than three are ignored. If
+ * one doesn't fit, or there is not one for each pose, or anything is not
+ * finite, it returns an empty Manifold with InvalidConstruction status.
+ * @param path The poses in order, of which the Z-axis is not used. For a closed
+ * loop, repeat the first one at the end, and its cross-section too.
+ */
+Manifold Manifold::Sweep(const std::vector<Polygons>& crossSections,
+                         const std::vector<mat3x4>& path) {
+  if (crossSections.size() != path.size()) return Invalid();
+  size_t numVert = 0;
+  for (size_t i = 0; i < path.size(); ++i) {
+    mat3x4 pose = path[i];
+    pose[2] = vec3(0.0);
+    if (!la::all(la::isfinite(pose)) ||
+        crossSections[i].size() != crossSections[0].size())
+      return Invalid();
+    for (size_t j = 0; j < crossSections[i].size(); ++j) {
+      const SimplePolygon& poly = crossSections[i][j];
+      if (poly.size() != crossSections[0][j].size()) return Invalid();
+      for (const vec2& v : poly)
+        if (!la::all(la::isfinite(v))) return Invalid();
+      numVert += poly.size();
+    }
+  }
+  if (numVert == 0) return Manifold();
+  if (numVert > std::numeric_limits<int>::max() / 12)
+    return PropagateStatus(Error::ResultTooLarge);
+  return Manifold(
+      std::make_shared<Impl>(Impl::Sweep(crossSections, path, nullptr)));
+}
+
+/**
  * Resolves the places where this manifold overlaps itself, for example after a
  * Warp() or because the input mesh already does.
  *

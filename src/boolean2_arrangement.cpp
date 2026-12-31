@@ -185,19 +185,6 @@ class Arrangement2D {
     return out;
   }
 
-  // All pieces of the arrangement that Run made, between its output's vertices.
-  std::vector<WoundEdge> Pieces() const {
-    std::vector<WoundEdge> out;
-    // Run stops before the pieces then, and these are from another one.
-    if (edges_.empty()) return out;
-    out.reserve(pieces_.size());
-    for (size_t i = 0; i < pieces_.size(); ++i) {
-      const int u = id_[pieces_[i].u], v = id_[pieces_[i].v];
-      if (u != v) out.push_back({u, v, pieces_[i].mult, right_[i]});
-    }
-    return out;
-  }
-
   // Whether the arrangement that Run made may have a point within the length
   // of another point, or of a piece that it is not an end of. It has none if
   // this is false.
@@ -1203,21 +1190,6 @@ OverlapResult ArrangeAndClean2D(const std::vector<vec2>& verts,
   }
   out.cost = cost;
   if (joined) *joined = snapped;
-  return out;
-}
-
-Windings2D ArrangeWindings2D(const std::vector<vec2>& verts,
-                             const std::vector<EdgeM>& edges, double length) {
-  Arrangement2D arrangement;
-  Windings2D out;
-  out.verts = arrangement.Run(verts, edges, WindRule::Add, length).verts;
-  out.edges = arrangement.Pieces();
-  if (!arrangement.IsNear()) return out;
-  std::vector<EdgeM> pieces;
-  for (const WoundEdge& e : out.edges) pieces.push_back({e.v0, e.v1, e.mult});
-  if (!arrangement.Snap(out.verts, pieces, length)) return out;
-  out.verts = arrangement.Run(out.verts, pieces, WindRule::Add).verts;
-  out.edges = arrangement.Pieces();
   return out;
 }
 

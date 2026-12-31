@@ -935,36 +935,33 @@ TEST(CBIND, sweep) {
                        1, 0, 0, 0, 1, 0, 0, 0, 1, 3, 0, 2};
   ManifoldManifold* leaning = manifold_sweep_polygons(square, up, 2);
   EXPECT_NEAR(manifold_volume(leaning), 2, 1e-9);
+  // A cross-section for each pose
+  const ManifoldVec2 corners[] = {{0, 0}, {1, 0}, {1, 1}, {0, 1}, {0, 0},
+                                  {2, 0}, {2, 2}, {0, 2}, {0, 0}};
+  ManifoldPolygons* sections[3];
+  for (int i = 0; i < 3; ++i) {
+    // The last one has a point more.
+    ManifoldSimplePolygon* outline =
+        manifold_simple_polygon(corners + 4 * (i > 0), 4 + (i > 1));
+    const ManifoldSimplePolygon* outlines[] = {outline};
+    sections[i] = manifold_polygons(outlines, 1);
+    manifold_delete_simple_polygon(outline);
+  }
+  ManifoldManifold* wider = manifold_sweep_sections(
+      const_cast<const ManifoldPolygons**>(sections), up, 2);
+  EXPECT_NEAR(manifold_volume(wider), (1 + 4 + 2) * 2 / 3.0, 1e-9);
+  ManifoldManifold* wrong = manifold_sweep_sections(
+      const_cast<const ManifoldPolygons**>(sections) + 1, up, 2);
+  EXPECT_EQ(manifold_status(wrong), MANIFOLD_INVALID_CONSTRUCTION);
+  for (ManifoldPolygons* section : sections) manifold_delete_polygons(section);
+  manifold_delete_manifold(wrong);
+  manifold_delete_manifold(wider);
   manifold_delete_manifold(leaning);
   manifold_delete_manifold(slope);
   manifold_delete_polygons(square);
   manifold_delete_manifold(all);
   manifold_delete_manifold(line);
   manifold_delete_manifold(cube);
-}
-
-TEST(CBIND, loft) {
-  ManifoldVec2 square[] = {{-1, -1}, {1, -1}, {1, 1}, {-1, 1}};
-  ManifoldVec2 point[] = {{0, 0}};
-  ManifoldSimplePolygon* simple[] = {manifold_simple_polygon(square, 4),
-                                     manifold_simple_polygon(point, 1)};
-  ManifoldPolygons* profiles[] = {manifold_polygons(&simple[0], 1),
-                                  manifold_polygons(&simple[0], 1),
-                                  manifold_polygons(&simple[1], 1)};
-  // Along x, with a tip at the end
-  const double poses[] = {0, 1, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0,  //
-                          0, 1, 0, 0, 0, 1, 1, 0, 0, 3, 0, 0,  //
-                          0, 1, 0, 0, 0, 1, 1, 0, 0, 6, 0, 0};
-  const ManifoldLoftOptions options = manifold_loft_options_init();
-  const ManifoldLoftOptions* const both[] = {nullptr, &options};
-  for (const ManifoldLoftOptions* o : both) {
-    ManifoldManifold* loft = manifold_loft(profiles, poses, 3, o);
-    EXPECT_EQ(manifold_status(loft), MANIFOLD_NO_ERROR);
-    EXPECT_NEAR(manifold_volume(loft), 12 + 4, 1e-9);
-    manifold_delete_manifold(loft);
-  }
-  for (ManifoldPolygons* profile : profiles) manifold_delete_polygons(profile);
-  for (ManifoldSimplePolygon* s : simple) manifold_delete_simple_polygon(s);
 }
 
 TEST(CBIND, remove_overlaps) {

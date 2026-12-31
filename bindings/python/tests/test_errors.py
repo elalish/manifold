@@ -106,7 +106,18 @@ CATEGORIES = {
             (IC, lambda: Manifold.revolve(SQUARE, revolve_degrees=NAN)),
         ],
     ),
-    "Manifold.loft": (A, [(IC, lambda: Manifold.loft([SQUARE], []))]),
+    "Manifold.sweep_sections": (
+        A,
+        [
+            (IC, lambda: Manifold.sweep_sections([SQUARE.to_polygons()], [])),
+            (
+                IC,
+                lambda: Manifold.sweep_sections(
+                    [[], SQUARE.to_polygons()], [POSE, POSE]
+                ),
+            ),
+        ],
+    ),
     "Manifold.level_set": (
         A,
         [

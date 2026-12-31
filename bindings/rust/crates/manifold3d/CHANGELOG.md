@@ -10,6 +10,8 @@ but change output, so the compiler will not catch them for you.
 
 ## Unreleased
 
+- New `Manifold::sweep_sections` moves a cross-section along a path while it
+  changes its shape.
 - New `Manifold::flag_normals` records the first three properties as normals,
   so normals from `set_properties` can follow transforms and booleans.
 - **Behavioral:** `smooth_by_normals` no longer transforms normals that aren't

@@ -61,7 +61,6 @@ set(
   DOCSTRING_DEPS
   ${PROJECT_SOURCE_DIR}/src/manifold.cpp
   ${PROJECT_SOURCE_DIR}/src/constructors.cpp
-  ${PROJECT_SOURCE_DIR}/src/loft.cpp
   ${PROJECT_SOURCE_DIR}/src/sort.cpp
   ${PROJECT_SOURCE_DIR}/src/cross_section.cpp
   ${PROJECT_SOURCE_DIR}/src/polygon.cpp

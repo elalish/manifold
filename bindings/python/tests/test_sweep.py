@@ -48,6 +48,24 @@ def test_sweep_passes_on_what_the_function_raises():
         Manifold.cube().sweep(1, fail)
 
 
+def test_sweep_sections_changes_the_outlines():
+    def square(x, size=1):
+        return x + np.array([[0, 0], [size, 0], [size, size], [0, size]])
+
+    def at(z):
+        return [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, z]]
+
+    # One part becomes two.
+    together = [square([0, 0]), square([1, 0])]
+    apart = [square([-2, 0]), square([3, 0])]
+    fork = Manifold.sweep_sections([together, together, apart], [at(0), at(1), at(3)])
+    assert fork.volume() == pytest.approx(6)
+    assert len(fork.decompose()) == 1
+    lists = [[[(0, 0), (s, 0), (s, s), (0, s)]] for s in (1, 2)]
+    wider = Manifold.sweep_sections(cross_sections=lists, path=[at(0), at(3)])
+    assert wider.volume() == pytest.approx(7)
+
+
 def test_sweep_of_a_cross_section_closes_a_loop():
     angles = np.radians(np.arange(0, 361, 30))
     # The section stands on the circle, and faces along it.

@@ -981,21 +981,6 @@ fn revolve_angle_rules() {
     assert!(Manifold::revolve(&cs, 64, 0.0).status().is_err());
 }
 
-// ── Loft test ───────────────────────────────────────────────────────
-
-#[test]
-fn loft_passes_through_its_profiles() {
-    let square = CrossSection::square(2.0, 2.0, true);
-    let at = |z, s| [s, 0.0, 0.0, 0.0, s, 0.0, 0.0, 0.0, s, 0.0, 0.0, z];
-    let volume = |profiles: &[_]| Manifold::loft(profiles).volume();
-    assert!((volume(&[(&square, at(0.0, 1.0)), (&square, at(3.0, 1.0))]) - 12.0).abs() < 1e-9);
-    assert!((volume(&[(&square, at(0.0, 1.0)), (&square, at(3.0, 0.0))]) - 4.0).abs() < 1e-9);
-    let circle = CrossSection::circle(1.0, 32);
-    let loft = Manifold::loft(&[(&circle, at(0.0, 1.0)), (&square, at(1.0, 1.0))]);
-    assert_eq!(loft.genus(), 0);
-    assert!(Manifold::loft(&[(&square, at(0.0, 1.0))]).status().is_err());
-}
-
 // ── Query tests ─────────────────────────────────────────────────────
 
 #[test]
@@ -1156,6 +1141,28 @@ fn sweep_of_a_cross_section_closes_a_loop() {
     let ring = CrossSection::square(1.0, 1.0, true).sweep(&path);
     assert_eq!(ring.genus(), 1);
     assert!((ring.volume() - 18.0).abs() < 1e-9);
+}
+
+#[test]
+fn sweep_sections_changes_the_outlines() {
+    let square = |x: f64, s: f64| vec![[x, 0.0], [x + s, 0.0], [x + s, s], [x, s]];
+    let at = |z| [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, z];
+    let (together, apart) = (
+        [square(0.0, 1.0), square(1.0, 1.0)],
+        [square(-2.0, 1.0), square(3.0, 1.0)],
+    );
+    // One part becomes two.
+    let fork = Manifold::sweep_sections(&[
+        (&together, at(0.0)),
+        (&together, at(1.0)),
+        (&apart, at(3.0)),
+    ]);
+    assert!((fork.volume() - 6.0).abs() < 1e-9);
+    assert_eq!(fork.genus(), 0);
+    assert_eq!(fork.decompose().len(), 1);
+    let wrong = [(&together[..], at(0.0)), (&apart[..1], at(1.0))];
+    assert!(Manifold::sweep_sections(&wrong).status().is_err());
+    assert!(Manifold::sweep_sections(&[]).is_empty());
 }
 
 #[test]

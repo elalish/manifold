@@ -28,7 +28,6 @@ set(
   execution_impl.cpp
   face_op.cpp
   impl.cpp
-  loft.cpp
   manifold.cpp
   minkowski.cpp
   overlap.cpp

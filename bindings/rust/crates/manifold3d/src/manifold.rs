@@ -25,7 +25,7 @@ use std::ops;
 use std::sync::Mutex;
 
 use crate::bounding_box::BoundingBox;
-use crate::cross_section::{CrossSection, FillRule};
+use crate::cross_section::{CrossSection, FillRule, PolygonsFfi};
 use crate::mesh::{MeshGL, MeshGL64};
 use crate::quality::CircularQuality;
 use crate::types::{
@@ -890,62 +890,6 @@ impl Manifold {
         Self { ptr }
     }
 
-    /// A solid that passes through a series of cross-sections in space, like a
-    /// wing through its sections.
-    ///
-    /// Each profile comes with its pose, an affine transformation like that of
-    /// [`transform`](Self::transform).
-    ///
-    /// Each step from one profile to the next has straight sides, so a curve
-    /// needs enough profiles. The result is the union of all steps: a path can
-    /// cross itself, and is closed if it ends where it starts.
-    ///
-    /// The profiles can be of any shape. If two of them hardly differ in more
-    /// than size and place, the same points are pairs. If not, the outlines are
-    /// paired by the place, the direction and the length of their parts, keep
-    /// mirror lines and half turns that both have, and twisted sides are
-    /// divided, to be closer than 1% of the size of the profiles. This only
-    /// looks at the 2D coordinates, so to twist the solid, turn the poses, and
-    /// by less than 90 degrees for each step. Of two profiles that face
-    /// opposite ways, one is seen from the back.
-    ///
-    /// If one profile has more holes or parts than the other one, a hole opens
-    /// to the side or ends at a point on the way, and a part divides in the
-    /// middle between those that it becomes. If the sides would cross in any
-    /// case, the step connects the profiles where they overlap, seen along its
-    /// direction. This is not possible if the plane of one profile cuts through
-    /// the other. That gives an invalid manifold (check
-    /// [`status`](Self::status)), and so do fewer than two profiles.
-    ///
-    /// A pose with a scale of zero makes a tip. A step within a plane adds
-    /// nothing, so it can be used for a sudden change.
-    #[must_use]
-    pub fn loft(profiles: &[(&CrossSection, [f64; 12])]) -> Self {
-        let mut polygons = Vec::with_capacity(profiles.len());
-        let mut poses = Vec::with_capacity(12 * profiles.len());
-        for (cross_section, pose) in profiles {
-            // SAFETY: cross_section.ptr is valid for the call, and the call returns a new handle.
-            let ptr = owned(unsafe { manifold_cross_section_to_polygons(cross_section.ptr) });
-            polygons.push(ptr.cast_const());
-            poses.extend_from_slice(pose);
-        }
-        // SAFETY: both arrays are valid for the call, with one handle and 12
-        // numbers for each profile, and the call returns a new handle.
-        let ptr = owned(unsafe {
-            manifold_loft(
-                polygons.as_ptr(),
-                poses.as_ptr(),
-                polygons.len(),
-                std::ptr::null(),
-            )
-        });
-        for poly_ptr in polygons {
-            // SAFETY: poly_ptr is valid and no longer needed.
-            unsafe { manifold_delete_polygons(poly_ptr.cast_mut()) };
-        }
-        Self { ptr }
-    }
-
     /// Extrude with full control over slicing, twist, and scale.
     ///
     /// `scale_x` and `scale_y` scale the top relative to the bottom. A height
@@ -1083,6 +1027,50 @@ impl Manifold {
             std::panic::resume_unwind(payload);
         }
         Self { ptr }
+    }
+
+    /// The space that a cross-section passes through while it moves along a path
+    /// and changes its shape.
+    ///
+    /// Each pose is an affine transformation like that of
+    /// [`transform`](Self::transform), of which the Z-axis is not used, and
+    /// comes with its outlines: counter-clockwise, with clockwise holes. For a
+    /// closed loop, repeat the first pair at the end.
+    ///
+    /// Between two poses each point of an outline moves in a straight line to
+    /// the same point of the same outline in the next cross-section. So the
+    /// order of the points decides what becomes what. For curved sides, use more
+    /// poses. Each cross-section needs the same number of outlines with the same
+    /// numbers of points, and those with fewer than three are ignored. If one
+    /// doesn't fit, or anything is not finite, it gives an invalid manifold
+    /// (check [`status`](Self::status)).
+    ///
+    /// The outlines can touch or cross each other and themselves, and the
+    /// result will still never overlap itself. So the number of parts or holes
+    /// can change:
+    /// - Where a part divides, use two outlines from the start, which share the
+    ///   cut.
+    /// - Where a hole or a part starts or ends, all of its points are in one
+    ///   place.
+    /// - Where a ring opens, one outline goes around its outside, in along the
+    ///   cut, around its inside, and out again.
+    ///
+    /// Parts that only touch along a cut in one of the poses are not connected
+    /// there. To connect them, use that cross-section for two poses in a row.
+    #[must_use]
+    pub fn sweep_sections(sections: &[(&[Vec<[f64; 2]>], [f64; 12])]) -> Self {
+        let polygons: Vec<PolygonsFfi> = sections
+            .iter()
+            .map(|(outlines, _)| PolygonsFfi::new(outlines))
+            .collect();
+        let ptrs: Vec<*const ManifoldPolygons> =
+            polygons.iter().map(|p| p.ptr().cast_const()).collect();
+        let path: Vec<[f64; 12]> = sections.iter().map(|(_, pose)| *pose).collect();
+        // SAFETY: polygons outlives the call, path holds 12 numbers for each
+        // pose, and the call returns a new handle.
+        Self::from_handle(unsafe {
+            manifold_sweep_sections(ptrs.as_ptr(), path.as_ptr().cast(), path.len())
+        })
     }
 
     pub(crate) fn sweep_cross_section(cross_section: &CrossSection, path: &[[f64; 12]]) -> Self {

@@ -166,6 +166,11 @@ ManifoldManifold* manifold_sweep(const ManifoldManifold* m, const double* path,
                                  size_t n_poses);
 ManifoldManifold* manifold_sweep_polygons(const ManifoldPolygons* cs,
                                           const double* path, size_t n_poses);
+// Each pose has its own cross-section, with the same numbers of outlines and
+// points as the others.
+ManifoldManifold* manifold_sweep_sections(
+    const ManifoldPolygons* const* sections, const double* path,
+    size_t n_poses);
 // Like manifold_sweep, but fun gives each vertex its own way, so that m can
 // change its shape. It is called for each at time 0, 1 / num_steps, ..., 1.
 ManifoldManifold* manifold_sweep_warp(const ManifoldManifold* m, int num_steps,
@@ -254,11 +259,6 @@ ManifoldManifold* manifold_extrude(const ManifoldPolygons* cs, double height,
 ManifoldManifold* manifold_revolve(const ManifoldPolygons* cs,
                                    const ManifoldCircularQuality* quality,
                                    double revolve_degrees);
-// Each profile has a pose of 12 numbers, in the order of manifold_transform.
-// options may be NULL for the defaults.
-ManifoldManifold* manifold_loft(const ManifoldPolygons* const* profiles,
-                                const double* poses, size_t n_profiles,
-                                const ManifoldLoftOptions* options);
 ManifoldManifoldVec* manifold_decompose(const ManifoldManifold* m);
 
 // id: the original ID to assign; pass a negative value (e.g. -1) for a new one.
