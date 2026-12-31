@@ -298,7 +298,14 @@ class Arrangement {
           isFaster(refs_.size(), CountApart()))
         return false;
     }
-    if (!IsStopped()) Output(out);
+    if (IsStopped()) return true;
+    // The output only needs the facets, their points and the halves.
+    collider_ = {};
+    segs_.clear();
+    for (Vec<int>* list : {&order_, &same_, &chainStart_, &chainEnd_, &chain_,
+                           &edgeStart_, &edgeHalf_})
+      list->clear();
+    Output(out);
     return true;
   }
 
@@ -532,6 +539,7 @@ class Arrangement {
       p.b = polygon[i / 4].verts[i % 4][1];
       points_.push_back(p);
     });
+    pos.clear();
     Vec<Key> ends(4 * num), key(num);
     for_each_n(policy, countAt(0_uz), num, [&](size_t i) {
       const int n = polygon[i].n;
@@ -549,8 +557,10 @@ class Arrangement {
       segs_.push_back(
           {static_cast<int>(ends[i][0]), static_cast<int>(ends[i][1])});
     });
+    ends.clear();
     std::vector<int> keep;
     const Vec<int> id = Number(key, [&](int i) { keep.push_back(i); });
+    key.clear();
     count_.resize(0);
     count_.resize(keep.size(), 0);
     for (const int i : id) ++count_[i];
@@ -1308,6 +1318,8 @@ class Arrangement {
                   refs_.begin(), refs_.end(), static_cast<int>(begin),
                   [](const Ref& ref, int facet) { return ref.facet < facet; }) -
               refs_.begin();
+          // Most facets are triangles that nothing crosses.
+          out.half.reserve(3 * (end - begin));
           for (int f = begin; f < static_cast<int>(end); ++f) {
             const size_t first = r;
             while (r < refs_.size() && refs_[r].facet == f) ++r;
@@ -1977,9 +1989,9 @@ class Arrangement {
     // The halves around a vert, linked through their pairs, share one vert. But
     // a face must not have a vert twice, since its triangles could then connect
     // it to itself. So where a facet comes back, continue with a copy.
-    std::vector<int> vert(numHalf, -1);
+    Vec<int> vert(numHalf, -1);
     std::vector<int> point;  // of each vert
-    std::vector<int> lastVert(facets_.size(), -1);
+    Vec<int> lastVert(facets_.size(), -1);
     struct Copies {
       int first, last;  // verts
       int facet;
@@ -2004,9 +2016,12 @@ class Arrangement {
       } while (h != start);
       if (v > first) copies.push_back({first, v, half_[start].facet});
     }
+    lastVert.clear();
     Vec<int> faceEdge;
     Vec<Halfedge> faceHalfedge;
     Vec<TriRef> halfedgeRef;
+    faceHalfedge.reserve(numHalf);
+    halfedgeRef.reserve(numHalf);
     const bool hasProp = in_.NumProp() > 0;
     const auto addEdge = [&](int v0, int v1, int pair, int facet) {
       faceHalfedge.push_back({v0, v1, pair, v0});
@@ -2020,7 +2035,7 @@ class Arrangement {
       out.faceNormal_.push_back(WorldNormal(facet));
     };
     const auto end = [&](int h) { return vert[half_[h].next]; };
-    std::vector<int> new2old, old2new(numHalf, -1);
+    Vec<int> new2old, old2new(numHalf, -1);
     for (int h = 0; h < numHalf;) {
       const int f = half_[h].facet;
       const int begin = faceHalfedge.size();
@@ -2065,6 +2080,10 @@ class Arrangement {
           between.at({e.first.second, e.first.first});
     faceEdge.push_back(faceHalfedge.size());
     if (faceHalfedge.empty()) return point;
+    half_.clear();
+    vert.clear();
+    new2old.clear();
+    old2new.clear();
     out.CalculateBBox();
     out.Face2Tri(faceEdge, faceHalfedge, halfedgeRef);
     return point;
@@ -2262,6 +2281,8 @@ class WindingArrangement : public Arrangement {
                    }
                  });
                });
+    change_.clear();
+    relations_.clear();
     keepLoop_.resize(numLoop_, false);
     for (const Half& h : half_)
       if (h.pair >= 0) keepLoop_[h.loop] = true;
