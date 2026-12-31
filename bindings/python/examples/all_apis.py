@@ -72,6 +72,7 @@ def all_manifold():
     b = m.bounding_box()
     m = m.calculate_curvature(4, 5)
     m = m.calculate_normals()
+    m = m.flag_normals(True)
     m = m.smooth_by_normals()
     m = Manifold.cube((1, 1, 1))
     m = Manifold.cylinder(1, 1)

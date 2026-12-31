@@ -262,7 +262,7 @@ namespace manifold {
 
 /**
  * Get the standard property normal associated with the startVert of this
- * halfedge.
+ * halfedge, in the current frame, whether or not it is recorded as a normal.
  */
 vec3 Manifold::Impl::GetNormal(int halfedge) const {
   // Fewer than three properties count as missing normals.
@@ -271,15 +271,6 @@ vec3 Manifold::Impl::GetNormal(int halfedge) const {
   vec3 normal;
   for (const int i : {0, 1, 2}) {
     normal[i] = properties_[prop * numProp_ + i];
-  }
-  // hasNormals=true means CalculateNormals (or a flagged round-trip) wrote
-  // world-frame values, kept world-frame through Transform/Compose. Without
-  // the flag, treat the slot as per-mesh frame and re-rotate to world like
-  // pre-#1718 callers expected.
-  const int meshID = meshRelation_.triRef[halfedge / 3].meshID;
-  auto it = meshRelation_.meshIDtransform.find(meshID);
-  if (it != meshRelation_.meshIDtransform.end() && !it->second.hasNormals) {
-    normal = it->second.GetNormalTransform() * normal;
   }
   return normal;
 }

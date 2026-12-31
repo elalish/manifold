@@ -253,9 +253,9 @@ struct MeshGLP {
   /**
    * Returns true if the first three extra-property channels (slots 3, 4, 5)
    * of this run carry world-frame vertex normals (set by
-   * `Manifold::CalculateNormals()` and round-tripped via `runFlags` bit 1).
-   * Consumers should treat the slot as normals and skip re-applying
-   * `runTransform` to it.
+   * `Manifold::CalculateNormals()` or `Manifold::FlagNormals()` and
+   * round-tripped via `runFlags` bit 1). Consumers should treat the slot as
+   * normals and skip re-applying `runTransform` to it.
    *
    * hasNormals is per-run, so different runs may set it differently.
    * Behavior is undefined when a single propVert is shared by triangles
