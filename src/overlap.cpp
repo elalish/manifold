@@ -35,12 +35,13 @@ struct GridTri {
   vec3 corner[3];
   Vec3<Approx> normal;
 
-  // The largest component is never zero by rounding only. The triangle has an
-  // area if seen along that axis, which the tests below rely on.
+  // Exact if the triangle is so thin that rounding would turn it. So it has an
+  // area if seen along the largest component, which the tests below rely on.
   void SetNormal() {
     normal =
         Cross(ToApprox(corner[1] - corner[0]), ToApprox(corner[2] - corner[0]));
-    if (Sign(normal[MaxAxis(Value(normal))]) != 0) return;
+    const double error = std::max({normal.x.e, normal.y.e, normal.z.e});
+    if (la::maxelem(la::abs(Value(normal))) > 1024 * error) return;
     const auto n =
         Cross(ToInt(corner[1] - corner[0]), ToInt(corner[2] - corner[0]));
     normal = {Rounded(n.x), Rounded(n.y), Rounded(n.z)};
@@ -377,7 +378,7 @@ class Overlaps : public WindingArrangement {
   // unusual at one of its verts, a piece of what is next to it could end there.
   // So all triangles around such a vert get a facet.
   void FindRest() {
-    if (HasLittleRest()) return;
+    if (HasLittleRest() || IsStopped()) return;
     const size_t numTri = in_.NumTri();
     std::vector<std::atomic<bool>> isUsed(numTri), isHot(in_.NumVert());
     constexpr auto relaxed = std::memory_order_relaxed;
@@ -686,7 +687,7 @@ Manifold::Impl Manifold::Impl::RemoveOverlaps(
   // then. Where several solids and holes meet, it takes a second time, since
   // the first only moves each of them by itself.
   for (const bool isFirst : {true, false}) {
-    if (!hasGap) break;
+    if (!hasGap || IsCancelled(ctx)) break;
     in = run(isFirst ? *this : in, step, 0);
     if (in.IsEmpty() || IsCancelled(ctx)) return in;
     out = run(in, 0, isFirst ? 2 * step : 0);

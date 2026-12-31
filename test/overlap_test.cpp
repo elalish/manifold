@@ -550,6 +550,27 @@ TEST(Overlap, TouchesMuch) {
   EXPECT_NEAR(out.SurfaceArea(), 28, 1e-9);
 }
 
+// One of these triangles is so thin that doubles see no area.
+TEST(Overlap, TooThinForDoubles) {
+  const std::vector<ivec3> tris = {{0, 2, 1}, {0, 1, 3}, {1, 2, 3}, {2, 0, 3}};
+  const double e = 0x1p-28, tiny = 0x1.f4p-40;
+  const Manifold large = Soup({{-e, -e, -e},
+                               {1 - 2 * e, 0, 1 - e},
+                               {-1 - e, -2 * e, -1 - 2 * e},
+                               {-0.25, -0.25, 0.5}},
+                              tris)
+                             .Get();
+  const Manifold small = Soup({{0.5, -0.25, 0.5},
+                               {-2 * e, e, -2 * e},
+                               {2 * e, e, 2 * e},
+                               {0, -2 * tiny, -tiny}},
+                              tris)
+                             .Get();
+  const Manifold out = Soup().Add(large).Add(small).Get().RemoveOverlaps();
+  EXPECT_NEAR(out.SurfaceArea(), large.SurfaceArea() + small.SurfaceArea(),
+              1e-9);
+}
+
 // Also from that fuzzer.
 TEST(Overlap, PropertiesOfNeedles) {
   const Manifold in =
