@@ -706,7 +706,7 @@ class Triangulator {
     // place in the block changes, or all of them could be on the same side of
     // nested contours.
     constexpr int kBlock = 16;
-    const auto pick = [](int block) {
+    const auto pick = [&](int block) {
       return kBlock * block +
              static_cast<int>(static_cast<uint32_t>(block) * 2654435769u >> 28);
     };
