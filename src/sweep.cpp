@@ -76,6 +76,7 @@ class PathSweep : public WindingArrangement {
   // How to split the side that each halfedge sweeps in each step: from the
   // first place of its start to the last place of its end, or the other way.
   static constexpr int kIsFirst = 1, kIsAny = 2;  // any if both ways are fine
+  static constexpr int kNumTet = 4;  // tetrahedra for each step of a triangle
   Vec<char> diagonal_;
 
   vec3 MoveOf(const Point& p) const override { return move_[p.a]; }
@@ -185,7 +186,6 @@ class PathSweep : public WindingArrangement {
     // only there in a circle, and turns the diagonal between verts 0 and 2
     // around.
     enum { a0, a1, a2, b0, b1, b2 };
-    constexpr int kNumTet = 4;
     constexpr int kTet[kNumTet][4] = {
         {a0, a1, a2, b2}, {a0, a1, b1, b2}, {a0, b0, b1, b2}, {a0, a2, b0, b2}};
     // The two that have the lower and upper half of each side of the prism.
