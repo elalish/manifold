@@ -21,9 +21,9 @@ jobs:
       subset: extended
 
   wasm_size:
-    name: WASM size
+    name: WASM size and editor load
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 60
     outputs:
       bytes: ${{ steps.measure.outputs.bytes }}
     env:
@@ -75,6 +75,30 @@ jobs:
         bytes=$(python3 -c "import gzip; print(len(gzip.compress(open('bindings/wasm/manifold.wasm','rb').read(), 9)))")
         echo "bytes=$bytes" >> "$GITHUB_OUTPUT"
         echo "manifold.wasm: $bytes bytes gzipped" | tee -a "$GITHUB_STEP_SUMMARY"
+    - uses: actions/setup-node@v7
+      id: editor_node
+      continue-on-error: true
+      with:
+        node-version: 24
+    - name: Build and measure editor load
+      id: editor_load
+      if: steps.editor_node.outcome == 'success'
+      continue-on-error: true
+      working-directory: bindings/wasm
+      run: |
+        npm ci
+        npm run ci:editor
+        npm run build:editor
+        cd examples/editor
+        node benchmark-load.mjs editor-load.json
+    - uses: actions/upload-artifact@v7
+      if: steps.editor_load.outcome == 'success'
+      continue-on-error: true
+      with:
+        name: editor-load
+        path: bindings/wasm/examples/editor/editor-load.json
+        if-no-files-found: error
+        overwrite: true
 
   weekly_benchmark:
     name: Weekly benchmarks
@@ -111,6 +135,12 @@ jobs:
       run: python3 ./scripts/run_weekly_benchmarks.py . ./bench/weekly "${WEEKLY_BENCHMARK_REPEATS}"
     - name: Report weekly benchmarks
       run: python3 ./scripts/report_weekly_benchmarks.py . ./bench/weekly "${WEEKLY_BENCHMARK_REPEATS}"
+    - uses: actions/download-artifact@v8
+      if: needs.wasm_size.result == 'success'
+      continue-on-error: true
+      with:
+        name: editor-load
+        path: bench/editor-load
     - name: Publish weekly benchmark data
       if: github.event_name == 'release' || github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
       shell: bash
@@ -130,7 +160,8 @@ jobs:
           --sanitizer-test-result "${SANITIZER_TEST_RESULT}" \
           --sanitizer-runner "${SANITIZER_SUMMARY_RUNNER}" \
           --sanitizer-os "${SANITIZER_SUMMARY_OS}" \
-          --wasm-gzip-bytes "${WASM_GZIP_BYTES}"
+          --wasm-gzip-bytes "${WASM_GZIP_BYTES}" \
+          --editor-load ./bench/editor-load/editor-load.json
 
         # Rebuilt in full each time, so this doubles as the backfill.
         python3 ./scripts/collect_wasm_release_sizes.py \

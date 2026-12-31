@@ -41,6 +41,7 @@ set(
   cross_section_test.cpp
   cross_section_complex_test.cpp
   cross_section_offset_corpus_test.cpp
+  boolean2_arrangement_test.cpp
   $<$<BOOL:${MANIFOLD_CBIND}>:manifoldc_test.cpp>
   $<$<BOOL:${ASSIMP_ENABLE}>:mesh_io_test.cpp>
 )

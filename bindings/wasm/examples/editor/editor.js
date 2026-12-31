@@ -135,20 +135,27 @@ const editing = new Promise(resolve => {
 });
 firstLoad.then(startEditing);
 
+// Resolves when the first run ends so the compiler prefetch waits for it.
+let endFirstRun;
+const firstRun = new Promise(resolve => {
+  endFirstRun = resolve;
+});
+
 // The files the runtimes' workers load, which the page has no record of.
-const workerFiles = new Set([esbuildWasmUrl]);
+const workerFiles = new Set();
+
+const fetched = new Set();
+function fetchAgain(name) {
+  const {href} = new URL(name, window.location.href);
+  if (fetched.has(href) || !href.startsWith(siteRoot.href)) return;
+  fetched.add(href);
+  fetch(href).catch(() => {});
+}
 
 // What a first visit loads before the service worker takes over is not in its
 // cache. Fetch it again, now through the service worker. The browser still has
 // these files, so they are not downloaded twice.
 function cacheLoadedFiles() {
-  const fetched = new Set();
-  const fetchAgain = name => {
-    const {href} = new URL(name, window.location.href);
-    if (fetched.has(href) || !href.startsWith(siteRoot.href)) return;
-    fetched.add(href);
-    fetch(href).catch(() => {});
-  };
   workerFiles.forEach(fetchAgain);
   new PerformanceObserver(list => {
     for (const {name, workerStart} of list.getEntries()) {
@@ -196,14 +203,23 @@ if (navigator.serviceWorker) {
             .catch(error => {
               console.error('Service worker registration failed:', error);
             });
+    const cacheCompiler = () => {
+      firstRun
+          .then(async () => {
+            if (!await caches.match(esbuildWasmUrl)) fetchAgain(esbuildWasmUrl);
+          })
+          .catch(() => {});
+    };
     if (navigator.serviceWorker.controller) {
+      cacheCompiler();
       register();
     } else {
       // A first visit. Installing the service worker downloads the app shell.
       // Another tab's can take over earlier, while this one is still loading.
-      navigator.serviceWorker.addEventListener(
-          'controllerchange', () => firstLoad.then(cacheLoadedFiles),
-          {once: true});
+      navigator.serviceWorker.addEventListener('controllerchange', () => {
+        firstLoad.then(cacheLoadedFiles);
+        cacheCompiler();
+      }, {once: true});
       firstLoad.then(register);
     }
   }
@@ -234,7 +250,6 @@ let monacoNavigationPromise = null;
 let monacoContributionsReady = false;
 let autoTypings = null;
 let autoTypingsPromise = null;
-let esbuildWasmPreloadPromise = null;
 let updateTypeIndicator = () => {};
 
 function memoizeAsync(loadFn, {resetOnReject = false} = {}) {
@@ -1885,6 +1900,7 @@ function finishRun() {
   // Remove "Running..."
   consoleElement.textContent = log.substring(log.indexOf('\n') + 1);
   updateThreeMFButton();
+  endFirstRun();
 }
 
 // The latest model, the script that made it, and the worker that holds it.
