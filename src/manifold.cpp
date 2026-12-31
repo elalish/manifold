@@ -1341,7 +1341,8 @@ Manifold Manifold::Sweep(const Polygons& crossSection,
  *
  * Between two poses each point of an outline moves in a straight line to the
  * same point of the same outline in the next cross-section. So the order of the
- * points decides what becomes what. For curved sides, use more poses.
+ * points decides what becomes what. A side that is twisted bends along its
+ * shorter diagonal. For curved sides, use more poses.
  *
  * The outlines can touch or cross each other and themselves, and the result
  * will still never overlap itself. So the number of parts or holes can change:

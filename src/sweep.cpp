@@ -66,6 +66,16 @@ bool IsAt(const Impl& solid, size_t tri, double z) {
 }
 bool IsTop(const Impl& solid, size_t tri) { return IsAt(solid, tri, 1); }
 
+// Whether the side of an outline between two points, that move from a and b to
+// a1 and b1, bends along the line from a to b1, and not from b to a1. This is
+// the shorter one, and the same if a and b are swapped.
+bool BendsFromFirst(vec3 a, vec3 b, vec3 a1, vec3 b1) {
+  const double first = la::length2(b1 - a), second = la::length2(a1 - b);
+  if (std::abs(first - second) > 1e-12 * (first + second))
+    return first < second;
+  return a == b ? a1 < b1 : a < b;
+}
+
 class PathSweep : public WindingArrangement {
  public:
   using Arrangement::Outward;
@@ -174,6 +184,30 @@ class PathSweep : public WindingArrangement {
     }
   }
 
+  // Adds what the outline at a triangle on top passes through in a step.
+  void AddSides(size_t step, size_t tri, int way,
+                std::vector<Outline>& out) const {
+    for (size_t e = 3 * tri; e < 3 * tri + 3; ++e) {
+      if (IsTop(in_, in_.halfedge_.Pair(e) / 3)) continue;
+      int a = step * numVert_ + in_.halfedge_.Start(e);
+      int b = step * numVert_ + in_.halfedge_.End(e);
+      if (way < 0) std::swap(a, b);
+      const int a1 = a + numVert_, b1 = b + numVert_;
+      const auto add = [&](ivec3 v) {
+        Outline p = {3, {}};
+        for (int i : {0, 1, 2}) {
+          p.corner[i] = pos_[v[i]];
+          p.verts[i] = {v[i], 0};
+        }
+        AddOutline(p, out);
+      };
+      const bool isFirst = BendsFromFirst(path_.pos[a], path_.pos[b],
+                                          path_.pos[a1], path_.pos[b1]);
+      add({a, b, isFirst ? b1 : a1});
+      add({b1, a1, isFirst ? a : b});
+    }
+  }
+
   // A triangle with its verts in ascending order, so that neighbors split the
   // side they share in the same way.
   struct Sorted {
@@ -219,7 +253,8 @@ class PathSweep : public WindingArrangement {
     };
     const size_t numPrism = numStep_ * numTri_;
     // 1 for those that enter new space, -1 for those that leave it, and 0 for
-    // those that don't count.
+    // those that don't count. If all count, only the sides of the outline are
+    // left, so the tetrahedra are only there for the poses.
     Vec<signed char> way(3 * numPrism);
     for_each_n(autoPolicy(numPrism, 1e3), countAt(0_uz), numPrism, ctx_,
                [&](size_t i) {
@@ -259,6 +294,8 @@ class PathSweep : public WindingArrangement {
                                 wayOf(step, tri, 2)};
             if (own[0] == 0 && own[1] == 0 && own[2] == 0) continue;
             const Sorted s = Sort(tri);
+            const bool isWhole = path_.sections && WayOf(step) != Way::Enter;
+            if (isWhole) AddSides(step, tri, own[0], out);
             // The first three corners face away from the fourth if the
             // tetrahedron is positive.
             const auto add = [&](int k, int other, int p, int q, int r) {
@@ -286,6 +323,10 @@ class PathSweep : public WindingArrangement {
             // there as well, and cancels those that enter from it.
             if (!HasCap(step))
               add(0, step > 0 ? wayOf(step - 1, tri, 2) : 1, a0, a2, a1);
+            if (!HasCap(step + 1))
+              add(2, step + 1 < numStep_ ? wayOf(step + 1, tri, 0) : 0, b0, b1,
+                  b2);
+            if (isWhole) continue;
             add(0, own[1], a0, a1, b2);
             add(0, side(1, false), a1, a2, b2);
             add(0, side(2, false), a0, b2, a2);
@@ -297,9 +338,6 @@ class PathSweep : public WindingArrangement {
 
             add(2, side(0, true), a0, b1, b0);
             add(2, side(2, true), a0, b0, b2);
-            if (!HasCap(step + 1))
-              add(2, step + 1 < numStep_ ? wayOf(step + 1, tri, 0) : 0, b0, b1,
-                  b2);
             add(2, own[1], a0, b2, b1);
           }
         });
@@ -488,6 +526,19 @@ Ways WaysOf(size_t step, const Impl& solid, VecView<const vec2> points,
   };
   bool canCancel = false;
   for (size_t tri = 0; tri < solid.NumTri(); ++tri) canCancel |= isFolded(tri);
+  // The sides of the outline can bend the other way than those of tetrahedra,
+  // and take away what is between both.
+  for (size_t e = 0; e < solid.halfedge_.size(); ++e) {
+    if (isCrossing || isSame || canCancel) break;
+    if (!IsTop(solid, e / 3) || IsTop(solid, solid.halfedge_.Pair(e) / 3))
+      continue;
+    const int a = solid.halfedge_.Start(e), b = solid.halfedge_.End(e);
+    const bool isFirst = BendsFromFirst(start[a], start[b], end[a], end[b]);
+    if (isFirst == (a < b)) continue;
+    const double volume = la::dot(
+        start[b] - start[a], la::cross(end[a] - start[a], end[b] - start[a]));
+    canCancel = (isFirst == isForward ? volume : -volume) < minVolume;
+  }
   if (!canCancel) {
     // An outline that stays the same moves like the solid that it makes.
     const Way all = isCrossing || isSame ? Way::Enter : way;

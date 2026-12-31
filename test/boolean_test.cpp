@@ -2229,6 +2229,32 @@ TEST(Boolean, SweepSectionsMovingHole) {
   }
 }
 
+// Twisted sides bend along the shorter diagonal, which makes this convex. So
+// the wall of a pipe is as thick everywhere, with holes in any order of the
+// verts.
+TEST(Boolean, SweepSectionsTwisted) {
+  const auto square = [](double size, double degrees) {
+    SimplePolygon out;
+    for (int i = 0; i < 4; ++i)
+      out.push_back(size *
+                    vec2(cosd(degrees + 90 * i), sind(degrees + 90 * i)));
+    return out;
+  };
+  for (const double degrees : {30, -30}) {
+    const Polygons from = {square(1, 0), square(-0.99, 0)};
+    const Polygons to = {square(1, degrees), square(-0.99, degrees)};
+    const auto reversed = [](Polygons polys) {
+      std::reverse(polys[1].begin(), polys[1].end());
+      return polys;
+    };
+    const Manifold pipe = Manifold::Sweep({reversed(from), reversed(to)},
+                                          {AtHeight(0), AtHeight(1)});
+    const double hull = pipe.Hull().Volume();
+    EXPECT_EQ(pipe.Genus(), 1);
+    EXPECT_NEAR(pipe.Volume(), hull * (1 - 0.99 * 0.99), 1e-12);
+  }
+}
+
 // A pipe that is square at one end and round at the other one.
 TEST(Boolean, SweepSectionsElbow) {
   const int numSide = 32, numStep = 16;
