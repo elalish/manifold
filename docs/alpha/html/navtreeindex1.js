@@ -1,5 +1,6 @@
 var NAVTREEINDEX1 =
 {
+"group__quaternions.html#ga73c877e6b9c605c23a3a4a86828f3111":[2,0,1,1,2,5],
 "group__quaternions.html#gac06aafd391bda80a368f27b83e02989b":[2,0,1,1,2,0],
 "group__reductions.html":[2,0,1,1,10],
 "group__relational.html":[2,0,1,1,15],

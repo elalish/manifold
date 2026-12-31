@@ -243,6 +243,7 @@ Properties</h2></td></tr>
 <tr class="memitem:ab2942ad196fd238a45667fda1f33ec0e" id="r_ab2942ad196fd238a45667fda1f33ec0e"><td class="memItemLeft"><a class="el" href="#ad5f60691d05e3402630122740cdf3a0b">Manifold</a>&#160;</td><td class="memItemRight"><a class="el" href="#ab2942ad196fd238a45667fda1f33ec0e">SetProperties</a> (int numProp, std::function&lt; void(double *, vec3, const double *)&gt; propFunc) const</td></tr>
 <tr class="memitem:a19abb297f7b7b43f5c84562bcc7df705" id="r_a19abb297f7b7b43f5c84562bcc7df705"><td class="memItemLeft"><a class="el" href="#ad5f60691d05e3402630122740cdf3a0b">Manifold</a>&#160;</td><td class="memItemRight"><a class="el" href="#a19abb297f7b7b43f5c84562bcc7df705">CalculateCurvature</a> (int gaussianIdx, int meanIdx) const</td></tr>
 <tr class="memitem:a7f6e8c31bd3602fcbfa93bfb349c1457" id="r_a7f6e8c31bd3602fcbfa93bfb349c1457"><td class="memItemLeft"><a class="el" href="#ad5f60691d05e3402630122740cdf3a0b">Manifold</a>&#160;</td><td class="memItemRight"><a class="el" href="#a7f6e8c31bd3602fcbfa93bfb349c1457">CalculateNormals</a> (double minSharpAngle=52.5) const</td></tr>
+<tr class="memitem:a6bd2854a7aa3872ff0939fdb4839e80e" id="r_a6bd2854a7aa3872ff0939fdb4839e80e"><td class="memItemLeft"><a class="el" href="#ad5f60691d05e3402630122740cdf3a0b">Manifold</a>&#160;</td><td class="memItemRight"><a class="el" href="#a6bd2854a7aa3872ff0939fdb4839e80e">FlagNormals</a> (bool hasNormals) const</td></tr>
 <tr class="memitem:a65b3ff79efc694738a4f56270cc608e6" id="r_a65b3ff79efc694738a4f56270cc608e6"><td class="memItemLeft">int&#160;</td><td class="memItemRight"><a class="el" href="#a65b3ff79efc694738a4f56270cc608e6">OriginalID</a> () const</td></tr>
 <tr class="memitem:a1a4d28e093d1fff6b8f32fd4ca48040d" id="r_a1a4d28e093d1fff6b8f32fd4ca48040d"><td class="memItemLeft"><a class="el" href="#ad5f60691d05e3402630122740cdf3a0b">Manifold</a>&#160;</td><td class="memItemRight"><a class="el" href="#a1a4d28e093d1fff6b8f32fd4ca48040d">AsOriginal</a> (int id=-1) const</td></tr>
 <tr class="memitem:a1d7e7e674ce7bd9954dc0d54ec6ebc8c" id="r_a1d7e7e674ce7bd9954dc0d54ec6ebc8c"><td class="memItemLeft">static uint32_t&#160;</td><td class="memItemRight"><a class="el" href="#a1d7e7e674ce7bd9954dc0d54ec6ebc8c">ReserveIDs</a> (uint32_t)</td></tr>
@@ -416,7 +417,7 @@ Testing Hooks</h2></td></tr>
 </div><div class="memdoc">
 <p>Returns a MeshGL that is designed to easily push into a renderer, including all interleaved vertex properties that may have been input. It also includes relations to all the input meshes that form a part of this result and the transforms applied to each.</p>
 <p>For each run that records normals (runFlags bit 1), the first three extra property channels contain world-frame normals. Non-original results normalize them for graphics output. Their run transforms are retained as metadata and must not be applied again to the normal channels.</p>
-<p>Unflagged values in those channels are ordinary properties. To have normals follow transforms, calculate them on every operand or import a MeshGL with runFlags bit 1 set.</p>
+<p>Unflagged values in those channels are ordinary properties. To have normals follow transforms, use <span class="tt"><a class="el" href="#a7f6e8c31bd3602fcbfa93bfb349c1457">CalculateNormals()</a></span> or <span class="tt"><a class="el" href="#a6bd2854a7aa3872ff0939fdb4839e80e">FlagNormals()</a></span> on every operand, or import a MeshGL with runFlags bit 1 set.</p>
 <p><b>Example</b></p>
 <p> <img src='https://raw.githubusercontent.com/wiki/elalish/manifold/images/lantern.still.webp' alt='The edges of a solid become the bars of a lantern' width='640' height='384' loading='lazy' style='max-width: 100%; height: auto'><script src='play.js'></script> </p>
 <p>Gives the verts and triangles of a solid, to draw it, to save it, or to make something else from it. Here each edge becomes a bar of a lantern.</p>
@@ -455,7 +456,7 @@ Testing Hooks</h2></td></tr>
 </div><div class="memdoc">
 <p>Returns a MeshGL64 that is designed to easily push into a renderer, including all interleaved vertex properties that may have been input. It also includes relations to all the input meshes that form a part of this result and the transforms applied to each.</p>
 <p>For each run that records normals (runFlags bit 1), the first three extra property channels contain world-frame normals. Non-original results normalize them for graphics output. Their run transforms are retained as metadata and must not be applied again to the normal channels.</p>
-<p>Unflagged values in those channels are ordinary properties. To have normals follow transforms, calculate them on every operand or import a MeshGL with runFlags bit 1 set. </p>
+<p>Unflagged values in those channels are ordinary properties. To have normals follow transforms, use <span class="tt"><a class="el" href="#a7f6e8c31bd3602fcbfa93bfb349c1457">CalculateNormals()</a></span> or <span class="tt"><a class="el" href="#a6bd2854a7aa3872ff0939fdb4839e80e">FlagNormals()</a></span> on every operand, or import a MeshGL with runFlags bit 1 set. </p>
 
 </div>
 </div>
@@ -2591,7 +2592,7 @@ Testing Hooks</h2></td></tr>
 </div><div class="memdoc">
 <p>Create a new copy of this manifold with updated vertex properties by supplying a function that takes the existing position and properties as input. You may specify any number of output properties, allowing creation and removal of channels. Note: undefined behavior will result if you read past the number of input properties or write past the number of output properties.</p>
 <p>If propFunc is a nullptr, this function will just set the channel to zeroes.</p>
-<p>Any normals recording set by <span class="tt"><a class="el" href="#a7f6e8c31bd3602fcbfa93bfb349c1457">CalculateNormals()</a></span> is preserved if numProp is at least 3, and dropped otherwise. If the new properties overwrite slot 0..2 with non-normal data, the recording becomes stale; re-call <span class="tt"><a class="el" href="#a7f6e8c31bd3602fcbfa93bfb349c1457">CalculateNormals()</a></span> (or use a numProp &lt; 3 call followed by CalculateNormals) to reset.</p>
+<p>Any normals recording set by <span class="tt"><a class="el" href="#a7f6e8c31bd3602fcbfa93bfb349c1457">CalculateNormals()</a></span> or <span class="tt"><a class="el" href="#a6bd2854a7aa3872ff0939fdb4839e80e">FlagNormals()</a></span> is preserved if numProp is at least 3, and dropped otherwise. If this starts or stops storing normals in slot 0..2, call <span class="tt"><a class="el" href="#a6bd2854a7aa3872ff0939fdb4839e80e">FlagNormals()</a></span> on the result.</p>
 <dl class="params"><dt>Parameters</dt><dd>
   <table class="params">
     <tr><td class="paramname">numProp</td><td>The new number of properties per vertex. </td></tr>
@@ -2675,7 +2676,7 @@ Testing Hooks</h2></td></tr>
 </div><div class="memdoc">
 <p>Fills in vertex properties for normal vectors, calculated from the mesh geometry.</p>
 <p>Normals are stored in the first three extra property channels (MeshGL channels 3, 4, 5). The <a class="el" href="classmanifold_1_1_manifold.html" title="This library&#39;s internal representation of an oriented, 2-manifold, triangle mesh - a simple boundary-...">Manifold</a> records them per mesh ID so subsequent <span class="tt"><a class="el" href="#a1417d4f6b8e85cb40cabf15e0ce4f7d5">GetMeshGL()</a></span> and <span class="tt"><a class="el" href="#a3ae04c33113b5134d4fba6859e3b5b33">GetMeshGL64()</a></span> return world-frame normals and mark each output run via runFlags bit 1.</p>
-<p>Normals written with <span class="tt"><a class="el" href="#ab2942ad196fd238a45667fda1f33ec0e">SetProperties()</a></span> are not recorded. Call this method on every operand before a transform when those values must follow the geometry.</p>
+<p>To record normals written with <span class="tt"><a class="el" href="#ab2942ad196fd238a45667fda1f33ec0e">SetProperties()</a></span>, use <span class="tt"><a class="el" href="#a6bd2854a7aa3872ff0939fdb4839e80e">FlagNormals()</a></span>.</p>
 <dl class="params"><dt>Parameters</dt><dd>
   <table class="params">
     <tr><td class="paramname">minSharpAngle</td><td>Any edges with angles greater than this value will remain sharp, getting different normal vector properties on each side of the edge. Default is 52.5 degrees. With a value of zero, the model is faceted and all normals match their triangle normals, but in this case it would be better not to calculate normals at all.</td></tr>
@@ -2693,6 +2694,32 @@ Testing Hooks</h2></td></tr>
 <div class="line"><a class="code hl_class" href="classmanifold_1_1_manifold.html">Manifold</a> smooth =</div>
 <div class="line">    rough.<a class="code hl_function" href="#a7f6e8c31bd3602fcbfa93bfb349c1457">CalculateNormals</a>(angle).<a class="code hl_function" href="#af97abee92407e3c97e721c80eb10d057">SmoothByNormals</a>().<a class="code hl_function" href="#a1381728e52975862d954032f717106d5">RefineToLength</a>(0.7);</div>
 </div><!-- fragment --><p><a href="https://github.com/elalish/manifold/wiki/Examples-Properties#calculatenormals">The full program, in JavaScript</a> </p>
+
+</div>
+</div>
+<a id="a6bd2854a7aa3872ff0939fdb4839e80e" name="a6bd2854a7aa3872ff0939fdb4839e80e"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a6bd2854a7aa3872ff0939fdb4839e80e">&#9670;&#160;</a></span>FlagNormals()</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname"><a class="el" href="#ad5f60691d05e3402630122740cdf3a0b">Manifold</a> FlagNormals </td>
+          <td>(</td>
+          <td class="paramtype">bool</td>          <td class="paramname"><span class="paramname"><em>hasNormals</em></span></td><td>)</td>
+          <td> const</td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+<p>Sets whether the first three extra property channels (MeshGL channels 3, 4, 5) are recorded as vertex normals. No property values change. Recorded normals follow transforms and Booleans, while other properties do not.</p>
+<p><span class="tt"><a class="el" href="#a7f6e8c31bd3602fcbfa93bfb349c1457">CalculateNormals()</a></span> already records the normals it writes. Use this for normals that you write with <span class="tt"><a class="el" href="#ab2942ad196fd238a45667fda1f33ec0e">SetProperties()</a></span>, before any transform they should follow. They should be outward unit vectors in the current frame of this <a class="el" href="classmanifold_1_1_manifold.html" title="This library&#39;s internal representation of an oriented, 2-manifold, triangle mesh - a simple boundary-...">Manifold</a>, or zero if missing.</p>
+<p>This does nothing if there are fewer than three extra property channels.</p>
+<dl class="params"><dt>Parameters</dt><dd>
+  <table class="params">
+    <tr><td class="paramname">hasNormals</td><td>True to record the channels as normals, false to treat them as ordinary properties. </td></tr>
+  </table>
+  </dd>
+</dl>
 
 </div>
 </div>
@@ -2801,7 +2828,7 @@ Testing Hooks</h2></td></tr>
         </tr>
       </table>
 </div><div class="memdoc">
-<p>Increase the density of the mesh by splitting every edge into n pieces. For instance, with n = 2, each triangle will be split into 4 triangles. Quads will ignore their interior triangle bisector. These will all be coplanar (and will not be immediately collapsed) unless the Mesh/Manifold has halfedgeTangents specified (e.g. from <a class="el" href="#af97abee92407e3c97e721c80eb10d057">SmoothByNormals()</a>), in which case the new vertices will be moved to the interpolated surface according to their barycentric coordinates. Any normals recording set by <span class="tt"><a class="el" href="#a7f6e8c31bd3602fcbfa93bfb349c1457">CalculateNormals()</a></span> is preserved; the new verts get linearly-interpolated normals, which are less precise than recomputed ones but still meaningful.</p>
+<p>Increase the density of the mesh by splitting every edge into n pieces. For instance, with n = 2, each triangle will be split into 4 triangles. Quads will ignore their interior triangle bisector. These will all be coplanar (and will not be immediately collapsed) unless the Mesh/Manifold has halfedgeTangents specified (e.g. from <a class="el" href="#af97abee92407e3c97e721c80eb10d057">SmoothByNormals()</a>), in which case the new vertices will be moved to the interpolated surface according to their barycentric coordinates. Any normals recording is preserved; the new verts get linearly-interpolated normals, which are less precise than recomputed ones but still meaningful.</p>
 <dl class="params"><dt>Parameters</dt><dd>
   <table class="params">
     <tr><td class="paramname">n</td><td>The number of pieces to split every edge into. Must be &gt; 1.</td></tr>
@@ -2831,7 +2858,7 @@ Testing Hooks</h2></td></tr>
         </tr>
       </table>
 </div><div class="memdoc">
-<p>Increase the density of the mesh by splitting each edge into pieces of roughly the input length. Interior verts are added to keep the rest of the triangulation edges also of roughly the same length. If halfedgeTangents are present (e.g. from <a class="el" href="#af97abee92407e3c97e721c80eb10d057">SmoothByNormals()</a>), the new vertices will be moved to the interpolated surface according to their barycentric coordinates. Quads will ignore their interior triangle bisector. Any normals recording set by <span class="tt"><a class="el" href="#a7f6e8c31bd3602fcbfa93bfb349c1457">CalculateNormals()</a></span> is preserved; the new verts get linearly-interpolated normals, which are less precise than recomputed ones but still meaningful.</p>
+<p>Increase the density of the mesh by splitting each edge into pieces of roughly the input length. Interior verts are added to keep the rest of the triangulation edges also of roughly the same length. If halfedgeTangents are present (e.g. from <a class="el" href="#af97abee92407e3c97e721c80eb10d057">SmoothByNormals()</a>), the new vertices will be moved to the interpolated surface according to their barycentric coordinates. Quads will ignore their interior triangle bisector. Any normals recording is preserved; the new verts get linearly-interpolated normals, which are less precise than recomputed ones but still meaningful.</p>
 <dl class="params"><dt>Parameters</dt><dd>
   <table class="params">
     <tr><td class="paramname">length</td><td>The length that edges will be broken down to. Its sign is ignored, and zero or NaN is an error. </td></tr>
@@ -2855,7 +2882,7 @@ Testing Hooks</h2></td></tr>
         </tr>
       </table>
 </div><div class="memdoc">
-<p>Increase the density of the mesh by splitting each edge into pieces such that any point on the resulting triangles is roughly within tolerance of the smoothly curved surface defined by the tangent vectors. This means tightly curving regions will be divided more finely than smoother regions. If halfedgeTangents are not present, the result will simply be a copy of the original. Quads will ignore their interior triangle bisector. Any normals recording set by <span class="tt"><a class="el" href="#a7f6e8c31bd3602fcbfa93bfb349c1457">CalculateNormals()</a></span> is preserved; the new verts get linearly-interpolated normals.</p>
+<p>Increase the density of the mesh by splitting each edge into pieces such that any point on the resulting triangles is roughly within tolerance of the smoothly curved surface defined by the tangent vectors. This means tightly curving regions will be divided more finely than smoother regions. If halfedgeTangents are not present, the result will simply be a copy of the original. Quads will ignore their interior triangle bisector. Any normals recording is preserved; the new verts get linearly-interpolated normals.</p>
 <dl class="params"><dt>Parameters</dt><dd>
   <table class="params">
     <tr><td class="paramname">tolerance</td><td>The desired maximum distance between the faceted mesh produced and the exact smoothly curving surface. All vertices are exactly on the surface, within rounding error. Its sign is ignored, and zero or NaN is an error.</td></tr>
@@ -2892,6 +2919,7 @@ Testing Hooks</h2></td></tr>
 </div><div class="memdoc">
 <p>Smooths out the <a class="el" href="classmanifold_1_1_manifold.html" title="This library&#39;s internal representation of an oriented, 2-manifold, triangle mesh - a simple boundary-...">Manifold</a> by filling in the halfedgeTangent vectors. The geometry will remain unchanged until Refine, RefineToLength, or RefineToTolerance is called to interpolate the surface. This version uses the standard vertex normal properties to define the tangent vectors. Zero-length normals are considered missing and will defer to their neighboring normals instead. If all normals are missing, the vertex pseudonormal will be used.</p>
 <p>Fewer than three properties count as missing normals. Any vertex where multiple normals exist and don't agree will result in a sharp edge.</p>
+<p>The normals are read in the current frame of this <a class="el" href="classmanifold_1_1_manifold.html" title="This library&#39;s internal representation of an oriented, 2-manifold, triangle mesh - a simple boundary-...">Manifold</a>. They only follow earlier transforms if they were recorded, see <span class="tt"><a class="el" href="#a6bd2854a7aa3872ff0939fdb4839e80e">FlagNormals()</a></span>.</p>
 <p><b>Example</b></p>
 <p> <img src='https://raw.githubusercontent.com/wiki/elalish/manifold/images/smooth-gyroid.still.webp' alt='A gyroid of flat triangles next to the same one with a smooth surface' width='640' height='288' loading='lazy' style='max-width: 100%; height: auto'><script src='play.js'></script> </p>
 <p>Bends the triangles, so that they fit to the normals of their verts. Here the normals come from the formula itself. Then <a class="el" href="#a1381728e52975862d954032f717106d5">RefineToLength()</a> divides the triangles, and the surface is 20 times closer to the formula than before. If you don't have any normals, use <a class="el" href="#a7f6e8c31bd3602fcbfa93bfb349c1457">CalculateNormals()</a>. This is a simpler version of an example by Emmett Lalish.</p>

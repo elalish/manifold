@@ -67,6 +67,7 @@ var group___core =
       [ "SetProperties", "classmanifold_1_1_manifold.html#ab2942ad196fd238a45667fda1f33ec0e", null ],
       [ "CalculateCurvature", "classmanifold_1_1_manifold.html#a19abb297f7b7b43f5c84562bcc7df705", null ],
       [ "CalculateNormals", "classmanifold_1_1_manifold.html#a7f6e8c31bd3602fcbfa93bfb349c1457", null ],
+      [ "FlagNormals", "classmanifold_1_1_manifold.html#a6bd2854a7aa3872ff0939fdb4839e80e", null ],
       [ "OriginalID", "classmanifold_1_1_manifold.html#a65b3ff79efc694738a4f56270cc608e6", null ],
       [ "AsOriginal", "classmanifold_1_1_manifold.html#a1a4d28e093d1fff6b8f32fd4ca48040d", null ],
       [ "ReserveIDs", "classmanifold_1_1_manifold.html#a1d7e7e674ce7bd9954dc0d54ec6ebc8c", null ],
