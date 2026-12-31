@@ -1095,17 +1095,12 @@ unsafe extern "C" {
         min_sharp_angle: f64,
     ) -> *mut ManifoldManifold;
 
-    /// Set property channels 0 to 2 to the normals that `fun` returns, and
-    /// record them as normals. They are normalized, and zero or non-finite
-    /// ones count as missing. With a NULL `fun`, all are missing.
-    ///
-    /// The callback receives: `(position, old_prop, ctx)`.
-    pub fn manifold_set_normals(
+    /// Set whether property channels 0 to 2 are recorded as normals, which
+    /// follow transforms and Booleans. Does nothing with fewer than three
+    /// channels.
+    pub fn manifold_flag_normals(
         m: *const ManifoldManifold,
-        fun: Option<
-            unsafe extern "C" fn(ManifoldVec3, *const f64, *mut std::ffi::c_void) -> ManifoldVec3,
-        >,
-        ctx: *mut std::ffi::c_void,
+        has_normals: c_int,
     ) -> *mut ManifoldManifold;
 
     // ── Spatial queries ──────────────────────────────────────────────────

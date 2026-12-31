@@ -85,15 +85,6 @@ const mutations: MutationCase[] = [
     nativeMethod: '_SetProperties',
     create: () => module.Manifold.cube(),
     call: (input, callback) => input.setProperties(1, callback)
-  },
-  {
-    name: 'Manifold.setNormals',
-    nativeMethod: '_SetNormals',
-    create: () => module.Manifold.cube(),
-    call: (input, callback) => input.setNormals((position: number[]) => {
-      callback(position);
-      return position;
-    })
   }
 ];
 
@@ -375,25 +366,6 @@ test('preserves successful property mutations', () => {
   }
   expect(input.numProp()).toBe(0);
   expect(result.volume()).toBeCloseTo(input.volume());
-});
-
-test('setNormals records the returned normals', () => {
-  const ball = keep(module.Manifold.sphere(1, 16));
-  const colored = keep(ball.setProperties(4, properties => {
-    properties.fill(5);
-  }));
-  const normals = keep(colored.setNormals((position, oldProp) => {
-    expect(oldProp).toEqual([5, 5, 5, 5]);
-    return position;
-  }));
-  const mesh = keep(normals.rotate(20, 40, 60)).getMesh();
-  expect(mesh.numProp).toBe(7);
-  expect(mesh.hasNormals(0)).toBe(true);
-  const p = mesh.vertProperties;
-  for (let i = 0; i < p.length; i += mesh.numProp) {
-    for (let j = 0; j < 3; j++) expect(p[i + 3 + j]).toBeCloseTo(p[i + j], 5);
-    expect(p[i + 6]).toBe(5);
-  }
 });
 
 test(

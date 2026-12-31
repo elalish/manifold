@@ -74,9 +74,9 @@ export interface GLTFMaterial {
    * 0-2 for position, 3-5 for surface normal, 6-7 for texture, ignores 8-9,
    * and uses 10-12 for color.
    *
-   * Normals follow transforms only when they come from `calculateNormals()`,
-   * `setNormals()` or a Mesh input whose corresponding runFlags bit 1 is set.
-   * Values supplied by `setProperties()` remain ordinary properties. In a morph
+   * Normals follow transforms only when they come from `calculateNormals()` or
+   * a Mesh input whose corresponding runFlags bit 1 is set, or when
+   * `flagNormals(true)` marks values supplied by `setProperties()`. In a morph
    * animation, all normals follow the surface.
    *
    * Some properties such as `TEXCOORD_0` or `COLOR_0` may be set when importing

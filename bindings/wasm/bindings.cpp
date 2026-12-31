@@ -173,7 +173,6 @@ EMSCRIPTEN_BINDINGS(whatever) {
       .function("_Warp", &man_js::Warp)
       .function("_WarpBatch", &man_js::WarpBatch)
       .function("_SetProperties", &man_js::SetProperties)
-      .function("_SetNormals", &man_js::SetNormals)
       .function("_Transform", &man_js::Transform)
       .function("_Translate", &Manifold::Translate)
       .function("_Rotate", &Manifold::Rotate)
@@ -204,6 +203,7 @@ EMSCRIPTEN_BINDINGS(whatever) {
       .function("_WindingNumber", &Manifold::WindingNumber)
       .function("_CalculateCurvature", &Manifold::CalculateCurvature)
       .function("_CalculateNormals", &Manifold::CalculateNormals)
+      .function("_FlagNormals", &Manifold::FlagNormals)
       .function("_OriginalID", &Manifold::OriginalID)
       .function("_AsOriginal", &Manifold::AsOriginal);
 

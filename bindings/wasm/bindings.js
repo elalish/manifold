@@ -483,6 +483,10 @@ Module.setup = function() {
     return checkedManifold(this._CalculateNormals(minSharpAngle));
   };
 
+  Module.Manifold.prototype.flagNormals = function(hasNormals) {
+    return checkedManifold(this._FlagNormals(hasNormals));
+  };
+
   Module.Manifold.prototype.smoothByNormals = function() {
     return checkedManifold(this._SmoothByNormals());
   };
@@ -516,27 +520,6 @@ Module.setup = function() {
         state.failure = error;
       }
     }, 'viii', pointer => this._SetProperties(numProp, pointer));
-    return checkedManifold(out);
-  };
-
-  Module.Manifold.prototype.setNormals = function(func) {
-    const oldNumProp = this._NumProp();
-    const readDoubles = (ptr, count) =>
-        Array.from({length: count}, (_, i) => getValue(ptr + 8 * i, 'double'));
-    const out = withCallback(state => function(normalPtr, vec3Ptr, oldPtr) {
-      if (state.failed) return;
-      try {
-        const normal =
-            func(readDoubles(vec3Ptr, 3), readDoubles(oldPtr, oldNumProp));
-        for (let i = 0; i < 3; ++i) {
-          setValue(normalPtr + 8 * i, normal[i], 'double');
-        }
-      } catch (error) {
-        // Return normally so C++ can destroy its local allocations.
-        state.failed = true;
-        state.failure = error;
-      }
-    }, 'viii', pointer => this._SetNormals(pointer));
     return checkedManifold(out);
   };
 

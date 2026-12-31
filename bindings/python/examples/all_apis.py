@@ -101,7 +101,7 @@ def all_manifold():
     i = Manifold.reserve_ids(1)
     m = m.scale((1, 2, 3))
     m = m.set_properties(3, lambda pos, prop: pos)
-    m = m.set_normals(lambda pos, prop: pos)
+    m = m.flag_normals(True)
     c = m.slice(0.5)
     m = Manifold.sphere(1)
     m, n = m.split(m.translate((1, 0, 0)))

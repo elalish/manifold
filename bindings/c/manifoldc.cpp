@@ -1025,16 +1025,10 @@ ManifoldManifold* manifold_calculate_normals(const ManifoldManifold* m,
   return to_c(new Manifold(man));
 }
 
-ManifoldManifold* manifold_set_normals(
-    const ManifoldManifold* m,
-    ManifoldVec3 (*fun)(ManifoldVec3 position, const double* old_prop,
-                        void* ctx),
-    void* ctx) {
-  if (fun == nullptr) return to_c(new Manifold(from_c(m)->SetNormals(nullptr)));
-  return to_c(new Manifold(
-      from_c(m)->SetNormals([fun, ctx](vec3 position, const double* old_prop) {
-        return from_c(fun(to_c(position), old_prop, ctx));
-      })));
+ManifoldManifold* manifold_flag_normals(const ManifoldManifold* m,
+                                        int has_normals) {
+  auto man = from_c(m)->FlagNormals(has_normals);
+  return to_c(new Manifold(man));
 }
 
 // Version

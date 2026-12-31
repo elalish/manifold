@@ -64,8 +64,8 @@ you need direct C-level control, it's there.
   cleanup needed.
 - **Operator overloads.** `&a + &b` (union), `&a - &b` (difference), `&a ^ &b`
   (intersection) work on both `Manifold` and `CrossSection`.
-- **Callback-based APIs wrapped safely.** `warp`, `set_properties`,
-  `set_normals` and `from_sdf` accept closures, and they and OBJ export run their callbacks
+- **Callback-based APIs wrapped safely.** `warp`, `set_properties` and
+  `from_sdf` accept closures, and they and OBJ export run their callbacks
   under `catch_unwind` to prevent panics from unwinding through C stack
   frames.
 - **C API parity.** Parameter order and names follow the C API so users

@@ -318,14 +318,10 @@ double manifold_min_gap(const ManifoldManifold* m,
                         const ManifoldManifold* other, double search_length);
 ManifoldManifold* manifold_calculate_normals(const ManifoldManifold* m,
                                              double min_sharp_angle);
-// Sets property channels 0 to 2 to the normals that fun returns, and records
-// them as normals. They are normalized, and zero or non-finite ones count as
-// missing. With a NULL fun, all are missing.
-ManifoldManifold* manifold_set_normals(
-    const ManifoldManifold* m,
-    ManifoldVec3 (*fun)(ManifoldVec3 position, const double* old_prop,
-                        void* ctx),
-    void* ctx);
+// Sets whether property channels 0 to 2 are recorded as normals, which follow
+// transforms and Booleans. Does nothing with fewer than three channels.
+ManifoldManifold* manifold_flag_normals(const ManifoldManifold* m,
+                                        int has_normals);
 
 // Ray Casting
 ManifoldRayHitVec* manifold_ray_cast(const ManifoldManifold* m, double origin_x,

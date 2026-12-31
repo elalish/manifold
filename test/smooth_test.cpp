@@ -751,13 +751,17 @@ TEST(Smooth, SDF) {
 
   Manifold interpolated = gyroid.Refine(3).SetProperties(1, error);
 
-  Manifold smoothed = gyroid
-                          .SetNormals([gradient](vec3 pos, const double*) {
-                            return -la::normalize(gradient(pos));
-                          })
-                          .SmoothByNormals()
-                          .RefineToLength(0.1)
-                          .SetProperties(1, error);
+  Manifold smoothed =
+      gyroid
+          .SetProperties(
+              3,
+              [gradient](double* newProp, vec3 pos, const double* oldProp) {
+                const vec3 normal = -la::normalize(gradient(pos));
+                for (const int i : {0, 1, 2}) newProp[i] = normal[i];
+              })
+          .SmoothByNormals()
+          .RefineToLength(0.1)
+          .SetProperties(1, error);
 
   MeshGL out = smoothed.GetMeshGL();
   EXPECT_NEAR(GetMaxProperty(out, 3), 0, 0.035);
@@ -766,27 +770,19 @@ TEST(Smooth, SDF) {
   if (options.exportModels) WriteTestOBJ("smoothGyroid.obj", smoothed);
 }
 
-// Normals are read in the current frame, however they were written.
 TEST(Smooth, NormalsAfterRotation) {
-  const Manifold ball = Manifold::Sphere(1, {12}).Rotate(30, 50, 0);
-  const auto radius = [](const Manifold& smooth) {
-    const MeshGL64 mesh = smooth.Refine(6).GetMeshGL64();
-    vec2 range(std::numeric_limits<double>::infinity(), 0);
-    for (size_t v = 0; v < mesh.NumVert(); ++v) {
-      const double r = la::length(mesh.GetVertPos(v));
-      range = {std::min(range.x, r), std::max(range.y, r)};
-    }
-    return range;
-  };
-  const auto check = [&](const Manifold& withNormals) {
-    const vec2 range = radius(withNormals.SmoothByNormals());
-    EXPECT_NEAR(range.x, 1, 0.01);
-    EXPECT_NEAR(range.y, 1, 0.01);
-  };
-  check(ball.SetNormals([](vec3 pos, const double*) { return pos; }));
-  check(ball.SetProperties(3, [](double* newProp, vec3 pos, const double*) {
-    for (const int i : {0, 1, 2}) newProp[i] = pos[i];
-  }));
+  // Normals are read in the current frame, whether or not they are flagged.
+  const Manifold ball =
+      Manifold::Sphere(1, {12}).Rotate(30, 50, 0).SetProperties(
+          3, [](double* newProp, vec3 pos, const double*) {
+            for (const int i : {0, 1, 2}) newProp[i] = pos[i];
+          });
+  for (const bool flag : {false, true}) {
+    const MeshGL64 mesh =
+        ball.FlagNormals(flag).SmoothByNormals().Refine(6).GetMeshGL64();
+    for (size_t v = 0; v < mesh.NumVert(); ++v)
+      EXPECT_NEAR(la::length(mesh.GetVertPos(v)), 1, 0.01);
+  }
 }
 
 TEST(Smooth, RefineInvalid) {

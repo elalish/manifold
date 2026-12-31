@@ -841,10 +841,9 @@ impl Manifold {
     /// fewer than three properties count as missing normals. Where normals
     /// disagree at a vertex, the edge stays sharp.
     ///
-    /// The normals are read in the current frame of this manifold. Those from
-    /// `calculate_normals` or [`set_normals`](Self::set_normals) follow
-    /// transforms, but those from [`set_properties`](Self::set_properties) do
-    /// not.
+    /// The normals are read in the current frame of this manifold. They only
+    /// follow earlier transforms if they were recorded, see
+    /// [`flag_normals`](Self::flag_normals).
     #[must_use]
     pub fn smooth_by_normals(&self) -> Self {
         // SAFETY: self.ptr is valid (invariant), and the call returns a new handle.
@@ -1335,13 +1334,30 @@ impl Manifold {
     /// normals follow later transforms and booleans, and
     /// [`to_meshgl64`](Self::to_meshgl64) / [`to_meshgl`](Self::to_meshgl)
     /// return them in world space, flagged per run (see
-    /// [`MeshGL64::has_normals`](crate::MeshGL64::has_normals)). Normals
-    /// written with [`set_properties`](Self::set_properties) are not tracked
-    /// this way. To track your own, use [`set_normals`](Self::set_normals).
+    /// [`MeshGL64::has_normals`](crate::MeshGL64::has_normals)). To record
+    /// normals written with [`set_properties`](Self::set_properties), use
+    /// [`flag_normals`](Self::flag_normals).
     #[must_use]
     pub fn calculate_normals(&self, min_sharp_angle: f64) -> Self {
         // SAFETY: self.ptr is valid (invariant), and the call returns a new handle.
         Self::from_handle(unsafe { manifold_calculate_normals(self.ptr, min_sharp_angle) })
+    }
+
+    /// Set whether the first three properties are recorded as vertex normals.
+    /// No property values change. Recorded normals follow transforms and
+    /// booleans, while other properties do not.
+    ///
+    /// [`calculate_normals`](Self::calculate_normals) already records the
+    /// normals it writes. Use this for normals that you write with
+    /// [`set_properties`](Self::set_properties), before any transform they
+    /// should follow. They should be outward unit vectors in the current frame
+    /// of this manifold, or zero if missing.
+    ///
+    /// This does nothing if there are fewer than three properties.
+    #[must_use]
+    pub fn flag_normals(&self, has_normals: bool) -> Self {
+        // SAFETY: self.ptr is valid (invariant), and the call returns a new handle.
+        Self::from_handle(unsafe { manifold_flag_normals(self.ptr, has_normals.into()) })
     }
 
     /// Calculate Gaussian and mean curvature and store as vertex properties.
@@ -1456,82 +1472,6 @@ impl Manifold {
             manifold_warp_batch(self.ptr, Some(batch_trampoline::<F, 3>), ctx_ptr)
         });
         if let Some(payload) = ctx.panic.take() {
-            // SAFETY: ptr came from the call above and is not returned.
-            unsafe { manifold_delete_manifold(ptr) };
-            std::panic::resume_unwind(payload);
-        }
-        Self { ptr }
-    }
-
-    // ── Set normals ─────────────────────────────────────────────────
-
-    /// Set vertex normals using a callback, for example from the gradient of
-    /// a level set.
-    ///
-    /// The closure receives `(position, old_props)` and returns the outward
-    /// normal. Both the position and the normal are in the current frame of
-    /// this manifold. The normal is normalized, and a zero or non-finite one
-    /// counts as missing. The closure can be called several times for the same
-    /// vertex, so it should always return the same normal.
-    ///
-    /// Like [`calculate_normals`](Self::calculate_normals), this writes the
-    /// first three properties, adds them if there are fewer, keeps the
-    /// others, and records them as normals, so that they follow later
-    /// transforms and booleans.
-    ///
-    /// Each property vertex gets one normal, so this doesn't add sharp edges.
-    /// To keep existing ones, call `calculate_normals` first and use its
-    /// normals from `old_props`.
-    #[must_use]
-    pub fn set_normals<F>(&self, mut f: F) -> Self
-    where
-        F: FnMut([f64; 3], &[f64]) -> [f64; 3],
-    {
-        struct Context<'a, F> {
-            f: &'a mut F,
-            old_num_prop: usize,
-            panic: Mutex<Option<PanicPayload>>,
-        }
-
-        unsafe extern "C" fn trampoline<F>(
-            position: ManifoldVec3,
-            old_prop: *const f64,
-            ctx: *mut std::ffi::c_void,
-        ) -> ManifoldVec3
-        where
-            F: FnMut([f64; 3], &[f64]) -> [f64; 3],
-        {
-            // SAFETY: ctx was created from a &mut Context below and is valid
-            // for the duration of the manifold_set_normals call.
-            let ctx = unsafe { &mut *(ctx as *mut Context<'_, F>) };
-            // Catch panics to prevent UB from unwinding through C stack frames.
-            let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                let old_slice = if old_prop.is_null() {
-                    &[]
-                } else {
-                    // SAFETY: old_prop is non-null and has ctx.old_num_prop elements.
-                    unsafe { std::slice::from_raw_parts(old_prop, ctx.old_num_prop) }
-                };
-                (ctx.f)([position.x, position.y, position.z], old_slice)
-            }));
-            let [x, y, z] = result.unwrap_or_else(|payload| {
-                store_panic(&ctx.panic, payload);
-                [0.0; 3]
-            });
-            ManifoldVec3 { x, y, z }
-        }
-
-        let mut ctx = Context {
-            f: &mut f,
-            old_num_prop: self.num_prop(),
-            panic: Mutex::new(None),
-        };
-        let ctx_ptr = &mut ctx as *mut Context<'_, F> as *mut std::ffi::c_void;
-        // SAFETY: self.ptr is valid (invariant), and the trampoline and ctx
-        // are valid for the duration of this call, which runs the callback
-        // before returning. The call returns a new handle.
-        let ptr = owned(unsafe { manifold_set_normals(self.ptr, Some(trampoline::<F>), ctx_ptr) });
-        if let Some(payload) = take_stored_panic(&ctx.panic) {
             // SAFETY: ptr came from the call above and is not returned.
             unsafe { manifold_delete_manifold(ptr) };
             std::panic::resume_unwind(payload);

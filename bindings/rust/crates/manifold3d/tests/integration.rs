@@ -2138,19 +2138,6 @@ fn set_properties_callback_panic_resumes_after_ffi() {
     panic = "abort",
     ignore = "needs unwinding: with panic=abort a panic ends the process"
 )]
-fn set_normals_callback_panic_resumes_after_ffi() {
-    let cube = Manifold::cube(5.0, 5.0, 5.0, true);
-    let result = std::panic::catch_unwind(|| {
-        let _ = cube.set_normals(|_, _| panic!("normals panic"));
-    });
-    assert_panic_message(result, "normals panic");
-}
-
-#[test]
-#[cfg_attr(
-    panic = "abort",
-    ignore = "needs unwinding: with panic=abort a panic ends the process"
-)]
 fn from_sdf_callback_panic_resumes_after_ffi() {
     let result = std::panic::catch_unwind(|| {
         let _ = Manifold::from_sdf(
@@ -3325,22 +3312,23 @@ fn calculate_normals_sets_the_has_normals_flag() {
 }
 
 #[test]
-fn set_normals_records_normals_that_follow_transforms() {
-    let mesh = Manifold::sphere(1.0, 16)
-        .set_properties(4, |new, _, _| new.fill(5.0))
-        .set_normals(|pos, old| {
-            assert_eq!(old, [5.0; 4]);
-            pos
-        })
-        .rotate(20.0, 40.0, 60.0)
-        .to_meshgl64();
-    assert!(mesh.has_normals(0));
-    assert_eq!(mesh.num_prop(), 7);
-    for v in mesh.vert_properties().chunks(7) {
-        for i in 0..3 {
-            assert_relative_eq!(v[3 + i], v[i], epsilon = 1e-9);
-        }
-        assert_eq!(v[6], 5.0);
+fn flag_normals_sets_whether_normals_follow_transforms() {
+    let ball = Manifold::sphere(1.0, 16).set_properties(4, |new, pos, _| {
+        new[..3].copy_from_slice(&pos);
+        new[3] = 5.0;
+    });
+    for flag in [true, false] {
+        let mesh = ball
+            .flag_normals(flag)
+            .rotate(20.0, 40.0, 60.0)
+            .to_meshgl64();
+        assert_eq!(mesh.has_normals(0), flag);
+        let props = mesh.vert_properties();
+        let follows = props
+            .chunks(7)
+            .all(|v| (0..3).all(|i| (v[3 + i] - v[i]).abs() < 1e-9));
+        assert_eq!(follows, flag);
+        assert!(props.chunks(7).all(|v| v[6] == 5.0));
     }
 }
 

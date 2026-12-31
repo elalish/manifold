@@ -336,7 +336,7 @@ Manifold::Manifold(const MeshGL64& meshGL64)
  * metadata and must not be applied again to the normal channels.
  *
  * Unflagged values in those channels are ordinary properties. To have normals
- * follow transforms, use `CalculateNormals()` or `SetNormals()` on every
+ * follow transforms, use `CalculateNormals()` or `FlagNormals()` on every
  * operand, or import a MeshGL with runFlags bit 1 set.
  */
 MeshGL Manifold::GetMeshGL() const {
@@ -356,7 +356,7 @@ MeshGL Manifold::GetMeshGL() const {
  * metadata and must not be applied again to the normal channels.
  *
  * Unflagged values in those channels are ordinary properties. To have normals
- * follow transforms, use `CalculateNormals()` or `SetNormals()` on every
+ * follow transforms, use `CalculateNormals()` or `FlagNormals()` on every
  * operand, or import a MeshGL with runFlags bit 1 set.
  */
 MeshGL64 Manifold::GetMeshGL64() const {
@@ -761,11 +761,9 @@ Manifold Manifold::WarpBatch(
  *
  * If propFunc is a nullptr, this function will just set the channel to zeroes.
  *
- * Any normals recording set by `CalculateNormals()` or `SetNormals()` is
- * preserved if numProp is at least 3, and dropped otherwise. If the new
- * properties overwrite slot 0..2 with non-normal data, the recording becomes
- * stale; re-call `CalculateNormals()` (or use a numProp < 3 call followed by
- * CalculateNormals) to reset.
+ * Any normals recording set by `CalculateNormals()` or `FlagNormals()` is
+ * preserved if numProp is at least 3, and dropped otherwise. If this starts or
+ * stops storing normals in slot 0..2, call `FlagNormals()` on the result.
  *
  * @param numProp The new number of properties per vertex.
  * @param propFunc A function that modifies the properties of a given vertex.
@@ -849,8 +847,7 @@ Manifold Manifold::CalculateCurvature(int gaussianIdx, int meanIdx) const {
  * `GetMeshGL()` and `GetMeshGL64()` return world-frame normals and mark each
  * output run via runFlags bit 1.
  *
- * Normals written with `SetProperties()` are not recorded. To record your own,
- * use `SetNormals()`.
+ * To record normals written with `SetProperties()`, use `FlagNormals()`.
  *
  * @param minSharpAngle Any edges with angles greater than this value will
  * remain sharp, getting different normal vector properties on each side of the
@@ -873,48 +870,29 @@ Manifold Manifold::CalculateNormals(double minSharpAngle) const {
 }
 
 /**
- * Fills in vertex properties for normal vectors that you supply, for example
- * from the gradient of a level set.
+ * Sets whether the first three extra property channels (MeshGL channels 3, 4,
+ * 5) are recorded as vertex normals. No property values change. Recorded
+ * normals follow transforms and Booleans, while other properties do not.
  *
- * Like `CalculateNormals()`, this writes the first three extra property
- * channels, adds them if there are fewer, keeps the others, and records them as
- * normals, so that they follow transforms and Booleans.
+ * `CalculateNormals()` already records the normals it writes. Use this for
+ * normals that you write with `SetProperties()`, before any transform they
+ * should follow. They should be outward unit vectors in the current frame of
+ * this Manifold, or zero if missing.
  *
- * Each property vertex gets one normal, so this doesn't add sharp edges. To
- * keep existing ones, call `CalculateNormals()` first and use its normals from
- * oldProp.
+ * This does nothing if there are fewer than three extra property channels.
  *
- * @param normalFunc A function that returns the outward normal, given the
- * position and the existing properties of a vertex. Both the position and the
- * normal are in the current frame of this Manifold. The normal is normalized,
- * and a zero or non-finite one counts as missing. If this is a nullptr, all
- * normals are missing. The function can be called several times for the same
- * vertex, so it should always return the same normal. Note: undefined behavior
- * will result if you read past the number of existing properties.
+ * @param hasNormals True to record the channels as normals, false to treat them
+ * as ordinary properties.
  */
-Manifold Manifold::SetNormals(
-    std::function<vec3(vec3 position, const double* oldProp)> normalFunc)
-    const {
+Manifold Manifold::FlagNormals(bool hasNormals) const {
   auto leafImpl = GetCsgLeafNode().GetImpl();
   if (leafImpl->status_ != Error::NoError)
     return PropagateStatus(leafImpl->status_);
-  const int oldNumProp = NumProp();
-  const int numProp = std::max(oldNumProp, 3);
-  Manifold result = SetProperties(
-      numProp, [&](double* newProp, vec3 position, const double* oldProp) {
-        vec3 normal(0.0);
-        if (normalFunc) {
-          normal = la::normalize(normalFunc(position, oldProp));
-          if (!la::all(la::isfinite(normal))) normal = vec3(0.0);
-        }
-        std::copy(oldProp, oldProp + oldNumProp, newProp);
-        for (const int i : {0, 1, 2}) newProp[i] = normal[i];
-      });
-  leafImpl = result.GetCsgLeafNode().GetImpl();
-  if (leafImpl->status_ != Error::NoError) return result;
   auto pImpl = std::make_shared<Impl>(*leafImpl);
-  for (auto& m : pImpl->meshRelation_.meshIDtransform) {
-    m.second.hasNormals = true;
+  if (pImpl->NumProp() >= 3) {
+    for (auto& m : pImpl->meshRelation_.meshIDtransform) {
+      m.second.hasNormals = hasNormals;
+    }
   }
   return Manifold(std::make_shared<CsgLeafNode>(pImpl));
 }
@@ -930,9 +908,8 @@ Manifold Manifold::SetNormals(
  * Fewer than three properties count as missing normals. Any vertex where
  * multiple normals exist and don't agree will result in a sharp edge.
  *
- * The normals are read in the current frame of this Manifold. Those from
- * `CalculateNormals()` or `SetNormals()` follow transforms, but those written
- * with `SetProperties()` do not.
+ * The normals are read in the current frame of this Manifold. They only follow
+ * earlier transforms if they were recorded, see `FlagNormals()`.
  */
 Manifold Manifold::SmoothByNormals() const {
   auto leafImpl = GetCsgLeafNode().GetImpl();

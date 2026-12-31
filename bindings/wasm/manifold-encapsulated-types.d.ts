@@ -791,9 +791,8 @@ export class Manifold {
    * than three properties count as missing normals. Any vertex where multiple
    * normals exist and don't agree will result in a sharp edge.
    *
-   * The normals are read in the current frame of this Manifold. Those from
-   * calculateNormals() or setNormals() follow transforms, but those written
-   * with setProperties() do not.
+   * The normals are read in the current frame of this Manifold. They only
+   * follow earlier transforms if they were recorded, see flagNormals().
    * @group Smoothing
    */
   smoothByNormals(): Manifold;
@@ -884,8 +883,8 @@ export class Manifold {
    *
    * Normals are stored in the first three extra property channels. The
    * Manifold records them so a subsequent getMesh() returns world-frame
-   * normals. Normals supplied by setProperties() are not recorded. To record
-   * your own, use setNormals().
+   * normals. To record normals written with setProperties(), use
+   * flagNormals().
    *
    * @param minSharpAngle Any edges with angles greater than this value will
    * remain sharp, getting different normal vector properties on each side of
@@ -897,26 +896,22 @@ export class Manifold {
   calculateNormals(minSharpAngle?: number): Manifold;
 
   /**
-   * Fills in vertex properties for normal vectors that you supply, for example
-   * from the gradient of a level set.
+   * Sets whether the first three extra property channels are recorded as vertex
+   * normals. No property values change. Recorded normals follow transforms and
+   * Booleans, while other properties do not.
    *
-   * Like calculateNormals(), this writes the first three extra property
-   * channels, adds them if there are fewer, keeps the others, and records them
-   * as normals, so that they follow transforms and Booleans.
+   * calculateNormals() already records the normals it writes. Use this for
+   * normals that you write with setProperties(), before any transform they
+   * should follow. They should be outward unit vectors in the current frame of
+   * this Manifold, or zero if missing.
    *
-   * Each property vertex gets one normal, so this doesn't add sharp edges. To
-   * keep existing ones, call calculateNormals() first and use its normals from
-   * oldProp.
+   * This does nothing if there are fewer than three extra property channels.
    *
-   * @param normalFunc A function that returns the outward normal, given the
-   * position and the existing properties of a vertex. Both the position and
-   * the normal are in the current frame of this Manifold. The normal is
-   * normalized, and a zero or non-finite one counts as missing. The function
-   * can be called several times for the same vertex, so it should always return
-   * the same normal.
+   * @param hasNormals True to record the channels as normals, false to treat
+   * them as ordinary properties.
    * @group Properties
    */
-  setNormals(normalFunc: (position: Vec3, oldProp: number[]) => Vec3): Manifold;
+  flagNormals(hasNormals: boolean): Manifold;
 
   // Boolean Operations
 
@@ -1397,7 +1392,7 @@ export class Manifold {
    * property channels contain world-frame normals. Non-original results
    * normalize them for graphics output. Unflagged values in those channels are
    * ordinary properties. To have normals follow transforms, call
-   * calculateNormals() or setNormals() on every operand, or import a Mesh with
+   * calculateNormals() or flagNormals() on every operand, or import a Mesh with
    * runFlags bit 1 set.
    * @group Input & Output
    */
@@ -1661,7 +1656,7 @@ export class Mesh {
   /**
    * Returns true if the first three extra-property channels of this run
    * carry world-frame vertex normals (set by `calculateNormals()` or
-   * `setNormals()` and round-tripped via `runFlags` bit 1). Consumers should
+   * `flagNormals()` and round-tripped via `runFlags` bit 1). Consumers should
    * treat the slot as normals and skip re-applying `runTransform` to it.
    *
    * hasNormals is per-run, so different runs may set it differently.

@@ -10,11 +10,11 @@ but change output, so the compiler will not catch them for you.
 
 ## Unreleased
 
-- New `Manifold::set_normals` records normals that you supply, so they follow
-  transforms and booleans like those from `calculate_normals`.
-- **Behavioral:** `smooth_by_normals` now reads normals that aren't recorded,
-  such as those from `set_properties`, as they are. Before, it applied the
-  run transform to them. Use `set_normals` if they should follow transforms.
+- New `Manifold::flag_normals` records the first three properties as normals,
+  so normals from `set_properties` can follow transforms and booleans.
+- **Behavioral:** `smooth_by_normals` now reads normals that aren't recorded
+  as they are. Before, it applied the mesh's earlier transforms to them. Call
+  `flag_normals(true)` before a transform that they should follow.
 - The crates publish from elalish/manifold. `manifold3d-sys` builds the
   manifold source it carries, with oneTBB, instead of cloning a tagged
   release, so its native build fetches nothing. In a manifold checkout (a

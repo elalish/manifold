@@ -578,6 +578,15 @@ TEST(Manifold, ErrorPropagationCalculateNormals) {
             Manifold::Error::NonFiniteVertex);
 }
 
+TEST(Manifold, ErrorPropagationFlagNormals) {
+  MeshGL in = TetGL();
+  in.vertProperties[2 * 3 + 1] = NAN;
+  Manifold errored(in);
+  ASSERT_EQ(errored.Status(), Manifold::Error::NonFiniteVertex);
+  EXPECT_EQ(errored.FlagNormals(true).Status(),
+            Manifold::Error::NonFiniteVertex);
+}
+
 TEST(Manifold, NormalsCavity) {
   // The #1712 repro: inner-sphere normals from a Boolean diff should point
   // toward the origin (outward from the surrounding solid).
@@ -859,78 +868,68 @@ TEST(Manifold, NormalsSharedPropVertMixedFlagsUndefined) {
   EXPECT_GT(run1Bad, 0);
 }
 
-TEST(Manifold, SetNormals) {
+TEST(Manifold, FlagNormals) {
   // Radial normals should stay radial about the moved center, also on the
-  // inside of a cavity, and the other channels should not change.
-  const auto radial = [](vec3 pos, const double*) {
-    return la::normalize(pos);
-  };
+  // inside of a cavity, and the other channel should not change.
   const Manifold ball =
       Manifold::Sphere(1)
           .SetProperties(4,
-                         [](double* newProp, vec3, const double*) {
-                           for (const int i : {0, 1, 2, 3}) newProp[i] = 7 + i;
+                         [](double* newProp, vec3 pos, const double*) {
+                           const vec3 normal = la::normalize(pos);
+                           for (const int i : {0, 1, 2}) newProp[i] = normal[i];
+                           newProp[3] = 10;
                          })
-          .SetNormals(radial);
-  EXPECT_EQ(ball.NumProp(), 4);
-
+          .FlagNormals(true);
   const vec3 center(1, 2, 3);
   const Manifold moved = ball.Rotate(20, 40, 60).Translate(center);
   const Manifold hollow =
       Manifold::Cube(vec3(4), true).Translate(center).CalculateNormals() -
       moved;
-  for (const Manifold& m : {moved, hollow}) {
-    const bool inside = m.Genus() != 0;
-    const MeshGL64 mesh = m.GetMeshGL64();
-    int numBall = 0;
-    for (size_t run = 0; run < mesh.NumRun(); ++run) {
+  for (const bool inside : {false, true}) {
+    const MeshGL64 mesh = (inside ? hollow : moved).GetMeshGL64();
+    size_t numBall = 0;
+    for (size_t run = 0; run < mesh.NumRun(); ++run)
       EXPECT_TRUE(mesh.HasNormals(run));
-      for (size_t i = mesh.runIndex[run]; i < mesh.runIndex[run + 1]; ++i) {
-        const double* v = &mesh.vertProperties[mesh.triVerts[i] * mesh.numProp];
-        const vec3 r = vec3(v[0], v[1], v[2]) - center;
-        if (la::length(r) > 1.5) continue;  // the cube
-        ++numBall;
-        const vec3 expected = la::normalize(r) * (inside ? -1.0 : 1.0);
-        EXPECT_NEAR(la::length(vec3(v[3], v[4], v[5]) - expected), 0, 1e-9);
-        EXPECT_EQ(v[6], 10);
-      }
+    for (const size_t vert : mesh.triVerts) {
+      const double* v = &mesh.vertProperties[vert * mesh.numProp];
+      const vec3 r = vec3(v[0], v[1], v[2]) - center;
+      if (la::length(r) > 1.5) continue;  // the cube
+      ++numBall;
+      const vec3 expected = la::normalize(r) * (inside ? -1.0 : 1.0);
+      EXPECT_NEAR(la::length(vec3(v[3], v[4], v[5]) - expected), 0, 1e-9);
+      EXPECT_EQ(v[6], 10);
     }
     EXPECT_EQ(numBall, 3 * ball.NumTri());
   }
 }
 
-TEST(Manifold, SetNormalsAddsChannels) {
-  const Manifold cube = Manifold::Cube().SetNormals(
-      [](vec3, const double*) { return vec3(0, 0, 1); });
-  EXPECT_EQ(cube.NumProp(), 3);
-  // Recorded normals are in the current frame, so later moves turn them.
-  const MeshGL mesh = cube.Rotate(90, 0, 0).GetMeshGL();
-  ASSERT_TRUE(mesh.HasNormals(0));
-  EXPECT_NEAR(mesh.vertProperties[4], -1, 1e-6);
+TEST(Manifold, FlagNormalsFalse) {
+  // Without the flag, a rotation leaves the values alone.
+  const Manifold source = Manifold::Sphere(1, {16}).CalculateNormals();
+  const MeshGL64 before = source.GetMeshGL64();
+  const MeshGL64 after =
+      source.FlagNormals(false).Rotate(20, 40, 60).GetMeshGL64();
+  EXPECT_TRUE(before.HasNormals(0));
+  EXPECT_FALSE(after.HasNormals(0));
+  ASSERT_EQ(after.vertProperties.size(), before.vertProperties.size());
+  for (size_t v = 0; v < after.NumVert(); ++v)
+    for (const int i : {3, 4, 5})
+      EXPECT_EQ(after.vertProperties[v * after.numProp + i],
+                before.vertProperties[v * before.numProp + i]);
 }
 
-TEST(Manifold, SetNormalsNormalizes) {
-  const auto normalOf = [](const Manifold& m) {
-    const MeshGL64 mesh = m.GetMeshGL64();
-    EXPECT_TRUE(mesh.HasNormals(0));
-    return vec3(mesh.vertProperties[3], mesh.vertProperties[4],
-                mesh.vertProperties[5]);
-  };
-  const Manifold cube = Manifold::Cube();
-  const double nan = std::numeric_limits<double>::quiet_NaN();
-  const double inf = std::numeric_limits<double>::infinity();
-  const std::vector<std::pair<vec3, vec3>> cases = {{{0, 0, 5}, {0, 0, 1}},
-                                                    {{0, 0, 0}, {0, 0, 0}},
-                                                    {{0, 0, nan}, {0, 0, 0}},
-                                                    {{0, inf, 0}, {0, 0, 0}}};
-  for (const auto& [input, expected] : cases) {
-    const vec3 value = input;
-    const Manifold set =
-        cube.SetNormals([value](vec3, const double*) { return value; });
-    EXPECT_EQ(normalOf(set), expected);
-    EXPECT_EQ(normalOf(set.Translate({1, 2, 3})), expected);
+TEST(Manifold, FlagNormalsTooFewChannels) {
+  for (const int numProp : {0, 2}) {
+    const Manifold source = Manifold::Cube().SetProperties(
+        numProp, [numProp](double* newProp, vec3 pos, const double*) {
+          for (int i = 0; i < numProp; ++i) newProp[i] = pos[i];
+        });
+    const Manifold flagged = source.FlagNormals(true);
+    EXPECT_EQ(flagged.Status(), Manifold::Error::NoError);
+    EXPECT_TRUE(SameMeshPayload(flagged.GetMeshGL64(), source.GetMeshGL64()));
+    // Channels added later must not count as normals either.
+    EXPECT_FALSE(flagged.SetProperties(3, nullptr).GetMeshGL64().HasNormals(0));
   }
-  EXPECT_EQ(normalOf(cube.SetNormals(nullptr)), vec3(0.0));
 }
 
 TEST(Manifold, MixedNormalsDefaultIDRoundTrip) {

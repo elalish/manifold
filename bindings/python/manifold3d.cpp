@@ -542,20 +542,11 @@ NB_MODULE(manifold3d, m) {
           nb::arg("min_sharp_angle") = 52.5,
           manifold__calculate_normals__min_sharp_angle)
       .def(
-          "set_normals",
-          [](const Manifold& self,
-             const std::function<vec3(
-                 vec3, const nb::ndarray<nb::numpy, const double,
-                                         nb::c_contig>&)>& f) {
-            const size_t numProp = self.NumProp();
-            return Check(self.SetNormals(
-                [numProp, &f](vec3 position, const double* oldProp) {
-                  return f(position,
-                           nb::ndarray<nb::numpy, const double, nb::c_contig>(
-                               oldProp, {numProp}, nb::handle()));
-                }));
+          "flag_normals",
+          [](const Manifold& self, bool hasNormals) {
+            return Check(self.FlagNormals(hasNormals));
           },
-          nb::arg("normal_func"), manifold__set_normals__normal_func)
+          nb::arg("has_normals"), manifold__flag_normals__has_normals)
       .def(
           "smooth_by_normals",
           [](const Manifold& self) { return Check(self.SmoothByNormals()); },
