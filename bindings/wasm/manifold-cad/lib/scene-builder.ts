@@ -31,7 +31,7 @@ import {addAnimationToDoc, addComposedMotion, addMotion, cleanup as cleanupAnima
 import {cleanup as cleanupDebug, getDebugGLTFMesh, getMaterialByID, highlightNode, isHighlighting, realMaterials, recordRealMaterials} from './debug.ts'
 import {cleanup as cleanupExport, getPropertyResolver} from './export-model.ts';
 import type {Properties} from './gltf-io.ts';
-import {exportTransformNodes, writeMesh} from './gltf-io.ts';
+import {attributeWidth, exportTransformNodes, normalFirstAttributes, writeMesh} from './gltf-io.ts';
 import type {GLTFMaterial} from './gltf-node.ts';
 import {BaseGLTFNode, CrossSectionGLTFNode, GLTFNode, VisualizationGLTFNode} from './gltf-node.ts';
 import {cleanup as cleanupImport} from './import-model.ts';
@@ -193,6 +193,45 @@ function withoutEmptyRuns(mesh: Mesh): Mesh {
   });
 }
 
+/**
+ * A part without a material of its own takes the node's. If that one reads
+ * COLOR_0 but the part has no vertex colors, as when a plain part is joined to
+ * a colored one, they are all zero and it renders black, so say so.
+ */
+function warnUncoloredParts(mesh: Mesh, backupMaterial: GLTFMaterial) {
+  const attributes =
+      normalFirstAttributes(['POSITION', ...backupMaterial.attributes ?? []]);
+  const index = attributes.indexOf('COLOR_0');
+  if (index < 0) return;
+  const offset = attributes.slice(0, index).reduce(
+      (sum, attribute) =>
+          sum + attributeWidth(attribute, backupMaterial.attributeWidths),
+      0);
+  const {numProp, vertProperties, triVerts, runIndex, runOriginalID} = mesh;
+  if (offset + 3 > numProp) return;  // writeMesh() reports this.
+
+  // Parts can share a run, so count the triangles whose corners are all zero.
+  const isZero = (vert: number) => {
+    const start = numProp * vert + offset;
+    return vertProperties[start] === 0 && vertProperties[start + 1] === 0 &&
+        vertProperties[start + 2] === 0;
+  };
+  let uncolored = 0;
+  for (let run = 0; run < runIndex.length - 1; ++run) {
+    if (getMaterialByID(runOriginalID[run])) continue;
+    for (let i = runIndex[run]; i < runIndex[run + 1]; i += 3) {
+      if (isZero(triVerts[i]) && isZero(triVerts[i + 1]) &&
+          isZero(triVerts[i + 2])) {
+        ++uncolored;
+      }
+    }
+  }
+  if (uncolored === 0) return;
+  log(`  Warning: ${uncolored.toLocaleString()} triangles have no vertex ` +
+      `colors but use COLOR_0 from the node's material, so they render ` +
+      `black. To color only some parts, use setMaterial() on them instead.`);
+}
+
 function writeManifold(
     doc: Document, node: Node, nodeDef: GLTFNode,
     backupMaterial: GLTFMaterial = {}) {
@@ -225,6 +264,8 @@ function writeManifold(
       attributeWidths: material.attributeWidths
     });
   }
+
+  warnUncoloredParts(manifoldMesh, backupMaterial);
 
   // Animation Morph
   const morph = getMorph(manifold);
