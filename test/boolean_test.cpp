@@ -2178,6 +2178,34 @@ TEST(Boolean, SweepFoldTurns) {
   }
 }
 
+// Here the T moves along its axis while it turns, so the first and the last
+// face lie across each other, and only a new vert can end the fold.
+TEST(Boolean, SweepFoldCrosses) {
+  const Polygons tShape = {{{-1, -1},
+                            {1, -1},
+                            {1, 0},
+                            {0.5, 0},
+                            {0.5, 1},
+                            {-0.5, 1},
+                            {-0.5, 0},
+                            {-1, 0}}};
+  for (const double tilt : {0, 10, 20, 30, 50}) {
+    SCOPED_TRACE(tilt);
+    const double c = cosd(tilt), s = sind(tilt);
+    const mat3 turn = mat3({c, s, 0}, {-s, c, 0}, {0, 0, 1}) *
+                      mat3({1, 0, 0}, {0, c, s}, {0, -s, c});
+    std::vector<mat3x4> path;
+    for (int i = 0; i <= 3; ++i) {
+      const double x = cosd(60 * i), z = sind(60 * i);
+      path.push_back(
+          turn * mat3x4({0, 1, 0}, {-x, 0, z}, {z, 0, x}, {0, -0.25 * i, 0}));
+    }
+    const Manifold sweep = Manifold::Sweep(tShape, path);
+    EXPECT_NEAR(sweep.Volume(), 3.897114, 1e-6);
+    EXPECT_NEAR(sweep.SurfaceArea(), 18.033327, 1e-6);
+  }
+}
+
 // Like MinkowskiSumTurned, for sweeps.
 TEST(Boolean, SweepTurned) {
   const struct {

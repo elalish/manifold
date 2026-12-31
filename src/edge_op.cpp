@@ -696,7 +696,8 @@ int Manifold::Impl::SwapDegenerateEdges(Vec<int>& scratch, bool nearFlatOnly) {
 // cover. Swapping their edge does that if the apex of one is on the other. If
 // it is past that, one new triangle is still turned over, and lies on the next
 // one. So this goes on there, but only if the surface gets smaller in the end.
-// That can move the borders between faces in one plane, unless keepFaces.
+// If it doesn't, two of their sides cross, and one gets a new vert there. Both
+// can move the borders between faces in one plane, unless keepFaces.
 // The solid doesn't change, only sheets without a volume go. Follow this by
 // RemoveDegenerates() if it returns true, since it leaves triangles without an
 // area.
@@ -766,6 +767,33 @@ bool Manifold::Impl::SwapFolds(bool keepFaces) {
     }
     return 0;
   };
+  // Cuts the triangle of an edge where one of its sides crosses one of the
+  // other triangle's, so that its new apex is on that. Returns whether it did.
+  const auto cut = [&](int edge) {
+    const int pair = halfedge_.Pair(edge);
+    const vec3 tip = vertPos_[apex(edge)];
+    const vec3 next = vertPos_[apex(pair)];
+    const vec3 start = vertPos_[halfedge_.Start(edge)];
+    const vec3 end = vertPos_[halfedge_.End(edge)];
+    const vec3 up = SafeNormalize(areaVec(pair));
+    const double size = la::dot(areaVec(pair), up);
+    const double pastEnd = la::dot(cross(next - end, tip - end), up);
+    const double pastStart = la::dot(cross(tip - start, next - start), up);
+    if ((pastEnd > 0) == (pastStart > 0) ||
+        la::abs(la::dot(next - tip, up)) > epsilon_)
+      return false;
+    const double part = size / (size + std::max(pastEnd, pastStart));
+    const vec3 from = pastEnd > 0 ? start : end;
+    if (std::min(part, 1 - part) * la::length(tip - from) <= epsilon_)
+      return false;
+    if (pastEnd > 0)
+      SplitEdge(PrevHalfedge(edge), 1 - part);
+    else
+      SplitEdge(NextHalfedge(edge), part);
+    return true;
+  };
+  // Each cut adds triangles, so there can only be as many as folds.
+  size_t cutsLeft = keepFaces ? 0 : stack.size();
   bool didSwap = false;
   while (!stack.empty()) {
     int edge = stack.back();
@@ -783,7 +811,16 @@ bool Manifold::Impl::SwapFolds(bool keepFaces) {
     if (numSwap == 0) {
       std::swap(edge, pair);
       numSwap = countSwaps(edge, last);
-      if (numSwap == 0) continue;
+    }
+    if (numSwap == 0) {
+      if (cutsLeft == 0 || !(cut(edge) || cut(pair))) continue;
+      --cutsLeft;
+      didSwap = true;
+      swapCount.resize(halfedge_.size(), 0);
+      const int numTri = NumTri();
+      for (int tri : {edge / 3, pair / 3, numTri - 2, numTri - 1})
+        for (int i : {0, 1, 2}) stack.push_back(3 * tri + i);
+      continue;
     }
     didSwap = true;
     int newProp = -1;
@@ -940,6 +977,36 @@ void Manifold::Impl::DedupeEdge(const int edge) {
       halfedge_.SetStart(e, newVert);
       halfedge_.SetEnd(halfedge_.Pair(e), newVert);
     });
+  }
+}
+
+// Adds a vert at a fraction of an edge, which cuts both of its triangles in
+// two. Only for solids without properties.
+void Manifold::Impl::SplitEdge(int edge, double fraction) {
+  const ivec3 tri0 = TriOf(edge);
+  const ivec3 tri1 = TriOf(halfedge_.Pair(edge));
+  const int end = halfedge_.End(edge);
+  const int vert = vertPos_.size();
+  vertPos_.push_back(
+      la::lerp(vertPos_[halfedge_.Start(edge)], vertPos_[end], fraction));
+  // The first part of the edge and its pair stay in their triangles.
+  const int new0 = halfedge_.size();
+  const int new1 = new0 + 3;
+  const int outer0 = halfedge_.Pair(tri0[1]);
+  const int outer1 = halfedge_.Pair(tri1[2]);
+  for (const int start : {vert, end, halfedge_.Start(tri0[2]), end, vert,
+                          halfedge_.Start(tri1[2])})
+    halfedge_.push_back(start, -1, -1);
+  halfedge_.SetStart(tri0[1], vert);
+  halfedge_.SetStart(tri1[0], vert);
+  PairUp(new0, new1);
+  PairUp(new0 + 1, outer0);
+  PairUp(new0 + 2, tri0[1]);
+  PairUp(new1 + 1, tri1[2]);
+  PairUp(new1 + 2, outer1);
+  for (const int tri : {tri0[0] / 3, tri1[0] / 3}) {
+    faceNormal_.push_back(vec3(faceNormal_[tri]));
+    meshRelation_.triRef.push_back(TriRef(meshRelation_.triRef[tri]));
   }
 }
 

@@ -238,6 +238,7 @@ struct Manifold::Impl {
   void CollapseDegenerate(int edge, Vec<int>& scratch);
   bool CollapseEdge(int edge, Vec<int>& scratch, const Merger& merger);
   int SwapDegenerateEdges(Vec<int>& scratch, bool nearFlatOnly);
+  void SplitEdge(int edge, double fraction);
   bool SplitQuad(int edge, bool nextDiag);
   void RemoveIfFolded(int edge);
   bool SwapFolds(bool keepFaces);
