@@ -2165,8 +2165,14 @@ TEST(Boolean, SweepFoldTurns) {
       const Manifold sweep = Manifold::Sweep(lShape, path);
       EXPECT_NEAR(sweep.Volume(), volume, 1e-9);
       EXPECT_NEAR(sweep.SurfaceArea(), c.area, 1e-6);
+      // Folds must also go if there are properties.
+      const Manifold withProps = solid.Sweep(path);
+      Manifold steps;
+      for (int i = 0; i < c.numStep; ++i)
+        steps += solid.Sweep({path[i], path[i + 1]});
+      EXPECT_NEAR(withProps.SurfaceArea(), steps.SurfaceArea(), 1e-6);
       // The properties of a face must not reach past its border.
-      const MeshGL64 mesh = solid.Sweep(path).GetMeshGL64();
+      const MeshGL64 mesh = withProps.GetMeshGL64();
       ASSERT_EQ(mesh.numProp, 6u);
       for (size_t i = 0; i < mesh.vertProperties.size(); i += 6) {
         const double* prop = &mesh.vertProperties[i + 3];

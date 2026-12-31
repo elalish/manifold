@@ -241,8 +241,8 @@ struct Manifold::Impl {
   void SplitEdge(int edge, double fraction);
   bool SplitQuad(int edge, bool nextDiag);
   void RemoveIfFolded(int edge);
-  bool SwapFolds(bool keepFaces);
-  bool RemoveFolds(bool keepFaces);
+  bool SwapFolds();
+  bool RemoveFolds();
   void PairUp(int edge0, int edge1);
   void UpdateVert(int vert, int startEdge, int endEdge);
   void FormLoop(int current, int end);
