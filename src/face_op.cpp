@@ -210,12 +210,14 @@ namespace manifold {
  * edge of each face, with the final value being the length of the halfedge_
  * vector itself. Upon return, halfedge_ has been lengthened and properly
  * represents the mesh as a set of triangles as usual. In this process the
- * faceNormal_ values are retained, repeated as necessary.
+ * faceNormal_ values are retained, repeated as necessary. If newHalfedge is
+ * given, it gets the new place of each halfedge of the input, or -1.
  */
 void Manifold::Impl::Face2Tri(const Vec<int>& faceEdge,
                               const VecView<const Halfedge>& faceHalfedge,
                               const Vec<TriRef>& halfedgeRef, bool allowConvex,
-                              ExecutionContext::Impl* ctx) {
+                              ExecutionContext::Impl* ctx,
+                              Vec<int>* newHalfedge) {
   ZoneScoped;
   if (IsCancelled(ctx)) return;
   Vec<vec3> triNormal;
@@ -420,6 +422,7 @@ void Manifold::Impl::Face2Tri(const Vec<int>& faceEdge,
            });
   if (IsCancelled(ctx)) return;
   faceNormal_ = std::move(triNormal);
+  if (newHalfedge) *newHalfedge = std::move(contour2Tri);
 }
 
 Polygons Manifold::Impl::Slice(double height) const {

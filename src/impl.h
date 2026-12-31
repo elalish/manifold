@@ -198,7 +198,8 @@ struct Manifold::Impl {
   // face_op.cpp
   void Face2Tri(const Vec<int>& faceEdge, const VecView<const Halfedge>&,
                 const Vec<TriRef>& halfedgeRef, bool allowConvex = false,
-                ExecutionContext::Impl* ctx = nullptr);
+                ExecutionContext::Impl* ctx = nullptr,
+                Vec<int>* newHalfedge = nullptr);
   Polygons Slice(double height) const;
   Polygons Project() const;
 
