@@ -1,0 +1,68 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="620" viewBox="0 0 1200 620" font-family="DejaVu Sans, Liberation Sans, Arial, sans-serif">
+<defs>
+<marker id="arr-ink" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#1f2328"/></marker>
+<marker id="arr-grey" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#57606a"/></marker>
+<marker id="arr-res" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#1a7f37"/></marker>
+<marker id="arr-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#1f6feb"/></marker>
+<marker id="arr-b" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#d4670b"/></marker>
+</defs>
+<rect width="1200" height="620" fill="#f6f5f1"/>
+<text x="40.0" y="54.0" font-size="32" fill="#1f2328" text-anchor="start" font-weight="bold" stroke="#f6f5f1" stroke-width="6" stroke-linejoin="round" paint-order="stroke">2. Strips find the pairs worth testing</text>
+<rect x="41.1" y="433.5" width="847.3" height="92.5" rx="0" stroke="#d0d4d9" stroke-width="0" fill="#eceef0" opacity="1"/>
+<rect x="41.1" y="341.0" width="847.3" height="92.5" rx="0" stroke="#d0d4d9" stroke-width="0" fill="#dde1e6" opacity="1"/>
+<rect x="41.1" y="248.5" width="847.3" height="92.5" rx="0" stroke="#d0d4d9" stroke-width="0" fill="#eceef0" opacity="1"/>
+<rect x="41.1" y="156.0" width="847.3" height="92.5" rx="0" stroke="#d0d4d9" stroke-width="0" fill="#f6f5f1" opacity="1"/>
+<line x1="41.1" y1="526.0" x2="888.4" y2="526.0" stroke="#d0d4d9" stroke-width="2" stroke-linecap="round" opacity="1"/>
+<line x1="41.1" y1="433.5" x2="888.4" y2="433.5" stroke="#d0d4d9" stroke-width="2" stroke-linecap="round" opacity="1"/>
+<line x1="41.1" y1="341.0" x2="888.4" y2="341.0" stroke="#d0d4d9" stroke-width="2" stroke-linecap="round" opacity="1"/>
+<line x1="41.1" y1="248.5" x2="888.4" y2="248.5" stroke="#d0d4d9" stroke-width="2" stroke-linecap="round" opacity="1"/>
+<line x1="41.1" y1="156.0" x2="888.4" y2="156.0" stroke="#d0d4d9" stroke-width="2" stroke-linecap="round" opacity="1"/>
+<rect x="97.3" y="345.0" width="13.3" height="84.5" fill="#1f6feb" fill-opacity="0.22" stroke="#1f2328" stroke-width="3"/>
+<rect x="319.3" y="345.0" width="346.3" height="84.5" fill="#d4670b" fill-opacity="0.22" stroke="#1f2328" stroke-width="3"/>
+<rect x="319.3" y="345.0" width="26.0" height="84.5" fill="#d4670b" fill-opacity="0.22" stroke="#1f2328" stroke-width="3"/>
+<rect x="541.3" y="345.0" width="13.3" height="84.5" fill="#1f6feb" fill-opacity="0.22" stroke="#1f2328" stroke-width="3"/>
+<rect x="768.1" y="345.0" width="36.9" height="84.5" fill="#d4670b" fill-opacity="0.22" stroke="#1f2328" stroke-width="3"/>
+<rect x="332.0" y="252.5" width="45.0" height="84.5" fill="#d4670b" fill-opacity="0.1" stroke="#57606a" stroke-width="2" stroke-dasharray="5 5"/>
+<rect x="363.7" y="160.0" width="43.0" height="84.5" fill="#d4670b" fill-opacity="0.1" stroke="#57606a" stroke-width="2" stroke-dasharray="5 5"/>
+<path d="M104.0,526.0 L548.0,526.0 L548.0,156.0 L104.0,156.0 Z" stroke="#1f6feb" stroke-width="3.5" fill="none" fill-opacity="1" stroke-linejoin="round" stroke-linecap="round" opacity="1"/>
+<path d="M178.0,304.0 L178.0,230.0 L252.0,230.0 L252.0,304.0 Z" stroke="#1f6feb" stroke-width="3.5" fill="none" fill-opacity="1" stroke-linejoin="round" stroke-linecap="round" opacity="1"/>
+<path d="M326.0,378.0 L770.0,452.0 L844.0,161.9 L400.0,161.9 Z" stroke="#d4670b" stroke-width="3.5" fill="none" fill-opacity="1" stroke-linejoin="round" stroke-linecap="round" opacity="1"/>
+<text x="581.3" y="489.0" font-size="21" fill="#1f2328" text-anchor="start" font-weight="normal" stroke="#f6f5f1" stroke-width="6" stroke-linejoin="round" paint-order="stroke">These boxes overlap:</text>
+<text x="581.3" y="516.0" font-size="21" fill="#1f2328" text-anchor="start" font-weight="normal" stroke="#f6f5f1" stroke-width="6" stroke-linejoin="round" paint-order="stroke">step 3 tests this pair.</text>
+<line x1="607.2" y1="465.3" x2="566.5" y2="427.6" stroke="#1f2328" stroke-width="2.5" stroke-linecap="round" opacity="1" marker-end="url(#arr-ink)"/>
+<text x="126.2" y="489.0" font-size="21" fill="#1f2328" text-anchor="start" font-weight="normal" stroke="#f6f5f1" stroke-width="6" stroke-linejoin="round" paint-order="stroke">Far from the others in x:</text>
+<text x="126.2" y="516.0" font-size="21" fill="#1f2328" text-anchor="start" font-weight="normal" stroke="#f6f5f1" stroke-width="6" stroke-linejoin="round" paint-order="stroke">never tested against them.</text>
+<line x1="148.4" y1="465.3" x2="116.6" y2="427.6" stroke="#1f2328" stroke-width="2.5" stroke-linecap="round" opacity="1" marker-end="url(#arr-ink)"/>
+<text x="266.8" y="118.0" font-size="21" fill="#1f2328" text-anchor="start" font-weight="normal" stroke="#f6f5f1" stroke-width="6" stroke-linejoin="round" paint-order="stroke">A steep edge has a narrow box in each strip.</text>
+<line x1="366.7" y1="126.0" x2="379.3" y2="158.0" stroke="#1f2328" stroke-width="2.5" stroke-linecap="round" opacity="1" marker-end="url(#arr-ink)"/>
+<text x="129.9" y="378.0" font-size="20" fill="#57606a" text-anchor="start" font-weight="normal" stroke="#f6f5f1" stroke-width="6" stroke-linejoin="round" paint-order="stroke">one strip and</text>
+<text x="129.9" y="403.0" font-size="20" fill="#57606a" text-anchor="start" font-weight="normal" stroke="#f6f5f1" stroke-width="6" stroke-linejoin="round" paint-order="stroke">its boxes</text>
+<text x="44.8" y="588.0" font-size="24" fill="#1f2328" text-anchor="start" font-weight="normal" stroke="#f6f5f1" stroke-width="6" stroke-linejoin="round" paint-order="stroke">Each strip sorts its boxes by x. Threads share the strips.</text>
+<rect x="905.0" y="90.0" width="270.0" height="420.0" rx="8" stroke="#57606a" stroke-width="2" fill="#ffffff" opacity="1"/>
+<text x="1040.0" y="124.0" font-size="21" fill="#1f2328" text-anchor="middle" font-weight="normal">A strip with a deep</text>
+<text x="1040.0" y="150.0" font-size="21" fill="#1f2328" text-anchor="middle" font-weight="normal">stack of boxes</text>
+<rect x="925.0" y="170.0" width="230.0" height="120.0" rx="0" stroke="#d0d4d9" stroke-width="2" fill="#e3e6ea" opacity="1"/>
+<line x1="937.0" y1="182.0" x2="1143.0" y2="182.0" stroke="#1f2328" stroke-width="3" stroke-linecap="round" opacity="1"/>
+<line x1="945.0" y1="195.5" x2="1133.0" y2="195.5" stroke="#1f2328" stroke-width="3" stroke-linecap="round" opacity="1"/>
+<line x1="953.0" y1="209.0" x2="1143.0" y2="209.0" stroke="#1f2328" stroke-width="3" stroke-linecap="round" opacity="1"/>
+<line x1="937.0" y1="222.5" x2="1133.0" y2="222.5" stroke="#1f2328" stroke-width="3" stroke-linecap="round" opacity="1"/>
+<line x1="945.0" y1="236.0" x2="1143.0" y2="236.0" stroke="#1f2328" stroke-width="3" stroke-linecap="round" opacity="1"/>
+<line x1="953.0" y1="249.5" x2="1133.0" y2="249.5" stroke="#1f2328" stroke-width="3" stroke-linecap="round" opacity="1"/>
+<line x1="937.0" y1="263.0" x2="1143.0" y2="263.0" stroke="#1f2328" stroke-width="3" stroke-linecap="round" opacity="1"/>
+<line x1="945.0" y1="276.5" x2="1133.0" y2="276.5" stroke="#1f2328" stroke-width="3" stroke-linecap="round" opacity="1"/>
+<line x1="1025.0" y1="298.0" x2="1025.0" y2="334.0" stroke="#1f2328" stroke-width="3" stroke-linecap="round" opacity="1" marker-end="url(#arr-ink)"/>
+<text x="1041.0" y="324.0" font-size="21" fill="#1f2328" text-anchor="start" font-weight="normal">is cut</text>
+<rect x="925.0" y="344.0" width="230.0" height="30.0" rx="0" stroke="#d0d4d9" stroke-width="2" fill="#e3e6ea" opacity="1"/>
+<rect x="925.0" y="374.0" width="230.0" height="30.0" rx="0" stroke="#d0d4d9" stroke-width="2" fill="#ffffff" opacity="1"/>
+<rect x="925.0" y="404.0" width="230.0" height="30.0" rx="0" stroke="#d0d4d9" stroke-width="2" fill="#e3e6ea" opacity="1"/>
+<rect x="925.0" y="434.0" width="230.0" height="30.0" rx="0" stroke="#d0d4d9" stroke-width="2" fill="#ffffff" opacity="1"/>
+<line x1="937.0" y1="352.0" x2="1143.0" y2="352.0" stroke="#1f2328" stroke-width="3" stroke-linecap="round" opacity="1"/>
+<line x1="945.0" y1="367.0" x2="1133.0" y2="367.0" stroke="#1f2328" stroke-width="3" stroke-linecap="round" opacity="1"/>
+<line x1="953.0" y1="382.0" x2="1143.0" y2="382.0" stroke="#1f2328" stroke-width="3" stroke-linecap="round" opacity="1"/>
+<line x1="937.0" y1="397.0" x2="1133.0" y2="397.0" stroke="#1f2328" stroke-width="3" stroke-linecap="round" opacity="1"/>
+<line x1="945.0" y1="412.0" x2="1143.0" y2="412.0" stroke="#1f2328" stroke-width="3" stroke-linecap="round" opacity="1"/>
+<line x1="953.0" y1="427.0" x2="1133.0" y2="427.0" stroke="#1f2328" stroke-width="3" stroke-linecap="round" opacity="1"/>
+<line x1="937.0" y1="442.0" x2="1143.0" y2="442.0" stroke="#1f2328" stroke-width="3" stroke-linecap="round" opacity="1"/>
+<line x1="945.0" y1="457.0" x2="1133.0" y2="457.0" stroke="#1f2328" stroke-width="3" stroke-linecap="round" opacity="1"/>
+<text x="1040.0" y="496.0" font-size="21" fill="#1f2328" text-anchor="middle" font-weight="normal">until the stack is low.</text>
+</svg>
