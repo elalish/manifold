@@ -50,12 +50,8 @@ bool SameMeshPayload(const MeshGL64& a, const MeshGL64& b) {
 }
 
 template <typename T>
-int NumUnique(const std::vector<T>& in) {
-  std::set<int> unique;
-  for (const T& v : in) {
-    unique.emplace(v);
-  }
-  return unique.size();
+size_t NumUnique(const std::vector<T>& in) {
+  return std::set<T>(in.begin(), in.end()).size();
 }
 
 // A disjoint Union of a CubeSTL (no hasNormals) and a Sphere with
