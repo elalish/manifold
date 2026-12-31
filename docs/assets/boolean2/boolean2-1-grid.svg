@@ -1,0 +1,73 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="620" viewBox="0 0 1200 620" font-family="DejaVu Sans, Liberation Sans, Arial, sans-serif">
+<defs>
+<marker id="arr-ink" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#1f2328"/></marker>
+<marker id="arr-grey" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#57606a"/></marker>
+<marker id="arr-res" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#1a7f37"/></marker>
+<marker id="arr-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#1f6feb"/></marker>
+<marker id="arr-b" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#d4670b"/></marker>
+</defs>
+<rect width="1200" height="620" fill="#f6f5f1"/>
+<text x="40.0" y="54.0" font-size="32" fill="#1f2328" text-anchor="start" font-weight="bold" stroke="#f6f5f1" stroke-width="6" stroke-linejoin="round" paint-order="stroke">1. An integer copy of each vertex on a grid</text>
+<path d="M104.0,526.0 L548.0,526.0 L548.0,156.0 L104.0,156.0 Z" stroke="#1f6feb" stroke-width="4" fill="#1f6feb" fill-opacity="0.1" stroke-linejoin="round" stroke-linecap="round" opacity="1"/>
+<path d="M178.0,304.0 L178.0,230.0 L252.0,230.0 L252.0,304.0 Z" stroke="#1f6feb" stroke-width="4" fill="#f6f5f1" fill-opacity="1" stroke-linejoin="round" stroke-linecap="round" opacity="1"/>
+<path d="M326.0,378.0 L770.0,452.0 L844.0,161.9 L400.0,161.9 Z" stroke="#d4670b" stroke-width="4" fill="#d4670b" fill-opacity="0.1" stroke-linejoin="round" stroke-linecap="round" opacity="1"/>
+<text x="122.5" y="503.8" font-size="30" fill="#1f6feb" text-anchor="start" font-weight="bold" stroke="#f6f5f1" stroke-width="6" stroke-linejoin="round" paint-order="stroke">A</text>
+<text x="736.7" y="370.6" font-size="30" fill="#d4670b" text-anchor="start" font-weight="bold" stroke="#f6f5f1" stroke-width="6" stroke-linejoin="round" paint-order="stroke">B</text>
+<circle cx="104.0" cy="526.0" r="7" fill="#1f6feb" stroke="#1f6feb" stroke-width="2.5"/>
+<text x="78.0" y="552.0" font-size="22" fill="#1f2328" text-anchor="middle" font-weight="normal" stroke="#f6f5f1" stroke-width="6" stroke-linejoin="round" paint-order="stroke">0</text>
+<circle cx="104.0" cy="156.0" r="7" fill="#1f6feb" stroke="#1f6feb" stroke-width="2.5"/>
+<text x="78.0" y="146.0" font-size="22" fill="#1f2328" text-anchor="middle" font-weight="normal" stroke="#f6f5f1" stroke-width="6" stroke-linejoin="round" paint-order="stroke">1</text>
+<circle cx="178.0" cy="304.0" r="7" fill="#1f6feb" stroke="#1f6feb" stroke-width="2.5"/>
+<text x="154.0" y="328.0" font-size="22" fill="#1f2328" text-anchor="middle" font-weight="normal" stroke="#f6f5f1" stroke-width="6" stroke-linejoin="round" paint-order="stroke">2</text>
+<circle cx="178.0" cy="230.0" r="7" fill="#1f6feb" stroke="#1f6feb" stroke-width="2.5"/>
+<text x="154.0" y="220.0" font-size="22" fill="#1f2328" text-anchor="middle" font-weight="normal" stroke="#f6f5f1" stroke-width="6" stroke-linejoin="round" paint-order="stroke">3</text>
+<circle cx="252.0" cy="304.0" r="7" fill="#1f6feb" stroke="#1f6feb" stroke-width="2.5"/>
+<text x="264.0" y="328.0" font-size="22" fill="#1f2328" text-anchor="middle" font-weight="normal" stroke="#f6f5f1" stroke-width="6" stroke-linejoin="round" paint-order="stroke">4</text>
+<circle cx="252.0" cy="230.0" r="7" fill="#1f6feb" stroke="#1f6feb" stroke-width="2.5"/>
+<text x="264.0" y="220.0" font-size="22" fill="#1f2328" text-anchor="middle" font-weight="normal" stroke="#f6f5f1" stroke-width="6" stroke-linejoin="round" paint-order="stroke">5</text>
+<circle cx="326.0" cy="378.0" r="7" fill="#d4670b" stroke="#d4670b" stroke-width="2.5"/>
+<text x="296.0" y="386.0" font-size="22" fill="#1f2328" text-anchor="middle" font-weight="normal" stroke="#f6f5f1" stroke-width="6" stroke-linejoin="round" paint-order="stroke">6</text>
+<circle cx="400.0" cy="161.9" r="7" fill="#d4670b" stroke="#d4670b" stroke-width="2.5"/>
+<text x="394.0" y="193.9" font-size="22" fill="#1f2328" text-anchor="middle" font-weight="normal" stroke="#f6f5f1" stroke-width="6" stroke-linejoin="round" paint-order="stroke">7</text>
+<circle cx="548.0" cy="526.0" r="7" fill="#1f6feb" stroke="#1f6feb" stroke-width="2.5"/>
+<text x="558.0" y="552.0" font-size="22" fill="#1f2328" text-anchor="middle" font-weight="normal" stroke="#f6f5f1" stroke-width="6" stroke-linejoin="round" paint-order="stroke">8</text>
+<circle cx="548.0" cy="156.0" r="7" fill="#1f6feb" stroke="#1f6feb" stroke-width="2.5"/>
+<text x="550.0" y="142.0" font-size="22" fill="#1f2328" text-anchor="middle" font-weight="normal" stroke="#f6f5f1" stroke-width="6" stroke-linejoin="round" paint-order="stroke">9</text>
+<circle cx="770.0" cy="452.0" r="7" fill="#d4670b" stroke="#d4670b" stroke-width="2.5"/>
+<text x="780.0" y="480.0" font-size="22" fill="#1f2328" text-anchor="middle" font-weight="normal" stroke="#f6f5f1" stroke-width="6" stroke-linejoin="round" paint-order="stroke">10</text>
+<circle cx="844.0" cy="161.9" r="7" fill="#d4670b" stroke="#d4670b" stroke-width="2.5"/>
+<text x="872.0" y="169.9" font-size="22" fill="#1f2328" text-anchor="middle" font-weight="normal" stroke="#f6f5f1" stroke-width="6" stroke-linejoin="round" paint-order="stroke">11</text>
+<text x="570.2" y="201.9" font-size="21" fill="#1f2328" text-anchor="start" font-weight="normal" stroke="#f6f5f1" stroke-width="6" stroke-linejoin="round" paint-order="stroke">B's top edge runs a hair</text>
+<text x="570.2" y="228.9" font-size="21" fill="#1f2328" text-anchor="start" font-weight="normal" stroke="#f6f5f1" stroke-width="6" stroke-linejoin="round" paint-order="stroke">below A's top edge.</text>
+<text x="104.0" y="588.0" font-size="24" fill="#1f2328" text-anchor="start" font-weight="normal" stroke="#f6f5f1" stroke-width="6" stroke-linejoin="round" paint-order="stroke">Points get ids in the order of x, then y.</text>
+<rect x="915.0" y="162.0" width="240.0" height="240.0" rx="0" stroke="#57606a" stroke-width="2" fill="#ffffff" opacity="1"/>
+<line x1="975.0" y1="162.0" x2="975.0" y2="402.0" stroke="#d0d4d9" stroke-width="2" stroke-linecap="round" opacity="1"/>
+<line x1="915.0" y1="222.0" x2="1155.0" y2="222.0" stroke="#d0d4d9" stroke-width="2" stroke-linecap="round" opacity="1"/>
+<line x1="1035.0" y1="162.0" x2="1035.0" y2="402.0" stroke="#d0d4d9" stroke-width="2" stroke-linecap="round" opacity="1"/>
+<line x1="915.0" y1="282.0" x2="1155.0" y2="282.0" stroke="#d0d4d9" stroke-width="2" stroke-linecap="round" opacity="1"/>
+<line x1="1095.0" y1="162.0" x2="1095.0" y2="402.0" stroke="#d0d4d9" stroke-width="2" stroke-linecap="round" opacity="1"/>
+<line x1="915.0" y1="342.0" x2="1155.0" y2="342.0" stroke="#d0d4d9" stroke-width="2" stroke-linecap="round" opacity="1"/>
+<circle cx="975.0" cy="222.0" r="3" fill="#57606a" stroke="#57606a" stroke-width="2.5"/>
+<circle cx="975.0" cy="282.0" r="3" fill="#57606a" stroke="#57606a" stroke-width="2.5"/>
+<circle cx="975.0" cy="342.0" r="3" fill="#57606a" stroke="#57606a" stroke-width="2.5"/>
+<circle cx="1035.0" cy="222.0" r="3" fill="#57606a" stroke="#57606a" stroke-width="2.5"/>
+<circle cx="1035.0" cy="282.0" r="3" fill="#57606a" stroke="#57606a" stroke-width="2.5"/>
+<circle cx="1035.0" cy="342.0" r="3" fill="#57606a" stroke="#57606a" stroke-width="2.5"/>
+<circle cx="1095.0" cy="222.0" r="3" fill="#57606a" stroke="#57606a" stroke-width="2.5"/>
+<circle cx="1095.0" cy="282.0" r="3" fill="#57606a" stroke="#57606a" stroke-width="2.5"/>
+<circle cx="1095.0" cy="342.0" r="3" fill="#57606a" stroke="#57606a" stroke-width="2.5"/>
+<line x1="1055.0" y1="265.0" x2="1090.3" y2="162.0" stroke="#d4670b" stroke-width="4" stroke-linecap="round" opacity="1"/>
+<line x1="1055.0" y1="265.0" x2="1155.0" y2="281.7" stroke="#d4670b" stroke-width="4" stroke-linecap="round" opacity="1"/>
+<rect x="1027.0" y="274.0" width="16.0" height="16.0" rx="0" stroke="#1f2328" stroke-width="2" fill="#1f2328" opacity="1"/>
+<circle cx="1055.0" cy="265.0" r="7" fill="#ffffff" stroke="#d4670b" stroke-width="2.5"/>
+<circle cx="326.0" cy="378.0" r="14.0" fill="none" fill-opacity="1" stroke="#57606a" stroke-width="2"/>
+<text x="1035.0" y="120.0" font-size="20" fill="#1f2328" text-anchor="middle" font-weight="normal" stroke="#f6f5f1" stroke-width="6" stroke-linejoin="round" paint-order="stroke">magnified very far: a step</text>
+<text x="1035.0" y="146.0" font-size="20" fill="#1f2328" text-anchor="middle" font-weight="normal" stroke="#f6f5f1" stroke-width="6" stroke-linejoin="round" paint-order="stroke">is about 1e-16 of the size</text>
+<rect x="917.0" y="421.0" width="16.0" height="16.0" rx="0" stroke="#1f2328" stroke-width="2" fill="#1f2328" opacity="1"/>
+<text x="945.0" y="436.0" font-size="20" fill="#1f2328" text-anchor="start" font-weight="normal" stroke="#f6f5f1" stroke-width="6" stroke-linejoin="round" paint-order="stroke">integer copy, at most</text>
+<text x="945.0" y="462.0" font-size="20" fill="#1f2328" text-anchor="start" font-weight="normal" stroke="#f6f5f1" stroke-width="6" stroke-linejoin="round" paint-order="stroke">half a step away,</text>
+<text x="945.0" y="488.0" font-size="20" fill="#1f2328" text-anchor="start" font-weight="normal" stroke="#f6f5f1" stroke-width="6" stroke-linejoin="round" paint-order="stroke">used for decisions</text>
+<circle cx="925.0" cy="527.0" r="7" fill="#ffffff" stroke="#d4670b" stroke-width="2.5"/>
+<text x="945.0" y="534.0" font-size="20" fill="#1f2328" text-anchor="start" font-weight="normal" stroke="#f6f5f1" stroke-width="6" stroke-linejoin="round" paint-order="stroke">output keeps the</text>
+<text x="945.0" y="560.0" font-size="20" fill="#1f2328" text-anchor="start" font-weight="normal" stroke="#f6f5f1" stroke-width="6" stroke-linejoin="round" paint-order="stroke">original double</text>
+</svg>

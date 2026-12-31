@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="620" viewBox="0 0 1200 620" font-family="DejaVu Sans, Liberation Sans, Arial, sans-serif">
+<defs>
+<marker id="arr-ink" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#1f2328"/></marker>
+<marker id="arr-grey" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#57606a"/></marker>
+<marker id="arr-res" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#1a7f37"/></marker>
+<marker id="arr-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#1f6feb"/></marker>
+<marker id="arr-b" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#d4670b"/></marker>
+</defs>
+<rect width="1200" height="620" fill="#f6f5f1"/>
+<text x="40.0" y="54.0" font-size="32" fill="#1f2328" text-anchor="start" font-weight="bold" stroke="#f6f5f1" stroke-width="6" stroke-linejoin="round" paint-order="stroke">6. Cleanup at the end: one snap pass</text>
+<rect x="40.0" y="84.0" width="500.0" height="430.0" rx="8" stroke="#57606a" stroke-width="2" fill="#ffffff" opacity="1"/>
+<text x="290.0" y="118.0" font-size="23" fill="#1f2328" text-anchor="middle" font-weight="normal">exact result, zoomed far in</text>
+<circle cx="290.0" cy="232.0" r="62.0" fill="#57606a" fill-opacity="0.1" stroke="#57606a" stroke-width="2.5" stroke-dasharray="8 7"/>
+<path d="M56.0,192.0 L290.0,192.0 L290.0,232.0 L524.0,232.0" stroke="#1a7f37" stroke-width="6" fill="none" fill-opacity="1" stroke-linejoin="round" stroke-linecap="round" opacity="1"/>
+<circle cx="290.0" cy="192.0" r="8" fill="#1a7f37" stroke="#1a7f37" stroke-width="2.5"/>
+<circle cx="290.0" cy="232.0" r="8" fill="#1a7f37" stroke="#1a7f37" stroke-width="2.5"/>
+<text x="214.0" y="176.0" font-size="20" fill="#1f2328" text-anchor="end" font-weight="normal">corner of A</text>
+<text x="362.0" y="262.0" font-size="20" fill="#1f2328" text-anchor="start" font-weight="normal">crossing</text>
+<text x="362.0" y="198.0" font-size="20" fill="#57606a" text-anchor="start" font-weight="normal">cleanup length</text>
+<line x1="70.0" y1="318.0" x2="510.0" y2="318.0" stroke="#d0d4d9" stroke-width="2" stroke-linecap="round" opacity="1"/>
+<circle cx="290.0" cy="420.0" r="62.0" fill="#57606a" fill-opacity="0.1" stroke="#57606a" stroke-width="2.5" stroke-dasharray="8 7"/>
+<line x1="56.0" y1="390.0" x2="524.0" y2="390.0" stroke="#1a7f37" stroke-width="6" stroke-linecap="round" opacity="1"/>
+<path d="M228.0,498.0 L290.0,420.0 L352.0,498.0" stroke="#1a7f37" stroke-width="6" fill="none" fill-opacity="1" stroke-linejoin="round" stroke-linecap="round" opacity="1"/>
+<circle cx="290.0" cy="420.0" r="8" fill="#1a7f37" stroke="#1a7f37" stroke-width="2.5"/>
+<text x="64.0" y="438.0" font-size="20" fill="#1f2328" text-anchor="start" font-weight="normal">an edge passes</text>
+<text x="64.0" y="464.0" font-size="20" fill="#1f2328" text-anchor="start" font-weight="normal">near a vertex</text>
+<rect x="660.0" y="84.0" width="500.0" height="430.0" rx="8" stroke="#57606a" stroke-width="2" fill="#ffffff" opacity="1"/>
+<text x="910.0" y="118.0" font-size="23" fill="#1f2328" text-anchor="middle" font-weight="normal">after the cleanup</text>
+<path d="M676.0,192.0 L910.0,192.0 L910.0,232.0" stroke="#57606a" stroke-width="3" fill="none" fill-opacity="1" stroke-linejoin="round" stroke-linecap="round" opacity="1" stroke-dasharray="4 8"/>
+<path d="M676.0,192.0 L910.0,232.0 L1144.0,232.0" stroke="#1a7f37" stroke-width="6" fill="none" fill-opacity="1" stroke-linejoin="round" stroke-linecap="round" opacity="1"/>
+<circle cx="910.0" cy="232.0" r="8" fill="#1a7f37" stroke="#1a7f37" stroke-width="2.5"/>
+<circle cx="910.0" cy="192.0" r="7" fill="#ffffff" stroke="#57606a" stroke-width="2.5"/>
+<text x="926.0" y="206.0" font-size="20" fill="#1f2328" text-anchor="start" font-weight="normal">the corner becomes</text>
+<text x="926.0" y="264.0" font-size="20" fill="#1f2328" text-anchor="start" font-weight="normal">the crossing</text>
+<line x1="690.0" y1="318.0" x2="1130.0" y2="318.0" stroke="#d0d4d9" stroke-width="2" stroke-linecap="round" opacity="1"/>
+<line x1="676.0" y1="390.0" x2="1144.0" y2="390.0" stroke="#57606a" stroke-width="3" stroke-linecap="round" opacity="1" stroke-dasharray="4 8"/>
+<path d="M676.0,390.0 L910.0,420.0 L1144.0,390.0" stroke="#1a7f37" stroke-width="6" fill="none" fill-opacity="1" stroke-linejoin="round" stroke-linecap="round" opacity="1"/>
+<path d="M848.0,498.0 L910.0,420.0 L972.0,498.0" stroke="#1a7f37" stroke-width="6" fill="none" fill-opacity="1" stroke-linejoin="round" stroke-linecap="round" opacity="1"/>
+<circle cx="910.0" cy="420.0" r="8" fill="#1a7f37" stroke="#1a7f37" stroke-width="2.5"/>
+<text x="684.0" y="448.0" font-size="20" fill="#1f2328" text-anchor="start" font-weight="normal">the edge is bent</text>
+<text x="684.0" y="474.0" font-size="20" fill="#1f2328" text-anchor="start" font-weight="normal">through it</text>
+<line x1="556.0" y1="290.0" x2="644.0" y2="290.0" stroke="#1f2328" stroke-width="4" stroke-linecap="round" opacity="1" marker-end="url(#arr-ink)"/>
+<text x="600.0" y="268.0" font-size="24" fill="#1f2328" text-anchor="middle" font-weight="normal" stroke="#f6f5f1" stroke-width="6" stroke-linejoin="round" paint-order="stroke">snap</text>
+<text x="40.0" y="556.0" font-size="23" fill="#1f2328" text-anchor="start" font-weight="normal" stroke="#f6f5f1" stroke-width="6" stroke-linejoin="round" paint-order="stroke">Cleanup length = 1e-12 x the largest coordinate. Then the result is arranged once more.</text>
+<text x="40.0" y="590.0" font-size="23" fill="#1f2328" text-anchor="start" font-weight="normal" stroke="#f6f5f1" stroke-width="6" stroke-linejoin="round" paint-order="stroke">Nothing further than two lengths from the exact boundary changes.</text>
+</svg>

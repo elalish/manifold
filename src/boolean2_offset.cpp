@@ -21,6 +21,7 @@
 #include "boolean2.h"
 #include "collider.h"
 #include "manifold/optional_assert.h"
+#include "parallel.h"
 #include "utils.h"
 
 // Polygon offset backing `CrossSection::Offset`.
@@ -193,7 +194,7 @@ void AppendJoin(SimplePolygon& out, vec2 V, vec2 nPrev, vec2 nNext,
 // convex/concave decision depends only on `cross * sign(delta)`.
 SimplePolygon OffsetContour(const SimplePolygon& contour, double delta,
                             JoinType jt, double miterLimit, int segments,
-                            double mergeTol) {
+                            double roundTol) {
   const int n = static_cast<int>(contour.size());
   if (n < 3 || delta == 0) return contour;
   const double deltaSign = (delta >= 0) ? 1.0 : -1.0;
@@ -276,19 +277,17 @@ SimplePolygon OffsetContour(const SimplePolygon& contour, double delta,
       // is the corner of the offset: one point, no self-intersection to
       // resolve. This keeps insets of dense convex outlines fast.
       //
-      // That argument is local. Without V, the ring's crossings are input
-      // vertices of the fill, which merges those within its tolerance, so
-      // near a collapse or the precision limit a region could vanish or a
-      // collapsed one survive; the three-point join keeps both right. So
-      // each edge must keep more than 4 * mergeTol between the crossings of
-      // its two ends (the factor is a margin, not derived). Crossings on
-      // opposite sides of a remainder about one tolerance wide can still
-      // merge and erase it.
+      // That argument is local, and the crossing is a rounded point. Near a
+      // collapse the crossings of an edge's two ends nearly coincide, and
+      // rounded apart they can leave a region that should have vanished. The
+      // three-point join leaves that to the fill rule, which gets it right.
+      // So each edge must keep more than 4 * roundTol between the crossings
+      // of its two ends (the factor is a margin, not derived).
       const double dotN = dot(nPrev, nNext);
       if (!besideShort && dotN > -0.999) {
         const double x =
             std::fabs(delta * la::cross(nPrev, nNext) / (1 + dotN));
-        const double room = 2 * x + 4 * mergeTol;
+        const double room = 2 * x + 4 * roundTol;
         if (room * room < la::length2(ePrev) &&
             room * room < la::length2(eNext)) {
           out.push_back(MiterPoint(V, nPrev, nNext, delta));
@@ -334,7 +333,7 @@ SimplePolygon OffsetContour(const SimplePolygon& contour, double delta,
 // inset or a hole under dilation): the region fits within the narrower side
 // of its bounding box, so |delta| of at least half that side leaves nothing.
 // The fill rule removes such a contour too. Skipping it saves that work and
-// keeps its coordinates out of the fill's tolerance.
+// keeps its coordinates out of the offset's rounding scale.
 bool CollapsesUnderOffset(const SimplePolygon& contour, double delta) {
   // The ring contracts when its orientation (CCW outer, CW hole) opposes the
   // offset direction. A zero-area ring has no orientation; leave it to
@@ -373,7 +372,7 @@ Polygons Offset(const Polygons& in, double delta, JoinType jt,
   const int segments =
       std::min(std::max(quality.SegmentsFor(std::fabs(delta)), 3),
                kMaxRoundJoinSegments);
-  // Contours the offset erases are skipped and stay out of the tolerance.
+  // Contours the offset erases are skipped and stay out of the rounding scale.
   std::vector<const SimplePolygon*> kept;
   kept.reserve(in.size());
   Rect box;
@@ -383,9 +382,9 @@ Polygons Offset(const Polygons& in, double delta, JoinType jt,
     for (const auto& v : ring) box.Union(v);
   }
   if (kept.empty()) return {};
-  // A bound on the fill's merge tolerance, known before offsetting: no offset
-  // vertex lies farther than `reach` from the box of the contours that are
-  // offset. If the bound is not finite, no concave join ends at its crossing.
+  // The rounding scale of the offset vertices, known before offsetting: no
+  // offset vertex lies farther than `reach` from the box of the contours that
+  // are offset. If it is not finite, no concave join ends at its crossing.
   const double maxMiter =
       std::min(ValidMiterLimit(miterLimit), std::sqrt(2 / kMinMiterDenom));
   const double reach =
@@ -393,24 +392,23 @@ Polygons Offset(const Polygons& in, double delta, JoinType jt,
                           : jt == JoinType::Square ? std::sqrt(2.0)
                                                    : 1.0);
   const double scale = box.Scale() + reach;
-  const double mergeTol = std::isfinite(scale)
+  const double roundTol = std::isfinite(scale)
                               ? EpsilonFromScale(scale)
                               : std::numeric_limits<double>::infinity();
   Polygons offsetRings;
   offsetRings.reserve(kept.size());
   for (const SimplePolygon* ring : kept) {
-    auto off = OffsetContour(*ring, delta, jt, miterLimit, segments, mergeTol);
+    auto off = OffsetContour(*ring, delta, jt, miterLimit, segments, roundTol);
     if (off.size() >= 3) offsetRings.push_back(std::move(off));
   }
   if (offsetRings.empty()) return {};
-  const double eps = InferEps(offsetRings, {});
   // Resolve self-intersecting offset rings (e.g. when delta exceeds a
   // thin feature's half-width and the offset pinches itself into multiple
   // loops). CrossSection storage is normal-oriented before reaching Offset,
   // so Positive/Add cleanup keeps the filled side for both dilation and inset.
-  // This is fill-rule application at machine eps, not tolerance decimation -
-  // the caller can Simplify the result if it wants collinear verts removed.
-  return ApplyFillRule(offsetRings, eps, WindRule::Add);
+  // This is fill-rule application, not tolerance decimation - the caller can
+  // Simplify the result if it wants collinear verts removed.
+  return ApplyFillRule(offsetRings, WindRule::Add);
 }
 
 // ===== Containment decompose =====
@@ -568,8 +566,8 @@ std::vector<Polygons> DecomposeByContainment(const Polygons& polys) {
       for (int k = 0; k < numOuters; ++k)
         codes[k] = Collider::MortonCode(boxes[k].min * 0.5 + boxes[k].max * 0.5,
                                         bounds);
-      std::stable_sort(order.begin(), order.end(),
-                       [&](int a, int b) { return codes[a] < codes[b]; });
+      radix_sort(order.begin(), order.end(),
+                 [&codes](int idx) { return codes[idx]; });
       Vec<Box> leaves(numOuters);
       Vec<uint32_t> sortedCodes(numOuters);
       for (int k = 0; k < numOuters; ++k) {
