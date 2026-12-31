@@ -309,7 +309,7 @@ bool Manifold::Impl::IsConvex() const {
 bool Manifold::Impl::IsVug() const {
   const double volume = GetProperty(Property::Volume);
   const double area = GetProperty(Property::SurfaceArea);
-  return volume < -area * bBox_.Scale() * relPrecision_;
+  return volume < -area * la::length(bBox_.Size()) * relPrecision_;
 }
 
 double Manifold::Impl::GetProperty(Property prop) const {

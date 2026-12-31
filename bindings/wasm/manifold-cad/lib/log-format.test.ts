@@ -29,6 +29,15 @@ suite('formatLogArguments', () => {
     expect(formatLogArguments([undefined])).toBe('undefined');
   });
 
+  test('preserves nested BigInt values in objects and arrays', () => {
+    const value = 9007199254740993n;
+    const result = formatLogArguments([{counter: value, nested: [-value, 0n]}]);
+    expect(JSON.parse(result)).toEqual({
+      counter: '9007199254740993n',
+      nested: ['-9007199254740993n', '0n']
+    });
+  });
+
   test('does not throw on circular objects', () => {
     const a: any = {};
     a.self = a;

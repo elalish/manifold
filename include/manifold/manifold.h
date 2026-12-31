@@ -274,6 +274,7 @@ class Manifold {
       std::function<void(double*, vec3, const double*)> propFunc) const;
   Manifold CalculateCurvature(int gaussianIdx, int meanIdx) const;
   Manifold CalculateNormals(double minSharpAngle = 52.5) const;
+  Manifold FlagNormals(bool hasNormals) const;
   int OriginalID() const;
   Manifold AsOriginal(int id = -1) const;
   static uint32_t ReserveIDs(uint32_t);

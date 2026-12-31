@@ -337,8 +337,8 @@ Manifold::Manifold(const MeshGL64& meshGL64)
  * metadata and must not be applied again to the normal channels.
  *
  * Unflagged values in those channels are ordinary properties. To have normals
- * follow transforms, calculate them on every operand or import a MeshGL with
- * runFlags bit 1 set.
+ * follow transforms, use `CalculateNormals()` or `FlagNormals()` on every
+ * operand, or import a MeshGL with runFlags bit 1 set.
  */
 MeshGL Manifold::GetMeshGL() const {
   const Impl& impl = *GetCsgLeafNode().GetImpl();
@@ -357,8 +357,8 @@ MeshGL Manifold::GetMeshGL() const {
  * metadata and must not be applied again to the normal channels.
  *
  * Unflagged values in those channels are ordinary properties. To have normals
- * follow transforms, calculate them on every operand or import a MeshGL with
- * runFlags bit 1 set.
+ * follow transforms, use `CalculateNormals()` or `FlagNormals()` on every
+ * operand, or import a MeshGL with runFlags bit 1 set.
  */
 MeshGL64 Manifold::GetMeshGL64() const {
   const Impl& impl = *GetCsgLeafNode().GetImpl();
@@ -762,11 +762,9 @@ Manifold Manifold::WarpBatch(
  *
  * If propFunc is a nullptr, this function will just set the channel to zeroes.
  *
- * Any normals recording set by `CalculateNormals()` is preserved if numProp is
- * at least 3, and dropped otherwise. If the new properties overwrite slot 0..2
- * with non-normal data, the recording becomes stale; re-call
- * `CalculateNormals()` (or use a numProp < 3 call followed by
- * CalculateNormals) to reset.
+ * Any normals recording set by `CalculateNormals()` or `FlagNormals()` is
+ * preserved if numProp is at least 3, and dropped otherwise. If this starts or
+ * stops storing normals in slot 0..2, call `FlagNormals()` on the result.
  *
  * @param numProp The new number of properties per vertex.
  * @param propFunc A function that modifies the properties of a given vertex.
@@ -850,8 +848,7 @@ Manifold Manifold::CalculateCurvature(int gaussianIdx, int meanIdx) const {
  * `GetMeshGL()` and `GetMeshGL64()` return world-frame normals and mark each
  * output run via runFlags bit 1.
  *
- * Normals written with `SetProperties()` are not recorded. Call this method on
- * every operand before a transform when those values must follow the geometry.
+ * To record normals written with `SetProperties()`, use `FlagNormals()`.
  *
  * @param minSharpAngle Any edges with angles greater than this value will
  * remain sharp, getting different normal vector properties on each side of the
@@ -874,6 +871,34 @@ Manifold Manifold::CalculateNormals(double minSharpAngle) const {
 }
 
 /**
+ * Sets whether the first three extra property channels (MeshGL channels 3, 4,
+ * 5) are recorded as vertex normals. No property values change. Recorded
+ * normals follow transforms and Booleans, while other properties do not.
+ *
+ * `CalculateNormals()` already records the normals it writes. Use this for
+ * normals that you write with `SetProperties()`, before any transform they
+ * should follow. They should be outward unit vectors in the current frame of
+ * this Manifold, or zero if missing.
+ *
+ * This does nothing if there are fewer than three extra property channels.
+ *
+ * @param hasNormals True to record the channels as normals, false to treat them
+ * as ordinary properties.
+ */
+Manifold Manifold::FlagNormals(bool hasNormals) const {
+  auto leafImpl = GetCsgLeafNode().GetImpl();
+  if (leafImpl->status_ != Error::NoError)
+    return PropagateStatus(leafImpl->status_);
+  auto pImpl = std::make_shared<Impl>(*leafImpl);
+  if (pImpl->NumProp() >= 3) {
+    for (auto& m : pImpl->meshRelation_.meshIDtransform) {
+      m.second.hasNormals = hasNormals;
+    }
+  }
+  return Manifold(std::make_shared<CsgLeafNode>(pImpl));
+}
+
+/**
  * Smooths out the Manifold by filling in the halfedgeTangent vectors. The
  * geometry will remain unchanged until Refine, RefineToLength, or
  * RefineToTolerance is called to interpolate the surface. This version uses the
@@ -883,6 +908,9 @@ Manifold Manifold::CalculateNormals(double minSharpAngle) const {
  *
  * Fewer than three properties count as missing normals. Any vertex where
  * multiple normals exist and don't agree will result in a sharp edge.
+ *
+ * The normals are read in the current frame of this Manifold. They only follow
+ * earlier transforms if they were recorded, see `FlagNormals()`.
  */
 Manifold Manifold::SmoothByNormals() const {
   auto leafImpl = GetCsgLeafNode().GetImpl();
@@ -902,9 +930,9 @@ Manifold Manifold::SmoothByNormals() const {
  * will not be immediately collapsed) unless the Mesh/Manifold has
  * halfedgeTangents specified (e.g. from SmoothByNormals()), in which
  * case the new vertices will be moved to the interpolated surface according to
- * their barycentric coordinates. Any normals recording set by
- * `CalculateNormals()` is preserved; the new verts get linearly-interpolated
- * normals, which are less precise than recomputed ones but still meaningful.
+ * their barycentric coordinates. Any normals recording is preserved; the new
+ * verts get linearly-interpolated normals, which are less precise than
+ * recomputed ones but still meaningful.
  *
  * @param n The number of pieces to split every edge into. Must be > 1.
  */
@@ -926,9 +954,9 @@ Manifold Manifold::Refine(int n) const {
  * triangulation edges also of roughly the same length. If halfedgeTangents are
  * present (e.g. from SmoothByNormals()), the new vertices will be moved
  * to the interpolated surface according to their barycentric coordinates. Quads
- * will ignore their interior triangle bisector. Any normals recording set by
- * `CalculateNormals()` is preserved; the new verts get linearly-interpolated
- * normals, which are less precise than recomputed ones but still meaningful.
+ * will ignore their interior triangle bisector. Any normals recording is
+ * preserved; the new verts get linearly-interpolated normals, which are less
+ * precise than recomputed ones but still meaningful.
  *
  * @param length The length that edges will be broken down to. Its sign is
  * ignored, and zero or NaN is an error.
@@ -956,8 +984,7 @@ Manifold Manifold::RefineToLength(double length) const {
  * curving regions will be divided more finely than smoother regions. If
  * halfedgeTangents are not present, the result will simply be a copy of the
  * original. Quads will ignore their interior triangle bisector. Any normals
- * recording set by `CalculateNormals()` is preserved; the new verts get
- * linearly-interpolated normals.
+ * recording is preserved; the new verts get linearly-interpolated normals.
  *
  * @param tolerance The desired maximum distance between the faceted mesh
  * produced and the exact smoothly curving surface. All vertices are exactly on

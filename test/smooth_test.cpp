@@ -770,6 +770,21 @@ TEST(Smooth, SDF) {
   if (options.exportModels) WriteTestOBJ("smoothGyroid.obj", smoothed);
 }
 
+TEST(Smooth, NormalsAfterRotation) {
+  // Normals are read in the current frame, whether or not they are flagged.
+  const Manifold ball =
+      Manifold::Sphere(1, {12}).Rotate(30, 50, 0).SetProperties(
+          3, [](double* newProp, vec3 pos, const double*) {
+            for (const int i : {0, 1, 2}) newProp[i] = pos[i];
+          });
+  for (const bool flag : {false, true}) {
+    const MeshGL64 mesh =
+        ball.FlagNormals(flag).SmoothByNormals().Refine(6).GetMeshGL64();
+    for (size_t v = 0; v < mesh.NumVert(); ++v)
+      EXPECT_NEAR(la::length(mesh.GetVertPos(v)), 1, 0.01);
+  }
+}
+
 TEST(Smooth, RefineInvalid) {
   const Manifold cube = Manifold::Cube();
   for (const double length : {0.0, -0.0, std::nan("")}) {
