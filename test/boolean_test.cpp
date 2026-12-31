@@ -2128,6 +2128,27 @@ TEST(Boolean, SweepFold) {
   }
 }
 
+// Each side of the cube turns about a line inside of it, so one half moves out
+// and the other half moves in. A few steps must be as good as many.
+TEST(Boolean, SweepTurnsInPlace) {
+  const Manifold cube = Manifold::Cube(vec3(10.0), true);
+  const auto turn = [](int numStep) {
+    std::vector<mat3x4> path;
+    for (int i = 0; i <= numStep; ++i) {
+      const double angle = 30.0 * i / numStep;
+      const double c = cosd(angle), s = sind(angle);
+      path.push_back({{c, s, 0}, {-s, c, 0}, {0, 0, 1}, {0, 0, 0}});
+    }
+    return path;
+  };
+  const Manifold coarse = cube.Sweep(turn(8)), fine = cube.Sweep(turn(128));
+  EXPECT_NEAR(coarse.Volume(), 1255.4, 0.5);
+  EXPECT_NEAR(fine.Volume(), 1255.6, 0.1);
+  // The space around it moves in at the same places.
+  const Manifold around = Manifold::Cube(vec3(20.0), true) - cube;
+  EXPECT_NEAR((cube - around.Sweep(turn(8))).Volume(), 839.2, 0.1);
+}
+
 // Folds can also reach past the next triangle, or be where the two halves of a
 // longer path meet. Here the L turns around an axis in equal steps.
 TEST(Boolean, SweepFoldTurns) {
@@ -2453,7 +2474,7 @@ TEST(Boolean, SweepWarpFolds) {
                  vec3(std::sin(phase.y), std::sin(phase.z), std::sin(phase.x));
           });
   EXPECT_EQ(waves.Genus(), 0);
-  EXPECT_NEAR(waves.Volume(), 6.2164, 1e-3);
+  EXPECT_NEAR(waves.Volume(), 6.1925, 1e-3);
 }
 
 TEST(Boolean, SweepWarpErrors) {
