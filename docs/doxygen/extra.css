@@ -1,0 +1,13 @@
+/* Long types wrap, and what is still too long scrolls by itself. Otherwise they
+   make the whole page wider than a narrow window. */
+.memitem {
+  clear: left;
+  display: block !important;
+  width: auto;
+}
+.memproto {
+  overflow-x: auto;
+}
+.memproto .paramtype {
+  white-space: normal;
+}

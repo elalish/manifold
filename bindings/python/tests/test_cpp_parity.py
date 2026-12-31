@@ -140,3 +140,12 @@ def test_version_is_three_non_negative_ints():
     assert isinstance(v, tuple)
     assert len(v) == 3
     assert all(type(x) is int and x >= 0 for x in v)
+
+
+def test_flag_normals_follow_transforms():
+    ball = Manifold.sphere(1, 16).set_properties(3, lambda pos, old: pos)
+    for flag in (True, False):
+        mesh = ball.flag_normals(flag).rotate((20, 40, 60)).to_mesh64()
+        assert mesh.has_normals(0) == flag
+        positions, normals = mesh.vert_properties[:, :3], mesh.vert_properties[:, 3:6]
+        assert np.allclose(normals, positions, atol=1e-9) == flag
