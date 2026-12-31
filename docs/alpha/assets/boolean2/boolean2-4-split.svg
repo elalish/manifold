@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="620" viewBox="0 0 1200 620" font-family="DejaVu Sans, Liberation Sans, Arial, sans-serif">
+<defs>
+<marker id="arr-ink" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#1f2328"/></marker>
+<marker id="arr-grey" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#57606a"/></marker>
+<marker id="arr-res" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#1a7f37"/></marker>
+<marker id="arr-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#1f6feb"/></marker>
+<marker id="arr-b" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#d4670b"/></marker>
+</defs>
+<rect width="1200" height="620" fill="#f6f5f1"/>
+<text x="40.0" y="54.0" font-size="32" fill="#1f2328" text-anchor="start" font-weight="bold" stroke="#f6f5f1" stroke-width="6" stroke-linejoin="round" paint-order="stroke">4. Cut each edge, then sort around each point</text>
+<text x="60.0" y="120.0" font-size="24" fill="#1f2328" text-anchor="start" font-weight="normal" stroke="#f6f5f1" stroke-width="6" stroke-linejoin="round" paint-order="stroke">A's right side, laid flat, with the points found on it:</text>
+<line x1="80.0" y1="230.0" x2="720.0" y2="230.0" stroke="#1f6feb" stroke-width="5" stroke-linecap="round" opacity="1"/>
+<circle cx="80.0" cy="230.0" r="8" fill="#1f6feb" stroke="#1f6feb" stroke-width="2.5"/>
+<circle cx="272.0" cy="230.0" r="13.0" fill="#ffffff" fill-opacity="1" stroke="#1f2328" stroke-width="3"/>
+<circle cx="272.0" cy="230.0" r="4" fill="#1f2328" stroke="#1f2328" stroke-width="2.5"/>
+<circle cx="709.8" cy="230.0" r="13.0" fill="#ffffff" fill-opacity="1" stroke="#1f2328" stroke-width="3"/>
+<circle cx="709.8" cy="230.0" r="4" fill="#1f2328" stroke="#1f2328" stroke-width="2.5"/>
+<circle cx="720.0" cy="230.0" r="8" fill="#1f6feb" stroke="#1f6feb" stroke-width="2.5"/>
+<text x="80.0" y="204.0" font-size="22" fill="#1f2328" text-anchor="middle" font-weight="normal" stroke="#f6f5f1" stroke-width="6" stroke-linejoin="round" paint-order="stroke">8</text>
+<text x="272.0" y="204.0" font-size="22" fill="#1f2328" text-anchor="middle" font-weight="normal" stroke="#f6f5f1" stroke-width="6" stroke-linejoin="round" paint-order="stroke">crossing 1</text>
+<text x="693.8" y="204.0" font-size="22" fill="#1f2328" text-anchor="end" font-weight="normal" stroke="#f6f5f1" stroke-width="6" stroke-linejoin="round" paint-order="stroke">crossing 2</text>
+<text x="728.0" y="204.0" font-size="22" fill="#1f2328" text-anchor="middle" font-weight="normal" stroke="#f6f5f1" stroke-width="6" stroke-linejoin="round" paint-order="stroke">9</text>
+<text x="80.0" y="274.0" font-size="22" fill="#57606a" text-anchor="middle" font-weight="normal" stroke="#f6f5f1" stroke-width="6" stroke-linejoin="round" paint-order="stroke">0</text>
+<text x="272.0" y="274.0" font-size="22" fill="#57606a" text-anchor="middle" font-weight="normal" stroke="#f6f5f1" stroke-width="6" stroke-linejoin="round" paint-order="stroke">3/10</text>
+<text x="693.8" y="274.0" font-size="22" fill="#57606a" text-anchor="end" font-weight="normal" stroke="#f6f5f1" stroke-width="6" stroke-linejoin="round" paint-order="stroke">123/125</text>
+<text x="728.0" y="274.0" font-size="22" fill="#57606a" text-anchor="middle" font-weight="normal" stroke="#f6f5f1" stroke-width="6" stroke-linejoin="round" paint-order="stroke">1</text>
+<text x="60.0" y="330.0" font-size="24" fill="#1f2328" text-anchor="start" font-weight="normal" stroke="#f6f5f1" stroke-width="6" stroke-linejoin="round" paint-order="stroke">Places along the edge are fractions of integers,</text>
+<text x="60.0" y="362.0" font-size="24" fill="#1f2328" text-anchor="start" font-weight="normal" stroke="#f6f5f1" stroke-width="6" stroke-linejoin="round" paint-order="stroke">so they sort without rounding.</text>
+<text x="60.0" y="418.0" font-size="24" fill="#1f2328" text-anchor="start" font-weight="normal" stroke="#f6f5f1" stroke-width="6" stroke-linejoin="round" paint-order="stroke">Cut at each point:</text>
+<line x1="80.0" y1="462.0" x2="262.0" y2="462.0" stroke="#1f6feb" stroke-width="5" stroke-linecap="round" opacity="1"/>
+<line x1="282.0" y1="462.0" x2="699.8" y2="462.0" stroke="#1f6feb" stroke-width="5" stroke-linecap="round" opacity="1"/>
+<line x1="713.8" y1="462.0" x2="722.0" y2="462.0" stroke="#1f6feb" stroke-width="5" stroke-linecap="round" opacity="1"/>
+<text x="176.0" y="500.0" font-size="22" fill="#1f2328" text-anchor="middle" font-weight="normal" stroke="#f6f5f1" stroke-width="6" stroke-linejoin="round" paint-order="stroke">piece</text>
+<text x="490.9" y="500.0" font-size="22" fill="#1f2328" text-anchor="middle" font-weight="normal" stroke="#f6f5f1" stroke-width="6" stroke-linejoin="round" paint-order="stroke">piece</text>
+<text x="726.0" y="558.0" font-size="22" fill="#1f2328" text-anchor="end" font-weight="normal" stroke="#f6f5f1" stroke-width="6" stroke-linejoin="round" paint-order="stroke">a very short piece: step 6 deals with it</text>
+<line x1="698.0" y1="532.0" x2="718.0" y2="476.0" stroke="#1f2328" stroke-width="2.5" stroke-linecap="round" opacity="1" marker-end="url(#arr-ink)"/>
+<rect x="800.0" y="90.0" width="370.0" height="500.0" rx="8" stroke="#57606a" stroke-width="2" fill="#ffffff" opacity="1"/>
+<text x="985.0" y="130.0" font-size="24" fill="#1f2328" text-anchor="middle" font-weight="normal" stroke="#f6f5f1" stroke-width="6" stroke-linejoin="round" paint-order="stroke">Around crossing 1</text>
+<line x1="985.0" y1="320.0" x2="1115.0" y2="341.7" stroke="#d4670b" stroke-width="5" stroke-linecap="round" opacity="1"/>
+<text x="1135.8" y="354.1" font-size="26" fill="#1f2328" text-anchor="middle" font-weight="bold" stroke="#f6f5f1" stroke-width="6" stroke-linejoin="round" paint-order="stroke">1</text>
+<line x1="985.0" y1="320.0" x2="985.0" y2="203.0" stroke="#1f6feb" stroke-width="5" stroke-linecap="round" opacity="1"/>
+<text x="985.0" y="193.3" font-size="26" fill="#1f2328" text-anchor="middle" font-weight="bold" stroke="#f6f5f1" stroke-width="6" stroke-linejoin="round" paint-order="stroke">2</text>
+<line x1="985.0" y1="320.0" x2="855.0" y2="298.3" stroke="#d4670b" stroke-width="5" stroke-linecap="round" opacity="1"/>
+<text x="834.2" y="303.9" font-size="26" fill="#1f2328" text-anchor="middle" font-weight="bold" stroke="#f6f5f1" stroke-width="6" stroke-linejoin="round" paint-order="stroke">3</text>
+<line x1="985.0" y1="320.0" x2="985.0" y2="437.0" stroke="#1f6feb" stroke-width="5" stroke-linecap="round" opacity="1"/>
+<text x="985.0" y="464.7" font-size="26" fill="#1f2328" text-anchor="middle" font-weight="bold" stroke="#f6f5f1" stroke-width="6" stroke-linejoin="round" paint-order="stroke">4</text>
+<circle cx="985.0" cy="320.0" r="13.0" fill="#ffffff" fill-opacity="1" stroke="#1f2328" stroke-width="3"/>
+<circle cx="985.0" cy="320.0" r="4" fill="#1f2328" stroke="#1f2328" stroke-width="2.5"/>
+<path d="M999.0,382.0 A62,62 0 1 0 971.0,382.0" stroke="#1f2328" stroke-width="2.5" fill="none" stroke-linecap="round" marker-end="url(#arr-ink)"/>
+<text x="985.0" y="520.0" font-size="22" fill="#1f2328" text-anchor="middle" font-weight="normal" stroke="#f6f5f1" stroke-width="6" stroke-linejoin="round" paint-order="stroke">Pieces sorted counter-clockwise</text>
+<text x="985.0" y="548.0" font-size="22" fill="#1f2328" text-anchor="middle" font-weight="normal" stroke="#f6f5f1" stroke-width="6" stroke-linejoin="round" paint-order="stroke">by the exact sign of a turn.</text>
+</svg>
