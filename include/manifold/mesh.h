@@ -253,9 +253,9 @@ struct MeshGLP {
   /**
    * Returns true if the first three extra-property channels (slots 3, 4, 5)
    * of this run carry world-frame vertex normals (set by
-   * `Manifold::CalculateNormals()` and round-tripped via `runFlags` bit 1).
-   * Consumers should treat the slot as normals and skip re-applying
-   * `runTransform` to it.
+   * `Manifold::CalculateNormals()` or `Manifold::FlagNormals()` and
+   * round-tripped via `runFlags` bit 1). Consumers should treat the slot as
+   * normals and skip re-applying `runTransform` to it.
    *
    * hasNormals is per-run, so different runs may set it differently.
    * Behavior is undefined when a single propVert is shared by triangles
@@ -278,7 +278,16 @@ static_assert(std::is_same<MeshGL, MeshGLP<float, uint32_t>>::value,
               "MeshGL default index type must stay uint32_t");
 
 #ifndef MANIFOLD_NO_IOSTREAM
+/**
+ * Import a mesh from a Wavefront OBJ file.
+ */
 MeshGL64 ReadOBJ(std::istream& stream);
+
+/**
+ * Export the mesh to a Wavefront OBJ file in a way that preserves the full
+ * 64-bit precision of the vertex positions. Returns false without writing if
+ * the mesh has fewer than three properties per vertex.
+ */
 bool WriteOBJ(std::ostream& stream, const MeshGL64& mesh);
 #endif
 /** @} */

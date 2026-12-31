@@ -28,8 +28,6 @@ DEFAULT_GTEST_FILTER = ":".join(
         "Boolean.GyroidDifference",
         "Boolean.TrimByPlaneWithHoles",
         "CrossSection.BatchBoolean",
-        "CrossSectionComplex.MergeVertsSharedColumns",
-        "CrossSectionComplex.MergeVertsGrid",
         "CrossSectionComplex.IncidenceBrickWall",
         "CrossSectionComplex.IncidenceUnevenLayout",
         "CrossSectionComplex.IncidenceClusterInRandomOrder",

@@ -954,6 +954,8 @@ TEST(Context, ManifoldContextEveryOpDropsAttachment) {
        }},
       {"CalculateNormals",
        [](const Manifold& m) { return std::vector{m.CalculateNormals()}; }},
+      {"FlagNormals",
+       [](const Manifold& m) { return std::vector{m.FlagNormals(true)}; }},
       {"Refine", [](const Manifold& m) { return std::vector{m.Refine(1)}; }},
       {"RefineToLength",
        [](const Manifold& m) { return std::vector{m.RefineToLength(100)}; }},

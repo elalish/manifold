@@ -18,6 +18,11 @@ function formatObject(obj: object): string {
   const ancestors: unknown[] = [];
   return JSON.stringify(
       obj, function(this: unknown, _key: string, value: unknown) {
+        // JSON cannot serialize BigInt directly. Keep its full precision and
+        // distinguish it from an ordinary number in the displayed log.
+        if (typeof value === 'bigint') {
+          return value.toString() + 'n';
+        }
         if (typeof value !== 'object' || value === null) {
           return value;
         }

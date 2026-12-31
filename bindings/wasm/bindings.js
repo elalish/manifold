@@ -483,6 +483,10 @@ Module.setup = function() {
     return checkedManifold(this._CalculateNormals(minSharpAngle));
   };
 
+  Module.Manifold.prototype.flagNormals = function(hasNormals) {
+    return checkedManifold(this._FlagNormals(hasNormals));
+  };
+
   Module.Manifold.prototype.smoothByNormals = function() {
     return checkedManifold(this._SmoothByNormals());
   };

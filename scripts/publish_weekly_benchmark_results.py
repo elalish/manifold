@@ -87,6 +87,7 @@ def main() -> int:
     parser.add_argument("--sanitizer-runner")
     parser.add_argument("--sanitizer-os")
     parser.add_argument("--wasm-gzip-bytes")
+    parser.add_argument("--editor-load", type=Path)
     args = parser.parse_args()
 
     result_path = args.suite_dir / "result.json"
@@ -130,6 +131,9 @@ def main() -> int:
     wasm = wasm_summary(args)
     if wasm:
         entry["wasm"] = wasm
+    if args.editor_load and args.editor_load.exists():
+        entry["editor_load_path"] = (dated_rel / "editor-load.json").as_posix()
+        shutil.copy2(args.editor_load, dated_dir / "editor-load.json")
     entry["trigger"] = "release" if args.release_tag else "weekly"
 
     result_dest = dated_dir / "result.json"

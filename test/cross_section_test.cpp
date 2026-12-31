@@ -648,15 +648,12 @@ TEST(CrossSection, OffsetMiterKeepsCollinearInputVerts) {
   }
 }
 
-// Found by fuzzing. Regularizing this self-crossing ring leaves two vertices
-// 2e-16 apart where the ring touches itself. Offset gives the edge between
-// them the bisector of its neighbors' normals, so the result matches
-// Clipper2's and the result with the two vertices merged into one.
-TEST(CrossSection, OffsetMiterNextToSubEpsEdge) {
+// Found by fuzzing. This self-crossing ring touches itself at one point. The
+// offset matches Clipper2's.
+TEST(CrossSection, OffsetMiterSelfTouchingRing) {
   const SimplePolygon ring = {{4, 3},  {10, 1}, {8, 3},
                               {9, -2}, {8, 1},  {9.999999998, 4.999999996}};
   const CrossSection cs(ring);
-  ASSERT_EQ(cs.NumVert(), 6);
   const CrossSection out =
       cs.Offset(1.0083379023984145, CrossSection::JoinType::Miter);
   EXPECT_EQ(out.NumContour(), 1);
@@ -842,8 +839,8 @@ TEST(CrossSection, ConcurrentIndependentEdgePairs) {
 // Position-inclusive eps scales with bBox.Scale() (the absolute coordinate),
 // matching Boolean3, so the shallow concurrency of these ~1-unit rhombi is not
 // preserved when shifted to 2^40: the rhombi fall far below eps and collapse to
-// empty. Translation invariance is intentionally given up; see the InferEps
-// contract.
+// empty. Translation invariance is intentionally given up; see the cleanup's
+// length in docs/Boolean2.md.
 TEST(CrossSection, TranslatedShallowConcurrentEdges) {
   auto rhomb = [](double angleDegrees, vec2 offset) {
     const double angle = angleDegrees * kPi / 180.;
@@ -878,7 +875,7 @@ TEST(CrossSection, TranslatedShallowConcurrentEdges) {
 // Position-inclusive eps scales with bBox.Scale() (matching Boolean3), so a
 // 10-unit square at ~2^49 sits far below eps and is intentionally not resolved
 // - a feature much smaller than its distance from the origin is dropped. See
-// the InferEps contract in boolean2.cpp.
+// the cleanup's length in docs/Boolean2.md.
 TEST(CrossSection, TranslatedSmallPolygonDroppedBelowEps) {
   const double base = std::ldexp(1.0, 49) * 1.5;
   SimplePolygon square = {{base, -base},
@@ -906,11 +903,8 @@ TEST(CrossSection, TinyFeatureNearCornerHostFeatureSwap) {
 }
 
 // A tiny piece point-touches a big piece ~1e-9 from one of the big piece's
-// vertices; the two are disjoint, so the correct union keeps both. Both the
-// 1024 and 4096 cases now hold: position-inclusive eps (InferEps) resolves the
-// near-corner crossing tangle at offset magnitude instead of dropping it to a
-// non-closing walk. (Previously the 4096 case asserted "retained directed edges
-// must form closed walks".)
+// vertices; the two are disjoint, so the correct union keeps both, at an
+// offset of 1024 and of 4096.
 TEST(CrossSection, TinyFeatureNearCornerHostDropAtOffset4096) {
   const std::vector<double> bigRadii = {
       0., 356.3220416075996, 176.46461822660299, 2.451081611797258, 1.};
@@ -965,12 +959,10 @@ TEST(CrossSection, TinyFeatureNearCornerHostDropAtOffset4096) {
   EXPECT_NEAR(aUb.Area(), ca.Area() + cb.Area() - inter.Area(), tol);
 }
 
-// Two disjoint polygons point-touch ~2e-9 at a corner; the correct union keeps
-// both, including the ~422k-area b. Position-inclusive eps (InferEps) merges
-// the near-corner pair so the walk closes and b survives. Previously the macro
-// traced first consumed the shared corner edges, starved b's walk, and a
-// release build silently dropped the whole ~422k feature (assertion builds
-// caught it).
+// Two polygons whose corners poke ~2e-9 through each other: in exact
+// arithmetic two edges of each cross two of the other. The union keeps both
+// areas, including the ~422k-area b, joined into one contour. Two contours
+// would also be valid at this distance.
 TEST(CrossSection, NearCornerTouchDropsMacroFeature) {
   const SimplePolygon a = {{0, 0},
                            {83.857939034036775, 258.08819842650098},
@@ -985,14 +977,15 @@ TEST(CrossSection, NearCornerTouchDropsMacroFeature) {
   const CrossSection ca(a), cb(b);
   const auto inter = ca.Boolean(cb, OpType::Intersect);
   const double tol = 1e-3 * (1.0 + ca.Area() + cb.Area());
-  EXPECT_NEAR(inter.Area(), 0.0, tol) << "disjoint: empty intersection";
+  EXPECT_NEAR(inter.Area(), 0.0, tol) << "the overlap is ~1e-18";
   EXPECT_NEAR((ca + cb).Area(), ca.Area() + cb.Area(), tol)
-      << "union must keep both disjoint pieces; the bug drops the ~422k b";
-  EXPECT_EQ((ca + cb).NumContour(), 2) << "two disjoint contours";
+      << "union must keep both pieces; the bug drops the ~422k b";
+  const size_t numContour = (ca + cb).NumContour();
+  EXPECT_TRUE(numContour == 1 || numContour == 2) << numContour;
 }
 
-// Guards the position-inclusive InferEps: two heavily-overlapping
-// near-duplicate shapes far from the origin must still produce a valid
+// Two heavily-overlapping near-duplicate shapes far from the origin must
+// still produce a valid
 // arrangement (no closed-walk assertion, no dropped area). The axis-aligned
 // (now disabled) OffsetIsInvariantUnderLargeTranslation could not catch this
 // (zero slope = no cancellation).
@@ -1449,7 +1442,8 @@ TEST(CrossSection, SquareAnnihilation) {
 // area wobbles by ~eps*length below the resolution floor. See the body.
 TEST(CrossSection, InclusionExclusionSliver) {
   // a and b are disjoint: a's middle vertex (0.5, 5e-9) sits ~0.80 eps off b's
-  // nearest (sloped) edge (eps = InferEps ~5.6e-9, from the 2048 half-extent).
+  // nearest (sloped) edge (eps ~5.6e-9 is the rounding scale that Simplify
+  // uses at these coordinates).
   // The engine keeps the exact topology - union is two contours, intersection
   // empty - so NumContour is the load-bearing check. The union boundary can
   // still shift ~eps, and b's ~4096-long base levers that into an ~eps*length
@@ -1465,23 +1459,17 @@ TEST(CrossSection, InclusionExclusionSliver) {
       << "inclusion-exclusion area outside the eps*length floor";
 }
 
-// A genuine ~4*eps-wide rectangle overlap; a sub-eps binary-incidence
-// knife-edge. At these off-origin (~2048) coordinates position-inclusive eps
-// scales to bBox.Scale() (matching Boolean3), ~2x the old span-based value, so
-// this ~4*eps overlap falls under eps and intentionally merges to empty. See
-// the InferEps contract in boolean2.cpp.
-TEST(CrossSection, SubEpsRectangleOverlap) {
+// A rectangle overlap 5.6e-9 wide and 256 tall, at coordinates of ~2048.
+TEST(CrossSection, ThinRectangleOverlap) {
   const CrossSection a(
       SimplePolygon{{0, 0}, {2048, 0}, {2048, 2048}, {0, 2048}});
   const CrossSection b(SimplePolygon{{2047.9999999943693, 512},
                                      {2303.9999999943693, 512},
                                      {2303.9999999943693, 768},
                                      {2047.9999999943693, 768}});
-  // True overlap = [2047.9999999943693, 2048] x [512, 768]: width ~5.6e-9
-  // (~4*eps) by height 256, area ~1.44e-6 - but ~4*eps is below the
-  // position-scaled eps here, so the engine intentionally drops it.
-  EXPECT_TRUE(a.Boolean(b, OpType::Intersect).IsEmpty())
-      << "sub-eps overlap should merge to empty at this scale";
+  const CrossSection overlap = a.Boolean(b, OpType::Intersect);
+  EXPECT_EQ(overlap.NumVert(), 4);
+  EXPECT_DOUBLE_EQ(overlap.Area(), 256 * (2048 - 2047.9999999943693));
 }
 
 // A tiny square unioned with a huge thin strip (~1e6:1 aspect
@@ -1591,7 +1579,7 @@ TEST(CrossSection, CollinearSegmentOverlap) {
   EXPECT_NEAR(cs.Area(), 14.0, 1e-9);
 }
 
-// Audit target: shared-endpoint gate in BuildIncidenceLists. N polygon
+// Audit target: pairs of edges that share an end in the arrangement. N polygon
 // wedges all share the origin as a vertex; every pair shares that
 // endpoint. The gate must exempt pairs that fan out at the center (no
 // T-junction possible) while keeping pairs whose non-shared endpoints
@@ -2899,7 +2887,7 @@ TEST(CrossSection, NonFiniteRectangleIsEmpty) {
 // Position-inclusive eps scales with the absolute coordinate (matching
 // Boolean3), so Offset is intentionally NOT invariant under a large
 // translation: at 1e12 the round-join arc falls below eps and collapses, while
-// at the origin it is kept. See the InferEps contract in boolean2.cpp.
+// at the origin it is kept. See the cleanup's length in docs/Boolean2.md.
 TEST(CrossSection, OffsetNotInvariantUnderLargeTranslation) {
   const CrossSection square = CrossSection::Square({10.0, 10.0}, true);
   const CrossSection origin =
@@ -2910,10 +2898,13 @@ TEST(CrossSection, OffsetNotInvariantUnderLargeTranslation) {
           .Translate({-1e12, 1e12});
 
   // The macro shape survives (one contour), but the round join's arc verts are
-  // below eps at 1e12 and collapse, so the two offsets diverge.
+  // below eps at 1e12 and collapse, so the two offsets diverge. The ends of
+  // each arc are 1.41 times the precision apart. Whether they stay or join is
+  // open, so the area has no lower bound here. With the ends in place, each
+  // corner loses the middle of its arc, 0.207 of area.
   EXPECT_EQ(origin.NumContour(), translated.NumContour());
   EXPECT_GT(origin.NumVert(), translated.NumVert());
-  EXPECT_GT(std::abs(origin.Area() - translated.Area()), 1.0);
+  EXPECT_LT(std::abs(origin.Area() - translated.Area()), 1.0);
 }
 
 TEST(CrossSection, SimplifyPostFiltersBoolean2Output) {
@@ -2927,8 +2918,8 @@ TEST(CrossSection, SimplifyPostFiltersBoolean2Output) {
   const CrossSection twice = once.Simplify();
 
   // 10 verts (incl. the apex at ~1e-6, well above the geometry's natural eps):
-  // Simplify(0) uses InferEps and
-  // RDP-reduces at that scale, so the apex survives.
+  // Simplify(0) reduces at the rounding scale of the bounds, so the apex
+  // survives.
   EXPECT_EQ(once.NumContour(), 1);
   EXPECT_EQ(once.NumVert(), 10);
   EXPECT_EQ(twice.NumContour(), once.NumContour());
@@ -3704,8 +3695,10 @@ TEST(CrossSection, OffsetIgnoresCollapsedDistantContour) {
 }
 
 TEST(CrossSection, OffsetTinyInsetWithHugeMiterLimit) {
-  // The miter limit must not overflow the bound on the merge tolerance, and
-  // only bounds Miter joins.
+  // The miter limit must not overflow the offset's rounding scale, and only
+  // bounds Miter joins. The exact inset is a 64-gon of circumradius 1e-3 with
+  // sides of 9.8e-5, just below the precision of 1e-4 at 1e8. Every second
+  // corner joins the one before it, so the result is a 32-gon.
   const CrossSection circle =
       CrossSection::Circle(2, {64}).Translate({1e8, -1e8});
   const double delta = -1.999 * std::cos(kPi / 64);
@@ -3725,20 +3718,45 @@ TEST(CrossSection, OffsetTinyInsetWithHugeMiterLimit) {
 }
 
 TEST(CrossSection, OffsetKeepsTinyInsetFarFromOrigin) {
-  // The inset leaves a 64-gon of circumradius ~0.001; at 1e8 from the
-  // origin its corners lie closer together than the merge tolerance.
+  // The inset leaves a 64-gon of circumradius ~0.001, with sides of 9.8e-5.
+  // At 1e8 from the origin the sides are just below the precision of 1e-4,
+  // and the polygon is twenty times the precision across: it stays. Every
+  // second corner joins the one before it there, and a 32-gon has 0.48% less
+  // area.
   const CrossSection circle = CrossSection::Circle(1, {64});
   const double inset = -0.999 * std::cos(kPi / 64);
   for (const vec2 at : {vec2(0, 0), vec2(1e8, -1e8)}) {
     const CrossSection result = circle.Translate(at).Offset(inset);
     EXPECT_EQ(result.NumContour(), 1u) << at.x;
-    EXPECT_NEAR(result.Area(), 3.13655e-6, 1e-9) << at.x;
+    EXPECT_NEAR(result.Area(), 3.13655e-6, at.x == 0 ? 1e-9 : 2e-8) << at.x;
+    EXPECT_GE(result.NumVert(), 32u) << at.x;
   }
+}
+
+// A square with a bump 1e-9 high at one corner. Moved to 1e4, the bump's
+// edge is shorter than the offset's tolerance, and its own direction points
+// away from both of its neighbors' normals. The offset must take its direction
+// from the neighbors: its own would put a join 0.18 outside the offset of the
+// square.
+TEST(CrossSection, OffsetShortEdgeDirection) {
+  const double d = 1e-9;
+  const CrossSection bumped(
+      SimplePolygon{{0, 0}, {10, 0}, {10, 10}, {10 + d, 10 + d}, {0, 10}});
+  ASSERT_EQ(bumped.NumVert(), 5u);
+  const CrossSection out = bumped.Translate({1e4, 1e4})
+                               .Offset(1, CrossSection::JoinType::Miter)
+                               .Translate({-1e4, -1e4});
+  EXPECT_EQ(out.NumContour(), 1u);
+  EXPECT_NEAR(out.Bounds().max.x, 11, 1e-6);
+  EXPECT_NEAR(out.Bounds().max.y, 11, 1e-6);
+  // The corner is cut where the normal is halfway between the two sides'.
+  const double cut = (std::sqrt(2.0) - 1) * (std::sqrt(2.0) - 1);
+  EXPECT_NEAR(out.Area(), 144 - cut, 1e-6);
 }
 
 TEST(CrossSection, OffsetKeepsThinRemainderFarFromOrigin) {
   // The crossings on opposite sides of a thin remainder are not adjacent, so
-  // the fill merges them once the remainder is about one merge tolerance
+  // the fill merges them once the remainder is about one cleanup length
   // wide (1.8e-4 here). At three tolerances it must survive, with an area
   // close to the exact inset's; three-point joins return 1.5 times that.
   const double a = 175;
@@ -3753,11 +3771,12 @@ TEST(CrossSection, OffsetKeepsThinRemainderFarFromOrigin) {
 
 TEST(CrossSection, OffsetKeepsShrinkingHoleInLargePlate) {
   // A triangular hole of inradius 0.5 in a plate 2000 wide, shrunk to
-  // inradius 5e-11: the plate's merge tolerance must not close it.
+  // inradius 3e-9, three times the plate's precision. Its center is further
+  // than two lengths from its outline, so it stays open.
   const CrossSection plate =
       CrossSection::Square({2000, 2000}, true) - CrossSection::Circle(1, {3});
   const CrossSection result =
-      plate.Offset(0.5 * (1 - 1e-10), CrossSection::JoinType::Bevel);
+      plate.Offset(0.5 * (1 - 6e-9), CrossSection::JoinType::Bevel);
   EXPECT_EQ(result.NumContour(), 2u);
   EXPECT_EQ(result.WindingNumber({{0, 0}})[0], 0);
 }
@@ -4072,9 +4091,7 @@ TEST(CrossSection, BooleanCollapsedContoursOutsideOtherBounds) {
 }
 
 namespace {
-// A 10 x 10 square with a spike 5 long and 1e-8 wide on its right side. The
-// spike is wider than eps at the square's own scale, so constructing the
-// CrossSection keeps it.
+// A 10 x 10 square with a spike 5 long and 1e-8 wide on its right side.
 CrossSection SpikedSquare() {
   const double w = 1e-8;
   return CrossSection(Polygons{{{0, 0},
@@ -4094,11 +4111,33 @@ double MaxXBelow(const CrossSection& cs, double below) {
       if (v.x < below) maxX = std::max(maxX, v.x);
   return maxX;
 }
+
+// How many pairs of edges of the contours properly cross.
+int CountProperCrossings(const Polygons& polys) {
+  std::vector<std::pair<vec2, vec2>> edges;
+  for (const auto& contour : polys)
+    for (size_t i = 0; i < contour.size(); ++i)
+      edges.push_back({contour[i], contour[(i + 1) % contour.size()]});
+  const auto side = [](const std::pair<vec2, vec2>& e, vec2 p) {
+    const double area = la::cross(e.second - e.first, p - e.first);
+    return (area > 0) - (area < 0);
+  };
+  int crossings = 0;
+  for (size_t i = 0; i < edges.size(); ++i)
+    for (size_t j = i + 1; j < edges.size(); ++j)
+      if (side(edges[i], edges[j].first) * side(edges[i], edges[j].second) <
+              0 &&
+          side(edges[j], edges[i].first) * side(edges[j], edges[i].second) < 0)
+        ++crossings;
+  return crossings;
+}
 }  // namespace
 
-// Eps grows with the largest coordinate of either operand. A square at 1e4
-// raises it above the spike's width, so the boolean removes the spike, although
-// the square is far from it.
+// A Boolean with a square at 1e4 removes the spike, which is 1e-8 wide, the
+// precision of that operation, whether or not the square is near the spiked
+// square. The spiked square was cleaned at a far smaller length, so the
+// Boolean arranges it and does not copy it. For a contour that it copies, see
+// BooleanCopiesCleanContour.
 TEST(CrossSection, BooleanRemovesFeaturesThinnerThanEps) {
   const CrossSection spiked = SpikedSquare();
   ASSERT_EQ(MaxXBelow(spiked, 100), 15);
@@ -4109,6 +4148,131 @@ TEST(CrossSection, BooleanRemovesFeaturesThinnerThanEps) {
   EXPECT_EQ(
       MaxXBelow(CrossSection::BatchBoolean({spiked, far}, OpType::Add), 100),
       10);
+  // A triangle of the same scale that is not near the spike either, but whose
+  // box holds the spiked square, so that all of it is arranged.
+  const CrossSection wide(SimplePolygon{{5, 100}, {100, 5}, {10001, 10001}});
+  EXPECT_EQ(MaxXBelow(spiked + wide, 100), 10);
+  const auto inner = CrossSection::Square({1, 1}).Translate({2, 2});
+  EXPECT_EQ(MaxXBelow((spiked + far) + inner, 100), 10);
+  const auto sum = spiked + far;
+  EXPECT_EQ((sum ^ sum).Area(), sum.Area());
+  EXPECT_EQ((sum + sum).Area(), sum.Area());
+}
+
+// The two contours of `a` are 3e-9 apart, which is far at their own scale. The
+// triangle reaches 1e4, so the sum joins features that are 1e-8 apart. It must
+// do so for both contours of `a`, though only one of them is near the
+// triangle: otherwise the one that the cleanup moves crosses the other.
+TEST(CrossSection, BooleanCleansFarContours) {
+  const CrossSection a(Polygons{{{-5, -5}, {0, 0}, {-5, 5}},
+                                {{-1, -1 - 3e-9},
+                                 {10, -8},
+                                 {10, 8},
+                                 {-1, 1 + 3e-9},
+                                 {-4e-9, 7e-9},
+                                 {3e-9, 0}}});
+  ASSERT_EQ(a.NumContour(), 2);
+  const CrossSection b(SimplePolygon{{10, 8}, {1e4, 8}, {1e4, 1e4}});
+  for (const CrossSection& sum : {a + b, b + a}) {
+    EXPECT_EQ(CountProperCrossings(sum.ToPolygons()), 0);
+    EXPECT_NEAR(sum.Area(), a.Area() + b.Area(), 1e-6);
+    EXPECT_EQ(CountProperCrossings((sum + b.Translate({0, 1e4})).ToPolygons()),
+              0);
+  }
+}
+
+// A Boolean copies a contour that is far from the other operand if it was
+// cleaned at half the operation's length or more. The spike is 1.2e-11 wide,
+// which is 1.5 times the length that the spiked square was cleaned at and 0.75
+// of this operation's. Both squares are of the same power of two in size, so
+// the sum with the far square copies the spiked one, spike included. Within
+// the length either result is valid: this pins the rule of the copy, not the
+// spike.
+TEST(CrossSection, BooleanCopiesCleanContour) {
+  const double w = 1.2e-11;
+  const CrossSection spiked(SimplePolygon{{0, 0},
+                                          {5, 0},
+                                          {5, 2.5 - w / 2},
+                                          {8.1, 2.5},
+                                          {5, 2.5 + w / 2},
+                                          {5, 5},
+                                          {0, 5}});
+  ASSERT_EQ(MaxXBelow(spiked, 9), 8.1);
+  const CrossSection far(
+      SimplePolygon{{15.8, 15.8}, {15.9, 15.8}, {15.9, 15.9}, {15.8, 15.9}});
+  EXPECT_EQ(MaxXBelow(spiked + far, 9), 8.1);
+  EXPECT_EQ(MaxXBelow(far + spiked, 9), 8.1);
+  // A triangle of the same size whose box holds the spiked square, so that
+  // all of it is arranged: the spike goes where it is thinner than the
+  // length.
+  const CrossSection wide(SimplePolygon{{-1, 9}, {9, -1}, {15.9, 15.9}});
+  EXPECT_LT(MaxXBelow(spiked + wide, 9), 8);
+}
+
+// The two squares of `a` are 5e-9 apart, which is far at their own scale. The
+// square at 1e4 is far from both, so the sum copies it and arranges `a` alone.
+// It must still join what is nearer than the precision of the whole
+// operation, 1e-8, and not that of the arranged part.
+TEST(CrossSection, BooleanOperationPrecision) {
+  const double gap = 5e-9;
+  const CrossSection a(
+      Polygons{{{0, 0}, {10, 0}, {10, 10}, {0, 10}},
+               {{10 + gap, 0}, {20 + gap, 0}, {20 + gap, 10}, {10 + gap, 10}}});
+  ASSERT_EQ(a.NumContour(), 2);
+  const CrossSection b(SimplePolygon{
+      {1e4, 1e4}, {1e4 + 1, 1e4}, {1e4 + 1, 1e4 + 1}, {1e4, 1e4 + 1}});
+  for (const CrossSection& sum : {a + b, b + a}) {
+    EXPECT_EQ(sum.NumContour(), 2);
+    EXPECT_NEAR(sum.Area(), 201 + 10 * gap, 1e-9);
+  }
+}
+
+// A clean square far from the origin and a contour at the origin that is a
+// fraction of the operation's precision across. The Boolean copies or drops
+// the square and arranges the small contour alone, at the precision of the
+// whole operation, which is far more than the contour's own size. The small
+// contour is below the precision, so the result has the area of the square, or
+// none where the square is subtracted from the small contour.
+TEST(CrossSection, BooleanTinyPart) {
+  for (const double f : {1e6, 1e3}) {
+    const double precision = 1e-12 * (f + 1);
+    const CrossSection a(
+        SimplePolygon{{f, f}, {f + 1, f}, {f + 1, f + 1}, {f, f + 1}});
+    for (const double ratio :
+         {0.5, 0x1p-4, 0x1p-8, 0x1p-12, 0x1p-16, 1e-30, 0.0}) {
+      const double s = precision * ratio;
+      // A ratio of zero gives a contour of one point, which is empty.
+      const CrossSection b(
+          SimplePolygon{{0, 0}, {s, 0}, {s, s}, {0.5 * s, 1.5 * s}, {0, s}});
+      EXPECT_EQ(b.IsEmpty(), ratio == 0) << ratio;
+      for (const CrossSection& result : {a + b, b + a, a - b}) {
+        EXPECT_EQ(result.NumContour(), 1) << f << " " << ratio;
+        EXPECT_DOUBLE_EQ(result.Area(), 1) << f << " " << ratio;
+      }
+      EXPECT_LE((b - a).Area(), b.Area()) << f << " " << ratio;
+      EXPECT_EQ((a ^ b).Area(), 0) << f << " " << ratio;
+      const CrossSection all =
+          CrossSection::BatchBoolean({a, b, b.Translate({f, 0})}, OpType::Add);
+      EXPECT_NEAR(all.Area(), 1, 1e-9) << f << " " << ratio;
+    }
+  }
+}
+
+// One cleanup can leave a vertex within the precision of an edge: here the tip
+// of the second triangle, 0.002 of the precision above the bar's top edge,
+// which the cleanup moved up to the first triangle's tip. The second sum moves
+// that edge up further, to the tip of `b`, which is not near the second
+// triangle's box. The second triangle must not then cross the edge.
+TEST(CrossSection, BooleanCopyNearMovedEdge) {
+  const CrossSection a(Polygons{{{0, -1}, {10, -1}, {10, 0}, {0, 0}},
+                                {{5, 0.9999e-11}, {5.3, 1}, {4.7, 1}},
+                                {{4.99, 1.0001e-11}, {5.29, 1}, {4.69, 1}}});
+  EXPECT_EQ(CountProperCrossings(a.ToPolygons()), 0);
+  const CrossSection b(SimplePolygon{{4.6, 1.82e-11}, {4.5, 1}, {4.4, 1}});
+  for (const CrossSection& sum : {a + b, b + a}) {
+    EXPECT_EQ(CountProperCrossings(sum.ToPolygons()), 0);
+    EXPECT_NEAR(sum.Area(), a.Area() + b.Area(), 1e-6);
+  }
 }
 
 // The spiked square translated to 1e4 still has the spike, which is thinner
@@ -4122,10 +4286,9 @@ TEST(CrossSection, BooleanRemovesFeaturesThinnerThanEpsAfterTranslate) {
   EXPECT_EQ(MaxXBelow(spiked - near, 1e4 + 50), 1e4 + 10);
 }
 
-// A 10 x 10 square with a hole 8 long and 5e-8 tall, about 2 eps at the scale
-// of 1e4. Subtracting a square at 1e4 that doesn't reach it gives a result
-// that comes from a sweep at that eps and keeps the hole. Subtracting a second
-// square there keeps it too.
+// A 10 x 10 square with a hole 8 long and 5e-8 tall. Subtracting a square at
+// 1e4 that doesn't reach it keeps the hole. Subtracting a second square there
+// keeps it too.
 TEST(CrossSection, BooleanKeepsThinHoleOfResult) {
   const double h = 5e-8;
   const CrossSection shape(Polygons{{{0, 0}, {10, 0}, {10, 10}, {0, 10}},
@@ -4163,6 +4326,25 @@ TEST(CrossSection, BooleanOperandsOnEitherSideOfPowerOfTwo) {
   EXPECT_EQ((past16 - grid).NumContour(), 18);
   EXPECT_DOUBLE_EQ((past16 - grid).Area(), 6.75);
   EXPECT_TRUE((grid ^ past16).IsEmpty());
+}
+
+// Three squares, of which the last two overlap and the first is apart from
+// both. At a size of 2^-1040 the cleanup length is too small for a double and
+// is zero. The sum must still unite the two clips, which no operation has
+// cleaned, as it does at a size of 1.
+TEST(CrossSection, BooleanUnitesClipsAtTinyScale) {
+  for (const double step : {1.0, 0x1p-1040}) {
+    const auto square = [step](double x, double y, double size) {
+      const vec2 o(x * step, y * step);
+      const double s = size * step;
+      return CrossSection(
+          SimplePolygon{o, o + vec2(s, 0), o + vec2(s, s), o + vec2(0, s)});
+    };
+    const CrossSection sum = CrossSection::BatchBoolean(
+        {square(0, 0, 1), square(4, 0, 2), square(5, 1, 2)}, OpType::Add);
+    EXPECT_EQ(sum.NumContour(), 2) << step;
+    EXPECT_EQ(sum.NumVert(), 12) << step;
+  }
 }
 
 TEST(CrossSection, BatchIntersectionNonemptyAndOtherOperations) {

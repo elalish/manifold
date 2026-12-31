@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="620" viewBox="0 0 1200 620" font-family="DejaVu Sans, Liberation Sans, Arial, sans-serif">
+<defs>
+<marker id="arr-ink" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#1f2328"/></marker>
+<marker id="arr-grey" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#57606a"/></marker>
+<marker id="arr-res" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#1a7f37"/></marker>
+<marker id="arr-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#1f6feb"/></marker>
+<marker id="arr-b" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#d4670b"/></marker>
+</defs>
+<rect width="1200" height="620" fill="#f6f5f1"/>
+<text x="40.0" y="54.0" font-size="32" fill="#1f2328" text-anchor="start" font-weight="bold" stroke="#f6f5f1" stroke-width="6" stroke-linejoin="round" paint-order="stroke">5. Winding numbers, and a walk to each separate part</text>
+<rect x="41.1" y="248.5" width="847.3" height="92.5" rx="0" stroke="#d0d4d9" stroke-width="0" fill="#e3e6ea" opacity="1"/>
+<path d="M104.0,526.0 L548.0,526.0 L548.0,156.0 L104.0,156.0 Z" stroke="#1f6feb" stroke-width="0" fill="#1a7f37" fill-opacity="0.1" stroke-linejoin="round" stroke-linecap="round" opacity="1"/>
+<path d="M326.0,378.0 L770.0,452.0 L844.0,161.9 L400.0,161.9 Z" stroke="#d4670b" stroke-width="0" fill="#1a7f37" fill-opacity="0.1" stroke-linejoin="round" stroke-linecap="round" opacity="1"/>
+<path d="M178.0,304.0 L178.0,230.0 L252.0,230.0 L252.0,304.0 Z" stroke="#1f6feb" stroke-width="0" fill="#e3e6ea" fill-opacity="1" stroke-linejoin="round" stroke-linecap="round" opacity="1"/>
+<line x1="548.0" y1="415.0" x2="548.0" y2="161.9" stroke="#1f6feb" stroke-width="3" stroke-linecap="round" opacity="1" stroke-dasharray="3 9"/>
+<line x1="326.0" y1="378.0" x2="548.0" y2="415.0" stroke="#d4670b" stroke-width="3" stroke-linecap="round" opacity="1" stroke-dasharray="3 9"/>
+<line x1="326.0" y1="378.0" x2="400.0" y2="161.9" stroke="#d4670b" stroke-width="3" stroke-linecap="round" opacity="1" stroke-dasharray="3 9"/>
+<line x1="400.0" y1="161.9" x2="548.0" y2="161.9" stroke="#d4670b" stroke-width="3" stroke-linecap="round" opacity="1" stroke-dasharray="3 9"/>
+<path d="M104.0,526.0 L548.0,526.0 L548.0,415.0 L770.0,452.0 L844.0,161.9 L548.0,161.9 L548.0,156.0 L104.0,156.0 Z" stroke="#1a7f37" stroke-width="6" fill="none" fill-opacity="1" stroke-linejoin="round" stroke-linecap="round" opacity="1"/>
+<path d="M178.0,304.0 L178.0,230.0 L252.0,230.0 L252.0,304.0 Z" stroke="#1a7f37" stroke-width="6" fill="none" fill-opacity="1" stroke-linejoin="round" stroke-linecap="round" opacity="1"/>
+<text x="466.6" y="503.8" font-size="34" fill="#1f2328" text-anchor="middle" font-weight="bold" stroke="#f6f5f1" stroke-width="6" stroke-linejoin="round" paint-order="stroke">1</text>
+<text x="466.6" y="230.0" font-size="34" fill="#1f2328" text-anchor="middle" font-weight="bold" stroke="#f6f5f1" stroke-width="6" stroke-linejoin="round" paint-order="stroke">2</text>
+<text x="696.0" y="396.5" font-size="34" fill="#1f2328" text-anchor="middle" font-weight="bold" stroke="#f6f5f1" stroke-width="6" stroke-linejoin="round" paint-order="stroke">1</text>
+<text x="215.0" y="277.4" font-size="34" fill="#1f2328" text-anchor="middle" font-weight="bold" stroke="#f6f5f1" stroke-width="6" stroke-linejoin="round" paint-order="stroke">0</text>
+<text x="740.4" y="544.5" font-size="34" fill="#1f2328" text-anchor="middle" font-weight="bold" stroke="#f6f5f1" stroke-width="6" stroke-linejoin="round" paint-order="stroke">0</text>
+<path d="M44.8,348.4 L169.1,348.4 L169.1,311.4" stroke="#1f2328" stroke-width="3.5" fill="none" fill-opacity="1" stroke-linejoin="round" stroke-linecap="round" opacity="1" stroke-dasharray="10 7" marker-end="url(#arr-ink)"/>
+<circle cx="178.0" cy="304.0" r="8" fill="#1f2328" stroke="#1f2328" stroke-width="2.5"/>
+<circle cx="104.0" cy="348.4" r="6" fill="#ffffff" stroke="#1f2328" stroke-width="2.5"/>
+<text x="70.7" y="380.4" font-size="26" fill="#1f2328" text-anchor="middle" font-weight="bold" stroke="#f6f5f1" stroke-width="6" stroke-linejoin="round" paint-order="stroke">0</text>
+<text x="137.3" y="380.4" font-size="26" fill="#1f2328" text-anchor="middle" font-weight="bold" stroke="#f6f5f1" stroke-width="6" stroke-linejoin="round" paint-order="stroke">1</text>
+<text x="118.8" y="433.5" font-size="21" fill="#1f2328" text-anchor="start" font-weight="normal" stroke="#f6f5f1" stroke-width="6" stroke-linejoin="round" paint-order="stroke">The walk crosses one edge</text>
+<text x="118.8" y="460.5" font-size="21" fill="#1f2328" text-anchor="start" font-weight="normal" stroke="#f6f5f1" stroke-width="6" stroke-linejoin="round" paint-order="stroke">of A: the hole starts from 1.</text>
+<text x="562.8" y="305.5" font-size="20" fill="#57606a" text-anchor="start" font-weight="normal" stroke="#f6f5f1" stroke-width="6" stroke-linejoin="round" paint-order="stroke">strip of the hole's first point</text>
+<line x1="905.0" y1="130.0" x2="955.0" y2="130.0" stroke="#1a7f37" stroke-width="6" stroke-linecap="round" opacity="1"/>
+<text x="969.0" y="138.0" font-size="21" fill="#1f2328" text-anchor="start" font-weight="normal" stroke="#f6f5f1" stroke-width="6" stroke-linejoin="round" paint-order="stroke">kept for a union:</text>
+<text x="969.0" y="165.0" font-size="21" fill="#1f2328" text-anchor="start" font-weight="normal" stroke="#f6f5f1" stroke-width="6" stroke-linejoin="round" paint-order="stroke">one filled side</text>
+<line x1="905.0" y1="213.0" x2="955.0" y2="213.0" stroke="#d4670b" stroke-width="3" stroke-linecap="round" opacity="1" stroke-dasharray="3 9"/>
+<line x1="905.0" y1="227.0" x2="955.0" y2="227.0" stroke="#1f6feb" stroke-width="3" stroke-linecap="round" opacity="1" stroke-dasharray="3 9"/>
+<text x="969.0" y="228.0" font-size="21" fill="#1f2328" text-anchor="start" font-weight="normal" stroke="#f6f5f1" stroke-width="6" stroke-linejoin="round" paint-order="stroke">dropped</text>
+<text x="905.0" y="300.0" font-size="21" fill="#1f2328" text-anchor="start" font-weight="normal" stroke="#f6f5f1" stroke-width="6" stroke-linejoin="round" paint-order="stroke">Crossing a piece</text>
+<text x="905.0" y="327.0" font-size="21" fill="#1f2328" text-anchor="start" font-weight="normal" stroke="#f6f5f1" stroke-width="6" stroke-linejoin="round" paint-order="stroke">changes the winding</text>
+<text x="905.0" y="354.0" font-size="21" fill="#1f2328" text-anchor="start" font-weight="normal" stroke="#f6f5f1" stroke-width="6" stroke-linejoin="round" paint-order="stroke">by its count (1 or -1).</text>
+<text x="905.0" y="408.0" font-size="21" fill="#1f2328" text-anchor="start" font-weight="normal" stroke="#f6f5f1" stroke-width="6" stroke-linejoin="round" paint-order="stroke">Pieces that connect</text>
+<text x="905.0" y="435.0" font-size="21" fill="#1f2328" text-anchor="start" font-weight="normal" stroke="#f6f5f1" stroke-width="6" stroke-linejoin="round" paint-order="stroke">pass it on from point</text>
+<text x="905.0" y="462.0" font-size="21" fill="#1f2328" text-anchor="start" font-weight="normal" stroke="#f6f5f1" stroke-width="6" stroke-linejoin="round" paint-order="stroke">to point. Only a</text>
+<text x="905.0" y="489.0" font-size="21" fill="#1f2328" text-anchor="start" font-weight="normal" stroke="#f6f5f1" stroke-width="6" stroke-linejoin="round" paint-order="stroke">separate part needs</text>
+<text x="905.0" y="516.0" font-size="21" fill="#1f2328" text-anchor="start" font-weight="normal" stroke="#f6f5f1" stroke-width="6" stroke-linejoin="round" paint-order="stroke">a walk.</text>
+</svg>

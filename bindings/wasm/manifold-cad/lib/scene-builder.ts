@@ -25,7 +25,7 @@
 
 import {Document, Extension, Material, Node, type Primitive, type Property, PropertyType} from '@gltf-transform/core';
 import {copyToDocument, dedup, unpartition} from '@gltf-transform/functions';
-import type {CrossSection, Manifold, Vec2, Vec3} from 'manifold-3d';
+import type {CrossSection, Manifold, Mesh, Vec2, Vec3} from 'manifold-3d';
 
 import {addAnimationToDoc, addComposedMotion, addMotion, cleanup as cleanupAnimation, cleanupAnimationInDoc, getMorph, isAnimated, morphEnd, morphStart, setMorph} from './animation.ts';
 import {cleanup as cleanupDebug, getDebugGLTFMesh, getMaterialByID, highlightNode, isHighlighting, realMaterials, recordRealMaterials} from './debug.ts'
@@ -171,6 +171,28 @@ function attachExportedNode(
   }
 }
 
+// A component of decompose() or split() keeps every run of its input, most of
+// them empty. Each would be written as a primitive of its own, so n parts of
+// n meshes would give n * n primitives.
+function withoutEmptyRuns(mesh: Mesh): Mesh {
+  const {runIndex, runOriginalID, runTransform, runFlags} = mesh;
+  const kept = Array.from(runOriginalID.keys())
+                   .filter(run => runIndex[run] < runIndex[run + 1]);
+  if (!kept.length || kept.length === runOriginalID.length) return mesh;
+  return Object.assign(Object.create(Object.getPrototypeOf(mesh)), mesh, {
+    runIndex: new Uint32Array(
+        [...kept.map(run => runIndex[run]), runIndex[runIndex.length - 1]]),
+    runOriginalID: new Uint32Array(kept.map(run => runOriginalID[run])),
+    runTransform: runTransform.length ?
+        new (runTransform.constructor as Float32ArrayConstructor)(kept.flatMap(
+            run => [...runTransform.subarray(12 * run, 12 * (run + 1))])) :
+        runTransform,
+    runFlags: runFlags.length ?
+        new Uint8Array(kept.map(run => runFlags[run] ?? 0)) :
+        runFlags
+  });
+}
+
 function writeManifold(
     doc: Document, node: Node, nodeDef: GLTFNode,
     backupMaterial: GLTFMaterial = {}) {
@@ -209,17 +231,18 @@ function writeManifold(
   const inputPositions = morphStart(manifoldMesh, morph);
 
   // Core
-  const mesh = writeMesh(doc, manifoldMesh, id2properties);
+  const outputMesh = withoutEmptyRuns(manifoldMesh);
+  const mesh = writeMesh(doc, outputMesh, id2properties);
   node.setMesh(mesh);
-  recordRealMaterials(mesh, manifoldMesh, backupMaterial);
+  recordRealMaterials(mesh, outputMesh, backupMaterial);
   mesh.listPrimitives().forEach((primitive, run) => {
-    if (!getOwnMaterialByID(manifoldMesh.runOriginalID[run])) {
+    if (!getOwnMaterialByID(outputMesh.runOriginalID[run])) {
       nodeMaterialPrimitives.add(primitive);
     }
   });
 
   // Animation Morph
-  morphEnd(doc, manifoldMesh, mesh, inputPositions, morph);
+  morphEnd(doc, outputMesh, mesh, inputPositions, morph);
 
   // If we're using a debug mode (`show` or `only`), check
   // to see if this mesh requires special handling.

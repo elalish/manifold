@@ -114,3 +114,9 @@ th {
     grid-template-columns: 1fr;
   }
 }
+
+.load-canceled {
+  stroke: #333;
+  stroke-width: 1px;
+  stroke-dasharray: 3 2;
+}
