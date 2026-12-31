@@ -2073,7 +2073,8 @@ TEST(Boolean, SweepCrossSectionInPlace) {
     path.push_back({{cosd(a), 0, -sind(a)}, {0, 1, 0}, vec3(0.0), vec3(0.0)});
   }
   const Manifold ball = Manifold::Sweep({disc}, path);
-  EXPECT_NEAR(ball.Volume(), 2 * kPi / 3, 0.02);
+  EXPECT_NEAR(ball.Volume(), Manifold::Revolve({disc}, {800}, 180).Volume(),
+              1e-6);
   // Smooth, it would be 4 pi.
   EXPECT_LT(ball.SurfaceArea(), 4 * kPi);
   EXPECT_GT(ball.SurfaceArea(), 4 * kPi - 0.1);
@@ -2252,6 +2253,16 @@ TEST(Boolean, SweepSectionsTwisted) {
     const double hull = pipe.Hull().Volume();
     EXPECT_EQ(pipe.Genus(), 1);
     EXPECT_NEAR(pipe.Volume(), hull * (1 - 0.99 * 0.99), 1e-12);
+    // The same if the pose turns, and not the points
+    const Polygons same = reversed(from);
+    const double c = cosd(degrees), s = sind(degrees);
+    const std::vector<mat3x4> turn = {AtHeight(0),
+                                      {{c, s, 0}, {-s, c, 0}, {}, {0, 0, 1}}};
+    for (const Manifold& turned :
+         {Manifold::Sweep({same, same}, turn), Manifold::Sweep(same, turn)}) {
+      EXPECT_EQ(turned.Genus(), 1);
+      EXPECT_NEAR(turned.Volume(), pipe.Volume(), 1e-9);
+    }
   }
 }
 
@@ -2348,6 +2359,52 @@ TEST(Boolean, SweepSectionsLoop) {
     // It's a tube, so its surface is two rings.
     EXPECT_EQ(ring.Genus(), 1);
     EXPECT_EQ(ring.NumTri(), 16 * n);
+  }
+}
+
+// A loop whose last pose is the first one only up to rounding, also if it is
+// turned by half there. No sliver may stay where it closes.
+TEST(Boolean, SweepSectionsClosesLoops) {
+  const Polygons pipe = {{{-0.4, -0.3}, {0.4, -0.3}, {0.4, 0.3}, {-0.4, 0.3}},
+                         {{-0.2, -0.1}, {-0.2, 0.1}, {0.2, 0.1}, {0.2, -0.1}}};
+  const mat3 tilt =
+      la::qmat(la::rotation_quat(la::normalize(vec3(1, 2, 3)), 0.2));
+  for (const bool isTwisted : {false, true}) {
+    for (int n = 12; n < 28; ++n) {
+      SCOPED_TRACE(n);
+      std::vector<Polygons> sections;
+      std::vector<mat3x4> path;
+      for (int i = 0; i <= n; ++i) {
+        const double a = 2 * kPi * i / n, b = isTwisted ? a / 2 : 0;
+        const vec3 out(std::cos(a), std::sin(a), 0), up(0, 0, 1);
+        const vec3 x = std::cos(b) * out + std::sin(b) * up;
+        const vec3 y = std::cos(b) * up - std::sin(b) * out;
+        path.push_back(tilt * mat3x4(x, y, la::cross(x, y), 2.0 * out));
+        sections.push_back(pipe);
+        for (SimplePolygon& poly : sections.back())
+          for (vec2& v : poly) v *= 1 + 0.2 * std::cos(a);
+      }
+      for (const Manifold& loop :
+           {Manifold::Sweep(sections, path), Manifold::Sweep(pipe, path)}) {
+        EXPECT_EQ(loop.Genus(), 1);
+        EXPECT_EQ(loop.NumTri(), 16 * n);
+      }
+    }
+  }
+}
+
+// Only the X- and Y-axes and the positions count.
+TEST(Boolean, SweepSectionsZAxis) {
+  const Polygons small = {{{-1, -1}, {1, -1}, {1, 1}, {-1, 1}}};
+  const Polygons big = {{{-2, -2}, {2, -2}, {2, 2}, {-2, 2}}};
+  const double inf = std::numeric_limits<double>::infinity();
+  const double nan = std::numeric_limits<double>::quiet_NaN();
+  for (const double z : {0.0, 1e200, inf, -inf, nan}) {
+    SCOPED_TRACE(z);
+    std::vector<mat3x4> path = {AtHeight(0), AtHeight(3)};
+    for (mat3x4& pose : path) pose[2] = vec3(z);
+    EXPECT_NEAR(Manifold::Sweep({small, big}, path).Volume(), 28, 1e-12);
+    EXPECT_NEAR(Manifold::Sweep(small, path).Volume(), 12, 1e-12);
   }
 }
 
@@ -2457,7 +2514,7 @@ TEST(Boolean, SweepFoldTurns) {
     int numStep;
     double step, area;
   } cases[] = {
-      {0, 4, 45, 16.841257}, {0.5, 2, 60, 18.399449}, {0.5, 3, 45, 20.348831}};
+      {0, 4, 45, 16.841257}, {0.5, 2, 60, 18.330127}, {0.5, 3, 45, 20.487703}};
   for (const auto& c : cases) {
     const double volume =
         Manifold::Sweep(lShape, turns(0, c.radius, c.numStep, c.step)).Volume();
@@ -2504,7 +2561,7 @@ TEST(Boolean, SweepFoldCrosses) {
     }
     const Manifold sweep = Manifold::Sweep(tShape, path);
     EXPECT_NEAR(sweep.Volume(), 3.897114, 1e-6);
-    EXPECT_NEAR(sweep.SurfaceArea(), 18.033327, 1e-6);
+    EXPECT_NEAR(sweep.SurfaceArea(), 17.908327, 1e-6);
   }
 }
 

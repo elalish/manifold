@@ -1320,19 +1320,17 @@ Manifold Manifold::SweepBatch(
 /**
  * The space that a cross-section passes through while it moves along a path.
  *
- * Between two poses each vert moves in a straight line, so use enough of them
- * for turns.
+ * Between two poses each vert moves in a straight line, and a side that is
+ * twisted bends along its shorter diagonal. So use enough of them for turns.
  *
- * @param crossSection A set of non-overlapping polygons to sweep.
+ * @param crossSection A set of non-overlapping polygons to sweep,
+ * counter-clockwise with clockwise holes.
  * @param path The poses in order, of which the Z-axis is not used. For a closed
  * loop, repeat the first one at the end.
  */
 Manifold Manifold::Sweep(const Polygons& crossSection,
                          const std::vector<mat3x4>& path) {
-  // The poses flatten the solid, so its height makes no difference.
-  std::vector<mat3x4> flat = path;
-  for (mat3x4& pose : flat) pose[2] = vec3(0.0);
-  return Extrude(crossSection, 1).Sweep(flat);
+  return Sweep(std::vector<Polygons>(path.size(), crossSection), path);
 }
 
 /**
@@ -1365,11 +1363,11 @@ Manifold Manifold::Sweep(const Polygons& crossSection,
 Manifold Manifold::Sweep(const std::vector<Polygons>& crossSections,
                          const std::vector<mat3x4>& path) {
   if (crossSections.size() != path.size()) return Invalid();
+  std::vector<mat3x4> flat = path;
   size_t numVert = 0;
   for (size_t i = 0; i < path.size(); ++i) {
-    mat3x4 pose = path[i];
-    pose[2] = vec3(0.0);
-    if (!la::all(la::isfinite(pose)) ||
+    flat[i][2] = vec3(0.0);
+    if (!la::all(la::isfinite(flat[i])) ||
         crossSections[i].size() != crossSections[0].size())
       return Invalid();
     for (size_t j = 0; j < crossSections[i].size(); ++j) {
@@ -1384,7 +1382,7 @@ Manifold Manifold::Sweep(const std::vector<Polygons>& crossSections,
   if (numVert > std::numeric_limits<int>::max() / 12)
     return PropagateStatus(Error::ResultTooLarge);
   return Manifold(
-      std::make_shared<Impl>(Impl::Sweep(crossSections, path, nullptr)));
+      std::make_shared<Impl>(Impl::Sweep(crossSections, flat, nullptr)));
 }
 
 /**
