@@ -47,6 +47,8 @@ export default defineParams({
 Without the package, set `params` on the function itself:
 
 ```js
+import {Manifold} from 'manifold-cad/manifoldCAD';
+
 const main = ({width = 20} = {}) => Manifold.cube([width, 10, 5]);
 main.params = {width: {type: 'number', default: 20, min: 5, max: 90}};
 export default main;
