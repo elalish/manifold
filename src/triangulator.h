@@ -701,19 +701,28 @@ class Triangulator {
   // Puts the edges that start at the corners in loop_ into all_, together with
   // those that they bend. Returns false if it gives up.
   bool AddEdges() {
-    // A few that are far apart come first, as neighbors in a row could clear
-    // the same large area again and again.
-    constexpr int kBlock = 64;
+    // One edge of each block comes first, in an order that jumps far, as
+    // neighbors in a row could clear the same large area again and again. Its
+    // place in the block changes, or all of them could be on the same side of
+    // nested contours.
+    constexpr int kBlock = 16;
+    const auto pick = [&](int block) {
+      return kBlock * block +
+             static_cast<int>(static_cast<uint32_t>(block) * 2654435769u >> 28);
+    };
     const int num = static_cast<int>(loop_.size());
-    int step = kBlock;
-    while (step < num) step *= 2;
-    for (; step >= kBlock; step /= 2) {
-      for (int i = step; i < num; i += 2 * step) {
-        if (!AddEdge(loop_[i])) return false;
+    const int numBlock = num / kBlock;
+    int step = 1;
+    while (step < numBlock) step *= 2;
+    for (; step > 0; step /= 2) {
+      for (int i = step - 1; i < numBlock; i += 2 * step) {
+        if (!AddEdge(loop_[pick(i)])) return false;
       }
     }
     for (int i = 0; i < num; ++i) {
-      if ((i == 0 || i % kBlock != 0) && !AddEdge(loop_[i])) return false;
+      const int block = i / kBlock;
+      if (block < numBlock && i == pick(block)) continue;
+      if (!AddEdge(loop_[i])) return false;
     }
     return true;
   }
