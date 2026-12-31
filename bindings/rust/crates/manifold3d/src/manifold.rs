@@ -1357,7 +1357,7 @@ impl Manifold {
     #[must_use]
     pub fn flag_normals(&self, has_normals: bool) -> Self {
         // SAFETY: self.ptr is valid (invariant), and the call returns a new handle.
-        Self::from_handle(unsafe { manifold_flag_normals(self.ptr, has_normals.into()) })
+        Self::from_handle(unsafe { manifold_flag_normals(self.ptr, i32::from(has_normals)) })
     }
 
     /// Calculate Gaussian and mean curvature and store as vertex properties.

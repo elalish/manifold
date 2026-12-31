@@ -1095,9 +1095,9 @@ unsafe extern "C" {
         min_sharp_angle: f64,
     ) -> *mut ManifoldManifold;
 
-    /// Set whether property channels 0 to 2 are recorded as normals, which
-    /// follow transforms and Booleans. Does nothing with fewer than three
-    /// channels.
+    /// Set whether the first three property channels after the position are
+    /// recorded as normals, which follow transforms and Booleans. Does nothing
+    /// if there are fewer than three.
     pub fn manifold_flag_normals(
         m: *const ManifoldManifold,
         has_normals: c_int,

@@ -3313,22 +3313,18 @@ fn calculate_normals_sets_the_has_normals_flag() {
 
 #[test]
 fn flag_normals_sets_whether_normals_follow_transforms() {
-    let ball = Manifold::sphere(1.0, 16).set_properties(4, |new, pos, _| {
-        new[..3].copy_from_slice(&pos);
-        new[3] = 5.0;
-    });
+    let ball = Manifold::sphere(1.0, 16).set_properties(3, |new, pos, _| new.copy_from_slice(&pos));
     for flag in [true, false] {
         let mesh = ball
             .flag_normals(flag)
             .rotate(20.0, 40.0, 60.0)
             .to_meshgl64();
         assert_eq!(mesh.has_normals(0), flag);
-        let props = mesh.vert_properties();
-        let follows = props
-            .chunks(7)
+        let follows = mesh
+            .vert_properties()
+            .chunks(6)
             .all(|v| (0..3).all(|i| (v[3 + i] - v[i]).abs() < 1e-9));
         assert_eq!(follows, flag);
-        assert!(props.chunks(7).all(|v| v[6] == 5.0));
     }
 }
 

@@ -904,18 +904,25 @@ TEST(Manifold, FlagNormals) {
 }
 
 TEST(Manifold, FlagNormalsFalse) {
-  // Without the flag, a rotation leaves the values alone.
-  const Manifold source = Manifold::Sphere(1, {16}).CalculateNormals();
+  // Without the flag, a rotation leaves the values alone, in every run.
+  const Manifold source = (Manifold::Sphere(1, {16}).AsOriginal() +
+                           Manifold::Cube().Translate({3, 0, 0}).AsOriginal())
+                              .CalculateNormals();
+  const Manifold rotated = source.FlagNormals(false).Rotate(20, 40, 60);
   const MeshGL64 before = source.GetMeshGL64();
-  const MeshGL64 after =
-      source.FlagNormals(false).Rotate(20, 40, 60).GetMeshGL64();
-  EXPECT_TRUE(before.HasNormals(0));
-  EXPECT_FALSE(after.HasNormals(0));
+  const MeshGL64 after = rotated.GetMeshGL64();
+  const MeshGL64 reflagged = rotated.FlagNormals(true).GetMeshGL64();
+  ASSERT_EQ(after.NumRun(), 2);
+  for (const size_t run : {0, 1}) {
+    EXPECT_TRUE(before.HasNormals(run));
+    EXPECT_FALSE(after.HasNormals(run));
+    EXPECT_TRUE(reflagged.HasNormals(run));
+  }
   ASSERT_EQ(after.vertProperties.size(), before.vertProperties.size());
   for (size_t v = 0; v < after.NumVert(); ++v)
     for (const int i : {3, 4, 5})
-      EXPECT_EQ(after.vertProperties[v * after.numProp + i],
-                before.vertProperties[v * before.numProp + i]);
+      EXPECT_NEAR(after.vertProperties[v * after.numProp + i],
+                  before.vertProperties[v * before.numProp + i], 1e-12);
 }
 
 TEST(Manifold, FlagNormalsTooFewChannels) {

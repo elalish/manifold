@@ -929,9 +929,9 @@ Manifold Manifold::SmoothByNormals() const {
  * will not be immediately collapsed) unless the Mesh/Manifold has
  * halfedgeTangents specified (e.g. from SmoothByNormals()), in which
  * case the new vertices will be moved to the interpolated surface according to
- * their barycentric coordinates. Any normals recording set by
- * `CalculateNormals()` is preserved; the new verts get linearly-interpolated
- * normals, which are less precise than recomputed ones but still meaningful.
+ * their barycentric coordinates. Any normals recording is preserved; the new
+ * verts get linearly-interpolated normals, which are less precise than
+ * recomputed ones but still meaningful.
  *
  * @param n The number of pieces to split every edge into. Must be > 1.
  */
@@ -953,9 +953,9 @@ Manifold Manifold::Refine(int n) const {
  * triangulation edges also of roughly the same length. If halfedgeTangents are
  * present (e.g. from SmoothByNormals()), the new vertices will be moved
  * to the interpolated surface according to their barycentric coordinates. Quads
- * will ignore their interior triangle bisector. Any normals recording set by
- * `CalculateNormals()` is preserved; the new verts get linearly-interpolated
- * normals, which are less precise than recomputed ones but still meaningful.
+ * will ignore their interior triangle bisector. Any normals recording is
+ * preserved; the new verts get linearly-interpolated normals, which are less
+ * precise than recomputed ones but still meaningful.
  *
  * @param length The length that edges will be broken down to. Its sign is
  * ignored, and zero or NaN is an error.
@@ -983,8 +983,7 @@ Manifold Manifold::RefineToLength(double length) const {
  * curving regions will be divided more finely than smoother regions. If
  * halfedgeTangents are not present, the result will simply be a copy of the
  * original. Quads will ignore their interior triangle bisector. Any normals
- * recording set by `CalculateNormals()` is preserved; the new verts get
- * linearly-interpolated normals.
+ * recording is preserved; the new verts get linearly-interpolated normals.
  *
  * @param tolerance The desired maximum distance between the faceted mesh
  * produced and the exact smoothly curving surface. All vertices are exactly on
