@@ -865,17 +865,8 @@ static MeshGL64 ReadOBJMesh(std::istream& stream) {
   return mesh;
 }
 
-/**
- * Import a mesh from a Wavefront OBJ file.
- */
 MeshGL64 ReadOBJ(std::istream& stream) { return ReadOBJMesh(stream); }
 
-/**
- * Import a mesh from a Wavefront OBJ file.
- * Legacy Manifold tolerance and epsilon comments are ignored. The positions are
- * read in double precision, so the result has kMinRelativePrecision, like
- * Manifold(MeshGL64).
- */
 Manifold Manifold::ReadOBJ(std::istream& stream) {
   if (!stream.good()) return Invalid();
   MeshGL64 mesh = ReadOBJMesh(stream);
@@ -883,11 +874,6 @@ Manifold Manifold::ReadOBJ(std::istream& stream) {
   return Manifold(impl);
 }
 
-/**
- * Export the mesh to a Wavefront OBJ file in a way that preserves the full
- * 64-bit precision of the vertex positions. Returns false without writing if
- * the mesh has fewer than three properties per vertex.
- */
 bool WriteOBJ(std::ostream& stream, const MeshGL64& mesh) {
   if (!stream.good() || mesh.numProp < 3) return false;
   WriteOBJWithEpsilon(stream, mesh, {});
@@ -903,11 +889,6 @@ std::ostream& operator<<(std::ostream& stream, const Manifold::Impl& impl) {
                              {impl.IsEmpty() ? -1 : impl.epsilon_});
 }
 
-/**
- * Export the mesh to a Wavefront OBJ file in a way that preserves the full
- * 64-bit precision of the vertex positions, as well as storing epsilon
- * metadata.
- */
 bool Manifold::WriteOBJ(std::ostream& stream) const {
   if (!stream.good()) return false;
   stream << *this->GetCsgLeafNode().GetImpl();

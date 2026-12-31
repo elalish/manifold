@@ -258,13 +258,10 @@ class Manifold {
   /** @name Convex Hull
    */
   ///@{
+  std::vector<Manifold> ConvexDecomposition(double tolerance = 0) const;
   Manifold Hull() const;
   static Manifold Hull(const std::vector<Manifold>& manifolds);
   static Manifold Hull(const std::vector<vec3>& points);
-  ///@}
-  // An unnamed group, so that Doxygen lists it after the static functions.
-  ///@{
-  std::vector<Manifold> ConvexDecomposition(double tolerance = 0) const;
   ///@}
 
   /** @name Properties
@@ -315,7 +312,19 @@ class Manifold {
   double GetEpsilon() const;
   Manifold TriID2FaceID() const;
 #ifndef MANIFOLD_NO_IOSTREAM
+  /**
+   * Import a mesh from a Wavefront OBJ file.
+   * Legacy Manifold tolerance and epsilon comments are ignored. The positions
+   * are read in double precision, so the result has kMinRelativePrecision, like
+   * Manifold(MeshGL64).
+   */
   static Manifold ReadOBJ(std::istream& stream);
+
+  /**
+   * Export the mesh to a Wavefront OBJ file in a way that preserves the full
+   * 64-bit precision of the vertex positions, as well as storing epsilon
+   * metadata.
+   */
   bool WriteOBJ(std::ostream& stream) const;
 #endif
   ///@}
