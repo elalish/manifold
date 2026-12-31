@@ -147,7 +147,10 @@ class Overlaps : public WindingArrangement {
                  AddOutline(p, out);
                }
              }));
-    if (!IsCancelled(ctx_)) SetFacets(SortedByPosition(polygon));
+    if (IsCancelled(ctx_)) return;
+    // Frees the unsorted ones.
+    polygon = SortedByPosition(polygon);
+    SetFacets(polygon);
   }
 
   // A vert of the input stays where it is, without rounding it to the grid.
