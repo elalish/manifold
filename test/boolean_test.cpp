@@ -2128,6 +2128,84 @@ TEST(Boolean, SweepFold) {
   }
 }
 
+// Folds can also reach past the next triangle, or be where the two halves of a
+// longer path meet. Here the L turns around an axis in equal steps.
+TEST(Boolean, SweepFoldTurns) {
+  const Polygons lShape = {
+      {{-1, -1}, {1, -1}, {1, 0}, {0, 0}, {0, 1}, {-1, 1}}};
+  const Manifold solid =
+      Manifold::Extrude(lShape, 0.5)
+          .SetProperties(3, [](double* prop, vec3 pos, const double*) {
+            for (int i : {0, 1, 2}) prop[i] = pos[i];
+          });
+  const auto turns = [](double tilt, double radius, int numStep, double step) {
+    const double c = cosd(tilt), s = sind(tilt);
+    const mat3 turn = mat3({c, s, 0}, {-s, c, 0}, {0, 0, 1}) *
+                      mat3({1, 0, 0}, {0, c, s}, {0, -s, c});
+    std::vector<mat3x4> path;
+    for (int i = 0; i <= numStep; ++i) {
+      const double x = cosd(i * step), z = sind(i * step);
+      path.push_back(turn * mat3x4({0, 1, 0}, {-x, 0, z}, {z, 0, x},
+                                   {radius * x, 0, -radius * z}));
+    }
+    return path;
+  };
+  const struct {
+    double radius;
+    int numStep;
+    double step, area;
+  } cases[] = {
+      {0, 4, 45, 16.841257}, {0.5, 2, 60, 18.399449}, {0.5, 3, 45, 20.348831}};
+  for (const auto& c : cases) {
+    const double volume =
+        Manifold::Sweep(lShape, turns(0, c.radius, c.numStep, c.step)).Volume();
+    for (const double tilt : {0, 10, 20, 30, 50}) {
+      SCOPED_TRACE(c.area + tilt);
+      const auto path = turns(tilt, c.radius, c.numStep, c.step);
+      const Manifold sweep = Manifold::Sweep(lShape, path);
+      EXPECT_NEAR(sweep.Volume(), volume, 1e-9);
+      EXPECT_NEAR(sweep.SurfaceArea(), c.area, 1e-6);
+      // The properties of a face must not reach past its border.
+      const MeshGL64 mesh = solid.Sweep(path).GetMeshGL64();
+      ASSERT_EQ(mesh.numProp, 6u);
+      for (size_t i = 0; i < mesh.vertProperties.size(); i += 6) {
+        const double* prop = &mesh.vertProperties[i + 3];
+        const vec3 past =
+            la::abs(vec3(prop[0], prop[1], prop[2] - 0.25)) - vec3(1, 1, 0.25);
+        EXPECT_LT(la::maxelem(past), 1e-6);
+      }
+    }
+  }
+}
+
+// Here the T moves along its axis while it turns, so the first and the last
+// face lie across each other, and only a new vert can end the fold.
+TEST(Boolean, SweepFoldCrosses) {
+  const Polygons tShape = {{{-1, -1},
+                            {1, -1},
+                            {1, 0},
+                            {0.5, 0},
+                            {0.5, 1},
+                            {-0.5, 1},
+                            {-0.5, 0},
+                            {-1, 0}}};
+  for (const double tilt : {0, 10, 20, 30, 50}) {
+    SCOPED_TRACE(tilt);
+    const double c = cosd(tilt), s = sind(tilt);
+    const mat3 turn = mat3({c, s, 0}, {-s, c, 0}, {0, 0, 1}) *
+                      mat3({1, 0, 0}, {0, c, s}, {0, -s, c});
+    std::vector<mat3x4> path;
+    for (int i = 0; i <= 3; ++i) {
+      const double x = cosd(60 * i), z = sind(60 * i);
+      path.push_back(
+          turn * mat3x4({0, 1, 0}, {-x, 0, z}, {z, 0, x}, {0, -0.25 * i, 0}));
+    }
+    const Manifold sweep = Manifold::Sweep(tShape, path);
+    EXPECT_NEAR(sweep.Volume(), 3.897114, 1e-6);
+    EXPECT_NEAR(sweep.SurfaceArea(), 18.033327, 1e-6);
+  }
+}
+
 // Like MinkowskiSumTurned, for sweeps.
 TEST(Boolean, SweepTurned) {
   const struct {
