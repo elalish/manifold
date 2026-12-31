@@ -1058,6 +1058,7 @@ impl Manifold {
     /// Parts that only touch along a cut in one of the poses are not connected
     /// there. To connect them, use that cross-section for two poses in a row.
     #[must_use]
+    #[allow(clippy::type_complexity)]
     pub fn sweep_sections(sections: &[(&[Vec<[f64; 2]>], [f64; 12])]) -> Self {
         let polygons: Vec<PolygonsFfi> = sections
             .iter()
