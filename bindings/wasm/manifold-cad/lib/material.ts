@@ -275,6 +275,20 @@ function customWidths(
  * This uses asOriginal(), which keeps the recorded normals of the operands that
  * had them.
  *
+ * If all of the manifold already has a material from an earlier
+ * `setMaterial()`, the settings not given here are kept, so this stays red:
+ *
+ * ```js
+ * const red = setMaterial(part, {baseColorFactor: [1, 0, 0]});
+ * export default setMaterial(red, {roughness: 1});
+ * ```
+ *
+ * Otherwise, such as for an imported model or parts with different
+ * materials, the material is replaced.
+ *
+ * To give a CrossSection a material, put it in a CrossSectionGLTFNode and set
+ * its `material`.
+ *
  * If `material.attributes` is omitted, a shared registered attribute layout,
  * such as one from `importManifold()`, is kept when it matches all runs and
  * the mesh's property count. An explicit list, including `[]`, takes
@@ -297,6 +311,12 @@ function customWidths(
  */
 export function setMaterial(
     manifold: Manifold, material: GLTFMaterial): Manifold {
+  if (typeof (manifold as {asOriginal?: unknown})?.asOriginal !== 'function') {
+    throw new TypeError(
+        'setMaterial() takes a Manifold. To give a CrossSection a material, ' +
+        'put it in a CrossSectionGLTFNode and set its material.');
+  }
+  const earlier = earlierMaterial(manifold);
   const shared = material.attributes === undefined ?
       getSharedAttributes(manifold) :
       undefined;
@@ -305,13 +325,40 @@ export function setMaterial(
                           customWidths(manifold, material.attributes ?? []);
   if (material.attributes) checkAttributeSets(material.attributes);
   const out = manifold.asOriginal();
-  let registered = material;
+  // Settings not given here are kept from an earlier setMaterial(), but the
+  // attribute layout is worked out as if there were none.
+  let registered: GLTFMaterial = {...earlier, ...material};
+  delete registered.attributeWidths;
+  if (material.attributes === undefined) delete registered.attributes;
   if (shared) registered = {...registered, attributes: [...shared.attributes!]};
   if (Object.keys(widths).length > 0) {
     registered = {...registered, attributeWidths: {...widths}};
   }
+  fromSetMaterial.add(registered);
   id2material.set(out.originalID(), registered);
   return out;
+}
+
+/**
+ * Materials registered by setMaterial(), as opposed to imported ones.
+ */
+const fromSetMaterial = new WeakSet<GLTFMaterial>();
+
+/**
+ * The material of an earlier setMaterial(), if all of the manifold has it.
+ */
+function earlierMaterial(manifold: Manifold): GLTFMaterial|undefined {
+  let earlier: GLTFMaterial|undefined;
+  for (const id of runIDs(manifold)) {
+    const material = id2material.get(id);
+    if (!material || !fromSetMaterial.has(material)) return undefined;
+    // Compare the settings, as each call stores its own copy, even of the same.
+    if (earlier && JSON.stringify(material) !== JSON.stringify(earlier)) {
+      return undefined;
+    }
+    earlier = material;
+  }
+  return earlier;
 }
 
 /**
