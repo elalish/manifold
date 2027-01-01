@@ -18,6 +18,18 @@
   <link rel="shortcut icon" type="image/png" href="./icons/ManifoldIcon.png">
   <link rel="apple-touch-icon" href="./icons/mengerSpongeMaskable192.png">
   <link rel="manifest" href="./manifest.json">
+  <script>
+    // Resolve before the stylesheet loads, including on an offline launch.
+    (() => {
+      let choice;
+      try {
+        choice = localStorage.getItem('manifoldcad-theme');
+      } catch {}
+      const dark = choice === 'dark' ||
+          (choice !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches);
+      document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+    })();
+  </script>
   <script type="application/ld+json">
     {
       "@context": "https://schema.org",
@@ -44,25 +56,35 @@
 <body>
   <div class="page">
     <div class="container header">
-      <p style="flex: 2; margin-left: 16px;"><a target="_blank" href="https://github.com/elalish/manifold">Manifold</a>CAD
+      <p><a target="_blank" href="https://github.com/elalish/manifold">Manifold</a>CAD
         <span id="version-menu">
           <button type="button" id="version" class="blue version-item" disabled title="ManifoldCAD version"
             aria-haspopup="true" aria-expanded="false" aria-controls="versionDropdown"><span id="version-current"></span></button>
           <span class="dropdown" id="versionDropdown"></span>
         </span>
         <span class="top-edit blue">
-          <button type="button" id="undo" class="top-icon undo squish" title="Undo"></button>
-          <button type="button" id="redo" class="top-icon redo squish" title="Redo"></button>
-          <button type="button" id="format" class="top-icon star squish" title="Format Code"></button>
-          <button type="button" id="share" class="top-icon share squish" title="Copy Shareable Link"></button>
-          <a target="_blank" href="./docs/jsuser/" id="docs" class="top-icon docs squish" title="Documentation"></a>
+          <button type="button" id="undo" class="top-icon undo" title="Undo"></button>
+          <button type="button" id="redo" class="top-icon redo" title="Redo"></button>
+          <button type="button" id="format" class="top-icon star" title="Format Code"></button>
+          <button type="button" id="share" class="top-icon share" title="Copy Shareable Link"></button>
+          <a target="_blank" href="./docs/jsuser/" id="docs" class="top-icon docs" title="Documentation"></a>
           <button type="button" id="edgesToggle" class="top-icon edges" title="Toggle Edges" aria-pressed="false"></button>
+          <button type="button" id="theme" class="top-icon" aria-label="Dark theme" aria-pressed="false">
+            <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+              stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path class="moon" d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z"/>
+              <g class="sun">
+                <circle cx="12" cy="12" r="4"/>
+                <path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.4 1.4m11.2 11.2L19 19M5 19l1.4-1.4M17.6 6.4 19 5"/>
+              </g>
+            </svg>
+          </button>
         </span>
-        <span id="type-indicator" style="font-size: 14px; margin-left: 12px; font-weight: normal; opacity: 0.8;"></span>
+        <span id="type-indicator" style="font-size: 14px; margin-left: 12px; font-weight: normal;"></span>
       </p>
       <div class="margin" id="file-margin">
-        <button type="button" id="file" class="blue item"><span id="current"></span><button
-            id="current-edit" class="icon edit" aria-hidden="true"></button></button>
+        <button type="button" id="file" class="blue item"><span id="current"></span></button>
+        <button type="button" id="current-edit" class="icon edit" aria-label="Rename script"></button>
         <div class="dropdown" id="fileDropdown">
           <button type="button" class="green item" id="new">New</button>
         </div>
@@ -72,7 +94,7 @@
         <div id="save" class="margin" style="position: relative; ">
           <div class="item">
             <button type="button" id="glb" class="blue item">Save GLB</button>
-            <button type="button" class="icon"><b class="uparrow" style="right: 2px;"></b></button>
+            <button type="button" class="icon" aria-label="More export formats"><b class="uparrow" style="right: 2px;"></b></button>
           </div>
           <div class="dropdown" id="saveDropdown">
             <div class="item">
@@ -95,8 +117,8 @@
             <p id="poster" style="text-align: center; line-height: 36px;"> Loading... </p>
           </div>
           <div id="animation">
-            <button type="button" id="play" class="icon pause"></button>
-            <input type="range" min="0" max="1" step="0.01" value="0" class="slider" id="scrubber">
+            <button type="button" id="play" class="icon pause" aria-label="Play or pause animation"></button>
+            <input type="range" min="0" max="1" step="0.01" value="0" class="slider" id="scrubber" aria-label="Animation position">
           </div>
         </model-viewer>
         <div id="split-y" class="splitter splitter-y" tabindex="0" role="separator"
