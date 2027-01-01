@@ -695,6 +695,13 @@ function saveCurrent() {
 
 window.onpagehide = saveCurrent;
 window.beforeunload = saveCurrent;
+// The editor's own changes to the address do not fire this, so it was a link
+// pasted into this tab, or Back or Forward. The page reads its link as it
+// loads. If the save fails, the page stays and keeps the edits.
+window.onhashchange = () => {
+  saveCurrent();
+  window.location.reload();
+};
 
 let switchingModel = null;
 let isExample = true;
@@ -732,7 +739,8 @@ function switchTo(scriptName) {
     showConsoleNotes();
     const code = isExample ? exampleFunctions.get(scriptName) :
                              getScript(scriptName) ?? '';
-    window.location.hash = linkHash(scriptName);
+    const hash = linkHash(scriptName);
+    if (window.location.hash !== hash) history.pushState(null, '', hash);
     const model = getModelForScript(scriptName);
     switchingModel = model;
     try {
@@ -1432,6 +1440,9 @@ async function createEditor() {
 
   // On a first visit the viewer already has this script's model.
   if (mv.src) output.name = openName;
+  // The script's name takes the place of the link that opened it, so Back does
+  // not open the link again.
+  history.replaceState(null, '', linkHash(openName));
   switchTo(openName);
   // Once it shows, the first run keeps the view.
   resetCamera = !mv.loaded;

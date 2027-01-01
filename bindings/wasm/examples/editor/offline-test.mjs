@@ -1363,6 +1363,39 @@ export default node;`);
       `the alpha link opened ${await current(page)} on ${
           await runtimeOf(page)}`);
 
+  // A link pasted into this tab opens too, and saves the edits it leaves. Back
+  // returns to the script before it, and Forward does not add a second copy.
+  await page.evaluate(() => {
+    const [editor] = window.monaco.editor.getEditors();
+    editor.executeEdits(
+        'test',
+        [{range: new window.monaco.Range(1, 1, 1, 1), text: '// edited\n'}]);
+  });
+  const waitForScript = name => page.waitForFunction(
+      name => document.querySelector('#current').textContent === name &&
+          !document.querySelector('#version').disabled,
+      {timeout: 60000}, name);
+  await page.goto(
+      site + '#v=3&' + encodeURIComponent('pasted<code>' + scripts.legacy));
+  await waitForScript('pasted');
+  check(
+      await settle(page, '') === 'done' && await runtimeOf(page) === '3' &&
+          await editorCode(page) === scripts.legacy,
+      `the pasted link opened ${await editorCode(page)} on ${
+          await runtimeOf(page)}`);
+  await page.goBack({waitUntil: 'domcontentloaded'});
+  await waitForScript('linked');
+  check(
+      await settle(page, '') === 'done' && await runtimeOf(page) === 'alpha' &&
+          await editorCode(page) === '// edited\n' + scripts.good,
+      `Back from the pasted link opened ${await editorCode(page)}`);
+  await page.goForward({waitUntil: 'domcontentloaded'});
+  await waitForScript('pasted');
+  check(
+      await page.evaluate(
+          () => localStorage.getItem('ManifoldCADpasted 1') === null),
+      'Forward saved the pasted link again');
+
   // A link without a version runs on v3, and the console offers the versioned
   // link under the version, once, while the script is open on v3.
   const oldPayload = encodeURIComponent('old link<code>' + scripts.legacy);
