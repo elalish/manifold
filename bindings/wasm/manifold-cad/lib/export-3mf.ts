@@ -31,7 +31,7 @@ import type {Mat4} from 'manifold-3d/manifold-global-types.d.ts';
 
 import {realMaterials} from './debug.ts';
 import type {ExportOptions} from './export-model.ts';
-import {debugMeshes, exportTransformNodes} from './gltf-io.ts';
+import {cloneSources, debugMeshes, exportTransformNodes} from './gltf-io.ts';
 import {ManifoldPrimitive} from './manifold-gltf.ts';
 import {baseColorOf} from './material.ts';
 
@@ -464,9 +464,9 @@ export async function toArrayBuffer(
   const meshIDs = new Map<GLTFTransform.Mesh, string>();
   const getMeshID = (mesh: GLTFTransform.Mesh) => {
     // A clone with the same colors reuses the original mesh's object.
-    const {clonedFrom} = mesh.getExtras();
+    const clonedFrom = cloneSources.get(mesh);
     if (clonedFrom && !meshIDs.has(mesh)) {
-      return meshIDs.get(clonedFrom as GLTFTransform.Mesh);
+      return meshIDs.get(clonedFrom);
     }
     return meshIDs.get(mesh);
   };
@@ -501,15 +501,7 @@ export async function toArrayBuffer(
             manifoldPrimitive.getRunIndex(), triVerts.length / 3),
         colors: mesh.listPrimitives().map(primitiveColor)
       });
-    }
-
-    const {clonedFrom} = mesh.getExtras();
-    if (!manifoldPrimitive && clonedFrom) {
-      // GLTF Mesh, instance of another mesh.
-      // getMeshID will find this when adding it to components.
-      continue;
-    }
-    if (!manifoldPrimitive && !clonedFrom) {
+    } else if (!cloneSources.has(mesh)) {
       // GLTF Mesh without a manifold primitive, such as an imported model.
       const triangles = plainMeshTriangles(mesh);
       if (triangles) {
@@ -522,10 +514,9 @@ export async function toArrayBuffer(
   // but needs its own object to carry its colors.
   const meshByID = new Map(to3mf.meshes.map(mesh => [mesh.id, mesh]));
   for (const mesh of doc.getRoot().listMeshes()) {
-    const {clonedFrom} = mesh.getExtras();
+    const clonedFrom = cloneSources.get(mesh);
     if (!clonedFrom || mesh.getExtension('EXT_mesh_manifold')) continue;
-    const original =
-        meshByID.get(meshIDs.get(clonedFrom as GLTFTransform.Mesh) ?? '');
+    const original = meshByID.get(meshIDs.get(clonedFrom) ?? '');
     if (!original?.colors) continue;
     const colors = mesh.listPrimitives().map(primitiveColor);
     const sameColors = colors.length === original.colors.length &&
