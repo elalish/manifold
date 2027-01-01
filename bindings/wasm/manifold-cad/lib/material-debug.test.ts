@@ -110,14 +110,15 @@ test('only() debug meshes take the material of their own node', async () => {
     makeNode('blue', {baseColorFactor: [0, 0, 1]}),
   ]);
 
-  const colors = Object.fromEntries(
-      doc.getRoot()
-          .listNodes()
-          .filter(node => node.getName() === 'debug')
-          .map(node => [
-            node.getParentNode()!.getName(),
-            node.getMesh()!.listPrimitives()[0]
-                .getMaterial()!.getBaseColorFactor(),
-          ]));
+  const colors =
+      Object.fromEntries(doc.getRoot()
+                             .listNodes()
+                             .filter(node => node.getName() === 'debug')
+                             .map(
+                                 node =>
+                                     [node.getParentNode()!.getName(),
+                                      node.getMesh()!.listPrimitives()[0]
+                                          .getMaterial()!.getBaseColorFactor(),
+  ]));
   expect(colors).toEqual({red: [1, 0, 0, 1], blue: [0, 0, 1, 1]});
 });
