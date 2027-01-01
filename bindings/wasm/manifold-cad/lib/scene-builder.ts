@@ -27,7 +27,7 @@ import {Document, Extension, Material, Node, type Primitive, type Property, Prop
 import {copyToDocument, dedup, unpartition} from '@gltf-transform/functions';
 import type {CrossSection, Manifold, Mesh, Vec2, Vec3} from 'manifold-3d';
 
-import {addAnimationToDoc, addComposedMotion, addMotion, cleanup as cleanupAnimation, cleanupAnimationInDoc, getMorph, isAnimated, morphEnd, morphStart, setMorph} from './animation.ts';
+import {addAnimationToDoc, addComposedMotion, addMotion, cleanup as cleanupAnimation, cleanupAnimationInDoc, getMorph, isAnimated, type Morph, morphEnd, morphStart, setMorph} from './animation.ts';
 import {cleanup as cleanupDebug, getDebugGLTFMesh, getMaterialByID, highlightNode, isHighlighting, realMaterials, recordRealMaterials} from './debug.ts'
 import {cleanup as cleanupExport, getPropertyResolver} from './export-model.ts';
 import type {Properties} from './gltf-io.ts';
@@ -46,7 +46,7 @@ export type {GLTFAttribute, GLTFMaterial} from './gltf-node.ts';
 export {GLTFNode} from './gltf-node.ts';
 export {setMaterial} from './material.ts';
 
-type Cacheable = Manifold|CrossSection;
+type Cacheable = Manifold|CrossSection|object;
 
 /**
  * The primitives that take their material from the node, because their run has
@@ -66,6 +66,7 @@ export function cleanup() {
   cleanupMaterial();
   cleanupImport();
   cleanupExport();
+  morphKeys.clear();
 }
 
 // Swallow informational logs in testing framework
@@ -269,7 +270,7 @@ function writeManifold(
   warnUncoloredParts(manifoldMesh, backupMaterial);
 
   // Animation Morph
-  const morph = getMorph(manifold);
+  const morph = getMorph(nodeDef);
   const inputPositions = morphStart(manifoldMesh, morph);
 
   // Core
@@ -403,6 +404,22 @@ const sameAttributes = (a: GLTFMaterial, b: GLTFMaterial) =>
     attributeLayout(a) === attributeLayout(b);
 
 /**
+ * Morph targets are part of the mesh, so nodes can only share a mesh if they
+ * share the morph functions too. This gives one key per manifold and morph.
+ */
+const morphKeys = new Map<Manifold, Map<unknown, Map<unknown, object>>>();
+function morphKey(manifold: Manifold, morph?: Morph): Cacheable {
+  if (!morph) return manifold;
+  let byStart = morphKeys.get(manifold);
+  if (!byStart) morphKeys.set(manifold, byStart = new Map());
+  let byEnd = byStart.get(morph.start);
+  if (!byEnd) byStart.set(morph.start, byEnd = new Map());
+  let key = byEnd.get(morph.end);
+  if (!key) byEnd.set(morph.end, key = {});
+  return key;
+}
+
+/**
  * Write a Manifold or CrossSection object, reusing previous conversions if
  * possible.
  */
@@ -412,15 +429,14 @@ function createNodeFromCache(
   const node = doc.createNode(nodeDef.name);
   applyTransformation(doc, nodeDef, node);
 
-  if (nodeDef instanceof GLTFNode) {
-    setMorph(doc, node, nodeDef.manifold!);
-  }
+  const morph = nodeDef instanceof GLTFNode ? getMorph(nodeDef) : undefined;
+  setMorph(doc, node, morph);
 
   const cacheKey = () => {
     if (nodeDef instanceof CrossSectionGLTFNode) {
       return nodeDef.crossSection!
     }
-    return (nodeDef as GLTFNode).manifold!
+    return morphKey((nodeDef as GLTFNode).manifold!, morph);
   };
 
   const cachedNodes = source2node.get(cacheKey()!);

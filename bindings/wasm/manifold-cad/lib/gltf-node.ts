@@ -308,6 +308,22 @@ export class GLTFNode extends BaseGLTFNode {
    */
   material?: GLTFMaterial;
 
+  /**
+   * Warp this node's mesh at the start of the animation. The function gets
+   * each vertex position of `manifold` and changes it in place. The mesh is
+   * interpolated from these positions to its own, or to `morphEnd`'s. The
+   * node's transform is applied after the morph.
+   *
+   * Only this node is morphed: other nodes using the same `manifold` can have
+   * their own morph, or none.
+   */
+  morphStart?: (v: Vec3) => void;
+
+  /**
+   * Warp this node's mesh at the end of the animation. See `morphStart`.
+   */
+  morphEnd?: (v: Vec3) => void;
+
   clone(newParent?: BaseGLTFNode) {
     const copy = new GLTFNode(newParent ?? this.parent);
     Object.assign(copy, this);
