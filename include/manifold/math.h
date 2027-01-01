@@ -314,7 +314,7 @@ inline int RemPio2(double x, double y[2]) {
     return 0;
   }
 
-  int q;
+  int q = 0;
   y[0] = std::remquo(x, half_pi, &q);
   y[1] = 0.0;
   return q;
