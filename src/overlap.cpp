@@ -233,7 +233,7 @@ class Overlaps : public WindingArrangement {
     }
     if (step_ > 0) MoveBack(out, point);
     out.RemoveDegenerates();
-    out.RemoveFolds(true);
+    out.RemoveFolds();
     for (TriRef& r : out.meshRelation_.triRef)
       r.triID = triRef[source(r)].triID;
     out.SetFaceAndVertNormals();
