@@ -79,6 +79,11 @@ export interface GLTFMaterial {
    * `flagNormals(true)` marks values supplied by `setProperties()`. In a morph
    * animation, all normals follow the surface.
    *
+   * `NORMAL` is only exported for the parts of a mesh whose normals are
+   * recorded that way. Others, such as the faces cut by a Manifold without
+   * normals, or normals from `setProperties()` without `flagNormals(true)`,
+   * are exported without normals, and viewers draw them flat.
+   *
    * Some properties such as `TEXCOORD_0` or `COLOR_0` may be set when importing
    * a model that has a texture or material. An imported model also keeps its
    * other floating point attributes, such as `TEXCOORD_2`, `COLOR_1` or

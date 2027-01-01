@@ -561,7 +561,7 @@ Impl SweepAlong(const Impl& in, const SweepPath& path,
   }
   Impl whole = Boolean3(half[0], half[1], OpType::Add, ctx).Result(OpType::Add);
   // They can also lie on each other where they meet.
-  if (!IsCancelled(ctx) && whole.RemoveFolds(in.NumProp() > 0)) {
+  if (!IsCancelled(ctx) && whole.RemoveFolds()) {
     whole.RemoveUnreferencedVerts();
     whole.SortGeometry();
   }
