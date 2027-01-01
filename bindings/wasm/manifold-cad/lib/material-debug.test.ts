@@ -94,3 +94,31 @@ test.each([
     expect(node.getTranslation()).toEqual([0, 2, 0]);
   }
 });
+
+test('only() debug meshes take the material of their own node', async () => {
+  const source = keep(only(keep(wasm.Manifold.cube())));
+
+  const makeNode = (name: string, material: GLTFMaterial) => {
+    const node = new GLTFNode();
+    node.name = name;
+    node.manifold = source;
+    node.material = material;
+    return node;
+  };
+  const doc = await GLTFNodesToGLTFDoc([
+    makeNode('red', {baseColorFactor: [1, 0, 0]}),
+    makeNode('blue', {baseColorFactor: [0, 0, 1]}),
+  ]);
+
+  const colors =
+      Object.fromEntries(doc.getRoot()
+                             .listNodes()
+                             .filter(node => node.getName() === 'debug')
+                             .map(
+                                 node =>
+                                     [node.getParentNode()!.getName(),
+                                      node.getMesh()!.listPrimitives()[0]
+                                          .getMaterial()!.getBaseColorFactor(),
+  ]));
+  expect(colors).toEqual({red: [1, 0, 0, 1], blue: [0, 0, 1, 1]});
+});
