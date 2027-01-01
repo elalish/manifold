@@ -42,217 +42,66 @@ struct GridTri {
         Cross(ToApprox(corner[1] - corner[0]), ToApprox(corner[2] - corner[0]));
     const double error = std::max({normal.x.e, normal.y.e, normal.z.e});
     if (la::maxelem(la::abs(Value(normal))) > 1024 * error) return;
-    const auto n =
-        Cross(ToInt(corner[1] - corner[0]), ToInt(corner[2] - corner[0]));
+    const auto n = ExactNormal(corner);
     normal = {Rounded(n.x), Rounded(n.y), Rounded(n.z)};
   }
 
   // Whether it has no area at all.
   bool IsCollapsed() const { return Value(normal) == vec3(0.0); }
 
-  // The distance of a point from the plane, times the length of the normal. The
-  // sign is always right.
-  Approx Height(vec3 p) const {
-    const vec3 d = p - corner[0];
-    const Approx height = Dot(normal, ToApprox(d));
-    if (Sign(height) != 0) return height;
-    return Rounded(ExactHeight(p));
-  }
-
-  Int<3> ExactHeight(vec3 p) const {
-    const auto n =
-        Cross(ToInt(corner[1] - corner[0]), ToInt(corner[2] - corner[0]));
-    return Dot(n, ToInt(p - corner[0]));
+  // Which side of the plane a point is on.
+  int Side(vec3 p) const {
+    p -= corner[0];
+    const int sign = Sign(Dot(normal, ToApprox(p)));
+    return sign != 0 ? sign : Sign(Dot(ExactNormal(corner), ToInt(p)));
   }
 };
 
-// Whether two triangles of a closed surface only meet as neighbors do: not at
-// all, at one vert, or at the edge that connects them. Says no if unsure.
-class MeetAsNeighbors {
- public:
-  MeetAsNeighbors(const GridTri& f, const GridTri& g, bool isPair)
-      : tri_{&f, &g} {
-    for (int i : {0, 1, 2})
-      for (int j : {0, 1, 2})
-        if (f.vert[i] == g.vert[j]) {
-          other_[0][i] = j;
-          other_[1][j] = i;
-          ++numShared_;
-        }
-    // Others can have the same two ends.
-    isPair_ = isPair;
+// Which side of the line from a to b the point c is on.
+int Turn(vec2 a, vec2 b, vec2 c) {
+  const vec2 s = b - a, t = c - a;
+  const int sign = Sign(Approx(s.x) * Approx(t.y) - Approx(s.y) * Approx(t.x));
+  if (sign != 0) return sign;
+  using I = Int<1>;
+  const I sx(int64_t(s.x)), sy(int64_t(s.y)), tx(int64_t(t.x)),
+      ty(int64_t(t.y));
+  return Sign(sx * ty - sy * tx);
+}
+
+// Whether two triangles in one plane are apart, except for a corner that they
+// share. Then a line along an edge is between them, with no more than that on
+// it. Shared has the place of that corner in each, or -1.
+bool AreApartInPlane(const GridTri& f, const GridTri& g, ivec2 shared) {
+  const int axis = MaxAxis(Value(f.normal));
+  const int u = (axis + 1) % 3, v = (axis + 2) % 3;
+  mat2x3 at[2];
+  for (int i : {0, 1, 2}) {
+    at[0][i] = {f.corner[i][u], f.corner[i][v]};
+    at[1][i] = {g.corner[i][u], g.corner[i][v]};
   }
-
-  bool IsShared(int i) const { return other_[0][i] >= 0; }
-
-  bool Test() {
-    if (numShared_ == 3 || (numShared_ == 2 && !isPair_)) return false;
-    for (int k : {0, 1}) {
-      int numPos = 0, numNeg = 0;
-      for (int j : {0, 1, 2}) {
-        height_[1 - k][j] = other_[1 - k][j] >= 0
-                                ? Approx(0)
-                                : tri_[k]->Height(tri_[1 - k]->corner[j]);
-        numPos += Sign(height_[1 - k][j]) > 0;
-        numNeg += Sign(height_[1 - k][j]) < 0;
+  for (int k : {0, 1})
+    for (int i : {0, 1, 2}) {
+      const vec2 a = at[k][i], b = at[k][(i + 1) % 3];
+      const int along = std::abs(b.x - a.x) > std::abs(b.y - a.y) ? 0 : 1;
+      const int side = Turn(a, b, at[k][(i + 2) % 3]);
+      bool isBetween = true;
+      double low = INFINITY, high = -INFINITY;  // of the other one on the line
+      for (const vec2& p : at[1 - k]) {
+        const int turn = Turn(a, b, p);
+        isBetween &= turn != side;
+        if (turn != 0) continue;
+        low = std::min(low, p[along]);
+        high = std::max(high, p[along]);
       }
-      if (std::max(numPos, numNeg) == 3 - numShared_) return true;
+      if (!isBetween) continue;
+      low = std::max(low, std::min(a[along], b[along]));
+      high = std::min(high, std::max(a[along], b[along]));
+      if (low > high) return true;
+      if (shared[k] >= 0 && low == high && low == at[k][shared[k]][along])
+        return true;
     }
-    // Where they are apart along an axis, they are apart. On a flat face this
-    // tells, while what is below doesn't.
-    const int axis = MaxAxis(Value(tri_[0]->normal));
-    if (AreApart(axis)) return true;
-    const int axis1 = MaxAxis(Value(tri_[1]->normal));
-    if (axis1 != axis && AreApart(axis1)) return true;
-    if (numShared_ == 2) return false;
-    return numShared_ == 1 ? PointAway() : AreApartOnLine();
-  }
-
- private:
-  const GridTri* tri_[2];
-  ivec3 other_[2] = {ivec3(-1), ivec3(-1)};
-  int numShared_ = 0;
-  bool isPair_;
-  Approx height_[2][3];  // of the corners over the other triangle
-
-  static int Turn(vec2 a, vec2 b, vec2 c) {
-    const vec2 s = b - a, t = c - a;
-    const int sign =
-        Sign(Approx(s.x) * Approx(t.y) - Approx(s.y) * Approx(t.x));
-    if (sign != 0) return sign;
-    using I = Int<1>;
-    const I sx(int64_t(s.x)), sy(int64_t(s.y)), tx(int64_t(t.x)),
-        ty(int64_t(t.y));
-    return Sign(sx * ty - sy * tx);
-  }
-
-  // Whether a line along an edge is between them, seen along an axis, so that
-  // only what they share is on it.
-  bool AreApart(int axis) const {
-    const int u = (axis + 1) % 3, v = (axis + 2) % 3;
-    mat2x3 at[2];
-    for (int k : {0, 1})
-      for (int i : {0, 1, 2})
-        at[k][i] = {tri_[k]->corner[i][u], tri_[k]->corner[i][v]};
-    for (int k : {0, 1})
-      for (int i : {0, 1, 2}) {
-        const int i1 = (i + 1) % 3, i2 = (i + 2) % 3;
-        const vec2 a = at[k][i], b = at[k][i1];
-        if (a == b) continue;
-        const int side = Turn(a, b, at[k][i2]);
-        ivec3 turn;
-        int numPos = 0, numNeg = 0;
-        for (int j : {0, 1, 2}) {
-          const int same = other_[1 - k][j];
-          turn[j] = same == i2  ? side
-                    : same >= 0 ? 0
-                                : Turn(a, b, at[1 - k][j]);
-          numPos += turn[j] > 0;
-          numNeg += turn[j] < 0;
-        }
-        if (numPos > 0 && (side > 0 || numNeg > 0)) continue;
-        if (numNeg > 0 && side < 0) continue;
-        // What each of them has on the line.
-        const int along = std::abs(b.x - a.x) > std::abs(b.y - a.y) ? 0 : 1;
-        vec2 low(std::min(a[along], b[along]), INFINITY);
-        vec2 high(std::max(a[along], b[along]), -INFINITY);
-        if (side == 0) {
-          low[0] = std::min(low[0], at[k][i2][along]);
-          high[0] = std::max(high[0], at[k][i2][along]);
-        }
-        for (int j : {0, 1, 2}) {
-          if (turn[j] != 0) continue;
-          low[1] = std::min(low[1], at[1 - k][j][along]);
-          high[1] = std::max(high[1], at[1 - k][j][along]);
-        }
-        const double begin = std::max(low[0], low[1]);
-        const double end = std::min(high[0], high[1]);
-        if (end < begin) return true;
-        double sharedLow = INFINITY, sharedHigh = -INFINITY;
-        for (int j : {0, 1, 2}) {
-          if (other_[1 - k][j] < 0 || turn[j] != 0) continue;
-          sharedLow = std::min(sharedLow, at[1 - k][j][along]);
-          sharedHigh = std::max(sharedHigh, at[1 - k][j][along]);
-        }
-        if (begin == sharedLow && end == sharedHigh) return true;
-      }
-    return false;
-  }
-
-  // For one shared vert, where each of them meets the plane of the other: is
-  // that on opposite sides of the vert?
-  bool PointAway() const {
-    Vec3<Approx> way[2];
-    Vec3<Int<5>> exact[2];
-    ivec2 corner;
-    for (int k : {0, 1})
-      for (int i : {0, 1, 2})
-        if (other_[k][i] >= 0) corner[k] = i;
-    const auto pick = [&](int k, int& i, int& j) {
-      i = (corner[k] + 1) % 3;
-      j = (corner[k] + 2) % 3;
-      return Sign(height_[k][i]) * Sign(height_[k][j]);
-    };
-    for (int k : {0, 1}) {
-      int i, j;
-      // It only meets the plane at the vert.
-      if (pick(k, i, j) > 0) return true;
-      const auto& c = tri_[k]->corner;
-      const vec3 s = c[i] - c[corner[k]], t = c[j] - c[corner[k]];
-      Approx hi = height_[k][i], hj = height_[k][j];
-      hi.v = std::abs(hi.v);
-      hj.v = std::abs(hj.v);
-      const auto sum = [&](double x, double y) {
-        return Approx(x) * hj + Approx(y) * hi;
-      };
-      way[k] = {sum(s.x, t.x), sum(s.y, t.y), sum(s.z, t.z)};
-    }
-    const int sign = Sign(Dot(way[0], way[1]));
-    if (sign != 0) return sign < 0;
-    for (int k : {0, 1}) {
-      int i, j;
-      pick(k, i, j);
-      const auto& c = tri_[k]->corner;
-      const auto s = ToInt(c[i] - c[corner[k]]), t = ToInt(c[j] - c[corner[k]]);
-      const auto size = [&](int at) {
-        const Int<3> h = tri_[1 - k]->ExactHeight(c[at]);
-        return h.IsNegative() ? Int<3>(int64_t(0)) - h : h;
-      };
-      const Int<3> hi = size(i), hj = size(j);
-      const auto sum = [&](const Int<1>& x, const Int<1>& y) {
-        return Int<5>(x * hj + y * hi);
-      };
-      exact[k] = {sum(s.x, t.x), sum(s.y, t.y), sum(s.z, t.z)};
-    }
-    return Sign(Dot(exact[0], exact[1])) < 0;
-  }
-
-  // Without a shared vert, where each of them meets the line that both planes
-  // have in common.
-  bool AreApartOnLine() const {
-    const int axis = MaxAxis(Value(Cross(tri_[0]->normal, tri_[1]->normal)));
-    Approx low[2], high[2];
-    for (int k : {0, 1}) {
-      const auto& c = tri_[k]->corner;
-      bool isFirst = true;
-      const auto add = [&](Approx x) {
-        if (isFirst || x.v - x.e < low[k].v - low[k].e) low[k] = x;
-        if (isFirst || x.v + x.e > high[k].v + high[k].e) high[k] = x;
-        isFirst = false;
-      };
-      for (int i : {0, 1, 2}) {
-        const int j = (i + 1) % 3;
-        const Approx hi = height_[k][i], hj = height_[k][j];
-        if (Sign(hi) == 0) add(c[i][axis]);
-        if (Sign(hi) * Sign(hj) < 0)
-          add(Approx(c[i][axis]) +
-              Approx(c[j][axis] - c[i][axis]) * hi / (hi - hj));
-      }
-      if (isFirst) return true;
-    }
-    return Sign(low[1] - high[0]) > 0 || Sign(low[0] - high[1]) > 0;
-  }
-};
+  return false;
+}
 
 class Overlaps : public WindingArrangement {
  public:
@@ -338,11 +187,37 @@ class Overlaps : public WindingArrangement {
     ForNear(in_.collider_, query, record);
   }
 
-  MeetAsNeighbors Meet(const GridTri& f, const GridTri& g) const {
-    bool isPair = false;
+  // Whether two triangles only meet as neighbors do: not at all, at one vert,
+  // or at the edge that connects them.
+  bool MeetAsNeighbors(const GridTri& f, const GridTri& g) const {
+    ivec2 shared(-1);
+    ivec3 isShared[2];
     for (int i : {0, 1, 2})
-      isPair |= in_.halfedge_.Pair(3 * f.tri + i) / 3 == g.tri;
-    return {f, g, isPair};
+      for (int j : {0, 1, 2})
+        if (f.vert[i] == g.vert[j]) {
+          shared = {i, j};
+          isShared[0][i] = isShared[1][j] = 1;
+        }
+    const int numShared = la::sum(isShared[0]);
+    if (numShared == 3) return false;
+    if (numShared == 2) {
+      // Others can have the same two ends.
+      bool isPair = false;
+      for (int i : {0, 1, 2})
+        isPair |= in_.halfedge_.Pair(3 * f.tri + i) / 3 == g.tri;
+      if (!isPair) return false;
+    }
+    const mat3 corner[2] = {f.corner, g.corner};
+    ivec3 side[2];  // of the corners to the other one's plane
+    for (int k : {0, 1}) {
+      for (int i : {0, 1, 2})
+        if (!isShared[k][i]) side[k][i] = (k == 0 ? g : f).Side(corner[k][i]);
+      if (std::abs(la::sum(side[k])) == 3 - numShared) return true;
+    }
+    // In one plane, neighbors that face the same way don't lie on each other.
+    if (numShared == 2) return la::dot(Value(f.normal), Value(g.normal)) > 0;
+    return side[0] == ivec3(0) ? AreApartInPlane(f, g, shared)
+                               : !DoCross(corner, side, shared);
   }
 
   // Whether so many triangles touch others that looking for the rest takes
@@ -366,7 +241,7 @@ class Overlaps : public WindingArrangement {
       ForNearTri(f, [&](int other) {
         if (isUsed || other == tri) return;
         const GridTri g = GetTri(other);
-        isUsed = !g.IsCollapsed() && !Meet(f, g).Test();
+        isUsed = !g.IsCollapsed() && !MeetAsNeighbors(f, g);
       });
       ++numSample;
       if (isUsed) ++numUsed;
@@ -400,12 +275,11 @@ class Overlaps : public WindingArrangement {
         if (g.IsCollapsed()) return;
         // CrossPair only looks at facets, and one way round.
         if (maxGap_ > 0 && (IsGap(f, g) || IsGap(g, f))) hasGap_ = true;
-        MeetAsNeighbors meet = Meet(f, g);
-        if (meet.Test()) return;
+        if (MeetAsNeighbors(f, g)) return;
         set(isUsed[tri]);
         set(isUsed[other]);
-        for (int i : {0, 1, 2})
-          if (meet.IsShared(i)) set(isHot[f.vert[i]]);
+        for (int v : f.vert)
+          if (la::any(la::equal(g.vert, v))) set(isHot[v]);
       });
     });
     if (IsStopped()) return;
@@ -435,11 +309,11 @@ class Overlaps : public WindingArrangement {
       }
       const int group = group_[tri] = group_[root];
       ++groupSize_[group];
-      const GridTri t = GetTri(tri);
+      mat3 corner;
+      for (int i : {0, 1, 2}) corner[i] = InputCorner(3 * tri + i);
       double length = 0;
       for (int i : {0, 1, 2})
-        length =
-            std::max(length, la::distance(t.corner[i], t.corner[(i + 1) % 3]));
+        length = std::max(length, la::distance(corner[i], corner[(i + 1) % 3]));
       // By position if there is a tie, for any order of the input.
       auto& best = longest[group];
       if (length > best.first ||
@@ -461,14 +335,6 @@ class Overlaps : public WindingArrangement {
   // All ids follow from the order of the facets. By position, the result hardly
   // depends on the order of the input.
   Vec<Outline> SortedByPosition(const Vec<Outline>& polygon) const {
-    const size_t num = polygon.size();
-    const auto policy = autoPolicy(num, 1e3);
-    const vec3 end(std::ldexp(1.0, kGridBits));
-    Vec<IntPair> code(num);
-    for_each_n(policy, countAt(0), num, [&](int i) {
-      code[i] = {Collider::MortonCode(polygon[i].corner[0], {-end, end}), i};
-    });
-    manifold::stable_sort(code.begin(), code.end());
     // Verts that are the same on the grid can still differ.
     const auto isLess = [&](int a, int b) {
       const Outline &p = polygon[a], &q = polygon[b];
@@ -480,16 +346,11 @@ class Overlaps : public WindingArrangement {
       }
       return a < b;
     };
-    std::vector<int> order;
-    order.reserve(num);
-    for (size_t i = 0, first = 0; i < num; ++i) {
-      order.push_back(code[i].second);
-      if (i + 1 < num && code[i + 1].first == code[i].first) continue;
-      SortBy(&order[first], &order[i] + 1, isLess);
-      first = i + 1;
-    }
-    Vec<Outline> sorted(num);
-    for_each_n(policy, countAt(0), num,
+    Vec<int> order(polygon.size());
+    sequence(order.begin(), order.end());
+    SortOnGrid(order, [&](int i) { return polygon[i].corner[0]; }, isLess);
+    Vec<Outline> sorted(polygon.size());
+    for_each_n(autoPolicy(polygon.size(), 1e3), countAt(0), polygon.size(),
                [&](int i) { sorted[i] = polygon[order[i]]; });
     return sorted;
   }
@@ -555,7 +416,7 @@ class Overlaps : public WindingArrangement {
   bool IsGap(const GridTri& f, const GridTri& g) const {
     return IsGap(NormalOf(f), NormalOf(g), f.corner, g.corner,
                  isHole_[f.vert[0]] || isHole_[g.vert[0]],
-                 [&](int i) { return Sign(f.Height(g.corner[i])); });
+                 [&](int i) { return f.Side(g.corner[i]); });
   }
 
   bool IsGap(int f, int g) const {

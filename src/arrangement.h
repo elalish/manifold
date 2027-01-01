@@ -120,6 +120,10 @@ inline Vec3<Int<1>> ToInt(vec3 v) {
           static_cast<int64_t>(v.z)};
 }
 
+inline Vec3<Int<2>> ExactNormal(const mat3& corner) {
+  return Cross(ToInt(corner[1] - corner[0]), ToInt(corner[2] - corner[0]));
+}
+
 inline Vec3<Approx> ToApprox(vec3 v) { return {v.x, v.y, v.z}; }
 
 inline vec3 Value(const Vec3<Approx>& v) { return {v.x.v, v.y.v, v.z.v}; }
@@ -479,27 +483,36 @@ class Arrangement {
   // The first halfedge of each triangle of the rest that stays. By position, so
   // that the result doesn't depend on the order of the input.
   Vec<int> SortedRest() const {
-    Vec<IntPair> code;
+    Vec<int> order;
     for (size_t tri = 0; tri < in_.NumTri(); ++tri)
-      if (IsRest(tri) && keepGroup_[group_[tri]])
-        code.push_back({0, static_cast<int>(tri)});
+      if (IsRest(tri) && keepGroup_[group_[tri]]) order.push_back(tri);
+    for_each(autoPolicy(order.size(), 1e4), order.begin(), order.end(),
+             [&](int& i) { i = LowestCorner(i); });
+    SortOnGrid(
+        order, [&](int e) { return InputCorner(e); },
+        [&](int a, int b) { return IsBefore(a, b); });
+    return order;
+  }
+
+  // Sorts items by their place on the grid, and by isLess if that is about the
+  // same.
+  static void SortOnGrid(Vec<int>& items, FunctionRef<vec3(int)> placeOf,
+                         IntOrder isLess) {
     const vec3 end(std::ldexp(1.0, kGridBits));
-    for_each(autoPolicy(code.size(), 1e4), code.begin(), code.end(),
-             [&](IntPair& c) {
-               c.second = LowestCorner(c.second);
-               c.first = static_cast<int>(
-                   Collider::MortonCode(InputCorner(c.second), {-end, end}));
-             });
+    Vec<IntPair> code(items.size());
+    for_each_n(
+        autoPolicy(items.size(), 1e3), countAt(0), items.size(), [&](int i) {
+          code[i] = {static_cast<int>(
+                         Collider::MortonCode(placeOf(items[i]), {-end, end})),
+                     items[i]};
+        });
     manifold::stable_sort(code.begin(), code.end());
-    const auto isLess = [&](int a, int b) { return IsBefore(a, b); };
-    Vec<int> order(code.size());
     for (size_t i = 0, first = 0; i < code.size(); ++i) {
-      order[i] = code[i].second;
+      items[i] = code[i].second;
       if (i + 1 < code.size() && code[i + 1].first == code[i].first) continue;
-      SortBy(&order[first], &order[i] + 1, isLess);
+      SortBy(&items[first], &items[i] + 1, isLess);
       first = i + 1;
     }
-    return order;
   }
 
   // Appends the triangles of the rest that stay. Open has the halfedges of the
@@ -557,10 +570,6 @@ class Arrangement {
   int SourceTri(int id) const {
     const int numFacet = facets_.size();
     return id < numFacet ? sources_[id].tri : id - numFacet;
-  }
-
-  static Vec3<Int<2>> ExactNormal(const mat3& corner) {
-    return Cross(ToInt(corner[1] - corner[0]), ToInt(corner[2] - corner[0]));
   }
 
   // -------------------------------------------------------------- Parallel
@@ -1814,6 +1823,29 @@ class Arrangement {
     d -= a;
     const int sign = Sign(Dot(Cross(ToApprox(b), ToApprox(c)), ToApprox(d)));
     return sign != 0 ? sign : Sign(Dot(Cross(ToInt(b), ToInt(c)), ToInt(d)));
+  }
+
+  // Whether an edge of one triangle goes through the other one, if they are not
+  // in one plane. Side tells on which side of the other one's plane each corner
+  // is. Leaves out a corner that they share, if any.
+  static bool DoCross(const mat3 tri[2], const ivec3 side[2],
+                      ivec2 shared = ivec2(-1)) {
+    for (int k : {0, 1})
+      for (int i : {0, 1, 2}) {
+        // If this edge is in the plane, other edges tell.
+        const int j = (i + 1) % 3;
+        if (side[k][i] == side[k][j] || i == shared[k] || j == shared[k])
+          continue;
+        const mat3& t = tri[1 - k];
+        bool hasPos = false, hasNeg = false;
+        for (int l : {0, 1, 2}) {
+          const int turn = Orient(tri[k][i], tri[k][j], t[l], t[(l + 1) % 3]);
+          hasPos |= turn > 0;
+          hasNeg |= turn < 0;
+        }
+        if (!hasPos || !hasNeg) return true;
+      }
+    return false;
   }
 
   // Which side of the line from a to b the point c is on, all in a facet: 1 is
