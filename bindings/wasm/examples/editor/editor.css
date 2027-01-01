@@ -15,10 +15,50 @@ limitations under the License.
 */
 
 html {
+  --paper: #fff;
+  --ink: #000;
+  --bar: #a288b3;
+  --divider: #d8c5e5;
+  --control: #94ddff;
+  --action: #83ff83;
+  --danger: #ffb1b1;
+  --disabled: #eee;
+  --subtle: #606060;
+  --focus: #261234;
+  --hover: rgb(0 0 0 / 12%);
+  --error: #a12736;
+  --grip: #624975;
+  --viewport: #fff;
   height: 100%;
 }
 
+html[data-theme="dark"] {
+  --paper: #1c1c1c;
+}
+
+/* Keep the menu bar and its controls the same in both themes. */
+[data-theme="dark"] .workbench {
+  color-scheme: dark;
+  --ink: #f6f6f6;
+  --divider: #715983;
+  --control: #69a8c5;
+  --subtle: #c0c0c0;
+  --focus: #fff;
+  --hover: rgb(255 255 255 / 8%);
+  --error: #ffacac;
+  --grip: #efdefa;
+  --viewport: #303030;
+  color: var(--ink);
+}
+
+[data-theme="dark"] #play {
+  color: #18151a;
+  --focus: currentColor;
+}
+
 body {
+  color: var(--ink);
+  background: var(--paper);
   margin: 0;
   height: 100%;
   overflow: hidden;
@@ -30,6 +70,7 @@ body {
 }
 
 button {
+  color: inherit;
   display: block;
   padding: 0 1em;
   cursor: pointer;
@@ -46,24 +87,39 @@ button {
 
 a:link,
 a:visited {
-  color: black;
+  color: var(--ink);
   text-decoration: underline;
 }
 
 a:hover,
 a:active {
-  color: black;
+  color: var(--ink);
   text-decoration: none;
 }
 
 button:disabled {
-  color: black;
-  background-color: #eee !important;
-  cursor: auto;
+  background-color: var(--disabled);
+  color: var(--subtle);
+  cursor: default;
 }
 
-button:hover {
-  filter: brightness(0.9);
+.header button:enabled:hover, .top-icon:hover, #play:hover {
+  box-shadow: inset 0 0 0 100px var(--hover);
+}
+
+:where(.header, #viewer) :is(button, a, input):focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+
+#theme svg {
+  display: block;
+  margin: auto;
+}
+
+[data-theme="light"] .sun,
+[data-theme="dark"] .moon {
+  display: none;
 }
 
 .name {
@@ -91,7 +147,8 @@ model-viewer {
   position: relative;
   flex: 3;
   width: 100%;
-  background-color: #fff;
+  background-color: var(--viewport);
+  --poster-color: var(--viewport);
 }
 
 #console {
@@ -101,18 +158,21 @@ model-viewer {
   max-height: none;
   /* draggable pane dividers-end */
   overflow-y: scroll;
-  background-color: #fff;
+  background-color: var(--paper);
   white-space: pre-wrap;
   font-size: 14px;
-  font-weight: 100;
+  font-weight: 400;
   line-height: 20px;
   padding: 8px;
 }
 
+#console-log .error {
+  color: var(--error);
+}
+
 #build-info {
-  opacity: 0.6;
-  color: inherit;
-  text-decoration: none;
+  color: var(--subtle);
+  text-decoration: underline;
 }
 
 .page {
@@ -123,6 +183,7 @@ model-viewer {
 
   
   height: 100vh;
+  height: 100dvh;
   display: flex;
   flex-direction: column;
   /* Keep content clear of a phone's notch and home indicator. */
@@ -168,7 +229,7 @@ model-viewer {
 
 .splitter {
   flex: 0 0 8px;
-  background: #d8c5e5;
+  background: var(--divider);
   position: relative;
   touch-action: none;
 }
@@ -178,7 +239,7 @@ model-viewer {
   content: "";
   position: absolute;
   border-radius: 2px;
-  background: #624975;
+  background: var(--grip);
   inset: 3px calc(50% - 22px);
 }
 
@@ -187,11 +248,11 @@ model-viewer {
 }
 
 .splitter:hover::before, .splitter:focus-visible::before {
-  background: #261234;
+  background: var(--focus);
 }
 
 .splitter:focus-visible {
-  outline: 2px solid #261234;
+  outline: 2px solid var(--focus);
   outline-offset: -2px;
 }
 
@@ -213,8 +274,13 @@ model-viewer {
   transform: translate3d(-50%, -50%, 0);
 }
 
+.header > p {
+  flex: 2;
+  margin-left: 16px;
+}
+
 .header {
-  background-color: #A288B3;
+  background-color: var(--bar);
   /* The header runs under a phone's status bar. */
   padding-top: env(safe-area-inset-top, 0px);
 }
@@ -244,12 +310,12 @@ model-viewer {
 .dropdown {
   display: none;
   position: absolute;
-  z-index: 1;
+  z-index: 10;
   width: 100%;
-  max-height: calc(85dvh - env(safe-area-inset-top, 0px) -
+  max-height: calc(100dvh - 62px - env(safe-area-inset-top, 0px) -
       env(safe-area-inset-bottom, 0px));
   overflow: auto;
-    /* Scrollbar styles for Firefox */
+  /* Scrollbar styles for Firefox */
   scrollbar-width: thin;
   scrollbar-color: #777 transparent;
 }
@@ -287,7 +353,7 @@ model-viewer {
 .uparrow {
   display: inline-block;
   position: relative;
-  border: solid black;
+  border: solid var(--ink);
   border-width: 0 3px 3px 0;
   padding: 3px;
   transform: rotate(-135deg);
@@ -319,7 +385,7 @@ model-viewer {
 }
 
 .top-edit {
-  display: inline-block;
+  display: inline-flex;
   vertical-align: middle;
   height: 36px;
   top: 18px;
@@ -335,14 +401,11 @@ model-viewer {
   display: inline-block;
   vertical-align: middle;
   width: 36px;
-  background-size: 24px;
-  background-repeat: no-repeat;
-  background-position: center;
+  height: 36px;
+  padding: 0;
+  position: relative;
   background-color: transparent;
-}
-
-.squish {
-  margin-right: -8px;
+  --icon-size: 24px;
 }
 
 .icon {
@@ -352,29 +415,38 @@ model-viewer {
   width: 36px;
   top: 0px;
   right: 0px;
-  background-size: 20px;
-  background-repeat: no-repeat;
-  background-position: center;
+  padding: 0;
+}
+
+/* Tint only the icon, leaving its button and hover state untouched. */
+.top-icon:not(#theme)::before,
+:is(.edit, .trash, #play)::before,
+.cancel::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: currentColor;
+  mask: var(--icon) center / var(--icon-size, 20px) no-repeat;
 }
 
 .undo {
-  background-image: url(/icons/undo.png);
+  --icon: url(/icons/undo.png);
 }
 
 .redo {
-  background-image: url(/icons/redo.png);
+  --icon: url(/icons/redo.png);
 }
 
 .star {
-  background-image: url(/icons/star.png);
+  --icon: url(/icons/star.png);
 }
 
 .share {
-  background-image: url(/icons/share.png);
+  --icon: url(/icons/share.png);
 }
 
 .docs {
-  background-image: url(/icons/docs.png);
+  --icon: url(/icons/docs.png);
   width: 36px;
   height: 36px;
   cursor: pointer;
@@ -387,7 +459,12 @@ model-viewer {
 }
 
 .edges {
-  background-image: url(/icons/edges.png);
+  --icon: url(/icons/edges.png);
+}
+
+#compile:disabled {
+  background-color: #bcbcbc;
+  color: #333;
 }
 
 #compile {
@@ -395,10 +472,8 @@ model-viewer {
 }
 
 .cancel {
-  background-image: url(/icons/close.png);
-  background-size: 14px;
-  background-repeat: no-repeat;
-  background-position: center;
+  --icon-size: 14px;
+  --icon: url(/icons/close.png);
 }
 
 #compile.cancel::after {
@@ -416,46 +491,46 @@ model-viewer {
   #compile.cancel::after {
     animation: manifold-run-spin 1s linear infinite;
   }
+
+  #editor .scrollbar.vertical > .slider {
+    transition: background-color 120ms ease;
+  }
 }
 
 @keyframes manifold-run-spin {
   to { transform: rotate(360deg); }
 }
 
+#editor .scrollbar.vertical > .slider {
+  border-radius: 4px;
+}
+
 .edit {
-  background-image: url(/icons/pencil.png);
+  --icon: url(/icons/pencil.png);
 }
 
 .trash {
-  background-image: url(/icons/trash.png);
+  --icon: url(/icons/trash.png);
 }
 
 .play {
-  background-image: url(/icons/play.png);
+  --icon: url(/icons/play.png);
 }
 
 .pause {
-  background-image: url(/icons/pause.png);
-}
-
-.icon:hover {
-  box-shadow: inset 0 0 0 100px rgba(0, 0, 0, 0.1);
-}
-
-.top-icon:hover {
-  box-shadow: inset 0 0 0 100px rgba(0, 0, 0, 0.1);
+  --icon: url(/icons/pause.png);
 }
 
 .blue {
-  background-color: rgb(148, 221, 255);
+  background-color: var(--control);
 }
 
 .green {
-  background-color: rgb(131, 255, 131);
+  background-color: var(--action);
 }
 
 .red {
-  background-color: rgb(255, 177, 177);
+  background-color: var(--danger);
 }
 
 #file-margin {
@@ -464,6 +539,8 @@ model-viewer {
 }
 
 #file {
+  /* Keep the script name clear of the rename button. */
+  padding-right: 38px;
   display: flex;
   align-items: center;
   white-space: nowrap;
@@ -481,12 +558,13 @@ model-viewer {
 
 #current.renaming {
   /* While typing, show full text (no three dots). */
-  overflow: visible;
+  overflow-x: auto;
+  scrollbar-width: none;
   text-overflow: clip;
 }
 
 #save {
-  width: 125px;
+  width: 135px;
 }
 
 #version-menu {
@@ -512,10 +590,6 @@ model-viewer {
   font-size: 22px;
 }
 
-#console-log .error {
-  color: #a12736;
-}
-
 #console-notes .link {
   user-select: all;
 }
@@ -524,49 +598,95 @@ model-viewer {
   display: none;
   align-items: center;
   position: absolute;
-  width: 100%;
-  bottom: 0px;
-  margin: 2px;
+  left: 10px;
+  right: 10px;
+  bottom: 8px;
 }
 
 #play {
   position: relative;
-  background-color: #0004;
-  margin: 8px;
+  background-color: color-mix(in srgb, var(--control) 65%, transparent);
+  flex: none;
+  margin: 4px 12px 4px 0;
 }
 
-.slider {
-  position: relative;
-  -webkit-appearance: none;
+#scrubber {
   appearance: none;
-  width: 100%;
-  height: 10px;
-  border-radius: 5px;
-  margin-right: 16px;
-  background: #0002;
-  outline: none;
-}
-
-.slider::-webkit-slider-thumb {
-  -webkit-appearance: none;
-  appearance: none;
-  width: 25px;
-  height: 25px;
-  border-radius: 50%;
-  background: #0004;
+  flex: 1;
+  min-width: 0;
+  height: 24px;
+  margin-right: 12px;
+  /* The full height remains draggable, but only the thin track is visible. */
+  background: linear-gradient(currentColor, currentColor) center / 100% 3px no-repeat;
+  color: color-mix(in srgb, var(--ink) 38%, transparent);
   cursor: pointer;
 }
 
-.slider::-moz-range-thumb {
-  width: 25px;
-  height: 25px;
+#scrubber::-webkit-slider-thumb {
+  appearance: none;
+  width: 16px;
+  height: 16px;
   border-radius: 50%;
-  background: #ccc;
-  cursor: pointer;
+  background: var(--ink);
+  border: 2px solid var(--paper);
+}
+
+#scrubber::-moz-range-thumb {
+  box-sizing: border-box;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--ink);
+  border: 2px solid var(--paper);
+}
+
+#fileDropdown .red + .trash::before {
+  content: "!";
+  font-size: 18px;
+  background: none;
+  mask: none;
+  line-height: 36px;
+  text-align: center;
+}
+
+#poster {
+  color: var(--ink);
+}
+
+#save .icon {
+  text-align: center;
+  color: var(--ink);
+}
+
+#save .uparrow {
+  vertical-align: middle;
+}
+
+#console-log {
+  overflow-wrap: anywhere;
+}
+
+.header a:hover {
+  text-decoration: underline;
+}
+
+@media (forced-colors: active) {
+  .top-icon::before, .icon::before, .cancel::before {
+    forced-color-adjust: none;
+    background: ButtonText;
+  }
+}
+
+#scrubber:focus-visible {
+  outline-offset: 4px;
 }
 
 /* draggable pane dividers */
 @media only screen and (max-width: 820px) {
+  .header > p {
+    margin-inline: 8px;
+  }
+
   .container {
     flex-direction: column;
     width: 100%;
@@ -587,7 +707,6 @@ model-viewer {
 
   #file-margin {
     width: calc(100% - 32px);
-    max-width: 360px;
   }
 
   p {
@@ -609,5 +728,60 @@ model-viewer {
   #button-container .margin {
     width: calc(50% - 16px);
     margin: 8px;
+  }
+
+  #fileDropdown {
+    max-height: calc(100dvh - 140px - env(safe-area-inset-top, 0px) -
+        env(safe-area-inset-bottom, 0px));
+  }
+
+  .pane-left {
+    flex-basis: 44%;
+  }
+
+  #viewer {
+    flex-basis: 70%;
+    min-height: 90px;
+  }
+}
+
+@media (orientation: landscape) and (max-height: 510px) {
+  .workbench, .header {
+    flex-direction: row;
+  }
+
+  .header {
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  .header > p {
+    margin: 4px 8px;
+    text-align: left;
+    flex-basis: 100%;
+  }
+
+  #file-margin, #button-container {
+    width: 47%;
+    margin: 0 1.5% 4px;
+  }
+
+  #button-container .margin {
+    width: calc(50% - 4px);
+    margin: 0 0 0 4px;
+  }
+
+  #fileDropdown {
+    max-height: calc(100dvh - 110px);
+  }
+
+  #viewer {
+    min-height: 80px;
+  }
+
+  .pane-left, .pane-right {
+    height: 100%;
+    min-width: 0;
   }
 }
