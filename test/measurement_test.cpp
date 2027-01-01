@@ -855,6 +855,27 @@ TEST(Measurement, NearestPointCube) {
   EXPECT_EQ(invalid.crossing, 0);
 }
 
+TEST(Measurement, NearestPointBatchOrder) {
+  const auto cube = Manifold::Cube();
+  const std::vector<vec3> points = {
+      {2, 0.25, 0.75}, {0.5, 0.5, 0.5}, {0, 0.25, 0.75}, {2, 2, 2}};
+  const auto expected = cube.NearestPoint(points);
+  std::vector<vec3> batch;
+  for (size_t i = 0; i < 513; ++i) batch.push_back(points[i % points.size()]);
+
+  const auto hits = cube.NearestPoint(batch);
+  ASSERT_EQ(hits.size(), batch.size());
+  for (size_t i = 0; i < hits.size(); ++i) {
+    const auto& ref = expected[i % points.size()];
+    EXPECT_EQ(hits[i].position, ref.position);
+    EXPECT_EQ(hits[i].normal, ref.normal);
+    EXPECT_EQ(hits[i].distance, ref.distance);
+    EXPECT_EQ(hits[i].crossing, ref.crossing);
+    EXPECT_EQ(hits[i].faceID, ref.faceID);
+    EXPECT_EQ(hits[i].originalID, ref.originalID);
+  }
+}
+
 TEST(Measurement, NearestPointNearSurface) {
   const auto cube = Manifold::Cube();
   const double distance = 1e-6;  // Outside the winding tolerance.
