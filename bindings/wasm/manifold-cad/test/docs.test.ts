@@ -390,6 +390,44 @@ test('Loops', () => {
   expectSolid(starry, 1);
 });
 
+test('Duct', () => {
+  // #region Duct
+  // A bend that is square at one end and round at the other one
+  const sides = 64, steps = 32;
+  const sections = [], path = [];
+  for (let i = 0; i <= steps; ++i) {
+    const t = i / steps;
+    const outside = Array.from({length: sides}, (_, j) => {
+      const x = cos(2 * PI * j / sides), y = sin(2 * PI * j / sides);
+      const size = 10 * (t + (1 - t) / Math.max(Math.abs(x), Math.abs(y)));
+      return [size * x, size * y];
+    });
+    const inside = outside.map(([x, y]) => [0.9 * x, 0.9 * y]);
+    sections.push([outside, inside.reverse()]);  // it's a hole
+    const a = PI / 2 * t, out = [cos(a), 0, sin(a)];
+    path.push(
+        [...out, 0, 0, 1, 0, 0, 0, 0, 0, 0, 25 * out[0], 0, 25 * out[2], 1]);
+  }
+  const duct = Manifold.sweepSections(sections, path);
+  // #endregion Duct
+  expectSolid(duct, 1);
+});
+
+test('Fork', () => {
+  // #region Fork
+  // Two halves of a square move apart. The first two poses have the same
+  // cross-section, so the halves are connected there.
+  const halves = (gap) => [
+      [[-gap - 5, -5], [-gap, -5], [-gap, 5], [-gap - 5, 5]],
+      [[gap, -5], [gap + 5, -5], [gap + 5, 5], [gap, 5]]];
+  const at = (height) => [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, height, 1];
+  const fork = Manifold.sweepSections(
+      [halves(0), halves(0), halves(8)], [at(0), at(10), at(30)]);
+  // #endregion Fork
+  expectSolid(fork);
+  expect(fork.volume()).toBeCloseTo(100 * 30);
+});
+
 test('Printer', () => {
   const upTo = 1, layer = 4, width = 0.9;
   const outline = new CrossSection([starPoints(5, 22, 13)]);
