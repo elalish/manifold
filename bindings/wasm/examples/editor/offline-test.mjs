@@ -369,6 +369,9 @@ const browser = await puppeteer.launch({
 
 try {
   const page = await newPage(browser.defaultBrowserContext());
+  const systemTheme = value =>
+      page.emulateMediaFeatures([{name: 'prefers-color-scheme', value}]);
+  await systemTheme('dark');
   await firstVisit(page);
   // The files the first model needs come before the ones it does not.
   const place = name => server.requested.findIndex(file => file.includes(name));
@@ -576,6 +579,59 @@ export default function make() { return Manifold.cube(2); }
       await runtimeOf(page) === newest && await current(page) === 'Intro',
       `first visit opened ${await current(page)} on ${await runtimeOf(page)}`);
   check(await settle(page, '') === 'done', 'Intro did not run');
+
+  // Follow the system until the user chooses a theme.
+  const dark = () => page.$eval(
+      '#theme', button => button.getAttribute('aria-pressed') === 'true');
+  check(await dark(), 'the editor did not start in the system dark theme');
+  await systemTheme('light');
+  await page.waitForSelector(
+      'html[data-theme="light"] #theme[aria-pressed="false"]');
+  const menuColours = () => page.evaluate(() =>
+      ['.header', '.top-edit', '#theme', '#compile:disabled', '#file']
+          .map(selector => {
+            const style = getComputedStyle(document.querySelector(selector));
+            return [style.backgroundColor, style.color, style.boxShadow].join(' ');
+          })
+          .join(';'));
+  // Dividers sit between the menu and viewer shades. The grips stand out
+  // in the opposite direction in each theme.
+  const dividersMatchTheme = isDark => page.evaluate(isDark => {
+    const rgb = (element, pseudo) =>
+        getComputedStyle(element, pseudo).backgroundColor.match(/\d+/g).map(Number);
+    const bar = rgb(document.querySelector('.header'));
+    const viewer = rgb(document.querySelector('#viewer'));
+    return ['#split-x', '#split-y'].every(id => {
+      const divider = document.querySelector(id);
+      const grip = rgb(divider, '::before');
+      return rgb(divider).every((value, i) => isDark ?
+          viewer[i] < value && value < bar[i] && value < grip[i] :
+          viewer[i] > value && value > bar[i] && value > grip[i]);
+    });
+  }, isDark);
+  await page.hover('#theme');
+  const lightMenu = await menuColours();
+  check(await dividersMatchTheme(false), 'unexpected light divider colours');
+  const orbit = () =>
+      page.$eval('#viewer', viewer => viewer.getCameraOrbit().toString());
+  await page.$eval('#viewer', viewer => {
+    viewer.cameraOrbit = '1rad 1rad auto';
+    viewer.jumpCameraToGoal();
+  });
+  const originalOrbit = await orbit();
+  const originalSrc = await viewerSrc(page);
+  const originalCode = await editorCode(page);
+  await page.focus('#theme');
+  await page.keyboard.press('Space');
+  check(await dark(), 'the theme did not change');
+  check(await menuColours() === lightMenu, 'menu colours changed with theme');
+  check(await dividersMatchTheme(true), 'unexpected dark divider colours');
+  check(
+      await viewerSrc(page) === originalSrc &&
+          await orbit() === originalOrbit &&
+          await editorCode(page) === originalCode,
+      'changing theme disturbed the model, camera or code');
+
   await page.evaluate(() => {
     localStorage.setItem('leftPanePercent', 40.5);
     localStorage.setItem('viewerPanePercent', 60);
@@ -588,6 +644,8 @@ export default function make() { return Manifold.cube(2); }
       await paneSizes() === '40.5%,60%',
       `the saved panes came back as ${await paneSizes()}`);
   check(await settle(page, '') === 'done', 'Intro did not run after a reload');
+  check(await dark(), 'the manual theme was lost on reload');
+  await page.click('#theme');
   await page.click('#split-x');
   await page.keyboard.press('ArrowRight');
   check(
@@ -1252,6 +1310,18 @@ export default node;`);
   };
   await showAnimation();
   const animated = await viewerSrc(page);
+  const animationTime = () =>
+      page.$eval('#viewer', viewer => viewer.currentTime);
+  await page.click('#scrubber');
+  const pausedTime = await animationTime();
+  check(pausedTime > 0, 'the scrubber did not move the animation');
+  await page.click('#theme');
+  check(
+      await viewerSrc(page) === animated &&
+          await animationTime() === pausedTime &&
+          await page.$eval('#viewer', viewer => viewer.paused),
+      'switching theme disturbed the paused animation');
+  await page.click('#theme');
   await edit(scripts.slow);
   await page.click('#compile');
   await page.click('#compile.cancel');

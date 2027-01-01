@@ -52,6 +52,10 @@ The manifold library itself is documented in three files:
 
 These three files are consolidated into `manifold.d.ts` using [API Extractor](https://api-extractor.com/).  This is automatically run before each build as an npm lifecycle hook.  It can be run manually as `npm run prebuild`.
 
+### Examples
+
+The examples with videos are in `documents/examples.md`, not in the type definitions, so that the tooltips of an editor stay short.  Each region there is named after a function, its class and its first parameter, like `Manifold.warp(warpFunc)`, and `typedoc.examples.js` adds it to that function.  The code comes from `manifold-cad/test/docs.test.ts`, which runs all of it.
+
 ### Terminology
 
 These are general guidelines, not hard rules.  The aim of this section is to encourage consistent documentation, not to institute brand standards.

@@ -273,6 +273,8 @@ test.each([
 test('morph normals stay where the surface does', () => {
   // These normals do not belong to the shape.
   const mesh = createMesh(6);
+  // Recorded as normals, as with flagNormals(true), so they're exported.
+  mesh.runFlags = new Uint8Array([2]);
   const doc = new Document();
   const properties: Properties = {
     material: doc.createMaterial(),

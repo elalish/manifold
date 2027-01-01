@@ -2127,9 +2127,8 @@ class Arrangement {
       if (std::any_of(countAt(0_uz), countAt(out.halfedge_.size()), isShort))
         out.RemoveDegenerates();
     }
-    const bool hasProp = in_.NumProp() > 0;
-    out.RemoveFolds(hasProp);
-    if (hasProp) AddProperties(out);
+    out.RemoveFolds();
+    if (in_.NumProp() > 0) AddProperties(out);
     out.RemoveUnreferencedVerts();
     out.SortGeometry();
     // An erosion must not merge them either.

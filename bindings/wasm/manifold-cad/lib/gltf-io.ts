@@ -627,6 +627,9 @@ function writePrimitiveAttributes(
     checkAttributeSets(
         attributes.filter(attribute => !isSkipAttribute(attribute)), false);
     if (properties) primitive.setMaterial(properties.material);
+    // NORMAL is only written for runs whose normals are recorded, by
+    // calculateNormals() or flagNormals(). Viewers draw the others flat.
+    const hasNormals = ((manifoldMesh.runFlags?.[run] ?? 0) & 2) !== 0;
 
     const attributeSlot = new Map<Attribute, number>();
     let offset = 0;
@@ -641,6 +644,7 @@ function writePrimitiveAttributes(
       }
       offset += width;
       if (isSkipAttribute(attribute)) continue;
+      if (attribute === 'NORMAL' && !hasNormals) continue;
       attributeSlot.set(attribute, slot);
       if (!slots[slot].names.includes(attribute)) {
         slots[slot].names.push(attribute);
@@ -707,6 +711,13 @@ function writePrimitiveAttributes(
           const normalLength = attribute === 'NORMAL' ?
               Math.hypot(...vertProperties.slice(start, start + n)) :
               1;
+          // Vertices of runs without normals, such as faces cut by a Manifold
+          // that has none, have zero normals here. No primitive uses them for
+          // NORMAL, but the accessor is shared, and glTF needs unit vectors.
+          if (attribute === 'NORMAL' && !(normalLength > 0)) {
+            array.set([0, 0, 1], n * v);
+            continue;
+          }
           for (let i = 0; i < n; ++i) {
             let x = vertProperties[start + i];
             if (attribute === 'NORMAL' && normalLength > 0) {

@@ -9,4 +9,9 @@
     .tsd-page-navigation {
       display: none
     }
+    /* The videos of the examples, also in a narrow window */
+    .tsd-typography :is(img, video) {
+      max-width: 100%;
+      height: auto
+    }
   }

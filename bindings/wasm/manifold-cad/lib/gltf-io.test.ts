@@ -72,7 +72,8 @@ test('writeMesh reads NORMAL after POSITION despite material order', () => {
     ]),
     triVerts: new Uint32Array([0, 1, 2]),
     runIndex: new Uint32Array([0, 3]),
-    runOriginalID: new Uint32Array([12])
+    runOriginalID: new Uint32Array([12]),
+    runFlags: new Uint8Array([2])
   } as unknown as ManifoldMesh;
   const properties = new Map([[
     12, {material, attributes: ['POSITION', 'COLOR_0', 'NORMAL'] as Attribute[]}
@@ -163,7 +164,9 @@ test('writeMesh preserves mixed normal runs and normalizes normals', () => {
     vertProperties,
     triVerts: new Uint32Array([0, 1, 2, 3, 4, 5]),
     runIndex: new Uint32Array([0, 3, 6]),
-    runOriginalID: new Uint32Array([17, 18])
+    runOriginalID: new Uint32Array([17, 18]),
+    // Only the first run's normals are recorded.
+    runFlags: new Uint8Array([2, 0])
   } as unknown as ManifoldMesh;
   const properties = new Map([
     [

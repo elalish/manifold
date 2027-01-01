@@ -43,14 +43,16 @@ class PathSweep : public WindingArrangement {
  public:
   using Arrangement::Outward;
 
-  PathSweep(const Impl& in, const SweepPath& path, ExecutionContext::Impl* ctx)
+  PathSweep(const Impl& in, const SweepPath& path, double thickness,
+            ExecutionContext::Impl* ctx)
       : WindingArrangement(in, ctx),
         numVert_(in.NumVert()),
         numTri_(in.NumTri()),
         numStep_(path.pos.size() / numVert_ - 1),
         canFold_(path.canFold),
         pos_(path.pos.size()),
-        move_(pos_.size()) {
+        move_(pos_.size()),
+        diagonal_(numStep_ * in.halfedge_.size()) {
     Box box;
     for (const vec3& p : path.pos) box.Union(p);
     step_ = in.relPrecision_ * box.Scale() / 4;
@@ -63,6 +65,7 @@ class PathSweep : public WindingArrangement {
           pos_[i] =
               la::apply(round, (path.pos[i] - offset_) / grid_) + move_[i];
         });
+    ChooseDiagonals(thickness);
   }
 
  private:
@@ -70,29 +73,104 @@ class PathSweep : public WindingArrangement {
   bool canFold_;
   Vec<vec3> pos_;   // of each vert in each pose, integers
   Vec<vec3> move_;  // how much of it is not in the input
+  // How to split the side that each halfedge sweeps in each step: from the
+  // first place of its start to the last place of its end, or the other way.
+  static constexpr int kIsFirst = 1, kIsAny = 2;  // any if both ways are fine
+  static constexpr int kNumTet = 4;  // tetrahedra for each step of a triangle
+  Vec<char> diagonal_;
 
   vec3 MoveOf(const Point& p) const override { return move_[p.a]; }
 
-  // A triangle with its verts in ascending order, so that neighbors split the
-  // side they share in the same way.
+  // Where a face turns about a line inside of it, one end of an edge moves out
+  // and the other one in. The side that it sweeps crosses itself, and one of
+  // its diagonals is outside of the solid in both poses. Take the other one, or
+  // the wedge in between would count as space that the solid passes through.
+  void ChooseDiagonals(double thickness) {
+    const size_t numEdge = in_.halfedge_.size();
+    // Moves within the precision don't turn a face.
+    const double noise = 4 * step_;
+    // After a large turn, both diagonals can be outside of a thin solid.
+    const double minCos = cosd(20);
+    // The wedges at both sides of a thin plate are the smallest if they are one
+    // and the same, which they often are if both sides choose by number.
+    const double maxOut = 10 * thickness;
+    for_each_n(
+        autoPolicy(diagonal_.size(), 1e4), countAt(0_uz), diagonal_.size(),
+        ctx_, [&](size_t i) {
+          const int edge = i % numEdge, pair = in_.halfedge_.Pair(edge);
+          if (edge > pair) return;
+          const size_t from = i / numEdge * numVert_, to = from + numVert_;
+          const int a = in_.halfedge_.Start(edge),
+                    b = in_.halfedge_.Start(pair);
+          const vec3 moveA = grid_ * (pos_[to + a] - pos_[from + a]);
+          const vec3 moveB = grid_ * (pos_[to + b] - pos_[from + b]);
+          // How much more the first end moves out of the faces that turn
+          double out = 0;
+          const auto addFace = [&](int tri) {
+            vec3 n[2];
+            for (int k : {0, 1}) {
+              vec3 p[3];
+              for (int j : {0, 1, 2})
+                p[j] = pos_[(k == 0 ? from : to) +
+                            in_.halfedge_.Start(3 * tri + j)];
+              n[k] = la::cross(grid_ * (p[1] - p[0]), grid_ * (p[2] - p[0]));
+            }
+            const vec3 mid = n[0] + n[1];
+            const double outA = la::dot(moveA, mid), outB = la::dot(moveB, mid);
+            if ((outA < 0) == (outB < 0)) return;
+            const double length = la::length(mid);
+            if (std::min(std::abs(outA), std::abs(outB)) > noise * length &&
+                la::dot(n[0], n[1]) >
+                    minCos * la::length(n[0]) * la::length(n[1]) &&
+                std::abs(outA - outB) < maxOut * length)
+              out += (outA - outB) / length;
+          };
+          if (la::length2(moveA - moveB) > noise * noise) {
+            addFace(edge / 3);
+            addFace(pair / 3);
+          }
+          const bool isFirst = out != 0 ? out > 0 : a < b;
+          const int any = out == 0 ? kIsAny : 0;
+          diagonal_[i] = static_cast<char>(any | (isFirst ? kIsFirst : 0));
+          diagonal_[i - edge + pair] =
+              static_cast<char>(any | (isFirst ? 0 : kIsFirst));
+        });
+  }
+
+  // A triangle with its verts in the order that splits the sides of its prism:
+  // each from the first place of the earlier vert to the last place of the
+  // later one. If they go in a circle, the side of verts 0 and 2 is the other
+  // way around. That is one where both ways are fine, if there is any.
   struct Sorted {
     int tri;
     int v[3];
     int start[3];   // the halfedge that starts at each vert
     int side[3];    // those between verts 0 and 1, 1 and 2, 0 and 2
     bool isTurned;  // Sorting turned it over.
+    bool isCircle;
   };
 
-  Sorted Sort(int tri) const {
+  Sorted Sort(size_t step, int tri) const {
     Sorted s;
     s.tri = tri;
     int* e = s.start;
-    for (int i : {0, 1, 2}) e[i] = 3 * tri + i;
-    const auto vert = [&](int edge) { return in_.halfedge_.Start(edge); };
-    s.isTurned = (vert(e[0]) > vert(e[1])) ^ (vert(e[1]) > vert(e[2])) ^
-                 (vert(e[0]) > vert(e[2]));
-    SortBy(e, e + 3, [&](int a, int b) { return vert(a) < vert(b); });
-    for (int i : {0, 1, 2}) s.v[i] = vert(e[i]);
+    const char* side = &diagonal_[step * in_.halfedge_.size() + 3 * tri];
+    const auto isFirst = [side](int i) { return (side[i] & kIsFirst) != 0; };
+    s.isCircle = isFirst(0) == isFirst(1) && isFirst(1) == isFirst(2);
+    int rank[3];
+    if (s.isCircle) {
+      const int last = side[0] & kIsAny ? 0 : side[1] & kIsAny ? 1 : 2;
+      rank[last] = isFirst(0) ? 2 : 0;
+      rank[Next3(last)] = 2 - rank[last];
+      rank[Prev3(last)] = 1;
+    } else {
+      // The number of verts that come before
+      for (int i : {0, 1, 2}) rank[i] = !isFirst(i) + isFirst(Prev3(i));
+    }
+    s.isTurned =
+        (rank[0] > rank[1]) ^ (rank[1] > rank[2]) ^ (rank[0] > rank[2]);
+    for (int i : {0, 1, 2}) e[rank[i]] = 3 * tri + i;
+    for (int i : {0, 1, 2}) s.v[i] = in_.halfedge_.Start(e[i]);
     // Of two corners, the side starts at the one before the other.
     const auto between = [](int a, int b) {
       return NextHalfedge(a) == b ? a : b;
@@ -104,10 +182,12 @@ class PathSweep : public WindingArrangement {
   }
 
   void MakeFacets() override {
-    // The tetrahedra of the sorted verts a, that move to b.
+    // The tetrahedra of the sorted verts a, that move to b. The last one is
+    // only there in a circle, and turns the diagonal between verts 0 and 2
+    // around.
     enum { a0, a1, a2, b0, b1, b2 };
-    constexpr int kTet[3][4] = {
-        {a0, a1, a2, b2}, {a0, a1, b1, b2}, {a0, b0, b1, b2}};
+    constexpr int kTet[kNumTet][4] = {
+        {a0, a1, a2, b2}, {a0, a1, b1, b2}, {a0, b0, b1, b2}, {a0, a2, b0, b2}};
     // The two that have the lower and upper half of each side of the prism.
     constexpr int kSide[3][2] = {{1, 2}, {0, 1}, {0, 2}};
     const auto vert = [&](size_t step, const Sorted& s, int i) -> int {
@@ -119,17 +199,18 @@ class PathSweep : public WindingArrangement {
     const size_t numPrism = numStep_ * numTri_;
     // 1 for those that enter new space, -1 for those that leave it, and 0 for
     // those that don't count.
-    Vec<signed char> way(3 * numPrism);
+    Vec<signed char> way(kNumTet * numPrism);
     for_each_n(autoPolicy(numPrism, 1e3), countAt(0_uz), numPrism, ctx_,
                [&](size_t i) {
-                 const Sorted s = Sort(i % numTri_);
-                 for (int k : {0, 1, 2}) {
+                 const Sorted s = Sort(i / numTri_, i % numTri_);
+                 way[kNumTet * i + 3] = 0;
+                 for (int k = 0; k < (s.isCircle ? 4 : 3); ++k) {
                    vec3 p[4];
                    for (int j : {0, 1, 2, 3})
                      p[j] = pos_[vert(i / numTri_, s, kTet[k][j])];
                    const int sign = Orient(p[0], p[1], p[2], p[3]);
                    const int w = s.isTurned ^ (k == 1) ? -sign : sign;
-                   way[3 * i + k] = canFold_ || w > 0 ? w : 0;
+                   way[kNumTet * i + k] = canFold_ || w > 0 ? w : 0;
                  }
                });
     if (IsCancelled(ctx_)) return;
@@ -138,16 +219,17 @@ class PathSweep : public WindingArrangement {
     using Part = std::vector<Outline>;
     Vec<Outline> polygon;
     const auto wayOf = [&](size_t step, size_t tri, int k) -> int {
-      return way[3 * (step * numTri_ + tri) + k];
+      return way[kNumTet * (step * numTri_ + tri) + k];
     };
     const auto parts = InChunks<Part>(
         numPrism, 1024, [&](size_t begin, size_t end, Part& out) {
           for (size_t i = begin; i < end; ++i) {
             const size_t step = i / numTri_, tri = i % numTri_;
-            const int own[3] = {wayOf(step, tri, 0), wayOf(step, tri, 1),
-                                wayOf(step, tri, 2)};
-            if (own[0] == 0 && own[1] == 0 && own[2] == 0) continue;
-            const Sorted s = Sort(tri);
+            int own[kNumTet];
+            for (int k = 0; k < kNumTet; ++k) own[k] = wayOf(step, tri, k);
+            if (std::all_of(own, own + kNumTet, [](int w) { return w == 0; }))
+              continue;
+            const Sorted s = Sort(step, tri);
             // The first three corners face away from the fourth if the
             // tetrahedron is positive.
             const auto add = [&](int k, int other, int p, int q, int r) {
@@ -166,9 +248,10 @@ class PathSweep : public WindingArrangement {
             };
             const auto side = [&](int i, bool isUpper) {
               const int pair = in_.halfedge_.Pair(s.side[i]);
-              const Sorted t = Sort(pair / 3);
+              const Sorted t = Sort(step, pair / 3);
               const int j = std::find(t.side, t.side + 3, pair) - t.side;
-              return wayOf(step, t.tri, kSide[j][isUpper]);
+              return wayOf(step, t.tri,
+                           t.isCircle && j == 2 ? 3 : kSide[j][isUpper]);
             };
             // (p0, p1, p2, p3) has the outward faces (p0, p2, p1),
             // (p0, p1, p3), (p1, p2, p3) and (p0, p3, p2). The first pose is
@@ -176,7 +259,7 @@ class PathSweep : public WindingArrangement {
             add(0, step > 0 ? wayOf(step - 1, tri, 2) : 1, a0, a2, a1);
             add(0, own[1], a0, a1, b2);
             add(0, side(1, false), a1, a2, b2);
-            add(0, side(2, false), a0, b2, a2);
+            add(0, s.isCircle ? own[3] : side(2, false), a0, b2, a2);
 
             add(1, side(0, false), a0, b1, a1);
             add(1, own[0], a0, a1, b2);
@@ -184,10 +267,16 @@ class PathSweep : public WindingArrangement {
             add(1, own[2], a0, b2, b1);
 
             add(2, side(0, true), a0, b1, b0);
-            add(2, side(2, true), a0, b0, b2);
+            add(2, s.isCircle ? own[3] : side(2, true), a0, b0, b2);
             add(2, step + 1 < numStep_ ? wayOf(step + 1, tri, 0) : 0, b0, b1,
                 b2);
             add(2, own[1], a0, b2, b1);
+
+            if (!s.isCircle) continue;
+            add(3, side(2, false), a0, b0, a2);
+            add(3, own[0], a0, a2, b2);
+            add(3, side(2, true), a2, b0, b2);
+            add(3, own[2], a0, b2, b0);
           }
         });
     if (IsCancelled(ctx_)) return;
@@ -241,8 +330,8 @@ void TurnFolds(Impl& pose, const Impl& in) {
       pose.faceNormal_[tri] = -pose.faceNormal_[tri];
 }
 
-// Whether a pose has no thickness.
-bool IsFlat(const Impl& in, VecView<const vec3> pos) {
+// How thick a pose is on average, which is exactly zero if it's flat.
+double Thickness(const Impl& in, VecView<const vec3> pos) {
   constexpr double kFlat = 1e-12;
   double volume = 0, area = 0, size = 0;
   for (size_t tri = 0; tri < in.NumTri(); ++tri) {
@@ -253,7 +342,8 @@ bool IsFlat(const Impl& in, VecView<const vec3> pos) {
     area += la::length(la::cross(v[1] - v[0], v[2] - v[0]));
     size = std::max(size, la::length(v[0]));
   }
-  return std::abs(volume) <= kFlat * size * area;
+  volume = std::abs(volume);
+  return volume <= kFlat * size * area ? 0 : volume / area * 2 / 3;
 }
 
 Impl SweepAlong(const Impl& in, const SweepPath& path,
@@ -262,11 +352,13 @@ Impl SweepAlong(const Impl& in, const SweepPath& path,
   const size_t numPose = path.pos.size() / numVert;
   // Two parts that meet in a flat pose have no thickness to hide the rounding
   // between them, and pieces of it could stay inside. So they share a step.
-  const size_t shared =
-      IsFlat(in, path.pos.view(numPose / 2 * numVert, numVert)) ? 1 : 0;
+  const double thickness =
+      Thickness(in, path.pos.view(numPose / 2 * numVert, numVert));
+  const size_t shared = thickness == 0 ? 1 : 0;
   Impl sweep;
   sweep.relPrecision_ = in.relPrecision_;
-  if (PathSweep(in, path, ctx).Run(sweep, numPose > 2 + shared)) return sweep;
+  if (PathSweep(in, path, thickness, ctx).Run(sweep, numPose > 2 + shared))
+    return sweep;
   // A solid that turns in place has all of its poses in one spot, and so has
   // the inside of a tight bend. Then what is hidden has to go before there is
   // too much of it, so the parts and their union are faster.
@@ -290,7 +382,7 @@ Impl SweepAlong(const Impl& in, const SweepPath& path,
   }
   Impl whole = Boolean3(half[0], half[1], OpType::Add, ctx).Result(OpType::Add);
   // They can also lie on each other where they meet.
-  if (!IsCancelled(ctx) && whole.RemoveFolds(in.NumProp() > 0)) {
+  if (!IsCancelled(ctx) && whole.RemoveFolds()) {
     whole.RemoveUnreferencedVerts();
     whole.SortGeometry();
   }

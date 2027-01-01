@@ -17,6 +17,7 @@
 #include <limits>
 #include <map>
 #include <numeric>
+#include <utility>
 
 #include "collider.h"
 #include "disjoint_sets.h"
@@ -237,8 +238,8 @@ struct Manifold::Impl {
   void SplitEdge(int edge, double fraction);
   bool SplitQuad(int edge, bool nextDiag);
   void RemoveIfFolded(int edge);
-  bool SwapFolds(bool keepFaces);
-  bool RemoveFolds(bool keepFaces);
+  bool SwapFolds();
+  bool RemoveFolds();
   void PairUp(int edge0, int edge1);
   void UpdateVert(int vert, int startEdge, int endEdge);
   void FormLoop(int current, int end);
@@ -646,7 +647,7 @@ inline MeshGLP<Precision, I> GetMeshGLImpl(
     const manifold::Manifold::Impl& impl) {
   ZoneScoped;
   const int numProp = impl.NumProp();
-  const int numVert = impl.NumPropVert();
+  const int numVert = impl.NumVert();
   const int numTri = impl.NumTri();
 
   const bool isOriginal = impl.meshRelation_.originalID >= 0;
@@ -745,36 +746,64 @@ inline MeshGLP<Precision, I> GetMeshGLImpl(
     }
     return out;
   }
-  // Duplicate verts with different props
-  std::vector<int> vert2idx(impl.NumVert(), -1);
-  std::vector<int> vertPropHead(impl.NumVert(), -1);
-  // One entry per output vertex: property index and the next output vertex
-  // sharing its geometric vertex. Keep the bins in contiguous storage rather
-  // than allocating a separate vector for every geometric vertex.
-  std::vector<ivec2> vertPropPair;
-  vertPropPair.reserve(numVert);
-  out.vertProperties.reserve(numVert * static_cast<size_t>(out.numProp));
 
+  // Each (vertex, property) pair gets one output index. All splits merge
+  // back to the first index we emit for that geometric vertex.
+  struct PropertyVertex {
+    int prop = -1;
+    int index = -1;
+  };
+  const size_t numPropVert = impl.NumPropVert();
+  std::vector<PropertyVertex> firstAtVert(numVert);
+  std::vector<int> propToMerge(numPropVert, -1);
+  std::vector<PropertyVertex> sharedAtVert;
+  std::map<std::pair<int, int>, int> extraSplits;
+
+  auto getOrAddSplit = [&](int vert, int prop, int newIndex) -> int {
+    const int target = firstAtVert[vert].index;
+    // The merge pair already records the split index and its destination.
+    // Index it by property to avoid scanning all the splits at a vertex.
+    int& merge = propToMerge[prop];
+    if (merge < 0) {
+      merge = out.mergeFromVert.size();
+    } else if (out.mergeToVert[merge] == target) {
+      return out.mergeFromVert[merge];
+    } else {
+      // A cut by a mesh without properties can share one zero-filled
+      // property across the entire cut. Cache one shared split per vertex.
+      if (sharedAtVert.empty()) sharedAtVert.resize(numVert);
+      auto& shared = sharedAtVert[vert];
+      if (shared.prop == prop) return shared.index;
+      if (shared.prop < 0) {
+        shared = {prop, newIndex};
+      } else {
+        const auto [it, inserted] =
+            extraSplits.try_emplace({vert, prop}, newIndex);
+        if (!inserted) return it->second;
+      }
+    }
+    out.mergeFromVert.push_back(newIndex);
+    out.mergeToVert.push_back(target);
+    return newIndex;
+  };
+
+  out.vertProperties.reserve(numPropVert * out.numProp);
+  int nextIndex = 0;
   for (size_t run = 0; run < out.runOriginalID.size(); ++run) {
     for (size_t tri = out.runIndex[run] / 3; tri < out.runIndex[run + 1] / 3;
          ++tri) {
       for (const int i : {0, 1, 2}) {
         const int prop = impl.halfedge_.Prop(3 * triNew2Old[tri] + i);
         const int vert = out.triVerts[3 * tri + i];
+        auto& first = firstAtVert[vert];
+        if (first.prop < 0) first = {prop, nextIndex};
+        const int index = first.prop == prop
+                              ? first.index
+                              : getOrAddSplit(vert, prop, nextIndex);
+        out.triVerts[3 * tri + i] = index;
+        if (index != nextIndex) continue;
 
-        int found = vertPropHead[vert];
-        while (found >= 0 && vertPropPair[found].x != prop) {
-          found = vertPropPair[found].y;
-        }
-        if (found >= 0) {
-          out.triVerts[3 * tri + i] = found;
-          continue;
-        }
-        const int idx = out.vertProperties.size() / out.numProp;
-        out.triVerts[3 * tri + i] = idx;
-        vertPropPair.push_back({prop, vertPropHead[vert]});
-        vertPropHead[vert] = idx;
-
+        ++nextIndex;
         for (int p : {0, 1, 2}) {
           out.vertProperties.push_back(impl.vertPos_[vert][p]);
         }
@@ -795,13 +824,6 @@ inline MeshGLP<Precision, I> GetMeshGLImpl(
           for (int i : {0, 1, 2}) {
             out.vertProperties[start + 3 + i] = normal[i];
           }
-        }
-
-        if (vert2idx[vert] == -1) {
-          vert2idx[vert] = idx;
-        } else {
-          out.mergeFromVert.push_back(idx);
-          out.mergeToVert.push_back(vert2idx[vert]);
         }
       }
     }

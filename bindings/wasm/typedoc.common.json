@@ -1,6 +1,8 @@
 {
   "$schema": "https://typedoc.org/schema.json",
   "tsconfig": "./manifold-cad/tsconfig.json",
+  "plugin": ["./typedoc.examples.js"],
+  "customJs": "../../docs/doxygen/play.js",
   "favicon": "https://manifoldcad.org/samples/models/favicon.png",
   "navigationLinks": {
     "ManifoldCAD.org": "https://manifoldCAD.org",
@@ -41,13 +43,11 @@
   "groupOrder": [
     "Documents", 
     "Interfaces", "Classes",
-    "Basics",
-    "Constructors", "Properties", "Accessors",
-    "Input & Output", "Polygons", 
+    "Basics", "Input & Output", "Constructors", "Polygons",
     "Material", "Scene Graph", "Animation", "Level of Detail",
-    "Information", "Measurement", "Mesh ID", "Transformations",
-    "Boolean", "Properties", "Smoothing", "Convex Hull",
-    "Functions", "Methods", "*"
+    "Information", "Transformations", "Boolean", "Cleanup", "Functions",
+    "Convex Hull", "Properties", "Accessors", "Smoothing", "Measurement",
+    "Methods", "*"
   ],
   "kindSortOrder": [
     "Reference", "Project", "Module", "Namespace",
