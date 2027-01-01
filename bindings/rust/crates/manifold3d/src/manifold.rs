@@ -1033,9 +1033,9 @@ impl Manifold {
     /// and changes its shape.
     ///
     /// Each pose is an affine transformation like that of
-    /// [`transform`](Self::transform), of which the Z-axis is not used, and
-    /// comes with its outlines: counter-clockwise, with clockwise holes. For a
-    /// closed loop, repeat the first pair at the end.
+    /// [`transform`](Self::transform) and comes with its outlines:
+    /// counter-clockwise, with clockwise holes. For a closed loop, repeat the
+    /// first pair at the end.
     ///
     /// Between two poses each point of an outline moves in a straight line to
     /// the same point of the same outline in the next cross-section. So the
@@ -1045,17 +1045,21 @@ impl Manifold {
     /// doesn't fit, or anything is not finite, it gives an invalid manifold
     /// (check [`status`](Self::status)).
     ///
-    /// The outlines can touch or cross each other and themselves, and the
-    /// result will still never overlap itself. So the number of parts or holes
-    /// can change:
-    /// - Where a part divides, use two outlines from the start, which share the
-    ///   cut.
+    /// The outlines can touch or overlap each other and themselves. Inside is
+    /// where they wind around a point a positive number of times: parts that
+    /// overlap become one, and a part fills a hole that it overlaps. So the
+    /// number of parts or holes can change:
+    /// - Where a part divides, use two outlines from the start: two copies in
+    ///   the same place that move apart, or two pieces that share the cut.
+    /// - Where a pipe divides, sweep its outside and its hole on their own and
+    ///   subtract one from the other, because the walls of two copies would
+    ///   cross inside the pipe and block it.
     /// - Where a hole or a part starts or ends, all of its points are in one
     ///   place.
     /// - Where a ring opens, one outline goes around its outside, in along the
     ///   cut, around its inside, and out again.
     ///
-    /// Parts that only touch along a cut in one of the poses are not connected
+    /// Pieces that share a cut in only one of the poses just touch in a line
     /// there. To connect them, use that cross-section for two poses in a row.
     #[must_use]
     #[allow(clippy::type_complexity)]

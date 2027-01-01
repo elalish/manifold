@@ -175,8 +175,8 @@ export class CrossSection {
    * Between two poses each vert moves in a straight line, so use enough of them
    * for turns.
    *
-   * @param path The poses in order, of which the Z-axis is not used. For a
-   *     closed loop, repeat the first one at the end.
+   * @param path The poses in order. For a closed loop, repeat the first one at
+   *     the end.
    * @group Transformations
    */
   sweep(path: readonly Readonly<Mat4>[]): Manifold;
@@ -642,17 +642,21 @@ export class Manifold {
    * same point of the same outline in the next cross-section. So the order of
    * the points decides what becomes what. For curved sides, use more poses.
    *
-   * The outlines can touch or cross each other and themselves, and the result
-   * will still never overlap itself. So the number of parts or holes can
-   * change:
-   * - Where a part divides, use two outlines from the start, which share the
-   *   cut.
+   * The outlines can touch or overlap each other and themselves. Inside is
+   * where they wind around a point a positive number of times: parts that
+   * overlap become one, and a part fills a hole that it overlaps. So the number
+   * of parts or holes can change:
+   * - Where a part divides, use two outlines from the start: two copies in the
+   *   same place that move apart, or two pieces that share the cut.
+   * - Where a pipe divides, sweep its outside and its hole on their own and
+   *   subtract one from the other, because the walls of two copies would cross
+   *   inside the pipe and block it.
    * - Where a hole or a part starts or ends, all of its points are in one
    *   place.
    * - Where a ring opens, one outline goes around its outside, in along the
    *   cut, around its inside, and out again.
    *
-   * Parts that only touch along a cut in one of the poses are not connected
+   * Pieces that share a cut in only one of the poses just touch in a line
    * there. To connect them, use that cross-section for two poses in a row.
    *
    * Throws a ManifoldError with code 'InvalidConstruction' if the
@@ -663,8 +667,8 @@ export class Manifold {
    * clockwise holes. Each cross-section needs the same number of outlines with
    * the same numbers of points, and those with fewer than three are ignored. A
    * CrossSection can drop or reorder points, so make them without it.
-   * @param path The poses in order, of which the Z-axis is not used. For a
-   * closed loop, repeat the first one at the end, and its cross-section too.
+   * @param path The poses in order. For a closed loop, repeat the first one at
+   * the end, and its cross-section too.
    * @group Polygons
    */
   static sweepSections(

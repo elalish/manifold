@@ -580,8 +580,7 @@ impl CrossSection {
     /// path.
     ///
     /// Between two poses each vertex moves in a straight line, so use enough of
-    /// them for turns. Their Z axis is not used. For a closed loop, repeat the
-    /// first pose at the end.
+    /// them for turns. For a closed loop, repeat the first pose at the end.
     #[must_use]
     pub fn sweep(&self, path: &[[f64; 12]]) -> crate::Manifold {
         crate::Manifold::sweep_cross_section(self, path)
