@@ -1332,6 +1332,261 @@ export default node;`);
       !(await consoleNotes(page)).includes('does not say which'),
       'the v=3 link stayed for another script');
 
+  // A script's parameters show as a form in place of its code, and the model
+  // follows them. This one also runs where parameters are not known, on the
+  // defaults in its code.
+  const boxCode = `import {Manifold} from 'manifold-cad/manifoldCAD';
+const main = ({x = 10, n = 2, tall, kind, wait = 0, note = 'hi'} = {}) => {
+  const start = Date.now();
+  while (Date.now() - start < wait * 1000) {}
+  if (kind === 'bad') throw new Error('deliberate parameter error');
+  if (note !== 'hi') throw new Error('the text lost its default');
+  return Manifold.cube([x, n, tall ? 30 : 5]);
+};
+main.params = {
+  x: {type: 'number', default: 10, min: 5, max: 50, step: 5, label: 'Width'},
+  n: {type: 'int', default: 2, min: 1, description: 'Whole'},
+  tall: {type: 'switch', default: false},
+  kind: {type: 'choice', default: 'good', options: ['good', 'bad']},
+  wait: {type: 'number', default: 0, min: 0, max: 60},
+  note: {type: 'text', default: 'hi'},
+};
+export default main;
+`;
+  const paramsShown = () =>
+      page.evaluate(() => ({
+                      bar: !document.querySelector('#params-bar').hidden,
+                      form: !document.querySelector('#params').hidden,
+                    }));
+  const saveDisabled = () => page.evaluate(
+      () => document.querySelector('#glb').disabled &&
+          document.querySelector('#threemf').disabled);
+  // The size of the model on screen in mm, once no run is going.
+  const waitForSize = async (x, n, z) => {
+    const size = [x, n, z].join();
+    await page
+        .waitForFunction(
+            size => {
+              const viewer = document.querySelector('#viewer');
+              if (document.querySelector('#compile')
+                      .classList.contains('cancel') ||
+                  document.querySelector('#glb').disabled || !viewer.loaded) {
+                return false;
+              }
+              const {x, y, z} = viewer.getDimensions();
+              return [x, z, y].map(m => Math.round(m * 1000)).join() === size;
+            },
+            {timeout: 20000, polling: 50}, size)
+        .catch(async () => {
+          throw new Error(`the box is not ${size}, but ${
+              await page.evaluate(
+                  () => document.querySelector('#viewer')
+                            .getDimensions()
+                            .toString())}: ${await consoleText(page)}`);
+        });
+  };
+  const waitForRun = () => page.waitForFunction(
+      () => document.querySelector('#compile').classList.contains('cancel'),
+      {timeout: 10000, polling: 10});
+  // The controls, in order: Width's slider and number, n, tall, kind, wait's
+  // slider and number.
+  const control = async i => (await page.$$('#params :is(input, select)'))[i];
+  const type = async (i, value) => {
+    const input = await control(i);
+    await input.evaluate(input => {
+      input.focus();
+      input.select();
+    });
+    await page.keyboard.type(String(value));
+  };
+  check(!(await paramsShown()).bar, 'a script without parameters shows a form');
+  await open(
+      page, site + '#v=alpha&' + encodeURIComponent('box<code>' + boxCode));
+  await waitForEditor(page);
+  await waitForSize(10, 2, 5);
+  const {bar, form} = await paramsShown();
+  check(bar && form, 'the parameters of a link do not show');
+  check(
+      await page.$$eval(
+          '#params label', labels => labels.map(l => l.textContent).join()) ===
+          'Width,n,tall,kind,wait',
+      'the form does not show the parameters');
+  check(
+      (await consoleText(page))
+          .includes('Parameter "note" has no control: its type is text.'),
+      'nothing says why note has no control');
+
+  // A slider sets its number on the way, and the model when it is let go.
+  await page.evaluate(() => {
+    window.runs = 0;
+    const postMessage = Worker.prototype.postMessage;
+    Worker.prototype.postMessage = function(message, ...rest) {
+      if (message.type === 'evaluate') ++window.runs;
+      return postMessage.call(this, message, ...rest);
+    };
+  });
+  const countRuns = async expected => {
+    const runs = await page.evaluate(() => {
+      const {runs} = window;
+      window.runs = 0;
+      return runs;
+    });
+    check(runs === expected, `${runs} runs instead of ${expected}`);
+  };
+  const track = await (await control(0)).boundingBox();
+  const y = track.y + track.height / 2;
+  await page.mouse.move(track.x + track.width / 2, y);
+  await page.mouse.down();
+  await page.mouse.move(track.x + track.width - 1, y, {steps: 10});
+  await new Promise(done => setTimeout(done, 500));
+  await countRuns(0);
+  check(
+      await (await control(1)).evaluate(input => input.value) === '50',
+      'the number does not follow the slider');
+  await page.mouse.up();
+  await waitForSize(50, 2, 5);
+  await countRuns(1);
+  check(await runDisabled(), 'Run is on for the model on screen');
+  // The other controls, by mouse and keyboard.
+  await type(2, 3);
+  await countRuns(0);
+  await page.keyboard.press('Enter');
+  await waitForSize(50, 3, 5);
+  await (await control(3)).click();
+  await waitForSize(50, 3, 30);
+  await countRuns(2);
+  // Between two steps is fine. Pressing Run ends the edit, which starts the run
+  // that the same click must not cancel.
+  await page.evaluate(() => {
+    document.querySelector('#compile').disabled = false;
+  });
+  await type(1, 12);
+  await page.click('#compile');
+  await waitForSize(12, 3, 30);
+  await countRuns(1);
+
+  // A value put back is that of the model on screen again.
+  for (const value of [0, 3]) {
+    await type(2, value);
+    await page.keyboard.press('Tab');
+  }
+  await countRuns(0);
+  check(!await saveDisabled(), 'a value put back needs a run');
+
+  // A value that does not fit runs nothing, and leaves nothing to save.
+  await type(1, 99);
+  await page.keyboard.press('Tab');
+  await new Promise(done => setTimeout(done, 300));
+  await countRuns(0);
+  check(await saveDisabled(), 'a model of other settings can be saved');
+  await page.click('#compile');
+  check(
+      await page.evaluate(() => document.activeElement.validationMessage) ===
+          'Width must be at most 50.',
+      'Run does not say what is wrong');
+  await countRuns(0);
+  await page.click('#reset-params');
+  await waitForSize(10, 2, 5);
+  await countRuns(1);
+
+  // A run that fails keeps the form, to set something else.
+  await (await control(4)).select('bad');
+  await page.waitForSelector('#console-log .error', {timeout: 20000});
+  check(
+      (await paramsShown()).form && await saveDisabled() &&
+          !await runDisabled(),
+      'a failed run lost the form, or left a model to save');
+  await (await control(4)).select('good');
+  await waitForSize(10, 2, 5);
+  await countRuns(2);
+
+  // What changes during a run waits for its model. Only the latest runs.
+  await type(6, 1);
+  await page.keyboard.press('Enter');
+  await waitForRun();
+  await (await control(0)).focus();
+  for (let i = 0; i < 4; i++) await page.keyboard.press('ArrowRight');
+  await waitForSize(30, 2, 5);
+  await countRuns(2);
+  // Cancel drops what waits too.
+  await page.keyboard.press('ArrowRight');
+  await waitForRun();
+  await page.keyboard.press('ArrowRight');
+  await page.click('#compile');
+  await new Promise(done => setTimeout(done, 1500));
+  await countRuns(1);
+  check(
+      await saveDisabled() && !await runDisabled(),
+      'a canceled run left a model to save, or Run off');
+  await page.click('#compile');
+  await waitForSize(40, 2, 5);
+  await countRuns(1);
+
+  // Another script gets neither the form nor the model of a run left behind.
+  await (await control(0)).focus();
+  await page.keyboard.press('ArrowRight');
+  await waitForRun();
+  await page.keyboard.press('ArrowRight');
+  await choose(page, 'linked');
+  check(!(await paramsShown()).bar, 'the form stayed for another script');
+  await page.waitForFunction(
+      () => !document.querySelector('#compile').classList.contains('cancel'),
+      {timeout: 20000});
+  await new Promise(done => setTimeout(done, 500));
+  await countRuns(1);
+  check(
+      await saveDisabled() && !await runDisabled(),
+      'the model of a script left behind can be saved');
+  check(await run(page) === 'done', 'linked did not run after box');
+  check(!(await paramsShown()).bar, 'linked shows a form');
+  // The settings are still there, and the code is as it was.
+  await choose(page, 'box');
+  check(await run(page) === 'done', 'box did not run again');
+  await waitForSize(50, 2, 5);
+  check(
+      (await paramsShown()).form && await editorCode(page) === boxCode &&
+          await page.evaluate(() => localStorage.getItem('ManifoldCADbox')) ===
+              boxCode,
+      'the form changed the code, or does not show again');
+
+  // The form comes and goes with the declaration, when it runs. It does not
+  // cover code that is being edited.
+  const setCode = code => page.evaluate(code => {
+    const [editor] = window.monaco.editor.getEditors();
+    editor.focus();
+    editor.executeEdits(
+        'test', [{range: editor.getModel().getFullModelRange(), text: code}]);
+  }, code);
+  await page.click('#show-code');
+  check(!(await paramsShown()).form, 'Code does not show the code');
+  // A script left before it tells its parameters does not show them elsewhere.
+  await setCode(`const end = Date.now() + 1000;
+while (Date.now() < end) {}
+${boxCode}`);
+  await page.click('#compile');
+  await waitForRun();
+  await choose(page, 'linked');
+  await page.waitForFunction(
+      () => !document.querySelector('#compile').classList.contains('cancel'),
+      {timeout: 20000});
+  check(!(await paramsShown()).bar, 'linked shows the form of box');
+  await choose(page, 'box');
+  await setCode(scripts.good);
+  check((await paramsShown()).bar, 'the bar left before a run');
+  check(await run(page) === 'done', 'box did not run without parameters');
+  check(!(await paramsShown()).bar, 'the bar stayed without parameters');
+  await setCode(boxCode.replace('max: 50', 'max: 20'));
+  check(!(await paramsShown()).bar, 'the bar came before a run');
+  // The value set before does not fit now, so its default runs.
+  await page.click('#compile');
+  await waitForSize(10, 2, 5);
+  const edited = await paramsShown();
+  check(edited.bar && !edited.form, 'the form covers the code being edited');
+  // A released runtime knows no parameters, and runs on the defaults.
+  check(await pick(page, '4') === 'done', 'box did not run on v4');
+  await waitForSize(10, 2, 5);
+  check(!(await paramsShown()).bar, 'v4 shows a form');
+
   // A version this editor does not have is named, not saved and not run.
   await open(
       page, site + '#v=9&' + encodeURIComponent('nine<code>' + scripts.good));

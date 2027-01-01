@@ -36,14 +36,15 @@ import * as exportModel from './export-model.ts';
 import * as garbageCollector from './garbage-collector.ts';
 import * as gltfNode from './gltf-node.ts'
 import {formatLogArguments} from './log-format.ts';
+import {applyParams, type Param, readParams} from './params.ts';
 import * as scenebuilder from './scene-builder.ts';
 import {getSourceMappedStackTrace, isWebWorker} from './util.ts';
 import {getManifoldModule, getManifoldModuleSync, setWasmUrl as setManifoldWasmUrl} from './wasm.ts';
 
 const AsyncFunction = Object.getPrototypeOf(async function() {}).constructor;
 
-export type MessageType =
-    'initialize'|'evaluate'|'export'|'ready'|'done'|'error'|'log'|'blob';
+export type MessageType = 'initialize'|'evaluate'|'export'|'ready'|'params'|
+    'done'|'error'|'log'|'blob';
 
 export interface Message {
   type: MessageType;
@@ -84,6 +85,8 @@ export namespace MessageToWorker {
     fetchRemotePackages?: boolean;
     files?: Record<string, string>;
     baseUrl?: string;
+    /** Values for the script's parameters. The others get their default. */
+    params?: Record<string, unknown>;
   }
 
   /**
@@ -104,6 +107,15 @@ export namespace MessageFromWorker {
    */
   export interface Ready extends Message {
     type: 'ready';
+  }
+
+  /**
+   * The parameters of the script being evaluated, sent before its model is
+   * made.  Empty if it has none.
+   */
+  export interface Params extends Message {
+    type: 'params';
+    params: Param[];
   }
 
   /**
@@ -181,6 +193,10 @@ export interface evaluateOptions {
   jsCDN?: string;
   fetchRemotePackages?: boolean;
   baseUrl?: string;
+  /** Values for the script's parameters.  The others get their default. */
+  params?: Record<string, unknown>;
+  /** Called with the script's parameters, before its model is made. */
+  onParams?: (params: Param[]) => void;
 }
 
 /**
@@ -194,7 +210,7 @@ export async function evaluate(
   cleanup();
   const t0 = performance.now();
 
-  const {doNotBundle, ...bundleOpt} = options;
+  const {doNotBundle, params, onParams, ...bundleOpt} = options;
   const bundled =
       doNotBundle === true ? code : await bundleCode(code, bundleOpt);
 
@@ -253,11 +269,15 @@ export async function evaluate(
     await evalFn(...Object.values(globals));
 
     result = globals.module?.exports?.default;
+    const declared = readParams(result);
+    declared?.problems.forEach(problem => log(problem));
+    onParams?.(declared?.params ?? []);
     // If the default export is a function, execute it.  This way libraries can
     // preview their results when run as a top level script, without incurring
     // that overhead when imported into another model.
     if (typeof result === 'function') {
-      result = await result();
+      result =
+          await (declared ? result(applyParams(declared, params)) : result());
     }
   } catch (thrown: any) {
     // A script can throw any value, not only an Error.  Check for a message
@@ -415,7 +435,11 @@ const initializeWebWorker = (): void => {
   const handleEvaluate = async (message: MessageToWorker.Evaluate) => {
     try {
       const {code, ...options} = message;
-      gltfdoc = await evaluate(message.code, options as evaluateOptions);
+      gltfdoc = await evaluate(message.code, {
+        ...options as evaluateOptions,
+        onParams: params => self.postMessage(
+            {type: 'params', params} as MessageFromWorker.Params),
+      });
       self.postMessage({type: 'done'} as MessageFromWorker.Done);
     } catch (error) {
       sendError(error as Error);
