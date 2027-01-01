@@ -42,6 +42,14 @@
     "graphics",
     "productivity"
   ],
+  "file_handlers": [
+    {
+      "action": "./#file=",
+      "accept": {
+        "text/javascript": [".mjs"]
+      }
+    }
+  ],
   "protocol_handlers": [
     {
       "protocol": "web+manifoldcad",
