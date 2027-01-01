@@ -137,6 +137,13 @@ class PathSweep : public WindingArrangement {
 
   vec3 MoveOf(const Point& p) const override { return move_[p.a]; }
 
+  bool IsAtStart(int facet) const override {
+    const Facet& f = facets_[facet];
+    return std::all_of(f.vert.begin(), f.vert.begin() + f.n, [&](int p) {
+      return points_[p].a < static_cast<int>(numVert_);
+    });
+  }
+
   // How a step of cross-sections counts, or 0 before and after the path
   int WayOf(size_t step) const {
     return step < path_.ways.size() ? path_.ways[step] : 0;
