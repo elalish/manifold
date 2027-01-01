@@ -157,15 +157,18 @@ class PathSweep : public WindingArrangement {
   }
 
   // Adds the faces at the poses, but not with the triangles of the solid, since
-  // those of the longest outline can fold over in others. The solid itself is
-  // there where the moves give it a thickness, which is at both ends.
+  // those of the longest outline can fold over in others. Where the moves give
+  // the solid a thickness, which is at both ends, it is there as well, if it
+  // isn't inside of the step that is next to it.
   void AddPoses(std::vector<Outline>& out) const {
     for (size_t pose = 0; pose <= numStep_; ++pose) {
-      const int num = WayOf(pose - 1) - WayOf(pose);
+      int num = WayOf(pose - 1) - WayOf(pose);
       const vec3* const pos = &pos_[pose * numVert_];
-      const bool isEnd =
+      const bool isSolid =
+          num <= 0 &&
           pos[path_.vertOf[0]] != pos[path_.vertOf[path_.vertOf.size() / 2]];
-      if (num == 0 && !isEnd) continue;
+      if (num == 0 && !isSolid) continue;
+      num += isSolid;
       const std::vector<ivec3> tris = Triangulate(path_.sections[pose]);
       std::vector<vec2> point;
       for (const SimplePolygon& poly : path_.sections[pose])
@@ -213,11 +216,9 @@ class PathSweep : public WindingArrangement {
       };
       for (const ivec3& t : tris) {
         for (int i = 0; i < std::abs(num); ++i) add(t, true, num > 0 ? 1 : -1);
-        if (!isEnd) continue;
-        add(t, true, 1);
-        add(t, false, -1);
+        if (isSolid) add(t, false, -1);
       }
-      for (size_t tri = 0; tri < numTri_ && isEnd; ++tri)
+      for (size_t tri = 0; tri < numTri_ && isSolid; ++tri)
         if (!IsAt(in_, tri, 0) && !IsTop(in_, tri))
           AddTri(in_, tri, pose * numVert_, out);
     }
@@ -776,6 +777,7 @@ Manifold::Impl Manifold::Impl::Sweep(const std::vector<Polygons>& crossSections,
   solid.SetFaceAndVertNormals();
 
   Impl section = solid;
+  Vec<vec3> outward;
   Vec<vec2> outline, points(path.size() * numVert);
   Vec<vec3> pos(points.size()), out(points.size());
   Vec<Box> box(path.size() - 1, Box());
@@ -792,10 +794,12 @@ Manifold::Impl Manifold::Impl::Sweep(const std::vector<Polygons>& crossSections,
       if (step > 0) box[step - 1].Union(pos[i]);
       if (step < box.size()) box[step].Union(pos[i]);
     }
-    section.SetFaceAndVertNormals();
-    TurnFolds(section, solid);
-    int numTilted;
-    const Vec<vec3> outward = PathSweep::Outward(section, numTilted);
+    if (step == 0 || crossSections[step] != crossSections[step - 1]) {
+      section.SetFaceAndVertNormals();
+      TurnFolds(section, solid);
+      int numTilted;
+      outward = PathSweep::Outward(section, numTilted);
+    }
     // At both ends it also moves along its normal, so that a loop closes.
     const vec3 up = step == 0 || step == path.size() - 1
                         ? SafeNormalize(la::cross(pose[0], pose[1]))
