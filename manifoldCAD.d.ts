@@ -2294,6 +2294,20 @@ export declare function segmentsFor(radius: number, quality?: CircularQuality): 
  * This uses asOriginal(), which keeps the recorded normals of the operands that
  * had them.
  *
+ * If all of the manifold already has a material from an earlier
+ * `setMaterial()`, the settings not given here are kept, so this stays red:
+ *
+ * ```js
+ * const red = setMaterial(part, {baseColorFactor: [1, 0, 0]});
+ * export default setMaterial(red, {roughness: 1});
+ * ```
+ *
+ * Otherwise, such as for an imported model or parts with different
+ * materials, the material is replaced.
+ *
+ * To give a CrossSection a material, put it in a CrossSectionGLTFNode and set
+ * its `material`.
+ *
  * If `material.attributes` is omitted, a shared registered attribute layout,
  * such as one from `importManifold()`, is kept when it matches all runs and
  * the mesh's property count. An explicit list, including `[]`, takes
