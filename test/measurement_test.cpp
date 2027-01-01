@@ -857,8 +857,8 @@ TEST(Measurement, NearestPointCube) {
 
 TEST(Measurement, NearestPointBatchOrder) {
   const auto cube = Manifold::Cube();
-  const std::vector<vec3> points = {{2, 0.25, 0.75}, {0.5, 0.5, 0.5},
-                                    {0, 0.25, 0.75}, {2, 2, 2}};
+  const std::vector<vec3> points = {
+      {2, 0.25, 0.75}, {0.5, 0.5, 0.5}, {0, 0.25, 0.75}, {2, 2, 2}};
   const auto expected = cube.NearestPoint(points);
   std::vector<vec3> batch;
   for (size_t i = 0; i < 513; ++i) batch.push_back(points[i % points.size()]);
