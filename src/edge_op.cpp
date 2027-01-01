@@ -872,7 +872,6 @@ void Manifold::Impl::DedupeEdge(const int edge) {
   const int nextEdge = NextHalfedge(edge);
   const int startVert = halfedge_.Start(edge);
   const int endVert = halfedge_.Start(nextEdge);
-  const int endProp = halfedge_.Prop(nextEdge);
   int current = halfedge_.Pair(nextEdge);
   while (current != edge) {
     const int vert = halfedge_.Start(current);
@@ -888,6 +887,8 @@ void Manifold::Impl::DedupeEdge(const int edge) {
       int newHalfedge = halfedge_.size();
       int oldFace = current / 3;
       int outsideVert = halfedge_.Start(current);
+      // Each new triangle extends its neighbor, including the properties.
+      int endProp = halfedge_.Prop(NextHalfedge(current));
       halfedge_.push_back(endVert, -1, endProp);
       halfedge_.push_back(newVert, -1, endProp);
       halfedge_.push_back(outsideVert, -1, halfedge_.Prop(current));
@@ -900,7 +901,8 @@ void Manifold::Impl::DedupeEdge(const int edge) {
       newHalfedge += 3;
       oldFace = opposite / 3;
       outsideVert = halfedge_.Start(opposite);
-      halfedge_.push_back(newVert, -1, endProp);  // fix prop
+      endProp = halfedge_.Prop(NextHalfedge(opposite));
+      halfedge_.push_back(newVert, -1, endProp);
       halfedge_.push_back(endVert, -1, endProp);
       halfedge_.push_back(outsideVert, -1, halfedge_.Prop(opposite));
       PairUp(newHalfedge + 2, halfedge_.Pair(opposite));
@@ -1066,9 +1068,8 @@ bool Manifold::Impl::SplitQuad(int edge, bool nextDiag) {
       halfedge_.Pair(nextDiag ? NextHalfedge(dp) : PrevHalfedge(dp));
   const int extB1 = halfedge_.Pair(h1);
 
-  // Props of edgeStart/edgeEnd/the diagonal vert off edge, in each triangle.
-  int pStartA = -1, pEndA = -1, pDiagA = -1, pDiagB = -1, pNext = -1;
-  int pEndB = -1, pStartB = -1;
+  // Props of edgeStart/edgeEnd/the diagonal vert off edge, in triA and triC.
+  int pStartA = -1, pEndA = -1, pDiagA = -1, pNext = -1;
   int pEndC = -1, pStartC = -1, pC = -1, pM = -1, pMC = -1;
   const int numProp = NumProp();
   if (numProp > 0) {
@@ -1078,25 +1079,32 @@ bool Manifold::Impl::SplitQuad(int edge, bool nextDiag) {
     pEndC = halfedge_.Prop(pair);
     pStartC = halfedge_.Prop(nextP0);
     pC = halfedge_.Prop(prevP0);
-    if (nextDiag) {
-      pDiagB = halfedge_.Prop(dp);
-      pEndB = halfedge_.Prop(NextHalfedge(dp));
-      pNext = halfedge_.Prop(h1);
-    } else {
-      pStartB = halfedge_.Prop(dp);
-      pDiagB = halfedge_.Prop(h1);
-      pNext = halfedge_.Prop(PrevHalfedge(dp));
-    }
-    auto interp = [&](int prop0, int prop1) {
+    auto interp = [&](int prop0, int prop1, double a) {
       const int newProp = properties_.size() / numProp;
       for (int p = 0; p < numProp; ++p) {
-        properties_.push_back((1 - t) * properties_[numProp * prop0 + p] +
-                              t * properties_[numProp * prop1 + p]);
+        properties_.push_back((1 - a) * properties_[numProp * prop0 + p] +
+                              a * properties_[numProp * prop1 + p]);
       }
       return newProp;
     };
-    pM = interp(pStartA, pEndA);
-    pMC = (pStartA == pStartC && pEndA == pEndC) ? pM : interp(pStartC, pEndC);
+    pM = interp(pStartA, pEndA, t);
+    pMC =
+        (pStartA == pStartC && pEndA == pEndC) ? pM : interp(pStartC, pEndC, t);
+    // triB becomes part of triA's face, so its props are interpolated from
+    // triA's diagonal, unless both are from the same mesh and already share
+    // props there.
+    const int pBase = nextDiag ? pDiagA : pStartA;
+    const int pEnd = nextDiag ? pEndA : pDiagA;
+    if (meshRelation_.triRef[dp / 3].meshID ==
+            meshRelation_.triRef[edge / 3].meshID &&
+        halfedge_.Prop(dp) == pBase &&
+        halfedge_.Prop(NextHalfedge(dp)) == pEnd) {
+      pNext = halfedge_.Prop(PrevHalfedge(dp));
+    } else {
+      const vec3 diag = vertPos_[end] - vertPos_[base];
+      const double a = la::dot(vertPos_[next] - vertPos_[base], diag);
+      pNext = interp(pBase, pEnd, la::clamp(a / length2(diag), 0.0, 1.0));
+    }
   }
 
   const int triA = edge / 3;
@@ -1140,8 +1148,8 @@ bool Manifold::Impl::SplitQuad(int edge, bool nextDiag) {
   if (nextDiag) {
     // Fan: (last, m, base), (m, end, next), (m, next, base).
     setTri(triA, {last, m, base}, {pStartA, pM, pDiagA});
-    setTri(triB, {m, end, next}, {pM, pEndB, pNext});
-    setTri(triN, {m, next, base}, {pM, pNext, pDiagB});
+    setTri(triB, {m, end, next}, {pM, pEndA, pNext});
+    setTri(triN, {m, next, base}, {pM, pNext, pDiagA});
     PairUp(3 * triA, 3 * triS);
     PairUp(3 * triA + 1, 3 * triN + 2);
     PairUp(3 * triA + 2, extA);
@@ -1152,8 +1160,8 @@ bool Manifold::Impl::SplitQuad(int edge, bool nextDiag) {
   } else {
     // Fan: (m, last, end), (base, m, next), (m, end, next).
     setTri(triA, {m, last, end}, {pM, pEndA, pDiagA});
-    setTri(triB, {base, m, next}, {pStartB, pM, pNext});
-    setTri(triN, {m, end, next}, {pM, pDiagB, pNext});
+    setTri(triB, {base, m, next}, {pStartA, pM, pNext});
+    setTri(triN, {m, end, next}, {pM, pDiagA, pNext});
     PairUp(3 * triA, 3 * triC);
     PairUp(3 * triA + 1, extA);
     PairUp(3 * triA + 2, 3 * triN);

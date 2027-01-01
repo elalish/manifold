@@ -653,3 +653,102 @@ TEST(Properties, CalculateCurvatureDeterministic) {
           << "run " << i << " property " << j;
   }
 }
+
+namespace {
+// Every input triangle has one value at its three corners, so each triangle of
+// the result has to have one, too.
+void ExpectOneValuePerTriangle(const Manifold& result) {
+  EXPECT_EQ(result.Status(), Manifold::Error::NoError);
+  const MeshGL64 out = result.GetMeshGL64();
+  ASSERT_EQ(out.numProp, 4);
+  for (size_t tri = 0; tri < out.NumTri(); ++tri) {
+    const auto value = [&](int i) {
+      return out.vertProperties[4 * out.triVerts[3 * tri + i] + 3];
+    };
+    EXPECT_NEAR(value(0), value(1), 1e-9) << "triangle " << tri;
+    EXPECT_NEAR(value(0), value(2), 1e-9) << "triangle " << tri;
+  }
+}
+}  // namespace
+
+// Two tetrahedra share an edge. The order of their triangles pairs each with
+// the other at that edge, so splitting it adds two triangles without an area.
+// Each has to take the properties of the face it extends.
+TEST(Properties, SplitSharedEdgeKeepsPropertiesApart) {
+  const std::vector<vec3> pos = {{0, 0, 0},  {1, 0, 0},  {0, 1, 0},
+                                 {0, 0, -1}, {0, -1, 0}, {0, 0, 1}};
+  const std::vector<ivec3> tris = {{0, 1, 2}, {1, 0, 5}, {1, 0, 3}, {0, 1, 4},
+                                   {2, 1, 3}, {0, 2, 3}, {4, 1, 5}, {0, 4, 5}};
+  MeshGL64 mesh;
+  mesh.numProp = 4;
+  std::vector<int> firstVert(pos.size(), -1);
+  for (size_t tri = 0; tri < tris.size(); ++tri) {
+    for (int i : {0, 1, 2}) {
+      const int p = tris[tri][i];
+      const int vert = 3 * tri + i;
+      for (int j : {0, 1, 2}) mesh.vertProperties.push_back(pos[p][j]);
+      mesh.vertProperties.push_back(tri);
+      mesh.triVerts.push_back(vert);
+      if (firstVert[p] < 0) {
+        firstVert[p] = vert;
+      } else {
+        mesh.mergeFromVert.push_back(vert);
+        mesh.mergeToVert.push_back(firstVert[p]);
+      }
+    }
+  }
+  const Manifold result(mesh);
+  EXPECT_GT(result.Volume(), 0);
+  EXPECT_EQ(result.NumTri(), tris.size() + 2);
+  ExpectOneValuePerTriangle(result);
+}
+
+// Boxes whose faces almost coincide, each with its own value. Removing a flat
+// triangle splits an edge between two of them.
+TEST(Properties, SplitFlatTriangleKeepsPropertiesApart) {
+  const auto box = [](vec3 pos, vec3 size, double value) {
+    return Manifold::Cube(size)
+        .Translate(pos)
+        .SetProperties(1, [value](double* newProp, vec3,
+                                  const double*) { newProp[0] = value; })
+        .WithPrecision(0.05);
+  };
+  Manifold result = box({2.04, 2.96, 0}, {1, 3, 2}, 1);
+  for (const Manifold& next :
+       {box({1.04, 2.98, 3.02}, {3, 1, 1}, 2), box({3, 3, 2}, {2, 1, 2}, 3),
+        box({2.02, 2.98, 0.04}, {2, 3, 2}, 4)}) {
+    result += next;
+    // Evaluate each step, since a batch of unions has another order.
+    EXPECT_EQ(result.Status(), Manifold::Error::NoError);
+  }
+  ExpectOneValuePerTriangle(result);
+}
+
+// The bottom of a tetrahedron has a thin triangle from another original. They
+// share the property verts of their common edge, but the third vert of the thin
+// one has another value, which must not get into the other original.
+TEST(Properties, SplitFlatTriangleKeepsOriginalsApart) {
+  MeshGL64 mesh;
+  mesh.numProp = 4;
+  mesh.vertProperties = {-0.3, 0.1, 0, 0,  //
+                         1,    0,   0, 0,  //
+                         0,    0,   0, 0,  //
+                         0.02, 0,   0, 1,  //
+                         0,    0,   1, 0,  //
+                         0.02, 0,   0, 0};
+  mesh.triVerts = {2, 1, 3, 0, 1, 2, 1, 0, 4, 0, 2, 4, 2, 5, 4, 5, 1, 4};
+  mesh.mergeFromVert = {5};
+  mesh.mergeToVert = {3};
+  const uint32_t thinID = Manifold::ReserveIDs(2);
+  mesh.runOriginalID = {thinID, thinID + 1};
+  mesh.runIndex = {0, 3, 18};
+  const MeshGL64 out =
+      Manifold(mesh).WithPrecision(0.01).RemoveDegenerates().GetMeshGL64();
+  ASSERT_EQ(out.numProp, 4);
+  EXPECT_GT(out.NumTri(), 0);
+  for (size_t run = 0; run < out.NumRun(); ++run) {
+    if (out.runOriginalID[run] == thinID) continue;
+    for (size_t i = out.runIndex[run]; i < out.runIndex[run + 1]; ++i)
+      EXPECT_NEAR(out.vertProperties[4 * out.triVerts[i] + 3], 0, 1e-9);
+  }
+}
