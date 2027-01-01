@@ -387,14 +387,14 @@ class Arrangement {
 
   // Calls f with the corners of each triangle of the rest near a box on the
   // grid.
-  void ForNearRest(Box query, FunctionRef<void(const vec3*)> f) const {
+  void ForNearRest(Box query, FunctionRef<void(const mat3&)> f) const {
     if (group_.empty()) return;
     const vec3 margin = 2.0 * grid_ + la::abs(offset_) * 0x1p-50;
     query.min = ToWorld(query.min) - margin;
     query.max = ToWorld(query.max) + margin;
     ForNear(in_.collider_, query, [&](int tri) {
       if (!IsRest(tri)) return;
-      vec3 corner[3];
+      mat3 corner;
       for (int i : {0, 1, 2}) corner[i] = InputCorner(3 * tri + i);
       f(corner);
     });
@@ -527,7 +527,7 @@ class Arrangement {
     for_each_n(policy, countAt(0), order.size(), [&](int i) {
       const int tri = order[i] / 3;
       const int to = numOld + i;
-      vec3 corner[3];
+      mat3 corner;
       for (int j : {0, 1, 2}) {
         const int e = 3 * tri + j;
         corner[j] = InputCorner(e);
@@ -559,7 +559,7 @@ class Arrangement {
     return id < numFacet ? sources_[id].tri : id - numFacet;
   }
 
-  static Vec3<Int<2>> ExactNormal(const vec3* corner) {
+  static Vec3<Int<2>> ExactNormal(const mat3& corner) {
     return Cross(ToInt(corner[1] - corner[0]), ToInt(corner[2] - corner[0]));
   }
 
@@ -1902,7 +1902,7 @@ class Arrangement {
     query.min[axis] = std::min(base, p[axis]) - 2;
     query.max[axis] = std::max(base, p[axis]) + 2;
     // Does the line meet a facet?
-    const auto isHit = [&](const vec3* corner, int n) {
+    const auto isHit = [&](const auto& corner, int n) {
       bool hasPos = false, hasNeg = false;
       for (int j = 0; j < n; ++j) {
         const auto a = ToInt(corner[j] - p);
@@ -1928,11 +1928,11 @@ class Arrangement {
       const int g = order_[i];
       if (g == f || facets_[g].n == 0) return;
       const Facet& G = facets_[g];
-      vec3 corner[4];
+      mat3x4 corner;
       for (int j = 0; j < G.n; ++j) corner[j] = Value(points_[G.vert[j]].pos);
       if (isHit(corner, G.n)) limit(planes_[g]);
     });
-    ForNearRest(query, [&](const vec3* corner) {
+    ForNearRest(query, [&](const mat3& corner) {
       if (!isHit(corner, 3)) return;
       Plane plane;
       plane.exactN = ExactNormal(corner);
@@ -1957,7 +1957,7 @@ class Arrangement {
         v[j] = ToInt(Value(points_[facets_[f].vert[j]].pos) - point);
       winding += count_[f] * CrossingAbove(v);
     });
-    ForNearRest(query, [&](const vec3* corner) {
+    ForNearRest(query, [&](const mat3& corner) {
       Vec3<Int<1>> v[3];
       for (int j : {0, 1, 2}) v[j] = ToInt(corner[j] - point);
       winding += CrossingAbove(v);
@@ -2347,13 +2347,8 @@ class Arrangement {
     new2old.clear();
     old2new.clear();
     out.CalculateBBox();
-    if (group_.empty()) {
-      out.Face2Tri(faceEdge, faceHalfedge, halfedgeRef);
-      return point;
-    }
-    Vec<int> newHalfedge;
-    out.Face2Tri(faceEdge, faceHalfedge, halfedgeRef, false, nullptr,
-                 &newHalfedge);
+    Vec<int> newHalfedge = out.Face2Tri(faceEdge, faceHalfedge, halfedgeRef);
+    if (group_.empty()) return point;
     faceEdge.clear();
     faceHalfedge.clear();
     halfedgeRef.clear();

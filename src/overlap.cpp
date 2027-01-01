@@ -31,8 +31,8 @@ vec3 Round(vec3 v) {
 // A triangle of the input, on the grid.
 struct GridTri {
   int tri;
-  int vert[3];
-  vec3 corner[3];
+  ivec3 vert;
+  mat3 corner;
   Vec3<Approx> normal;
 
   // Exact if the triangle is so thin that rounding would turn it. So it has an
@@ -110,7 +110,7 @@ class MeetAsNeighbors {
 
  private:
   const GridTri* tri_[2];
-  int other_[2][3] = {{-1, -1, -1}, {-1, -1, -1}};
+  ivec3 other_[2] = {ivec3(-1), ivec3(-1)};
   int numShared_ = 0;
   bool isPair_;
   Approx height_[2][3];  // of the corners over the other triangle
@@ -130,7 +130,7 @@ class MeetAsNeighbors {
   // only what they share is on it.
   bool AreApart(int axis) const {
     const int u = (axis + 1) % 3, v = (axis + 2) % 3;
-    vec2 at[2][3];
+    mat2x3 at[2];
     for (int k : {0, 1})
       for (int i : {0, 1, 2})
         at[k][i] = {tri_[k]->corner[i][u], tri_[k]->corner[i][v]};
@@ -140,7 +140,7 @@ class MeetAsNeighbors {
         const vec2 a = at[k][i], b = at[k][i1];
         if (a == b) continue;
         const int side = Turn(a, b, at[k][i2]);
-        int turn[3];
+        ivec3 turn;
         int numPos = 0, numNeg = 0;
         for (int j : {0, 1, 2}) {
           const int same = other_[1 - k][j];
@@ -154,8 +154,8 @@ class MeetAsNeighbors {
         if (numNeg > 0 && side < 0) continue;
         // What each of them has on the line.
         const int along = std::abs(b.x - a.x) > std::abs(b.y - a.y) ? 0 : 1;
-        double low[2] = {std::min(a[along], b[along]), INFINITY};
-        double high[2] = {std::max(a[along], b[along]), -INFINITY};
+        vec2 low(std::min(a[along], b[along]), INFINITY);
+        vec2 high(std::max(a[along], b[along]), -INFINITY);
         if (side == 0) {
           low[0] = std::min(low[0], at[k][i2][along]);
           high[0] = std::max(high[0], at[k][i2][along]);
@@ -184,7 +184,7 @@ class MeetAsNeighbors {
   bool PointAway() const {
     Vec3<Approx> way[2];
     Vec3<Int<5>> exact[2];
-    int corner[2];
+    ivec2 corner;
     for (int k : {0, 1})
       for (int i : {0, 1, 2})
         if (other_[k][i] >= 0) corner[k] = i;
@@ -559,7 +559,7 @@ class Overlaps : public WindingArrangement {
   }
 
   bool IsGap(int f, int g) const {
-    vec3 corner[2][3];
+    mat3 corner[2];
     for (int i : {0, 1, 2}) {
       corner[0][i] = Value(points_[facets_[f].vert[i]].pos);
       corner[1][i] = Value(points_[facets_[g].vert[i]].pos);
@@ -573,12 +573,12 @@ class Overlaps : public WindingArrangement {
   // Whether two facets face each other across a narrow gap, or a hole leaves
   // only a thin film between them.
   // sideOf tells on which side of f a corner of g is.
-  bool IsGap(vec3 normalF, vec3 normalG, const vec3* f, const vec3* g,
+  bool IsGap(vec3 normalF, vec3 normalG, const mat3& f, const mat3& g,
              bool hasHole, FunctionRef<int(int)> sideOf) const {
     // Less than 60 degrees from facing each other. Others that touch cross.
     constexpr double kFacing = -0.5;
     if (la::dot(normalF, normalG) > kFacing) return false;
-    vec3 corner[2][3];
+    mat3 corner[2];
     for (int i : {0, 1, 2}) {
       corner[0][i] = f[i] * grid_;
       corner[1][i] = g[i] * grid_;
