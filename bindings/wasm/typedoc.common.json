@@ -1,5 +1,6 @@
 {
   "$schema": "https://typedoc.org/schema.json",
+  "includeVersion": true,
   "tsconfig": "./manifold-cad/tsconfig.json",
   "plugin": ["./typedoc.examples.js"],
   "customJs": "../../docs/doxygen/play.js",

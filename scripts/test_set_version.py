@@ -18,6 +18,7 @@ def repo(tmp_path):
     files = (
         [
             "CMakeLists.txt",
+            "Doxyfile",
             "pyproject.toml",
             "flake.nix",
             "bindings/wasm/package.json",
@@ -78,6 +79,9 @@ def read_versions(root):
     cad = json.loads((wasm / "manifold-cad/package.json").read_text())
     return {
         "cmake": "{}.{}.{}{}".format(*cmake),
+        "doxygen": re.search(
+            r"(?m)^PROJECT_NUMBER[ \t]*=[ \t]*(.*)$", (root / "Doxyfile").read_text()
+        )[1],
         "npm": json.loads((wasm / "package.json").read_text())["version"],
         "cad": cad["version"],
         "pin": cad["dependencies"]["manifold-3d"],
@@ -131,6 +135,7 @@ def test_every_ecosystem_gets_its_form(repo, version, python):
         assert result.returncode == 0, result.stderr
         assert read_versions(repo) == {
             "cmake": version,
+            "doxygen": version,
             "npm": version,
             "cad": version,
             "pin": version,
@@ -169,6 +174,15 @@ def test_rust_manifest_format_does_not_matter(repo, reformat):
     result = run(repo, "4.1.0")
     assert result.returncode == 0, result.stderr
     assert read_versions(repo)["rust"] == "4.1.0"
+
+
+def test_doxygen_line_endings_do_not_matter(repo):
+    doxyfile = repo / "Doxyfile"
+    doxyfile.write_bytes(crlf(doxyfile.read_text()).encode())
+    result = run(repo, "4.1.0")
+    assert result.returncode == 0, result.stderr
+    assert read_versions(repo)["doxygen"] == "4.1.0"
+    assert b"\n" not in doxyfile.read_bytes().replace(b"\r\n", b"")
 
 
 def test_rust_lockfile_line_endings_do_not_matter(repo):

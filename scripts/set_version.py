@@ -71,6 +71,11 @@ def set_version(
     pin_pattern = re.compile(rf'("manifold-3d":\s*"){SEMVER}(")')
     edits = [
         (
+            Path("Doxyfile"),
+            re.compile(rf"(?m)^(PROJECT_NUMBER[ \t]*=[ \t]*){SEMVER}(?=[ \t]*\r?$)"),
+            rf"\g<1>{full}",
+        ),
+        (
             Path("bindings/wasm/package.json"),
             re.compile(rf'("version":\s*"){SEMVER}(")'),
             rf"\g<1>{full}\g<2>",
