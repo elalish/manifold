@@ -120,6 +120,10 @@ inline Vec3<Int<1>> ToInt(vec3 v) {
           static_cast<int64_t>(v.z)};
 }
 
+inline Vec3<Int<2>> ExactNormal(const mat3& corner) {
+  return Cross(ToInt(corner[1] - corner[0]), ToInt(corner[2] - corner[0]));
+}
+
 inline Vec3<Approx> ToApprox(vec3 v) { return {v.x, v.y, v.z}; }
 
 inline vec3 Value(const Vec3<Approx>& v) { return {v.x.v, v.y.v, v.z.v}; }
@@ -289,8 +293,8 @@ class Arrangement {
     }
     using A = Arrangement;
     for (const auto step : {&A::DropCovered, &A::CrossFacets, &A::CrossSegments,
-                            &A::SplitSegments, &A::TraceLoops, &A::GroupHalves,
-                            &A::PairHalves, &A::Classify}) {
+                            &A::SplitSegments, &A::TraceLoops, &A::FindBorder,
+                            &A::GroupHalves, &A::PairHalves, &A::Classify}) {
       if (IsStopped()) return true;
       (this->*step)();
       if (canGiveUp && step == &A::CrossFacets &&
@@ -359,6 +363,214 @@ class Arrangement {
   Vec<int> edgeStart_, edgeHalf_;  // the halves by the lower vert of their edge
   int numLoop_ = 0;
   Vec<char> keepLoop_;
+
+  // ------------------------------------------------------------------ Rest
+
+  // Triangles of the input that only meet their neighbors, and only as usual,
+  // need no facet. They are the rest. Those that are connected are a group,
+  // which acts as one more loop, and goes to the result as it is. This needs
+  // the corners of the input on the grid without a move.
+  Vec<int> group_;      // of each triangle of the input, -1 with a facet.
+                        // Empty if all have one.
+  Vec<int> groupSize_;  // 0 if all of its triangles got a facet
+  Vec<char> keepGroup_;
+  Vec<int> restVert_;  // the new vert of each one of the input next to it
+  struct Border {
+    int halfedge;  // of the input, in a triangle with a facet
+    int half;
+  };
+  Vec<Border> border_;  // where facets meet the rest, by halfedge
+  bool hasFailed_ = false;
+
+  bool IsRest(int tri) const { return !group_.empty() && group_[tri] >= 0; }
+
+  vec3 InputCorner(int halfedge) const {
+    const vec3 p = in_.vertPos_[in_.halfedge_.Start(halfedge)] - offset_;
+    return la::apply([](double x) { return std::round(x); }, p / grid_);
+  }
+
+  // Calls f with the corners of each triangle of the rest near a box on the
+  // grid.
+  void ForNearRest(Box query, FunctionRef<void(const mat3&)> f) const {
+    if (group_.empty()) return;
+    const vec3 margin = 2.0 * grid_ + la::abs(offset_) * 0x1p-50;
+    query.min = ToWorld(query.min) - margin;
+    query.max = ToWorld(query.max) + margin;
+    ForNear(in_.collider_, query, [&](int tri) {
+      if (!IsRest(tri)) return;
+      mat3 corner;
+      for (int i : {0, 1, 2}) corner[i] = InputCorner(3 * tri + i);
+      f(corner);
+    });
+  }
+
+  // Finds the halves next to the rest. Nothing touches those edges, so each is
+  // one half.
+  void FindBorder() {
+    if (group_.empty()) return;
+    std::vector<Border> border;
+    for (size_t first = 0, end; first < half_.size(); first = end) {
+      const int f = half_[first].facet;
+      end = first + 1;
+      while (end < half_.size() && half_[end].facet == f) ++end;
+      for (int i : {0, 1, 2}) {
+        const int e = 3 * sources_[f].tri + i;
+        if (!IsRest(in_.halfedge_.Pair(e) / 3)) continue;
+        // Only the position of a corner is exact.
+        const auto isAt = [&](int point, vec3 p) {
+          return points_[point].kind == Point::kSum &&
+                 Value(points_[point].pos) == p;
+        };
+        const vec3 p = InputCorner(e), q = InputCorner(NextHalfedge(e));
+        size_t h = first;
+        while (h < end && !(isAt(half_[h].start, p) && isAt(half_[h].end, q)))
+          ++h;
+        if (h == end) {
+          hasFailed_ = true;
+          return;
+        }
+        border.push_back({e, static_cast<int>(h)});
+      }
+    }
+    border_ = Vec<Border>(border);
+    manifold::stable_sort(border_.begin(), border_.end(),
+                          [](const Border& a, const Border& b) {
+                            return a.halfedge < b.halfedge;
+                          });
+  }
+
+  // The pair of a half next to the rest stands for a halfedge of the input.
+  static int RestPair(int halfedge) { return -2 - halfedge; }
+  static bool IsRestPair(int pair) { return pair < -1; }
+
+  // Continues around a vert of the input through the rest, from a halfedge that
+  // ends there, to the half that starts there on the other side.
+  int AroundRest(int halfedge) const {
+    while (true) {
+      const int e = in_.halfedge_.Pair(NextHalfedge(halfedge));
+      if (!IsRest(e / 3)) {
+        const auto it = std::lower_bound(
+            border_.begin(), border_.end(), e,
+            [](const Border& b, int e) { return b.halfedge < e; });
+        if (it == border_.end() || it->halfedge != e) return -1;
+        return half_[it->half].next;
+      }
+      halfedge = e;
+    }
+  }
+
+  // The halfedge of a triangle of the input that starts at the lowest corner.
+  int LowestCorner(int tri) const {
+    int lowest = 3 * tri;
+    for (int e : {lowest + 1, lowest + 2})
+      if (InputCorner(e) < InputCorner(lowest)) lowest = e;
+    return lowest;
+  }
+
+  // The order by position of two triangles of the input, from their lowest
+  // corners.
+  bool IsBefore(int a, int b) const {
+    for (int i : {0, 1, 2}) {
+      const vec3 p = InputCorner(a), q = InputCorner(b);
+      if (p != q) return p < q;
+      if (i == 2) break;
+      a = NextHalfedge(a);
+      b = NextHalfedge(b);
+    }
+    return a < b;
+  }
+
+  // The first halfedge of each triangle of the rest that stays. By position, so
+  // that the result doesn't depend on the order of the input.
+  Vec<int> SortedRest() const {
+    Vec<int> order;
+    for (size_t tri = 0; tri < in_.NumTri(); ++tri)
+      if (IsRest(tri) && keepGroup_[group_[tri]]) order.push_back(tri);
+    for_each(autoPolicy(order.size(), 1e4), order.begin(), order.end(),
+             [&](int& i) { i = LowestCorner(i); });
+    SortOnGrid(
+        order, [&](int e) { return InputCorner(e); },
+        [&](int a, int b) { return IsBefore(a, b); });
+    return order;
+  }
+
+  // Sorts items by their place on the grid, and by isLess if that is about the
+  // same.
+  static void SortOnGrid(Vec<int>& items, FunctionRef<vec3(int)> placeOf,
+                         IntOrder isLess) {
+    const vec3 end(std::ldexp(1.0, kGridBits));
+    Vec<IntPair> code(items.size());
+    for_each_n(
+        autoPolicy(items.size(), 1e3), countAt(0), items.size(), [&](int i) {
+          code[i] = {static_cast<int>(
+                         Collider::MortonCode(placeOf(items[i]), {-end, end})),
+                     items[i]};
+        });
+    manifold::stable_sort(code.begin(), code.end());
+    for (size_t i = 0, first = 0; i < code.size(); ++i) {
+      items[i] = code[i].second;
+      if (i + 1 < code.size() && code[i + 1].first == code[i].first) continue;
+      SortBy(&items[first], &items[i] + 1, isLess);
+      first = i + 1;
+    }
+  }
+
+  // Appends the triangles of the rest that stay. Open has the halfedges of the
+  // result next to them, with the halfedge of the input on the other side.
+  void AddRest(Impl& out, const Vec<int>& order,
+               const std::vector<IntPair>& open) {
+    const int numOld = out.NumTri();
+    const int num = numOld + order.size();
+    // The new place of the first halfedge of each triangle of the input, as if
+    // it were in the order of the input.
+    Vec<int> newFirst(in_.NumTri(), -1);
+    const auto policy = autoPolicy(order.size(), 1e4);
+    for_each_n(policy, countAt(0), order.size(), [&](int i) {
+      newFirst[order[i] / 3] = 3 * (numOld + i) + (3 - order[i] % 3) % 3;
+    });
+    const auto newHalfedge = [&](int e) {
+      const int first = newFirst[e / 3];
+      return first < 0 ? -1 : first - first % 3 + (first % 3 + e % 3) % 3;
+    };
+    out.halfedge_.resize(3 * num);
+    out.faceNormal_.resize(num);
+    out.meshRelation_.triRef.resize(num);
+    const int numFacet = facets_.size();
+    const bool hasProp = in_.NumProp() > 0;
+    for_each_n(policy, countAt(0), order.size(), [&](int i) {
+      const int tri = order[i] / 3;
+      const int to = numOld + i;
+      mat3 corner;
+      for (int j : {0, 1, 2}) {
+        const int e = 3 * tri + j;
+        corner[j] = InputCorner(e);
+        const int v = restVert_[in_.halfedge_.Start(e)];
+        out.halfedge_.Set(newHalfedge(e), v, newHalfedge(in_.halfedge_.Pair(e)),
+                          v);
+      }
+      const auto n = ExactNormal(corner);
+      out.faceNormal_[to] =
+          la::normalize(vec3(ToDouble(n.x), ToDouble(n.y), ToDouble(n.z)) *
+                        (grid_.x / grid_));
+      const int id = numFacet + tri;
+      out.meshRelation_.triRef[to] = {0, 0, hasProp ? id : -1, id};
+    });
+    for (const auto& e : open) {
+      const int to = newHalfedge(e.second);
+      if (e.first < 0 || to < 0) {
+        hasFailed_ = true;
+        return;
+      }
+      out.halfedge_.SetPair(e.first, to);
+      out.halfedge_.SetPair(to, e.first);
+    }
+  }
+
+  // The triangle of the input that a triID of the result stands for.
+  int SourceTri(int id) const {
+    const int numFacet = facets_.size();
+    return id < numFacet ? sources_[id].tri : id - numFacet;
+  }
 
   // -------------------------------------------------------------- Parallel
 
@@ -1613,6 +1825,29 @@ class Arrangement {
     return sign != 0 ? sign : Sign(Dot(Cross(ToInt(b), ToInt(c)), ToInt(d)));
   }
 
+  // Whether an edge of one triangle goes through the other one, if they are not
+  // in one plane. Side tells on which side of the other one's plane each corner
+  // is. Leaves out a corner that they share, if any.
+  static bool DoCross(const mat3 tri[2], const ivec3 side[2],
+                      ivec2 shared = ivec2(-1)) {
+    for (int k : {0, 1})
+      for (int i : {0, 1, 2}) {
+        // If this edge is in the plane, other edges tell.
+        const int j = (i + 1) % 3;
+        if (side[k][i] == side[k][j] || i == shared[k] || j == shared[k])
+          continue;
+        const mat3& t = tri[1 - k];
+        bool hasPos = false, hasNeg = false;
+        for (int l : {0, 1, 2}) {
+          const int turn = Orient(tri[k][i], tri[k][j], t[l], t[(l + 1) % 3]);
+          hasPos |= turn > 0;
+          hasNeg |= turn < 0;
+        }
+        if (!hasPos || !hasNeg) return true;
+      }
+    return false;
+  }
+
   // Which side of the line from a to b the point c is on, all in a facet: 1 is
   // on its left.
   int Side(int f, int a, int b, int c) const {
@@ -1698,22 +1933,21 @@ class Arrangement {
     Box query(p, p);
     query.min[axis] = std::min(base, p[axis]) - 2;
     query.max[axis] = std::max(base, p[axis]) + 2;
-    ForNear(collider_, query, [&](int i) {
-      const int g = order_[i];
-      if (g == f || facets_[g].n == 0) return;
-      // Does the line meet it?
+    // Does the line meet a facet?
+    const auto isHit = [&](const auto& corner, int n) {
       bool hasPos = false, hasNeg = false;
-      const Facet& G = facets_[g];
-      for (int j = 0; j < G.n; ++j) {
-        const auto a = ToInt(Value(points_[G.vert[j]].pos) - p);
-        const auto b = ToInt(Value(points_[G.vert[(j + 1) % G.n]].pos) - p);
+      for (int j = 0; j < n; ++j) {
+        const auto a = ToInt(corner[j] - p);
+        const auto b = ToInt(corner[(j + 1) % n] - p);
         const int turn = Sign(a[u] * b[v] - a[v] * b[u]);
         hasPos |= turn > 0;
         hasNeg |= turn < 0;
       }
-      if (hasPos && hasNeg) return;
-      const Int<3> heightG = height(planes_[g]);
-      const Int<2>& scaleG = planes_[g].exactN[axis];
+      return !(hasPos && hasNeg);
+    };
+    const auto limit = [&](const Plane& plane) {
+      const Int<3> heightG = height(plane);
+      const Int<2>& scaleG = plane.exactN[axis];
       const int above = Sign(heightG * scaleF - heightF * scaleG) *
                         Sign(scaleF) * Sign(scaleG) * up;
       if (Sign(scaleG) == 0)
@@ -1721,6 +1955,21 @@ class Arrangement {
       else if (above > 0)
         room =
             std::min(room, up * (ToDouble(heightG) / ToDouble(scaleG) - base));
+    };
+    ForNear(collider_, query, [&](int i) {
+      const int g = order_[i];
+      if (g == f || facets_[g].n == 0) return;
+      const Facet& G = facets_[g];
+      mat3x4 corner;
+      for (int j = 0; j < G.n; ++j) corner[j] = Value(points_[G.vert[j]].pos);
+      if (isHit(corner, G.n)) limit(planes_[g]);
+    });
+    ForNearRest(query, [&](const mat3& corner) {
+      if (!isHit(corner, 3)) return;
+      Plane plane;
+      plane.exactN = ExactNormal(corner);
+      plane.exactD = Dot(plane.exactN, ToInt(corner[0]));
+      limit(plane);
     });
     // The planes are exact here, so that a few steps are enough.
     p[axis] = base + up * std::floor(room / 2);
@@ -1739,6 +1988,11 @@ class Arrangement {
       for (int j : {0, 1, 2})
         v[j] = ToInt(Value(points_[facets_[f].vert[j]].pos) - point);
       winding += count_[f] * CrossingAbove(v);
+    });
+    ForNearRest(query, [&](const mat3& corner) {
+      Vec3<Int<1>> v[3];
+      for (int j : {0, 1, 2}) v[j] = ToInt(corner[j] - point);
+      winding += CrossingAbove(v);
     });
     return winding;
   }
@@ -1963,7 +2217,8 @@ class Arrangement {
     const auto keep = [&](int h) { return keepLoop_[half_[h].loop]; };
     // Drop edges inside of a facet.
     const auto isFlat = [&](int h) {
-      return half_[half_[h].pair].facet == half_[h].facet;
+      return !IsRestPair(half_[h].pair) &&
+             half_[half_[h].pair].facet == half_[h].facet;
     };
     // Two halves can make a loop that has no area, where something touches the
     // middle of a facet with an edge. Connect what is on both sides of it
@@ -1979,6 +2234,10 @@ class Arrangement {
         const int g = after(h);
         if (after(g) != h) continue;
         const int p = half_[h].pair, q = half_[g].pair;
+        if (IsRestPair(p) || IsRestPair(q)) {
+          hasFailed_ = true;
+          return {};
+        }
         half_[p].pair = q;
         half_[q].pair = p;
         half_[h].pair = g;
@@ -1997,14 +2256,30 @@ class Arrangement {
       int facet;
     };
     std::vector<Copies> copies;
+    if (!group_.empty()) restVert_ = Vec<int>(in_.NumVert(), -1);
     for (int start = 0; start < numHalf; ++start) {
       if (!keep(start) || isFlat(start) || vert[start] >= 0) continue;
       const int first = out.vertPos_.size();
       int v = first - 1;
       int h = start;
+      bool isNextToRest = false;
       do {
         const bool isNewFace = !isFlat(h);
-        h = half_[half_[h].pair].next;
+        const int pair = half_[h].pair;
+        if (IsRestPair(pair)) {
+          const int e = -2 - pair;
+          int& restVert = restVert_[in_.halfedge_.End(e)];
+          h = AroundRest(e);
+          // The rest has one vert here, so there must be no other.
+          if (h < 0 || (restVert >= 0 && restVert != first)) {
+            hasFailed_ = true;
+            return {};
+          }
+          restVert = first;
+          isNextToRest = true;
+        } else {
+          h = half_[pair].next;
+        }
         int& last = lastVert[half_[h].facet];
         if (v < first || (isNewFace && last == v)) {
           out.vertPos_.push_back(WorldPoint(half_[h].start));
@@ -2014,9 +2289,24 @@ class Arrangement {
         last = v;
         vert[h] = v;
       } while (h != start);
+      if (v > first && isNextToRest) {
+        hasFailed_ = true;
+        return {};
+      }
       if (v > first) copies.push_back({first, v, half_[start].facet});
     }
     lastVert.clear();
+    // The verts that only have triangles of the rest around them.
+    Vec<int> restOrder;
+    if (!group_.empty()) restOrder = SortedRest();
+    for (int e : restOrder)
+      for (int i = 0; i < 3; ++i, e = NextHalfedge(e)) {
+        const int old = in_.halfedge_.Start(e);
+        if (restVert_[old] >= 0) continue;
+        restVert_[old] = out.vertPos_.size();
+        out.vertPos_.push_back(in_.vertPos_[old]);
+      }
+    std::vector<IntPair> open;  // new halfedge, halfedge of the rest
     Vec<int> faceEdge;
     Vec<Halfedge> faceHalfedge;
     Vec<TriRef> halfedgeRef;
@@ -2050,6 +2340,10 @@ class Arrangement {
     std::map<IntPair, int> between;  // edges from copy to copy
     for (const int h : new2old) {
       const int k = half_[h].pair;
+      if (IsRestPair(k)) {
+        open.push_back({old2new[h], -2 - k});
+        continue;
+      }
       const int facet = half_[h].facet;
       if (vert[h] == end(k) && vert[k] == end(h)) {
         faceHalfedge[old2new[h]].pairedHalfedge = old2new[k];
@@ -2085,7 +2379,17 @@ class Arrangement {
     new2old.clear();
     old2new.clear();
     out.CalculateBBox();
-    out.Face2Tri(faceEdge, faceHalfedge, halfedgeRef);
+    Vec<int> newHalfedge = out.Face2Tri(faceEdge, faceHalfedge, halfedgeRef);
+    if (group_.empty()) return point;
+    faceEdge.clear();
+    faceHalfedge.clear();
+    halfedgeRef.clear();
+    if (IsCancelled(ctx_)) return point;
+    for (IntPair& e : open) e.first = newHalfedge[e.first];
+    newHalfedge.clear();
+    AddRest(out, restOrder, open);
+    restVert_.clear();
+    border_.clear();
     return point;
   }
 
@@ -2199,18 +2503,26 @@ class WindingArrangement : public Arrangement {
                                           around(list, num, out);
                                         });
                                     }));
+    // The groups of the rest come after the loops.
+    for (const Border& b : border_)
+      relations_.push_back({half_[b.half].loop, numLoop_ + GroupAcross(b), 0});
+  }
+
+  int GroupAcross(const Border& b) const {
+    return group_[in_.halfedge_.Pair(b.halfedge) / 3];
   }
 
   void Classify() override {
     // Most relations are between neighbors with the same winding. Only those
     // left need a union-find that also knows the difference to the parent.
-    DisjointSets sets(numLoop_);
+    const int numGroup = groupSize_.size(), num = numLoop_ + numGroup;
+    DisjointSets sets(num);
     for_each(autoPolicy(relations_.size()), relations_.begin(),
              relations_.end(), [&](const Relation& r) {
                if (r.difference == 0) sets.unite(r.a, r.b);
              });
-    std::vector<std::pair<int, int>> parent(numLoop_);
-    for (int i = 0; i < numLoop_; ++i) parent[i] = {i, 0};
+    std::vector<std::pair<int, int>> parent(num);
+    for (int i = 0; i < num; ++i) parent[i] = {i, 0};
     const auto find = [&](int loop) {
       int root = sets.find(loop), difference = 0;
       const int start = root;
@@ -2231,8 +2543,8 @@ class WindingArrangement : public Arrangement {
       if (a.first != b.first)
         parent[b.first] = {a.first, a.second + r.difference - b.second};
     }
-    std::vector<std::pair<int, int>> loop(numLoop_);
-    for (int i = 0; i < numLoop_; ++i) loop[i] = find(i);
+    std::vector<std::pair<int, int>> loop(num);
+    for (int i = 0; i < num; ++i) loop[i] = find(i);
     DEBUG_ASSERT(std::all_of(relations_.begin(), relations_.end(),
                              [&](const Relation& r) {
                                const auto &a = loop[r.a], &b = loop[r.b];
@@ -2243,11 +2555,21 @@ class WindingArrangement : public Arrangement {
 
     // Without a test, a part is too thin to matter, and all of it goes.
     constexpr int kUnknown = std::numeric_limits<int>::min() / 2;
-    Vec<int> winding(numLoop_, kUnknown);
+    Vec<int> winding(num, kUnknown);
     TestSets([&](const Half& h) { return loop[h.loop].first; },
              [&](int set, const Half& h, vec3 p) {
                winding[set] = WindingAt(p) - loop[h.loop].second;
              });
+    if (IsStopped()) return;
+    // A group is only tested where it has facets. With all of them there would
+    // be more to try.
+    keepGroup_.resize(numGroup, false);
+    for (int i = 0; i < numGroup; ++i) {
+      const auto& l = loop[numLoop_ + i];
+      if (groupSize_[i] > 0 && winding[l.first] == kUnknown) hasFailed_ = true;
+      keepGroup_[i] = winding[l.first] + l.second == 0;
+    }
+    if (hasFailed_) return;
 
     // Pair what stays around each edge: a solid sector starts at a half that is
     // down, and ends at the next one, which is up.
@@ -2273,14 +2595,24 @@ class WindingArrangement : public Arrangement {
                    }
                  });
                });
+    for (const Border& b : border_) {
+      int& pair = half_[b.half].pair;
+      if (pair != -1) {
+        // Something else has this edge too.
+        hasFailed_ = true;
+        return;
+      }
+      if (keepGroup_[GroupAcross(b)])
+        pair = RestPair(in_.halfedge_.Pair(b.halfedge));
+    }
     change_.clear();
     relations_.clear();
     keepLoop_.resize(numLoop_, false);
     for (const Half& h : half_)
-      if (h.pair >= 0) keepLoop_[h.loop] = true;
+      if (h.pair != -1) keepLoop_[h.loop] = true;
     DEBUG_ASSERT(std::all_of(half_.begin(), half_.end(),
                              [&](const Half& h) {
-                               return !keepLoop_[h.loop] || h.pair >= 0;
+                               return !keepLoop_[h.loop] || h.pair != -1;
                              }),
                  logicErr, "a piece that stays has an open edge!");
   }

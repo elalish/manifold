@@ -453,31 +453,14 @@ class Convolution : public Arrangement {
   // Whether two triangles on the grid touch.
   static bool DoTouch(const std::array<vec3, 3>& a,
                       const std::array<vec3, 3>& b) {
-    const std::array<vec3, 3>* tri[2] = {&a, &b};
-    int side[2][3];  // of the corners to the other one's plane
+    const mat3 tri[2] = {{a[0], a[1], a[2]}, {b[0], b[1], b[2]}};
+    ivec3 side[2];  // of the corners to the other one's plane
     for (int k : {0, 1}) {
-      const auto& t = *tri[1 - k];
-      for (int i : {0, 1, 2})
-        side[k][i] = Orient(t[0], t[1], t[2], (*tri[k])[i]);
-      if (std::abs(side[k][0] + side[k][1] + side[k][2]) == 3) return false;
+      const mat3& t = tri[1 - k];
+      for (int i : {0, 1, 2}) side[k][i] = Orient(t[0], t[1], t[2], tri[k][i]);
+      if (std::abs(la::sum(side[k])) == 3) return false;
     }
-    for (int k : {0, 1})
-      for (int i : {0, 1, 2}) {
-        // Does this edge go through the other triangle? If it is in its plane,
-        // other edges tell.
-        const int j = (i + 1) % 3;
-        if (side[k][i] == side[k][j]) continue;
-        const auto& t = *tri[1 - k];
-        bool hasPos = false, hasNeg = false;
-        for (int l : {0, 1, 2}) {
-          const int turn =
-              Orient((*tri[k])[i], (*tri[k])[j], t[l], t[(l + 1) % 3]);
-          hasPos |= turn > 0;
-          hasNeg |= turn < 0;
-        }
-        if (!hasPos || !hasNeg) return true;
-      }
-    return false;
+    return DoCross(tri, side);
   }
 
   // Whether test is true for a triangle of an operand that is near this one.

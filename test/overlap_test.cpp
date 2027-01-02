@@ -491,6 +491,86 @@ TEST(Overlap, KeepsProperties) {
     EXPECT_GT(la::length(mesh.GetVertPos(mesh.triVerts[i])), 0.97);
 }
 
+// Triangles that touch nothing but their neighbors take a shorter way, next to
+// others that are cut.
+TEST(Overlap, KeepsWhatIsNotTouched) {
+  const auto setPos = [](double* prop, vec3 pos, const double*) {
+    for (const int i : {0, 1, 2}) prop[i] = pos[i];
+  };
+  const auto ball = [&](double radius, vec3 center) {
+    return Manifold::Sphere(radius, {64})
+        .Rotate(10, 20, 30)
+        .Translate(center)
+        .SetProperties(3, setPos);
+  };
+  const Manifold a = ball(1, vec3(0.0)), b = ball(1, {1.8, 0, 0});
+  const Manifold hole = ball(0.3, {0, 0.2, 0}), apart = ball(1, {5, 0, 0});
+  // The last two go as a whole: one is inside of a ball, one is inside out.
+  const Manifold in = Soup(6)
+                          .Add(a)
+                          .Add(b)
+                          .Add(hole, true)
+                          .Add(apart)
+                          .Add(ball(0.2, {5, 0, 0}))
+                          .Add(ball(0.5, {0, 5, 0}), true)
+                          .Get();
+  const Manifold out = Check(in);
+  const Manifold expected = a + b - hole + apart;
+  EXPECT_NEAR(out.Volume(), expected.Volume(), 1e-9);
+  EXPECT_NEAR(out.SurfaceArea(), expected.SurfaceArea(), 1e-9);
+  EXPECT_EQ(out.Decompose().size(), expected.Decompose().size());
+  const MeshGL64 mesh = out.GetMeshGL64();
+  ASSERT_EQ(mesh.numProp, 6);
+  size_t numApart = 0;
+  for (size_t v = 0; v < mesh.NumVert(); ++v) {
+    numApart += mesh.GetVertPos(v).x > 3;
+    for (const int i : {0, 1, 2})
+      EXPECT_NEAR(mesh.vertProperties[6 * v + i],
+                  mesh.vertProperties[6 * v + 3 + i], 1e-9);
+  }
+  EXPECT_EQ(numApart, apart.NumVert());
+}
+
+// Many triangles, where most touch or cross others.
+TEST(Overlap, TouchesMuch) {
+  Soup balls, boxes;
+  for (const int i : {0, 1, 2})
+    balls.Add(Manifold::Sphere(1, {96}).Rotate(11 * i, 23 * i, 31 * i));
+  Check(balls.Get());
+  // Rounding leaves gaps between these, which must still be found.
+  const auto turned = [](vec3 min, vec3 max, int n) {
+    return Box3(min, max).Refine(n).Rotate(30, 50, 70);
+  };
+  const Manifold out = Check(boxes.Add(turned({2, 2, 1}, {3, 3, 3}, 20))
+                                 .Add(turned({1, 1, 2}, {2, 3, 3}, 21))
+                                 .Add(turned({2, 2, 2}, {4, 4, 3}, 22))
+                                 .Add(turned({0, 1, 1}, {1, 3, 2}, 23), true)
+                                 .Get());
+  EXPECT_NEAR(out.Volume(), 7, 1e-9);
+  EXPECT_NEAR(out.SurfaceArea(), 28, 1e-9);
+}
+
+// One of these triangles is so thin that doubles see no area.
+TEST(Overlap, TooThinForDoubles) {
+  const std::vector<ivec3> tris = {{0, 2, 1}, {0, 1, 3}, {1, 2, 3}, {2, 0, 3}};
+  const double e = 0x1p-28, tiny = 0x1.f4p-40;
+  const Manifold large = Soup({{-e, -e, -e},
+                               {1 - 2 * e, 0, 1 - e},
+                               {-1 - e, -2 * e, -1 - 2 * e},
+                               {-0.25, -0.25, 0.5}},
+                              tris)
+                             .Get();
+  const Manifold small = Soup({{0.5, -0.25, 0.5},
+                               {-2 * e, e, -2 * e},
+                               {2 * e, e, 2 * e},
+                               {0, -2 * tiny, -tiny}},
+                              tris)
+                             .Get();
+  const Manifold out = Soup().Add(large).Add(small).Get().RemoveOverlaps();
+  EXPECT_NEAR(out.SurfaceArea(), large.SurfaceArea() + small.SurfaceArea(),
+              1e-9);
+}
+
 // Also from that fuzzer.
 TEST(Overlap, PropertiesOfNeedles) {
   const Manifold in =

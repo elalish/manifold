@@ -210,14 +210,17 @@ namespace manifold {
  * edge of each face, with the final value being the length of the halfedge_
  * vector itself. Upon return, halfedge_ has been lengthened and properly
  * represents the mesh as a set of triangles as usual. In this process the
- * faceNormal_ values are retained, repeated as necessary.
+ * faceNormal_ values are retained, repeated as necessary. Returns the index in
+ * the new halfedge_ of each input halfedge, or -1 if it is gone. Empty if
+ * cancelled.
  */
-void Manifold::Impl::Face2Tri(const Vec<int>& faceEdge,
-                              const VecView<const Halfedge>& faceHalfedge,
-                              const Vec<TriRef>& halfedgeRef, bool allowConvex,
-                              ExecutionContext::Impl* ctx) {
+Vec<int> Manifold::Impl::Face2Tri(const Vec<int>& faceEdge,
+                                  const VecView<const Halfedge>& faceHalfedge,
+                                  const Vec<TriRef>& halfedgeRef,
+                                  bool allowConvex,
+                                  ExecutionContext::Impl* ctx) {
   ZoneScoped;
-  if (IsCancelled(ctx)) return;
+  if (IsCancelled(ctx)) return {};
   Vec<vec3> triNormal;
   Vec<TriRef>& triRef = meshRelation_.triRef;
   triRef.clear();
@@ -360,11 +363,11 @@ void Manifold::Impl::Face2Tri(const Vec<int>& faceEdge,
     }
     group.wait();
   });
-  if (IsCancelled(ctx)) return;
+  if (IsCancelled(ctx)) return {};
 #else
   std::vector<HalfedgeTriangulation> results;
   for (int face = 0; face < static_cast<int>(faceEdge.size()) - 1; ++face) {
-    if (IsCancelled(ctx)) return;
+    if (IsCancelled(ctx)) return {};
     const int numEdge = faceEdge[face + 1] - faceEdge[face];
     if (numEdge == 0) {
       triOffset[face] = 0;
@@ -398,7 +401,7 @@ void Manifold::Impl::Face2Tri(const Vec<int>& faceEdge,
 #else
   size_t resultIdx = 0;
   for (size_t face = 0; face < faceEdge.size() - 1; ++face) {
-    if (IsCancelled(ctx)) return;
+    if (IsCancelled(ctx)) return {};
     const int numEdge = faceEdge[face + 1] - faceEdge[face];
     const HalfedgeTriangulation* resultPtr =
         numEdge > 4 ? &results[resultIdx++] : nullptr;
@@ -406,7 +409,7 @@ void Manifold::Impl::Face2Tri(const Vec<int>& faceEdge,
   }
 #endif
 
-  if (IsCancelled(ctx)) return;
+  if (IsCancelled(ctx)) return {};
   for_each(autoPolicy(faceHalfedge.size(), 1e5), countAt(0_uz),
            countAt(faceHalfedge.size()), ctx, [&](size_t edge) {
              const int triEdge = contour2Tri[edge];
@@ -418,8 +421,9 @@ void Manifold::Impl::Face2Tri(const Vec<int>& faceEdge,
                           "boundary edge did not triangulate with its pair");
              halfedge_.SetPair(triEdge, pairTri);
            });
-  if (IsCancelled(ctx)) return;
+  if (IsCancelled(ctx)) return {};
   faceNormal_ = std::move(triNormal);
+  return contour2Tri;
 }
 
 Polygons Manifold::Impl::Slice(double height) const {

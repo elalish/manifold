@@ -193,9 +193,9 @@ struct Manifold::Impl {
   void ReorderHalfedges(ExecutionContext::Impl* ctx = nullptr);
 
   // face_op.cpp
-  void Face2Tri(const Vec<int>& faceEdge, const VecView<const Halfedge>&,
-                const Vec<TriRef>& halfedgeRef, bool allowConvex = false,
-                ExecutionContext::Impl* ctx = nullptr);
+  Vec<int> Face2Tri(const Vec<int>& faceEdge, const VecView<const Halfedge>&,
+                    const Vec<TriRef>& halfedgeRef, bool allowConvex = false,
+                    ExecutionContext::Impl* ctx = nullptr);
   Polygons Slice(double height) const;
   Polygons Project() const;
 
