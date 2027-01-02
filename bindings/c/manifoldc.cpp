@@ -304,6 +304,14 @@ ManifoldManifold* manifold_sweep_polygons(const ManifoldPolygons* cs,
       new Manifold(Manifold::Sweep(*from_c(cs), ToPoses(path, n_poses))));
 }
 
+ManifoldManifold* manifold_sweep_sections(
+    const ManifoldPolygons* const* sections, const double* path,
+    size_t n_poses) {
+  std::vector<Polygons> polys;
+  for (size_t i = 0; i < n_poses; ++i) polys.push_back(*from_c(sections[i]));
+  return to_c(new Manifold(Manifold::Sweep(polys, ToPoses(path, n_poses))));
+}
+
 ManifoldManifold* manifold_sweep_warp(const ManifoldManifold* m, int num_steps,
                                       ManifoldVec3 (*fun)(double x, double y,
                                                           double z, double time,

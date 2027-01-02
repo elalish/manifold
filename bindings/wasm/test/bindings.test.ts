@@ -1,6 +1,6 @@
 import {beforeAll, expect, suite, test} from 'vitest';
 
-import Module, {type Box, type ManifoldToplevel, type Mat4, type Polygons} from '../manifold'
+import Module, {type Box, type ManifoldToplevel, type Mat4, type Polygons, type SimplePolygon} from '../manifold'
 
 let manifoldModule: ManifoldToplevel;
 
@@ -178,6 +178,26 @@ suite('Manifold Bindings', () => {
     expect(() => cube.sweep(0, () => {})).toThrow(expect.objectContaining({
       code: 'InvalidConstruction'
     }));
+  });
+
+  test('sweepSections changes the outlines', () => {
+    const {Manifold} = manifoldModule;
+    const at =
+        (z: number): Mat4 => [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, z, 1];
+    const square = (x: number, size = 1):
+        SimplePolygon => [[x, 0], [x + size, 0], [x + size, size], [x, size]];
+    // One part becomes two. As a CrossSection, they would be one outline.
+    const together = [square(0), square(1)], apart = [square(-2), square(3)];
+    const fork = Manifold.sweepSections(
+        [together, together, apart], [at(0), at(1), at(3)]);
+    expect(fork.volume()).toBeCloseTo(6);
+    expect(fork.decompose().length).toBe(1);
+    const wider =
+        Manifold.sweepSections([square(0), square(0, 2)], [at(0), at(3)]);
+    expect(wider.volume()).toBeCloseTo(7);
+    expect(() => Manifold.sweepSections([together], [
+      [1, 2, 3] as unknown as Mat4
+    ])).toThrow(TypeError);
   });
 
   test('sweep of a cross-section closes a loop', () => {

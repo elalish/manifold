@@ -2073,7 +2073,8 @@ TEST(Boolean, SweepCrossSectionInPlace) {
     path.push_back({{cosd(a), 0, -sind(a)}, {0, 1, 0}, vec3(0.0), vec3(0.0)});
   }
   const Manifold ball = Manifold::Sweep({disc}, path);
-  EXPECT_NEAR(ball.Volume(), 2 * kPi / 3, 0.02);
+  EXPECT_NEAR(ball.Volume(), Manifold::Revolve({disc}, {800}, 180).Volume(),
+              1e-6);
   // Smooth, it would be 4 pi.
   EXPECT_LT(ball.SurfaceArea(), 4 * kPi);
   EXPECT_GT(ball.SurfaceArea(), 4 * kPi - 0.1);
@@ -2104,6 +2105,364 @@ TEST(Boolean, SweepTightBend) {
       Manifold::Sweep({box({-1.5, -1.5}, {-0.5, 1.5})}, path);
   EXPECT_NEAR(sweep.Volume(), parts.Volume(), 1e-9);
   EXPECT_NEAR(sweep.SurfaceArea(), parts.SurfaceArea(), 1e-4);
+}
+
+namespace {
+mat3x4 AtHeight(double z) { return mat3x4(mat3(la::identity), {0, 0, z}); }
+
+double Area(const Polygons& polys) {
+  double area = 0;
+  for (const SimplePolygon& poly : polys)
+    for (size_t i = 0; i < poly.size(); ++i)
+      area += la::cross(poly[i], poly[(i + 1) % poly.size()]) / 2;
+  return area;
+}
+
+double Difference(const Manifold& a, const Manifold& b) {
+  return (a - b).Volume() + (b - a).Volume();
+}
+}  // namespace
+
+// From zmerlynn: a square is cut in two, and the halves move apart. They hold
+// together where the cross-section is the same twice.
+TEST(Boolean, SweepSectionsSplit) {
+  const SimplePolygon left = {{-1, -1}, {0, -1}, {0, 1}, {-1, 1}};
+  const SimplePolygon right = {{0, -1}, {1, -1}, {1, 1}, {0, 1}};
+  const Polygons together = {left, right};
+  Polygons apart = together;
+  for (vec2& v : apart[0]) v.x -= 2;
+  for (vec2& v : apart[1]) v.x += 2;
+  for (const double up : {1, -1}) {
+    const Manifold fork =
+        Manifold::Sweep({together, together, apart},
+                        {AtHeight(0), AtHeight(up), AtHeight(3 * up)});
+    EXPECT_NEAR(fork.Volume(), 12, 1e-12);
+    EXPECT_EQ(fork.Decompose().size(), 1);
+    EXPECT_EQ(fork.Genus(), 0);
+    const Manifold parts =
+        Manifold::Sweep({together, apart}, {AtHeight(0), AtHeight(2 * up)});
+    EXPECT_NEAR(parts.Volume(), 8, 1e-12);
+    EXPECT_EQ(parts.Decompose().size(), 2);
+  }
+}
+
+// An outline that goes around a ring, and touches itself where that opens.
+TEST(Boolean, SweepSectionsOpenRing) {
+  const int numSide = 32, numStep = 8;
+  const auto ring = [&](double gap) {
+    SimplePolygon outline;
+    for (int i = 0; i <= 2 * numSide + 1; ++i) {
+      const int side = i <= numSide ? i : 2 * numSide + 1 - i;
+      const double a = gap / 2 + side * (360 - gap) / numSide;
+      outline.push_back((i <= numSide ? 1.0 : 0.6) * vec2(cosd(a), sind(a)));
+    }
+    return outline;
+  };
+  std::vector<Polygons> sections = {{ring(0)}};
+  std::vector<mat3x4> path = {AtHeight(0)};
+  for (int i = 0; i <= numStep; ++i) {
+    sections.push_back({ring(90.0 * i / numStep)});
+    path.push_back(AtHeight(1 + i));
+  }
+  const Manifold sweep = Manifold::Sweep(sections, path);
+  EXPECT_EQ(sweep.Decompose().size(), 1);
+  EXPECT_EQ(sweep.Genus(), 1);
+  EXPECT_TRUE(sweep.MatchesTriNormals());
+  for (int i = 1; i <= numStep; ++i)
+    EXPECT_NEAR(Area(sweep.Slice(i + 0.5)),
+                (Area(sections[i]) + Area(sections[i + 1])) / 2, 0.01);
+}
+
+TEST(Boolean, SweepSectionsHole) {
+  const SimplePolygon outside = {{-1, -1}, {1, -1}, {1, 1}, {-1, 1}};
+  const SimplePolygon hole = {
+      {-0.5, -0.5}, {-0.5, 0.5}, {0.5, 0.5}, {0.5, -0.5}};
+  const SimplePolygon point(4, {0.2, 0.1});
+  const std::vector<mat3x4> path = {AtHeight(0), AtHeight(1), AtHeight(2)};
+  // A pyramid is missing at one end, or two of them inside.
+  EXPECT_NEAR(Manifold::Sweep(
+                  {{outside, point}, {outside, point}, {outside, hole}}, path)
+                  .Volume(),
+              8 - 1.0 / 3, 1e-12);
+  EXPECT_NEAR(Manifold::Sweep(
+                  {{outside, hole}, {outside, point}, {outside, point}}, path)
+                  .Volume(),
+              8 - 1.0 / 3, 1e-12);
+  const Manifold hollow = Manifold::Sweep(
+      {{outside, point}, {outside, hole}, {outside, point}}, path);
+  EXPECT_NEAR(hollow.Volume(), 8 - 2.0 / 3, 1e-12);
+  EXPECT_EQ(hollow.Genus(), -1);
+}
+
+// A hole moves so far that the triangles of one end would fold over at the
+// other one. Nothing closes it there, also if it's there more than once.
+TEST(Boolean, SweepSectionsMovingHole) {
+  ManifoldParamGuard guard;
+  ManifoldParams().processOverlaps = true;
+  const SimplePolygon outside = {{-2, -2}, {2, -2}, {2, 2}, {-2, 2}};
+  const auto hole = [](vec2 move) {
+    SimplePolygon out = {{-0.5, -0.5}, {-0.5, 0.5}, {0.5, 0.5}, {0.5, -0.5}};
+    for (vec2& v : out) v += move;
+    return out;
+  };
+  for (const int copies : {1, 3}) {
+    Polygons from = {outside}, to = {outside};
+    for (int i = 0; i < copies; ++i) {
+      from.push_back(hole({-1.2, -1}));
+      to.push_back(hole({1.2, 1.1}));
+    }
+    for (const double degrees : {0, 37}) {
+      const auto pose = [&](double height) {
+        const mat3 turn = la::qmat(
+            la::rotation_quat(la::normalize(vec3(1, 2, 3)), radians(degrees)));
+        return mat3x4(turn, turn[2] * height);
+      };
+      const Manifold sweep =
+          Manifold::Sweep({from, to, to}, {pose(0), pose(1), pose(3)});
+      EXPECT_NEAR(sweep.Volume(), 15 * 3, 1e-9);
+      EXPECT_EQ(sweep.Genus(), 1);
+      EXPECT_EQ(sweep.Decompose().size(), 1);
+      // There and back again
+      EXPECT_EQ(Manifold::Sweep({from, to, from}, {pose(0), pose(3), pose(0)})
+                    .Genus(),
+                1);
+    }
+  }
+}
+
+// Twisted sides bend along the shorter diagonal, which makes this convex. So
+// the wall of a pipe is as thick everywhere, with holes in any order of the
+// verts.
+TEST(Boolean, SweepSectionsTwisted) {
+  const auto square = [](double size, double degrees) {
+    SimplePolygon out;
+    for (int i = 0; i < 4; ++i)
+      out.push_back(size *
+                    vec2(cosd(degrees + 90 * i), sind(degrees + 90 * i)));
+    return out;
+  };
+  for (const double degrees : {30, -30}) {
+    const Polygons from = {square(1, 0), square(-0.99, 0)};
+    const Polygons to = {square(1, degrees), square(-0.99, degrees)};
+    const auto reversed = [](Polygons polys) {
+      std::reverse(polys[1].begin(), polys[1].end());
+      return polys;
+    };
+    const Manifold pipe = Manifold::Sweep({reversed(from), reversed(to)},
+                                          {AtHeight(0), AtHeight(1)});
+    const double hull = pipe.Hull().Volume();
+    EXPECT_EQ(pipe.Genus(), 1);
+    EXPECT_NEAR(pipe.Volume(), hull * (1 - 0.99 * 0.99), 1e-12);
+    // The same if the pose turns, and not the points
+    const Polygons same = reversed(from);
+    const double c = cosd(degrees), s = sind(degrees);
+    const std::vector<mat3x4> turn = {AtHeight(0),
+                                      {{c, s, 0}, {-s, c, 0}, {}, {0, 0, 1}}};
+    for (const Manifold& turned :
+         {Manifold::Sweep({same, same}, turn), Manifold::Sweep(same, turn)}) {
+      EXPECT_EQ(turned.Genus(), 1);
+      EXPECT_NEAR(turned.Volume(), pipe.Volume(), 1e-9);
+    }
+  }
+}
+
+// A pipe that is square at one end and round at the other one.
+TEST(Boolean, SweepSectionsElbow) {
+  const int numSide = 32, numStep = 16;
+  std::vector<Polygons> sections;
+  std::vector<mat3x4> path;
+  for (int i = 0; i <= numStep; ++i) {
+    const double t = static_cast<double>(i) / numStep;
+    SimplePolygon outside, inside;
+    for (int j = 0; j < numSide; ++j) {
+      const vec2 round(cosd(360.0 * j / numSide), sind(360.0 * j / numSide));
+      outside.push_back(
+          la::lerp(round / la::maxelem(la::abs(round)), round, t));
+      inside.push_back(0.8 * outside.back());
+    }
+    std::reverse(inside.begin(), inside.end());
+    sections.push_back({outside, inside});
+    const vec3 out(cosd(90 * t), 0, sind(90 * t));
+    path.push_back({out, {0, 1, 0}, vec3(0.0), 3.0 * out});
+  }
+  const Manifold pipe = Manifold::Sweep(sections, path);
+  EXPECT_EQ(pipe.Genus(), 1);
+  EXPECT_EQ(pipe.NumTri(), 4 * numSide * numStep + 4 * numSide);
+  EXPECT_NEAR(pipe.Volume(), 6, 0.05);
+}
+
+// The bend is tighter than the cross-section, and that also turns inside out on
+// its way. All of the steps have to stay whole.
+TEST(Boolean, SweepSectionsTightBend) {
+  std::vector<Polygons> sections;
+  std::vector<mat3x4> path;
+  int i = 0;
+  for (const double scale : {0.8, 1.0, -0.5, 1.1, 0.7, -0.6, 1.2}) {
+    SimplePolygon star;
+    for (int j = 0; j < 10; ++j)
+      star.push_back(scale * (j % 2 == 0 ? 1.0 : 0.5) *
+                     vec2(cosd(36 * j + 5), sind(36 * j + 5)));
+    sections.push_back({star});
+    const double a = 35 * i++;
+    path.push_back({{cosd(a), 0, -sind(a)},
+                    {0, 1, 0},
+                    vec3(0.0),
+                    {-0.3 * cosd(a), 0.1 * i, 0.3 * sind(a)}});
+  }
+  std::vector<Manifold> steps;
+  for (size_t j = 0; j + 1 < path.size(); ++j)
+    steps.push_back(Manifold::Sweep({sections[j], sections[j + 1]},
+                                    {path[j], path[j + 1]}));
+  const Manifold sweep = Manifold::Sweep(sections, path);
+  EXPECT_LT(Difference(sweep, Manifold::BatchBoolean(steps, OpType::Add)),
+            1e-9);
+}
+
+// If nothing changes, it's the same as with a single cross-section.
+TEST(Boolean, SweepSectionsSame) {
+  const Polygons lShape = {
+      {{-1, -1}, {1, -1}, {1, 0}, {0, 0}, {0, 1}, {-1, 1}}};
+  std::vector<mat3x4> path;
+  for (int i = 0; i <= 6; ++i) {
+    const double c = cosd(40 * i), s = sind(40 * i);
+    path.push_back({{c, 0, -s}, {0, 1, 0}, vec3(0.0), {-0.4 * c, 0, 0.4 * s}});
+  }
+  const Manifold one = Manifold::Sweep(lShape, path);
+  const Manifold all =
+      Manifold::Sweep(std::vector<Polygons>(path.size(), lShape), path);
+  EXPECT_EQ(all.NumTri(), one.NumTri());
+  EXPECT_EQ(all.Volume(), one.Volume());
+  EXPECT_EQ(Difference(all, one), 0);
+}
+
+TEST(Boolean, SweepSectionsLoop) {
+  for (int i = 0; i < 20; ++i) {
+    SCOPED_TRACE(i);
+    const mat3x4 turn(mat3(la::qmat(la::rotation_quat(
+                          la::normalize(vec3(1, 2, 3)), 0.1 * i))),
+                      vec3(0.7, 0.3, 0.1) * static_cast<double>(i));
+    const int n = 6 + i;
+    std::vector<Polygons> sections;
+    std::vector<mat3x4> path;
+    for (int j = 0; j <= n; ++j) {
+      const double a = 360.0 * (j % n) / n, x = 0.6 + 0.2 * cosd(2 * a),
+                   y = 0.6 + 0.2 * sind(a);
+      sections.push_back({{{-x, -y}, {x, -y}, {x, y}, {-x, y}},
+                          {{-x / 2, -y / 2},
+                           {-x / 2, y / 2},
+                           {x / 2, y / 2},
+                           {x / 2, -y / 2}}});
+      const vec3 out(cosd(a), sind(a), 0);
+      path.push_back(turn * Mat4(mat3x4(out, {0, 0, 1}, vec3(0.0), 2.0 * out)));
+    }
+    const Manifold ring = Manifold::Sweep(sections, path);
+    // It's a tube, so its surface is two rings.
+    EXPECT_EQ(ring.Genus(), 1);
+    EXPECT_EQ(ring.NumTri(), 16 * n);
+  }
+}
+
+// A loop whose last pose is the first one only up to rounding, also if it is
+// turned by half there. No sliver may stay where it closes.
+TEST(Boolean, SweepSectionsClosesLoops) {
+  const Polygons pipe = {{{-0.4, -0.3}, {0.4, -0.3}, {0.4, 0.3}, {-0.4, 0.3}},
+                         {{-0.2, -0.1}, {-0.2, 0.1}, {0.2, 0.1}, {0.2, -0.1}}};
+  const mat3 tilt =
+      la::qmat(la::rotation_quat(la::normalize(vec3(1, 2, 3)), 0.2));
+  for (const bool isTwisted : {false, true}) {
+    for (int n = 12; n < 28; ++n) {
+      SCOPED_TRACE(n);
+      std::vector<Polygons> sections;
+      std::vector<mat3x4> path;
+      for (int i = 0; i <= n; ++i) {
+        const double a = 2 * kPi * i / n, b = isTwisted ? a / 2 : 0;
+        const vec3 out(std::cos(a), std::sin(a), 0), up(0, 0, 1);
+        const vec3 x = std::cos(b) * out + std::sin(b) * up;
+        const vec3 y = std::cos(b) * up - std::sin(b) * out;
+        path.push_back(tilt * mat3x4(x, y, la::cross(x, y), 2.0 * out));
+        sections.push_back(pipe);
+        for (SimplePolygon& poly : sections.back())
+          for (vec2& v : poly) v *= 1 + 0.2 * std::cos(a);
+      }
+      for (const Manifold& loop :
+           {Manifold::Sweep(sections, path), Manifold::Sweep(pipe, path)}) {
+        EXPECT_EQ(loop.Genus(), 1);
+        EXPECT_EQ(loop.NumTri(), 16 * n);
+      }
+    }
+  }
+}
+
+// Only the X- and Y-axes and the positions count.
+TEST(Boolean, SweepSectionsZAxis) {
+  const Polygons one = {{{-1, -1}, {1, -1}, {1, 1}, {-1, 1}}};
+  const Polygons two = {{{-2, -2}, {2, -2}, {2, 2}, {-2, 2}}};
+  const double inf = std::numeric_limits<double>::infinity();
+  const double nan = std::numeric_limits<double>::quiet_NaN();
+  for (const double z : {0.0, 1e200, inf, -inf, nan}) {
+    SCOPED_TRACE(z);
+    std::vector<mat3x4> path = {AtHeight(0), AtHeight(3)};
+    for (mat3x4& pose : path) pose[2] = vec3(z);
+    EXPECT_NEAR(Manifold::Sweep({one, two}, path).Volume(), 28, 1e-12);
+    EXPECT_NEAR(Manifold::Sweep(one, path).Volume(), 12, 1e-12);
+  }
+}
+
+// Outlines are not cleaned up before, only what they make.
+TEST(Boolean, SweepSectionsOverlap) {
+  ManifoldParamGuard guard;
+  ManifoldParams().processOverlaps = true;
+  const auto square = [](double x) {
+    return SimplePolygon{{x, 0}, {x + 2, 0}, {x + 2, 2}, {x, 2}};
+  };
+  // Two squares pass through each other.
+  const Manifold cross =
+      Manifold::Sweep({{square(0), square(4)}, {square(4), square(0)}},
+                      {AtHeight(0), AtHeight(4)});
+  EXPECT_NEAR(cross.Volume(), 2 * 2 * 2 * 4 - 2 * 2, 1e-12);
+  EXPECT_EQ(cross.Genus(), 0);
+  // What is inside out all the time takes no space.
+  SimplePolygon turned = square(0);
+  std::reverse(turned.begin(), turned.end());
+  EXPECT_TRUE(
+      Manifold::Sweep({Polygons{turned}, {turned}}, {AtHeight(0), AtHeight(1)})
+          .IsEmpty());
+}
+
+TEST(Boolean, SweepSectionsErrors) {
+  const SimplePolygon square = {{0, 0}, {1, 0}, {1, 1}, {0, 1}};
+  const SimplePolygon triangle = {{0, 0}, {1, 0}, {1, 1}};
+  const std::vector<mat3x4> path = {AtHeight(0), AtHeight(1)};
+  const auto status = [&](const std::vector<Polygons>& sections) {
+    return Manifold::Sweep(sections, path).Status();
+  };
+  const auto invalid = Manifold::Error::InvalidConstruction;
+  EXPECT_EQ(status({{square}, Polygons{square}}), Manifold::Error::NoError);
+  EXPECT_EQ(status({Polygons{square}}), invalid);
+  EXPECT_EQ(status({{square}, Polygons{triangle}}), invalid);
+  EXPECT_EQ(status({{square}, {square, square}}), invalid);
+  EXPECT_EQ(status({}), invalid);
+  SimplePolygon broken = square;
+  broken[1].y = std::numeric_limits<double>::quiet_NaN();
+  EXPECT_EQ(status({{square}, Polygons{broken}}), invalid);
+  mat3x4 pose = path[1];
+  pose[3].x = std::numeric_limits<double>::infinity();
+  EXPECT_EQ(
+      Manifold::Sweep({{square}, Polygons{square}}, {path[0], pose}).Status(),
+      invalid);
+
+  // Lines are nothing, and so are cross-sections that stay in place.
+  const SimplePolygon line = {{0, 0}, {1, 0}};
+  EXPECT_NEAR(Manifold::Sweep({{square, line}, {square, line}}, path).Volume(),
+              1, 1e-12);
+  for (const Manifold& nothing :
+       {Manifold::Sweep({{line}, Polygons{line}}, path),
+        Manifold::Sweep(std::vector<Polygons>(), {}),
+        Manifold::Sweep(std::vector<Polygons>{{square}}, {path[0]}),
+        Manifold::Sweep({{square}, Polygons{square}}, {path[0], path[0]})}) {
+    EXPECT_TRUE(nothing.IsEmpty());
+    EXPECT_EQ(nothing.Status(), Manifold::Error::NoError);
+  }
 }
 
 // From zmerlynn: a side of the L moves in its own plane and passes over itself.
@@ -2186,7 +2545,7 @@ TEST(Boolean, SweepFoldTurns) {
     int numStep;
     double step, area;
   } cases[] = {
-      {0, 4, 45, 16.841257}, {0.5, 2, 60, 18.399449}, {0.5, 3, 45, 20.348831}};
+      {0, 4, 45, 16.841257}, {0.5, 2, 60, 18.330127}, {0.5, 3, 45, 20.487703}};
   for (const auto& c : cases) {
     const double volume =
         Manifold::Sweep(lShape, turns(0, c.radius, c.numStep, c.step)).Volume();
@@ -2239,7 +2598,7 @@ TEST(Boolean, SweepFoldCrosses) {
     }
     const Manifold sweep = Manifold::Sweep(tShape, path);
     EXPECT_NEAR(sweep.Volume(), 3.897114, 1e-6);
-    EXPECT_NEAR(sweep.SurfaceArea(), 18.033327, 1e-6);
+    EXPECT_NEAR(sweep.SurfaceArea(), 17.908327, 1e-6);
   }
 }
 

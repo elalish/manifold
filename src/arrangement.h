@@ -278,14 +278,18 @@ class Arrangement {
     MakeFacets();
     if (IsStopped()) return true;
     SortFacets();
-    // That keeps the two halves of the facets apart, but adds about one facet
-    // for each triangle of the solid.
+    // Giving up keeps the two halves of the facets apart, but adds about one
+    // facet for each triangle of the solid.
     const auto isFaster = [&](double num, double numApart) {
       return numApart * facets_.size() > num * in_.NumTri();
     };
     if (canGiveUp) {
-      const vec2 crowd = CountNear();
-      if (crowd[0] > kMaxNear && isFaster(crowd[0], crowd[1])) return false;
+      // Those it adds are like the ones at the start, which can be long and
+      // thin and have far more others near them.
+      const vec3 crowd = CountNear();
+      if (crowd[0] > kMaxNear &&
+          isFaster(std::max(crowd[0], crowd[2]), crowd[1]))
+        return false;
     }
     using A = Arrangement;
     for (const auto step : {&A::DropCovered, &A::CrossFacets, &A::CrossSegments,
@@ -312,6 +316,8 @@ class Arrangement {
  protected:
   // Whether to skip the rest of the work.
   virtual bool IsStopped() const { return IsCancelled(ctx_); }
+  // Whether a facet is where the path of a sweep starts.
+  virtual bool IsAtStart(int) const { return false; }
   // Calls SetFacets with all polygons, on the grid.
   virtual void MakeFacets() = 0;
   // Whether a point of the grid is in the solid.
@@ -1073,19 +1079,21 @@ class Arrangement {
     return (f < facets_.size() / 2) != (g < facets_.size() / 2);
   }
 
-  // The mean number of facets near a facet, from a sample of them, and of those
-  // in the other half.
-  vec2 CountNear() const {
+  // The mean number of others near a facet, the number of those in the other
+  // half, and the first one again for facets where the path starts.
+  vec3 CountNear() const {
     const size_t n = order_.size(), step = 1 + n / 1024;
-    Vec<vec2> num((n + step - 1) / step, vec2(0.0));
+    Vec<vec4> num((n + step - 1) / step, vec4(0.0));
     for_each_n(autoPolicy(num.size(), 64), countAt(0_uz), num.size(),
                [&](size_t i) {
                  ForNearFacet(i * step, [&](int j) {
-                   num[i] += vec2(1, AreApart(i * step, order_[j]));
+                   num[i] += vec4(1, AreApart(i * step, order_[j]), 0, 0);
                  });
+                 if (IsAtStart(i * step)) num[i] += vec4(0, 0, num[i][0], 1);
                });
-    return std::accumulate(num.begin(), num.end(), vec2(0.0)) /
-           static_cast<double>(num.size());
+    const vec4 sum = std::accumulate(num.begin(), num.end(), vec4(0.0));
+    return {sum[0] / num.size(), sum[1] / num.size(),
+            sum[2] / std::max(sum[3], 1.0)};
   }
 
   // The number of cuts by facets in the other half.

@@ -315,6 +315,49 @@ TEST(Docs, Loops) {
   ExpectSolid(band, 1);
 }
 
+TEST(Docs, Duct) {
+  //! [Duct]
+  // A bend that is square at one end and round at the other one
+  const int sides = 64, steps = 32;
+  std::vector<Polygons> sections;
+  std::vector<mat3x4> path;
+  for (int i = 0; i <= steps; ++i) {
+    const double t = static_cast<double>(i) / steps;
+    SimplePolygon outside, inside;
+    for (int j = 0; j < sides; ++j) {
+      const vec2 round(cosd(360.0 * j / sides), sind(360.0 * j / sides));
+      const vec2 square = round / la::maxelem(la::abs(round));
+      outside.push_back(10.0 * la::lerp(square, round, t));
+      inside.push_back(0.9 * outside.back());
+    }
+    std::reverse(inside.begin(), inside.end());  // it's a hole
+    sections.push_back({outside, inside});
+    const vec3 out(cosd(90 * t), 0, sind(90 * t));
+    path.push_back({out, {0, 1, 0}, {}, 25.0 * out});
+  }
+  Manifold duct = Manifold::Sweep(sections, path);
+  //! [Duct]
+  ExpectSolid(duct, 1);
+}
+
+TEST(Docs, Fork) {
+  //! [Fork]
+  // Two halves of a square move apart. The first two poses have the same
+  // cross-section, so the halves are connected there.
+  const auto halves = [](double gap) {
+    return Polygons{{{-gap - 5, -5}, {-gap, -5}, {-gap, 5}, {-gap - 5, 5}},
+                    {{gap, -5}, {gap + 5, -5}, {gap + 5, 5}, {gap, 5}}};
+  };
+  const auto at = [](double height) {
+    return mat3x4({1, 0, 0}, {0, 1, 0}, {}, {0, 0, height});
+  };
+  Manifold fork = Manifold::Sweep({halves(0), halves(0), halves(8)},
+                                  {at(0), at(10), at(30)});
+  //! [Fork]
+  ExpectSolid(fork);
+  EXPECT_NEAR(fork.Volume(), 100 * 30, 1e-9);
+}
+
 TEST(Docs, Printer) {
   const double layer = 2, width = 0.8;
   const Manifold solid = Manifold::Sphere(15, {48}).Translate({0, 0, 15});

@@ -171,6 +171,12 @@ test(
         [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1],
         [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 4, 1]
       ]));
+      const sections = remember(module.Manifold.sweepSections(
+          [[[0, 0], [1, 0], [0, 1]], [[0, 0], [2, 0], [0, 2]]], [
+            [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1],
+            [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 3, 1]
+          ]));
+      expect(sections.volume()).toBeCloseTo(3.5);
       expect(warped.bounds().min[0]).toBe(2);
       expect(extruded.volume()).toBeCloseTo(3);
       expect(revolved.volume()).toBeGreaterThan(0);

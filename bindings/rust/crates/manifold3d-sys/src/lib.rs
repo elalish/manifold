@@ -808,6 +808,14 @@ unsafe extern "C" {
         n_poses: usize,
     ) -> *mut ManifoldManifold;
 
+    /// Like [`manifold_sweep_polygons`], but each pose has its own 2D polygon
+    /// set, with the same numbers of outlines and points as the others.
+    pub fn manifold_sweep_sections(
+        sections: *const *const ManifoldPolygons,
+        path: *const f64,
+        n_poses: usize,
+    ) -> *mut ManifoldManifold;
+
     /// Resolve the places where a manifold overlaps itself.
     pub fn manifold_remove_overlaps(m: *const ManifoldManifold) -> *mut ManifoldManifold;
 

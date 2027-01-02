@@ -175,8 +175,8 @@ export class CrossSection {
    * Between two poses each vert moves in a straight line, so use enough of them
    * for turns.
    *
-   * @param path The poses in order, of which the Z-axis is not used. For a
-   *     closed loop, repeat the first one at the end.
+   * @param path The poses in order. For a closed loop, repeat the first one at
+   *     the end.
    * @group Transformations
    */
   sweep(path: readonly Readonly<Mat4>[]): Manifold;
@@ -633,6 +633,47 @@ export class Manifold {
   static revolve(
       polygons: CrossSection|Polygons, quality?: CircularQuality,
       revolveDegrees?: number): Manifold;
+
+  /**
+   * The space that a cross-section passes through while it moves along a path
+   * and changes its shape.
+   *
+   * Between two poses each point of an outline moves in a straight line to the
+   * same point of the same outline in the next cross-section. So the order of
+   * the points decides what becomes what. For curved sides, use more poses.
+   *
+   * The outlines can touch or overlap each other and themselves. Inside is
+   * where they wind around a point a positive number of times: parts that
+   * overlap become one, and a part fills a hole that it overlaps. So the number
+   * of parts or holes can change:
+   * - Where a part divides, use two outlines from the start: two copies in the
+   *   same place that move apart, or two pieces that share the cut.
+   * - Where a pipe divides, sweep its outside and its hole on their own and
+   *   subtract one from the other, because the walls of two copies would cross
+   *   inside the pipe and block it.
+   * - Where a hole or a part starts or ends, all of its points are in one
+   *   place.
+   * - Where a ring opens, one outline goes around its outside, in along the
+   *   cut, around its inside, and out again.
+   *
+   * Pieces that share a cut in only one of the poses just touch in a line
+   * there. To connect them, use that cross-section for two poses in a row.
+   *
+   * Throws a ManifoldError with code 'InvalidConstruction' if the
+   * cross-sections don't fit to each other or to the path, or if anything is
+   * not finite.
+   *
+   * @param crossSections The outlines at each pose, counter-clockwise with
+   * clockwise holes. Each cross-section needs the same number of outlines with
+   * the same numbers of points, and those with fewer than three are ignored. A
+   * CrossSection can drop or reorder points, so make them without it.
+   * @param path The poses in order. For a closed loop, repeat the first one at
+   * the end, and its cross-section too.
+   * @group Polygons
+   */
+  static sweepSections(
+      crossSections: readonly Polygons[],
+      path: readonly Readonly<Mat4>[]): Manifold;
 
   // Signed Distance Functions
 

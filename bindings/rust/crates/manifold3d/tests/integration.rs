@@ -1144,6 +1144,28 @@ fn sweep_of_a_cross_section_closes_a_loop() {
 }
 
 #[test]
+fn sweep_sections_changes_the_outlines() {
+    let square = |x: f64, s: f64| vec![[x, 0.0], [x + s, 0.0], [x + s, s], [x, s]];
+    let at = |z| [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, z];
+    let (together, apart) = (
+        [square(0.0, 1.0), square(1.0, 1.0)],
+        [square(-2.0, 1.0), square(3.0, 1.0)],
+    );
+    // One part becomes two.
+    let fork = Manifold::sweep_sections(&[
+        (&together, at(0.0)),
+        (&together, at(1.0)),
+        (&apart, at(3.0)),
+    ]);
+    assert!((fork.volume() - 6.0).abs() < 1e-9);
+    assert_eq!(fork.genus(), 0);
+    assert_eq!(fork.decompose().len(), 1);
+    let wrong = [(&together[..], at(0.0)), (&apart[..1], at(1.0))];
+    assert!(Manifold::sweep_sections(&wrong).status().is_err());
+    assert!(Manifold::sweep_sections(&[]).is_empty());
+}
+
+#[test]
 fn sweep_joins_the_poses_of_a_path() {
     let cube = Manifold::cube(1.0, 1.0, 1.0, false);
     let at = |x, y, x_scale| [x_scale, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, x, y, 0.0];

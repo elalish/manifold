@@ -928,6 +928,12 @@ Module.setup = function() {
         polygons, cs => cs.revolve(quality, revolveDegrees));
   };
 
+  Module.Manifold.sweepSections = function(crossSections, path) {
+    // Not as CrossSections, which would change their points.
+    return checkedManifold(Module._SweepSections(
+        crossSections.map(packPolygons), flatPoses(path)));
+  };
+
   Module.Manifold.reserveIDs = function(n) {
     return Module._ReserveIDs(n);
   };

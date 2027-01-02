@@ -122,6 +122,8 @@ class Manifold {
                           double revolveDegrees = 360.0f);
   static Manifold Sweep(const Polygons& crossSection,
                         const std::vector<mat3x4>& path);
+  static Manifold Sweep(const std::vector<Polygons>& crossSections,
+                        const std::vector<mat3x4>& path);
   ///@}
 
   enum class Error {

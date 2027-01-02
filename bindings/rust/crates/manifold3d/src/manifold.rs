@@ -25,7 +25,7 @@ use std::ops;
 use std::sync::Mutex;
 
 use crate::bounding_box::BoundingBox;
-use crate::cross_section::{CrossSection, FillRule};
+use crate::cross_section::{CrossSection, FillRule, PolygonsFfi};
 use crate::mesh::{MeshGL, MeshGL64};
 use crate::quality::CircularQuality;
 use crate::types::{
@@ -1027,6 +1027,55 @@ impl Manifold {
             std::panic::resume_unwind(payload);
         }
         Self { ptr }
+    }
+
+    /// The space that a cross-section passes through while it moves along a path
+    /// and changes its shape.
+    ///
+    /// Each pose is an affine transformation like that of
+    /// [`transform`](Self::transform) and comes with its outlines:
+    /// counter-clockwise, with clockwise holes. For a closed loop, repeat the
+    /// first pair at the end.
+    ///
+    /// Between two poses each point of an outline moves in a straight line to
+    /// the same point of the same outline in the next cross-section. So the
+    /// order of the points decides what becomes what. For curved sides, use more
+    /// poses. Each cross-section needs the same number of outlines with the same
+    /// numbers of points, and those with fewer than three are ignored. If one
+    /// doesn't fit, or anything is not finite, it gives an invalid manifold
+    /// (check [`status`](Self::status)).
+    ///
+    /// The outlines can touch or overlap each other and themselves. Inside is
+    /// where they wind around a point a positive number of times: parts that
+    /// overlap become one, and a part fills a hole that it overlaps. So the
+    /// number of parts or holes can change:
+    /// - Where a part divides, use two outlines from the start: two copies in
+    ///   the same place that move apart, or two pieces that share the cut.
+    /// - Where a pipe divides, sweep its outside and its hole on their own and
+    ///   subtract one from the other, because the walls of two copies would
+    ///   cross inside the pipe and block it.
+    /// - Where a hole or a part starts or ends, all of its points are in one
+    ///   place.
+    /// - Where a ring opens, one outline goes around its outside, in along the
+    ///   cut, around its inside, and out again.
+    ///
+    /// Pieces that share a cut in only one of the poses just touch in a line
+    /// there. To connect them, use that cross-section for two poses in a row.
+    #[must_use]
+    #[allow(clippy::type_complexity)]
+    pub fn sweep_sections(sections: &[(&[Vec<[f64; 2]>], [f64; 12])]) -> Self {
+        let polygons: Vec<PolygonsFfi> = sections
+            .iter()
+            .map(|(outlines, _)| PolygonsFfi::new(outlines))
+            .collect();
+        let ptrs: Vec<*const ManifoldPolygons> =
+            polygons.iter().map(|p| p.ptr().cast_const()).collect();
+        let path: Vec<[f64; 12]> = sections.iter().map(|(_, pose)| *pose).collect();
+        // SAFETY: polygons outlives the call, path holds 12 numbers for each
+        // pose, and the call returns a new handle.
+        Self::from_handle(unsafe {
+            manifold_sweep_sections(ptrs.as_ptr(), path.as_ptr().cast(), path.len())
+        })
     }
 
     pub(crate) fn sweep_cross_section(cross_section: &CrossSection, path: &[[f64; 12]]) -> Self {

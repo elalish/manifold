@@ -782,6 +782,14 @@ NB_MODULE(manifold3d, m) {
           nb::arg("revolve_degrees") = 360.0,
           manifold__revolve__cross_section__quality__revolve_degrees)
       .def_static(
+          "sweep_sections",
+          [](const std::vector<Polygons>& crossSections,
+             const std::vector<mat3x4>& path) {
+            return Check(Manifold::Sweep(crossSections, path));
+          },
+          nb::arg("cross_sections"), nb::arg("path"),
+          manifold__sweep__cross_sections__path, release_gil())
+      .def_static(
           "level_set",
           [](const std::function<double(double, double, double)>& f,
              std::vector<double> bounds, double edgeLength, double level,

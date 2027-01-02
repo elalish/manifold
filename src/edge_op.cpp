@@ -849,6 +849,7 @@ bool Manifold::Impl::SwapFolds() {
 // lie on each other. Returns whether there were any.
 bool Manifold::Impl::RemoveFolds() {
   constexpr int kMaxPasses = 4;
+  halfedge_.MakeUnique();
   int i = 0;
   for (; i < kMaxPasses && SwapFolds(); ++i) RemoveDegenerates();
   return i > 0;

@@ -292,6 +292,14 @@ Manifold SweepPolygons(const Polygons& crossSection, const val& path) {
   return Manifold::Sweep(crossSection, ToPoses(path));
 }
 
+Manifold SweepSections(const val& packed, const val& path) {
+  std::vector<Polygons> sections;
+  for (size_t i = 0; i < packed["length"].as<size_t>(); ++i)
+    sections.push_back(
+        js::PolygonsFromPacked(packed[i]["points"], packed[i]["offsets"]));
+  return Manifold::Sweep(sections, ToPoses(path));
+}
+
 Manifold SweepWarp(Manifold& manifold, int numSteps, uintptr_t funcPtr) {
   void (*f)(vec3&, double) = reinterpret_cast<void (*)(vec3&, double)>(funcPtr);
   return manifold.Sweep(numSteps, f);

@@ -214,6 +214,7 @@ EMSCRIPTEN_BINDINGS(whatever) {
   function("_Tetrahedron", &Manifold::Tetrahedron);
   function("_Extrude", &Manifold::Extrude);
   function("_SweepPolygons", &man_js::SweepPolygons);
+  function("_SweepSections", &man_js::SweepSections);
   function("_Triangulate", &js::TriangulatePacked);
   function("_Revolve", &Manifold::Revolve);
   function("_LevelSet", &man_js::LevelSet);

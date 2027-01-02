@@ -290,6 +290,9 @@ struct Manifold::Impl {
              ExecutionContext::Impl* ctx) const;
   Impl Sweep(int numSteps, std::function<void(VecView<vec3>, double)> warpFunc,
              ExecutionContext::Impl* ctx) const;
+  static Impl Sweep(const std::vector<Polygons>& crossSections,
+                    const std::vector<mat3x4>& path,
+                    ExecutionContext::Impl* ctx);
 
   // overlap.cpp
   Impl RemoveOverlaps(ExecutionContext::Impl* ctx) const;

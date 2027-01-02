@@ -935,6 +935,27 @@ TEST(CBIND, sweep) {
                        1, 0, 0, 0, 1, 0, 0, 0, 1, 3, 0, 2};
   ManifoldManifold* leaning = manifold_sweep_polygons(square, up, 2);
   EXPECT_NEAR(manifold_volume(leaning), 2, 1e-9);
+  // A cross-section for each pose
+  const ManifoldVec2 corners[] = {{0, 0}, {1, 0}, {1, 1}, {0, 1}, {0, 0},
+                                  {2, 0}, {2, 2}, {0, 2}, {0, 0}};
+  ManifoldPolygons* sections[3];
+  for (int i = 0; i < 3; ++i) {
+    // The last one has a point more.
+    ManifoldSimplePolygon* outline =
+        manifold_simple_polygon(corners + 4 * (i > 0), 4 + (i > 1));
+    const ManifoldSimplePolygon* outlines[] = {outline};
+    sections[i] = manifold_polygons(outlines, 1);
+    manifold_delete_simple_polygon(outline);
+  }
+  ManifoldManifold* wider = manifold_sweep_sections(
+      const_cast<const ManifoldPolygons**>(sections), up, 2);
+  EXPECT_NEAR(manifold_volume(wider), (1 + 4 + 2) * 2 / 3.0, 1e-9);
+  ManifoldManifold* wrong = manifold_sweep_sections(
+      const_cast<const ManifoldPolygons**>(sections) + 1, up, 2);
+  EXPECT_EQ(manifold_status(wrong), MANIFOLD_INVALID_CONSTRUCTION);
+  for (ManifoldPolygons* section : sections) manifold_delete_polygons(section);
+  manifold_delete_manifold(wrong);
+  manifold_delete_manifold(wider);
   manifold_delete_manifold(leaning);
   manifold_delete_manifold(slope);
   manifold_delete_polygons(square);

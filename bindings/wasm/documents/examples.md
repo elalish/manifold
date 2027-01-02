@@ -138,6 +138,24 @@ corners needs only five poses.
 [The full program](https://github.com/elalish/manifold/wiki/Examples-Polygons#in-a-closed-loop)
 <!-- #endregion CrossSection.sweep(path) -->
 
+<!-- #region Manifold.sweepSections(crossSections) -->
+Moves a flat shape along a path, but each pose has its own shape. The points of
+the outlines say what becomes what.
+
+**From square to round**
+
+Both outlines have the same number of points at the same angles, and so has each
+one in between.
+
+{@includeCode ../manifold-cad/test/docs.test.ts#Duct}
+
+**One part becomes two**
+
+There are two outlines from the start, which share an edge.
+
+{@includeCode ../manifold-cad/test/docs.test.ts#Fork}
+<!-- #endregion Manifold.sweepSections(crossSections) -->
+
 <!-- #region Manifold.slice(height) -->
 <img src="https://raw.githubusercontent.com/wiki/elalish/manifold/images/printer.still.webp" width="640" height="333" loading="lazy"
 alt="A twisted star is printed layer by layer, next to its current layer">
