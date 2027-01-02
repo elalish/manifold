@@ -31,7 +31,7 @@ import {addAnimationToDoc, addComposedMotion, addMotion, cleanup as cleanupAnima
 import {cleanup as cleanupDebug, getDebugGLTFMesh, getMaterialByID, highlightNode, isHighlighting, realMaterials, recordRealMaterials} from './debug.ts'
 import {cleanup as cleanupExport, getPropertyResolver} from './export-model.ts';
 import type {Properties} from './gltf-io.ts';
-import {attributeWidth, cloneSources, exportTransformNodes, normalFirstAttributes, writeMesh} from './gltf-io.ts';
+import {attributeWidth, cloneSources, debugMeshes, exportTransformNodes, normalFirstAttributes, writeMesh} from './gltf-io.ts';
 import type {GLTFMaterial} from './gltf-node.ts';
 import {BaseGLTFNode, CrossSectionGLTFNode, GLTFNode, VisualizationGLTFNode} from './gltf-node.ts';
 import {cleanup as cleanupImport} from './import-model.ts';
@@ -291,6 +291,11 @@ function writeManifold(
   const debugNodes =
       getDebugGLTFMesh(doc, manifoldMesh, id2properties, backupMaterial)
   for (const debugNode of debugNodes) {
+    for (const primitive of debugNode.getMesh()!.listPrimitives()) {
+      if (primitive.getMaterial() === getCachedMaterial(doc, backupMaterial)) {
+        nodeMaterialPrimitives.add(primitive);
+      }
+    }
     node.addChild(debugNode)
   }
 }
@@ -393,6 +398,22 @@ function cloneNodeNewMaterial(
     newMesh.addPrimitive(newPrimitive);
   });
   cloneSources.set(newMesh, oldMesh);
+  // Debug children share their meshes too, so give them the new material.
+  for (const child of toNode.listChildren()) {
+    const primitives = child.getMesh()!.listPrimitives();
+    if (!primitives.some(p => nodeMaterialPrimitives.has(p))) continue;
+    const mesh = doc.createMesh();
+    for (const primitive of primitives) {
+      const copy = primitive.clone();
+      if (nodeMaterialPrimitives.has(primitive)) {
+        copy.setMaterial(newMaterial);
+        nodeMaterialPrimitives.add(copy);
+      }
+      mesh.addPrimitive(copy);
+    }
+    debugMeshes.add(mesh);
+    child.setMesh(mesh);
+  }
 }
 
 const attributeLayout = ({attributes = [], attributeWidths}: GLTFMaterial) =>
