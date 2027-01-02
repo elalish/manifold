@@ -600,6 +600,10 @@ void Manifold::Impl::Decimate(double tolerance) {
 int Manifold::Impl::SwapDegenerateEdges(Vec<int>& scratch, bool nearFlatOnly) {
   // Per-edge cap guards against swap cycles between coincident triangulations.
   constexpr uint8_t kMaxSwapsPerEdge = 255;
+  // From this many swaps on, a swap has to leave fewer degenerate triangles, so
+  // that two triangulations don't take turns until the cap. This is only asked
+  // at an odd count, so that it ends like the cap, which is odd as well.
+  constexpr uint8_t kMaxFreeSwaps = 8;
   std::vector<uint8_t> swapCount(halfedge_.size(), 0);
   std::vector<int> stack;
   std::vector<bool> nearFlat(nearFlatOnly ? NumVert() : 0, false);
@@ -677,6 +681,12 @@ int Manifold::Impl::SwapDegenerateEdges(Vec<int>& scratch, bool nearFlatOnly) {
         }
       }
     }
+
+    if (count >= kMaxFreeSwaps && count % 2 == 1 &&
+        IsColinear(next - last, base - last, epsilon_) +
+                IsColinear(next - last, end - last, epsilon_) >
+            static_cast<int>(pairResult.colinear))
+      continue;
 
     SwapEdge(edge, dot(a, edgeVec) / length2(edgeVec));
     ++count;
