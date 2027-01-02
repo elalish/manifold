@@ -1,0 +1,112 @@
+# Fuzzes one target an hour. Each target keeps its corpus between runs, and a
+# failing run uploads the input that failed.
+name: Fuzz
+
+on:
+  schedule:
+    - cron: "17 * * * *"
+  workflow_dispatch:
+    inputs:
+      target:
+        description: Target to fuzz, like PolygonFuzz.TriangulationNoCrash. Leave empty for the next one in turn.
+
+permissions:
+  contents: read
+
+# One at a time. A late run waits for the one before it.
+concurrency:
+  group: fuzz
+  cancel-in-progress: false
+
+jobs:
+  fuzz:
+    if: github.repository == 'elalish/manifold'
+    timeout-minutes: 55
+    runs-on: ubuntu-24.04
+    steps:
+    - uses: actions/checkout@v7
+    - name: Pick the target
+      id: pick
+      env:
+        TARGET: ${{ inputs.target }}
+      run: |
+        # When a target fails on master, comment it out with a TODO that names
+        # its issue, so the others keep running.
+        targets=(
+          PolygonFuzz.TriangulationNoCrash
+          PolygonFuzz.TriangulationNoCrashRounded
+          # TODO(#2501): put back when it passes on master.
+          # ManifoldFuzz.SimpleCube
+        )
+        # By run number, so a schedule that GitHub drops doesn't skip a target.
+        target=${TARGET:-${targets[GITHUB_RUN_NUMBER % ${#targets[@]}]}}
+        case $target in
+          PolygonFuzz.*) binary=polygon_fuzz ;;
+          ManifoldFuzz.*) binary=manifold_fuzz ;;
+          *) echo "::error::unknown target $target"; exit 1 ;;
+        esac
+        echo "target=$target" >> "$GITHUB_OUTPUT"
+        echo "binary=$binary" >> "$GITHUB_OUTPUT"
+    - name: Install apt packages
+      uses: awalsh128/cache-apt-pkgs-action@v2
+      with:
+        packages: libgtest-dev clang cmake
+        version: 1
+    - uses: ./.github/actions/git-clone
+      with:
+        name: fuzztest
+        url: https://github.com/google/fuzztest.git
+        rev: f1e26613f66997aa09d3026762e275de22b2daae
+    # The fuzzer job in manifold.yml, with the library's assertions on. The
+    # flags add UBSan and coverage of the library, which CMake only sets up for
+    # test/. The build is static because FuzzTest reads the coverage of one
+    # binary only, and a shared libmanifold would be a second one.
+    - name: Build
+      run: |
+        cmake \
+          -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+          -DMANIFOLD_STRICT=ON \
+          -DMANIFOLD_DEBUG=ON \
+          -DMANIFOLD_ASSERT=ON \
+          -DMANIFOLD_FUZZ=ON \
+          -DMANIFOLD_PYBIND=OFF \
+          -DBUILD_SHARED_LIBS=OFF \
+          -DCMAKE_CXX_COMPILER=clang++ \
+          -DCMAKE_CXX_FLAGS="-fsanitize=undefined -fsanitize-coverage=inline-8bit-counters" \
+          -DFETCHCONTENT_SOURCE_DIR_FUZZTEST=fuzztest \
+          . -B build
+        ASAN_OPTIONS=detect_container_overflow=0 cmake --build build -j 4 --target ${{ steps.pick.outputs.binary }}
+    # The key is new each run, so this restores the newest corpus of the target.
+    - uses: actions/cache/restore@v5
+      id: corpus
+      with:
+        path: corpus
+        key: fuzz-corpus-${{ steps.pick.outputs.target }}-${{ github.run_id }}-${{ github.run_attempt }}
+        restore-keys: fuzz-corpus-${{ steps.pick.outputs.target }}-
+    - name: Fuzz ${{ steps.pick.outputs.target }}
+      env:
+        ASAN_OPTIONS: detect_container_overflow=0
+        UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+        FUZZTEST_REPRODUCERS_OUT_DIR: reproducer
+        FUZZ: build/test/${{ steps.pick.outputs.binary }} --fuzz=${{ steps.pick.outputs.target }}
+      run: |
+        mkdir -p corpus reproducer
+        FUZZTEST_TESTSUITE_IN_DIR=corpus FUZZTEST_TESTSUITE_OUT_DIR=corpus \
+          $FUZZ --fuzz_for=2400s --time_limit_per_input=60s --rss_limit_mb=2048
+        # FuzzTest writes the seeds again under new names each run. Keep only
+        # the inputs that add coverage. Swap them in only when the pass is
+        # done, so a run that stops here still saves the whole corpus.
+        mkdir kept
+        FUZZTEST_MINIMIZE_TESTSUITE_DIR=corpus FUZZTEST_TESTSUITE_OUT_DIR=kept $FUZZ
+        mv corpus all
+        mv kept corpus
+    - uses: actions/cache/save@v5
+      if: always()
+      with:
+        path: corpus
+        key: ${{ steps.corpus.outputs.cache-primary-key }}
+    - uses: actions/upload-artifact@v7
+      if: failure()
+      with:
+        name: reproducer-${{ steps.pick.outputs.target }}
+        path: reproducer
