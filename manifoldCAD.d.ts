@@ -801,6 +801,20 @@ export declare class GLTFNode extends BaseGLTFNode {
      * including materials registered by `importManifold()`.
      */
     material?: GLTFMaterial;
+    /**
+     * Warp this node's mesh at the start of the animation. The function gets
+     * each vertex position of `manifold` and changes it in place. The mesh is
+     * interpolated from these positions to its own, or to `morphEnd`'s. The
+     * node's transform is applied after the morph.
+     *
+     * Only this node is morphed: other nodes using the same `manifold` can have
+     * their own morph, or none.
+     */
+    morphStart?: (v: Vec3) => void;
+    /**
+     * Warp this node's mesh at the end of the animation. See `morphStart`.
+     */
+    morphEnd?: (v: Vec3) => void;
     clone(newParent?: BaseGLTFNode): GLTFNode;
     isEmpty(): boolean;
 }
@@ -2336,6 +2350,9 @@ export declare function setMaterial(manifold: Manifold, material: GLTFMaterial):
  * linearly interpolated across the length of the overall animation. This
  * animation will only be shown if this manifold is used directly on a GLTFNode.
  *
+ * @deprecated Set `morphEnd` on the GLTFNode instead, which also works
+ * after `setMaterial()` or a transform, and can differ between nodes.
+ *
  * @param manifold The object to add morphing animation to.
  * @param func A warping function to apply to the last animation frame.
  */
@@ -2346,6 +2363,9 @@ export declare function setMorphEnd(manifold: Manifold, func: (v: Vec3) => void)
  * function which will be applied to the vertex positions of the first frame and
  * linearly interpolated across the length of the overall animation. This
  * animation will only be shown if this manifold is used directly on a GLTFNode.
+ *
+ * @deprecated Set `morphStart` on the GLTFNode instead, which also works
+ * after `setMaterial()` or a transform, and can differ between nodes.
  *
  * @param manifold The object to add morphing animation to.
  * @param func A warping function to apply to the first animation frame.
