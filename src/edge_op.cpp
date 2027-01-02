@@ -137,7 +137,11 @@ void Manifold::Impl::RemoveDegenerates(int firstNewVert) {
 
   int colinear = 0;
   for (int edge = 0; edge < static_cast<int>(halfedge_.size()); ++edge) {
-    if (!halfedge_.Valid(edge)) continue;
+    // Only remove verts created by the Boolean (index >= firstNewVert). Input
+    // verts stay, so surfaces away from the intersection are not
+    // retriangulated.
+    if (!halfedge_.Valid(edge) || halfedge_.Start(edge) < firstNewVert)
+      continue;
 
     if (Colinear(edge)) {
       CollapseDegenerate(edge, scratch);
