@@ -24,7 +24,7 @@ import {Document, Mesh as GLTFMesh, Node, Primitive} from '@gltf-transform/core'
 import type {CrossSection, Manifold, Mesh} from 'manifold-3d';
 
 import type {Properties} from './gltf-io.ts';
-import {debugMeshes, writeMesh} from './gltf-io.ts';
+import {cloneSources, debugMeshes, writeMesh} from './gltf-io.ts';
 import {BaseGLTFNode, type GLTFMaterial} from './gltf-node.ts';
 import {getCachedMaterial, getMaterialByID as getOriginalMaterialByID} from './material.ts';
 
@@ -264,10 +264,8 @@ export function highlightNode(
     const mesh = target.getMesh();
     if (!mesh || debugMeshes.has(mesh)) return;
 
-    const copy =
-        doc.createMesh(mesh.getName()).setWeights(mesh.getWeights()).setExtras({
-          clonedFrom: mesh.getExtras().clonedFrom ?? mesh
-        });
+    const copy = doc.createMesh(mesh.getName()).setWeights(mesh.getWeights());
+    cloneSources.set(copy, cloneSources.get(mesh) ?? mesh);
     let changed = false;
     for (const primitive of mesh.listPrimitives()) {
       const clone = primitive.clone();

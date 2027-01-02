@@ -17,8 +17,10 @@ import {strToU8, unzipSync, zipSync} from 'fflate';
 import {beforeAll, expect, suite, test} from 'vitest';
 
 import {colorOf, toArrayBuffer} from './export-3mf.ts';
+import {toArrayBuffer as writeGLB} from './gltf-io.ts';
 import {fromArrayBuffer} from './import-3mf.ts';
-import {importManifold} from './import-model.ts';
+import {importManifold, importModel} from './import-model.ts';
+import {GLTFNodesToGLTFDoc} from './scene-builder.ts';
 import * as wasm from './wasm.ts';
 import * as worker from './worker.ts';
 
@@ -71,6 +73,17 @@ node.name = 'two-tone part';
 node.manifold = body.add(knob);
 export default node;`;
 
+const coloredCopies = `
+const shape = Manifold.cylinder(10, 5, 5, 32);
+const colors = [[1, 0.5, 0], [0.5, 0, 1], [1, 0.5, 0]];
+export default colors.map((baseColorFactor, i) => {
+  const node = new GLTFNode();
+  node.manifold = shape;
+  node.material = {baseColorFactor};
+  node.translation = [15 * i, 0, 0];
+  return node;
+});`;
+
 suite('3MF export colors', () => {
   test('converts linear glTF colors to sRGB', () => {
     const doc = new GLTFTransform.Document();
@@ -110,16 +123,7 @@ export default [red, blue];`);
   });
 
   test('gives a clone in another color its own object', async () => {
-    const {xml} = await exportScript(`
-const shape = Manifold.cylinder(10, 5, 5, 32);
-const colors = [[1, 0.5, 0], [0.5, 0, 1], [1, 0.5, 0]];
-export default colors.map((baseColorFactor, i) => {
-  const node = new GLTFNode();
-  node.manifold = shape;
-  node.material = {baseColorFactor};
-  node.translation = [15 * i, 0, 0];
-  return node;
-});`);
+    const {xml} = await exportScript(coloredCopies);
     const objects = triangleColors(xml);
     // The two orange copies share one mesh.
     expect([...objects.values()].map(counts => [...counts.keys()]).sort())
@@ -130,6 +134,37 @@ export default colors.map((baseColorFactor, i) => {
         [...xml.matchAll(/<component objectid="(\d+)"/g)].map(([, id]) => id);
     expect(references.filter(id => id === orange)).toHaveLength(2);
   });
+
+  test.each(['current', 'legacy'])(
+      'keeps both colors and placements after reimporting a %s GLB',
+      async version => {
+        const doc = await worker.evaluate(
+            `import {GLTFNode, Manifold} from 'manifold-cad/manifoldCAD';\n` +
+            coloredCopies);
+        const meshes = doc.getRoot().listMeshes();
+        if (version === 'legacy') {
+          // Older GLBs stored a JSON copy of the source mesh in extras.
+          meshes[1].setExtras({clonedFrom: {propertyType: 'Mesh'}});
+        } else {
+          for (const mesh of meshes) {
+            expect(mesh.getExtras()).not.toHaveProperty('clonedFrom');
+          }
+        }
+        const model = await importModel(
+            await writeGLB(doc), {mimetype: 'model/gltf-binary'});
+        const scene = await GLTFNodesToGLTFDoc([model]);
+        const result = await fromArrayBuffer(await toArrayBuffer(scene));
+        const parts = result.getRoot().listNodes().filter(n => n.getMesh());
+        const colors = parts.map(
+            n => ({
+              x: Math.round(1000 * n.getWorldTranslation()[0]),
+              color: colorOf(n.getMesh()!.listPrimitives()[0].getMaterial())
+            }));
+        expect(colors.sort((a, b) => a.x - b.x)).toEqual([
+          {x: 0, color: '#FFBC00'}, {x: 15, color: '#BC00FF'},
+          {x: 30, color: '#FFBC00'}
+        ]);
+      });
 
   test('keeps real colors while only() ghosts the preview', async () => {
     const script = `

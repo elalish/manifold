@@ -521,6 +521,14 @@ export function readMesh(
 export const debugMeshes = new WeakSet<GLTFTransform.Mesh>();
 
 /**
+ * Meshes cloned to change their materials share the source geometry. A mesh
+ * reference in glTF extras would round-trip through JSON as a plain object.
+ * @internal
+ */
+export const cloneSources =
+    new WeakMap<GLTFTransform.Mesh, GLTFTransform.Mesh>();
+
+/**
  * Synthetic scene roots that convert ManifoldCAD's millimetres and Z-up
  * coordinates to glTF's metres and Y-up coordinates. Track them in memory
  * without reserving a user-visible name or serializing extra metadata.

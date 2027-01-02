@@ -31,7 +31,7 @@ import {addAnimationToDoc, addComposedMotion, addMotion, cleanup as cleanupAnima
 import {cleanup as cleanupDebug, getDebugGLTFMesh, getMaterialByID, highlightNode, isHighlighting, realMaterials, recordRealMaterials} from './debug.ts'
 import {cleanup as cleanupExport, getPropertyResolver} from './export-model.ts';
 import type {Properties} from './gltf-io.ts';
-import {attributeWidth, debugMeshes, exportTransformNodes, normalFirstAttributes, writeMesh} from './gltf-io.ts';
+import {attributeWidth, cloneSources, debugMeshes, exportTransformNodes, normalFirstAttributes, writeMesh} from './gltf-io.ts';
 import type {GLTFMaterial} from './gltf-node.ts';
 import {BaseGLTFNode, CrossSectionGLTFNode, GLTFNode, VisualizationGLTFNode} from './gltf-node.ts';
 import {cleanup as cleanupImport} from './import-model.ts';
@@ -398,8 +398,7 @@ function cloneNodeNewMaterial(
     }
     newMesh.addPrimitive(newPrimitive);
   });
-  // Track cloned meshes for easier export, later.
-  newMesh.setExtras({clonedFrom: oldMesh});
+  cloneSources.set(newMesh, oldMesh);
   // Debug children share their meshes too, so give them the new material.
   for (const child of toNode.listChildren()) {
     const primitives = child.getMesh()!.listPrimitives();

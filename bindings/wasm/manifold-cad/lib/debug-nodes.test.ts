@@ -12,12 +12,13 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import type {Document, Mesh as GLTFMesh, Node} from '@gltf-transform/core';
+import type {Document, Node} from '@gltf-transform/core';
 import {unzipSync} from 'fflate';
 import {beforeAll, expect, suite, test} from 'vitest';
 
 import {toArrayBuffer as toArrayBuffer3MF} from './export-3mf.ts';
 import {toArrayBuffer} from './export-model.ts';
+import {cloneSources} from './gltf-io.ts';
 import * as wasm from './wasm.ts';
 import * as worker from './worker.ts';
 
@@ -60,7 +61,7 @@ export default [part, other];`);
     expect(colors(node(doc, 'other'))).not.toEqual([SHOW]);
     // The highlighted mesh shares the original's geometry rather than copying
     // it, and nothing is drawn on top of it.
-    const original = part.getMesh()!.getExtras().clonedFrom as GLTFMesh;
+    const original = cloneSources.get(part.getMesh()!)!;
     expect(part.getMesh()!.listPrimitives()[0].getAttribute('POSITION'))
         .toBe(original.listPrimitives()[0].getAttribute('POSITION'));
     expect(debugNodes(doc)).toBe(0);
