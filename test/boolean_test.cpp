@@ -12,12 +12,15 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+#include <algorithm>
+#include <array>
 #include <atomic>
 #include <cmath>
 #include <functional>
 #include <limits>
 #include <numeric>
 #include <random>
+#include <set>
 #include <thread>
 
 #if MANIFOLD_PAR == 1
@@ -263,6 +266,43 @@ TEST(Boolean, Simplify) {
   EXPECT_EQ(result2.NumTri(), nStarting);
   EXPECT_EQ(result2.RemoveDegenerates().NumTri(), 34);
   EXPECT_EQ(result2.Simplify().NumTri(), 12);
+}
+
+// A refined face is full of colinear edges, which the Boolean's cleanup must
+// leave alone away from the intersection, without needing face IDs to do it.
+TEST(Boolean, KeepsInputTrianglesAwayFromCut) {
+  const Manifold cube = Manifold::Cube().Refine(10);
+  const Manifold cutter =
+      Manifold::Cube(vec3(0.5)).Translate({0.73, 0.73, 0.73});
+  const Box cut = cutter.BoundingBox();
+
+  using Tri = std::array<std::array<double, 3>, 3>;
+  auto triangles = [](const MeshGL64& mesh) {
+    std::set<Tri> tris;
+    for (size_t t = 0; t < mesh.NumTri(); ++t) {
+      Tri tri;
+      for (int i : {0, 1, 2}) {
+        const auto v = mesh.triVerts[3 * t + i] * mesh.numProp;
+        for (int j : {0, 1, 2}) tri[i][j] = mesh.vertProperties[v + j];
+      }
+      std::sort(tri.begin(), tri.end());
+      tris.insert(tri);
+    }
+    return tris;
+  };
+
+  const std::set<Tri> result = triangles((cube - cutter).GetMeshGL64());
+  int numClear = 0;
+  int numLost = 0;
+  for (const Tri& tri : triangles(cube.GetMeshGL64())) {
+    Box box;
+    for (const auto& v : tri) box.Union(vec3(v[0], v[1], v[2]));
+    if (box.DoesOverlap(cut)) continue;
+    ++numClear;
+    if (result.count(tri) == 0) ++numLost;
+  }
+  EXPECT_GT(numClear, 1000);
+  EXPECT_EQ(numLost, 0);
 }
 
 TEST(Boolean, SimplifyCracks) {
@@ -568,7 +608,7 @@ TEST(Boolean, SimpleProperties) {
   Manifold result = cube + flange;
   EXPECT_EQ(result.NumProp(), 3);
   EXPECT_NEAR(result.Volume(), 22.6666, 0.0001);
-  EXPECT_EQ(result.NumVert(), 12);
+  EXPECT_EQ(result.NumVert(), 16);
   EXPECT_TRUE(result.HasSimpleProps());
 }
 
