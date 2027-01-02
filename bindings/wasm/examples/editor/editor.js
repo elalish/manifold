@@ -239,6 +239,8 @@ if (linkVersion != null && !runtimes.has(linkVersion)) {
   for (const controls of document.querySelectorAll('.header, #editor')) {
     controls.inert = true;
   }
+  // The handler below is not set yet: a corrected link, or Back, opens too.
+  window.onhashchange = () => window.location.reload();
   await new Promise(() => {});
 }
 

@@ -1448,6 +1448,14 @@ export default node;`);
               null &&
           !await viewerSrc(page),
       'the v=9 link was saved or run');
+  // Correcting the version in the address opens the link.
+  await page.goto(
+      site + '#v=3&' + encodeURIComponent('nine<code>' + scripts.good));
+  await waitForScript('nine');
+  check(
+      await settle(page, '') === 'done' && await runtimeOf(page) === '3',
+      `the corrected link opened ${await current(page)} on ${
+          await runtimeOf(page)}`);
 
   // The old alpha/ address forwards its links to alpha here.
   await open(
