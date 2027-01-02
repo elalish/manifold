@@ -1,9 +1,9 @@
 // Smooth, complex manifolds can be created using the warp() function.
 // This example recreates the Exploitable Heart by Emmett Lalish:
 // https://www.thingiverse.com/thing:6190
-// It also demonstrates the use of setMorphStart to animate a warping function.
+// It also demonstrates the use of morphStart to animate a warping function.
 
-import {GLTFNode, Manifold, setMorphStart} from 'manifold-cad/manifoldCAD';
+import {GLTFNode, Manifold} from 'manifold-cad/manifoldCAD';
 
 
 const func = (v) => {
@@ -44,9 +44,9 @@ const heart = ball.warp(func);
 const box = heart.boundingBox();
 const scale = 100 / (box.max[0] - box.min[0]);
 
-setMorphStart(ball, func);
 const node = new GLTFNode();
 node.manifold = ball;
+node.morphStart = func;
 node.scale = [scale, scale, scale];
 node.translation = [0, 0, scale];
 node.material = {

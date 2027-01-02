@@ -22,7 +22,7 @@
 import {Accessor, Animation, AnimationSampler, Document, Mesh as GLTFMesh, Node} from '@gltf-transform/core';
 import type {Manifold, Mesh, Vec3} from 'manifold-3d';
 
-import {BaseGLTFNode} from './gltf-node.ts';
+import {BaseGLTFNode, type GLTFNode} from './gltf-node.ts';
 import {cross, dot, euler2quat, multiplyQuat, normalize, type Quat, subtract} from './math.ts';
 
 /**
@@ -299,8 +299,8 @@ export function addComposedMotion(
  *
  * @internal
  */
-export function setMorph(doc: Document, node: Node, manifold: Manifold) {
-  if (manifold2morph.has(manifold)) {
+export function setMorph(doc: Document, node: Node, morph?: Morph) {
+  if (morph) {
     const channel = doc.createAnimationChannel()
                         .setTargetPath('weights')
                         .setTargetNode(node)
@@ -311,38 +311,45 @@ export function setMorph(doc: Document, node: Node, manifold: Manifold) {
 }
 
 /**
+ * The morph of a node: its own `morphStart` and `morphEnd`, or else those set
+ * on its manifold with the deprecated `setMorphStart()` and `setMorphEnd()`.
  *
  * @internal
  */
-export const getMorph = (manifold: Manifold) => manifold2morph.get(manifold)
+export function getMorph(nodeDef: GLTFNode): Morph|undefined {
+  const old =
+      nodeDef.manifold ? manifold2morph.get(nodeDef.manifold) : undefined;
+  const start = nodeDef.morphStart ?? old?.start;
+  const end = nodeDef.morphEnd ?? old?.end;
+  return start || end ? {start, end} : undefined;
+}
 
 /**
  *
  * @internal
  */
-export function morphStart(manifoldMesh: Mesh, morph?: Morph):
-    number[] {
-      const inputPositions: number[] = [];
-      if (morph == null) {
-        return inputPositions;
-      }
+export function morphStart(manifoldMesh: Mesh, morph?: Morph): number[] {
+  const inputPositions: number[] = [];
+  if (morph == null) {
+    return inputPositions;
+  }
 
-      for (let i = 0; i < manifoldMesh.numVert; ++i) {
-        for (let j = 0; j < 3; ++j)
-          inputPositions[i * 3 + j] =
-              manifoldMesh.vertProperties[i * manifoldMesh.numProp + j];
-      }
-      if (morph.start) {
-        for (let i = 0; i < manifoldMesh.numVert; ++i) {
-          const vertProp = manifoldMesh.vertProperties;
-          const offset = i * manifoldMesh.numProp;
-          const pos = inputPositions.slice(3 * i, 3 * (i + 1)) as Vec3;
-          morph.start(pos);
-          for (let j = 0; j < 3; ++j) vertProp[offset + j] = pos[j];
-        }
-      }
-      return inputPositions;
+  for (let i = 0; i < manifoldMesh.numVert; ++i) {
+    for (let j = 0; j < 3; ++j)
+      inputPositions[i * 3 + j] =
+          manifoldMesh.vertProperties[i * manifoldMesh.numProp + j];
+  }
+  if (morph.start) {
+    for (let i = 0; i < manifoldMesh.numVert; ++i) {
+      const vertProp = manifoldMesh.vertProperties;
+      const offset = i * manifoldMesh.numProp;
+      const pos = inputPositions.slice(3 * i, 3 * (i + 1)) as Vec3;
+      morph.start(pos);
+      for (let j = 0; j < 3; ++j) vertProp[offset + j] = pos[j];
     }
+  }
+  return inputPositions;
+}
 
 function getVec3(array: ArrayLike<number>, vert: number) {
   const offset = 3 * vert;
@@ -489,18 +496,21 @@ export function morphEnd(
  * linearly interpolated across the length of the overall animation. This
  * animation will only be shown if this manifold is used directly on a GLTFNode.
  *
+ * @deprecated Set `morphStart` on the GLTFNode instead, which also works
+ * after `setMaterial()` or a transform, and can differ between nodes.
+ *
  * @param manifold The object to add morphing animation to.
  * @param func A warping function to apply to the first animation frame.
  */
-export function setMorphStart(manifold: Manifold, func: (v: Vec3) => void):
-    void {
-      const morph = manifold2morph.get(manifold);
-      if (morph != null) {
-        morph.start = func;
-      } else {
-        manifold2morph.set(manifold, {start: func});
-      }
-    }
+export function setMorphStart(
+    manifold: Manifold, func: (v: Vec3) => void): void {
+  const morph = manifold2morph.get(manifold);
+  if (morph != null) {
+    morph.start = func;
+  } else {
+    manifold2morph.set(manifold, {start: func});
+  }
+}
 
 /**
  * Apply a morphing animation to the input manifold. Specify the end
@@ -508,18 +518,20 @@ export function setMorphStart(manifold: Manifold, func: (v: Vec3) => void):
  * linearly interpolated across the length of the overall animation. This
  * animation will only be shown if this manifold is used directly on a GLTFNode.
  *
+ * @deprecated Set `morphEnd` on the GLTFNode instead, which also works
+ * after `setMaterial()` or a transform, and can differ between nodes.
+ *
  * @param manifold The object to add morphing animation to.
  * @param func A warping function to apply to the last animation frame.
  */
-export function setMorphEnd(manifold: Manifold, func: (v: Vec3) => void):
-    void {
-      const morph = manifold2morph.get(manifold);
-      if (morph != null) {
-        morph.end = func;
-      } else {
-        manifold2morph.set(manifold, {end: func});
-      }
-    }
+export function setMorphEnd(manifold: Manifold, func: (v: Vec3) => void): void {
+  const morph = manifold2morph.get(manifold);
+  if (morph != null) {
+    morph.end = func;
+  } else {
+    manifold2morph.set(manifold, {end: func});
+  }
+}
 
 /**
  *
